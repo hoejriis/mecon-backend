@@ -93,6 +93,12 @@
     "email"
    ],
    "description": "Invite a new account for `email` by mail, as an operator would where mail is configured, and capture the approve token of the invitation (draft 13)."
+  },
+  "unissued-request-id": {
+   "args": [
+    "age_s"
+   ],
+   "description": "Capture a login request id of the core's own well-formed kind that it never issued (a guess, or a facade's decoy), as if its request had started `age_s` seconds ago (0: now), by whatever means the core's tests use. Never one any request has (draft 13)."
   }
  },
  "worlds": {

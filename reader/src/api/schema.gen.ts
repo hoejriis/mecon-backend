@@ -95,7 +95,13 @@ export interface paths {
          *     the fifth wrong one ends the request (later answers are 404). 409
          *     `not_approved`: the link is not confirmed yet; the code is not
          *     checked and no attempt is counted. 404: unknown, expired, ended or
-         *     already signed in.
+         *     already signed in. Deliberately, a well-formed `request_id` that was
+         *     never issued answers 409 `not_approved` for as long as a request
+         *     started at its time would live, like a real request whose link is
+         *     not confirmed (and like a request for an address with no account):
+         *     no answer here tells whether an address has an account (no account
+         *     oracle). Malformed ids, and well-formed ones past that lifetime,
+         *     answer 404.
          */
         post: operations["confirmLogin"];
         delete?: never;

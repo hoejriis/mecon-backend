@@ -1432,6 +1432,170 @@
      }
     }
    ]
+  },
+  {
+   "id": "session-21",
+   "title": "A well-formed request id the core never issued, still young, polls pending and its code is not_approved, as for an address with no account (no account oracle)",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "unissued-request-id",
+     "args": {
+      "age_s": 0
+     },
+     "capture": "guess"
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${guess}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "pending"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${guess}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_approved",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${guess}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "pending"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "startLogin",
+      "body": {
+       "email": "nobody@example.test",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "cross-site",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "LoginStarted"
+     },
+     "capture": {
+      "req": "/request_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${req}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "pending"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${req}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_approved",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-22",
+   "title": "A well-formed request id whose lifetime would be over polls expired and its code is not_found",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "unissued-request-id",
+     "args": {
+      "age_s": 86400
+     },
+     "capture": "old"
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${old}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "expired"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${old}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
   }
  ]
 }

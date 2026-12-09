@@ -117,6 +117,8 @@ class CoreReplay:
             captured = self.core.login_link(args["request_id"])
         elif name == "sign-in-link":
             captured = self.core.sign_in_link(args["user"])
+        elif name == "unissued-request-id":
+            captured = self.core.unissued_request_id(int(args["age_s"]))
         elif name == "exhaust-login-limit":
             self.core.exhaust_login_limit(args["client_address"])
         elif name == "set-switch":

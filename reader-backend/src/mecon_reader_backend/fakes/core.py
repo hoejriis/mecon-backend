@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from datetime import timedelta
 from typing import Any
@@ -19,6 +20,10 @@ LEASE_LIFETIME = timedelta(days=7)
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
 CODE_ATTEMPTS = 5  # codes a login request takes; the fifth wrong one ends it
 LEASE_PREFIX = b"MECON-LEASE-1\x00"
+# The fake's login request ids: rq_<start time, hex>_<96 random bits, hex><32-bit tag, hex>. The tag (a MAC under a
+# per-core key) tells an id this core issued from a well-formed one it never issued (a facade's decoy, a guess).
+_REQUEST_ID = re.compile(r"rq_([0-9a-f]{8})_([0-9a-f]{24})([0-9a-f]{8})")
+REQUEST_ID_FUTURE_SKEW_S = 60
 
 
 def canonical_json(obj: Any) -> bytes:
@@ -45,6 +50,36 @@ class FakeReaderCore(WritesMixin, PushMixin):
         self.login_origins = login_origins  # None: the Reader's own origin(s), as the world records them
         self.unavailable = False  # tests flip this to model a core that cannot answer (contracts/reader-core/v1)
         self.login_limited: set[str] = set()  # client addresses over the login limit (exhaust_login_limit)
+        self._request_id_key = secrets.token_bytes(16)
+
+    def _request_tag(self, started: int, rand: str) -> str:
+        return hmac.new(self._request_id_key, f"{started}:{rand}".encode(), hashlib.sha256).hexdigest()[:8]
+
+    def _new_request_id(self) -> str:
+        started, rand = int(now().timestamp()), secrets.token_hex(12)
+        return f"rq_{started:08x}_{rand}{self._request_tag(started, rand)}"
+
+    def unissued_request_id(self, age_s: int = 0) -> str:
+        """A well-formed login request id this core never issued, as if started `age_s` seconds ago (the
+        `unissued-request-id` runner action): its tag is not the one this core would have made."""
+        started, rand = int(now().timestamp()) - age_s, secrets.token_hex(12)
+        tag = int(self._request_tag(started, rand), 16) ^ 1
+        return f"rq_{started:08x}_{rand}{tag:08x}"
+
+    def _unknown_state(self, request_id: str) -> str:
+        """A request id with no request: ``pending`` while a request started at the id's time would still be alive if
+        this core never issued it (so a confirm or a poll cannot tell a never-issued id from a request for no account:
+        no account oracle), ``expired`` otherwise (malformed, too old or too new, or issued here and since dropped)."""
+        m = _REQUEST_ID.fullmatch(request_id)
+        if m is None:
+            return "expired"
+        started, rand, tag = int(m[1], 16), m[2], m[3]
+        if hmac.compare_digest(tag, self._request_tag(started, rand)):
+            return "expired"
+        t = now().timestamp()
+        if started > t + REQUEST_ID_FUTURE_SKEW_S or t >= started + self.world.login_lifetime.total_seconds():
+            return "expired"
+        return "pending"
 
     def _login_origin_allowed(self, origin: str | None, sec_fetch_site: str | None) -> bool:
         # The core's rule: a listed Origin (trailing "/" stripped) OR Sec-Fetch-Site "same-origin".
@@ -89,7 +124,7 @@ class FakeReaderCore(WritesMixin, PushMixin):
             raise CoreError("forbidden", "origin_rejected", "origin not allowed")
         user = next((u.name for u in w.users.values()
                      if u.email.lower() == email.lower() and u.state == "active"), None)
-        req = secrets.token_urlsafe(24)  # 192 bits, independent of the approve token
+        req = self._new_request_id()  # independent of the approve token
         expires = now() + w.login_lifetime
         # A request for no account is recorded too, so its polls read exactly like a real one's; only a request for
         # an account has a link (the mail carries it) and a code (the link's page shows it, never the mail).
@@ -165,7 +200,10 @@ class FakeReaderCore(WritesMixin, PushMixin):
         self._available()
         self._login_limit(client_address)
         r = self.world.logins.get(request_id)
-        if r is None or r.expires_at <= now() or r.state == "dead":
+        if r is None:
+            state = self._unknown_state(request_id)
+            return LoginPoll(state, poll_after_ms=2000 if state == "pending" else None)
+        if r.expires_at <= now() or r.state == "dead":
             return LoginPoll("expired")
         if r.state in ("approved", "delivered"):
             return LoginPoll(r.state)  # never a session: confirm_login releases it on the code
@@ -176,6 +214,10 @@ class FakeReaderCore(WritesMixin, PushMixin):
         self._login_limit(client_address)
         w = self.world
         r = w.logins.get(request_id)
+        if r is None and self._unknown_state(request_id) == "pending":
+            # A well-formed, young id this core never issued answers as a real unapproved request does (no account
+            # oracle); malformed and old ids are not found.
+            raise CoreError("conflict", "not_approved", "the link is not confirmed yet")
         if r is None or r.expires_at <= now() or r.state in ("dead", "delivered"):
             raise CoreError("not_found", "not_found", "no login to confirm")
         if r.state == "pending":

@@ -93,6 +93,7 @@ class Driver(Protocol):
     async def invite_link(self, email: str) -> str: ...
     async def login_link(self, request_id: str) -> str: ...
     async def sign_in_link(self, user: str) -> str: ...
+    async def unissued_request_id(self, age_s: int) -> str: ...
     async def set_switch(self, switch: str, value: Any) -> None: ...
     async def events_checkpoint(self) -> str: ...
     async def age_out_events(self) -> None: ...
@@ -108,7 +109,8 @@ class Driver(Protocol):
 # The driver method behind each runner action; `act_async` maps the arguments.
 DRIVER_METHODS = {
     "sign-in": "sign_in", "approve-login": "approve_login", "login-link": "login_link",
-    "sign-in-link": "sign_in_link", "invite-link": "invite_link", "set-switch": "set_switch",
+    "sign-in-link": "sign_in_link", "invite-link": "invite_link", "unissued-request-id": "unissued_request_id",
+    "set-switch": "set_switch",
     "events-checkpoint": "events_checkpoint", "age-out-events": "age_out_events",
     "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
@@ -153,6 +155,9 @@ class StubDriver:
 
     async def sign_in_link(self, user: str) -> str:
         return self.core_stub.core.sign_in_link(user)
+
+    async def unissued_request_id(self, age_s: int) -> str:
+        return self.core_stub.core.unissued_request_id(age_s)
 
     async def set_switch(self, switch: str, value: Any) -> None:
         set_switch(self.world, switch, value)
@@ -266,7 +271,7 @@ class InteropReplay(Replay):
         if name not in READER.actions:
             raise NotApplicable(f"action {name} is not mapped for reader-api")
         if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
-                                              "invite-link"):
+                                              "invite-link", "unissued-request-id"):
             raise NotApplicable(f"action {name} does not capture")
         method = DRIVER_METHODS.get(name)
         if method is not None and not callable(getattr(d, method, None)):
@@ -287,6 +292,8 @@ class InteropReplay(Replay):
             self.captures[step["capture"]] = await d.login_link(args["request_id"])
         elif name == "sign-in-link":
             self.captures[step["capture"]] = await d.sign_in_link(args["user"])
+        elif name == "unissued-request-id":
+            self.captures[step["capture"]] = await d.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             await d.set_switch(args["switch"], args["value"])
         elif name == "events-checkpoint":

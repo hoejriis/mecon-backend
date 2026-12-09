@@ -5,7 +5,7 @@ own test hooks.
 What it can express today is the session part of the Reader API cases: a world's users become invited and active
 accounts (address and display name from the world), and the actions ``sign-in``, ``approve-login`` (which answers the
 confirmation code the link's page would show), ``invite-link`` (a mailed invitation's token), ``login-link``,
-``sign-in-link``, ``end-session`` and ``session-authority-down``/``-up`` act on the core directly. Every other action
+``sign-in-link``, ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session`` and ``session-authority-down``/``-up`` act on the core directly. Every other action
 is missing here on purpose, so the harness reports the cases that use it as not applicable. Devices, messaging and
 the other capabilities are not served by this core yet, so the cases that need them fail and say why.
 
@@ -162,6 +162,10 @@ class CoreDriver:
         account_id, now = self._account(user), self.identity.now()
         return await self.identity.write(
             lambda c: store.new_link(c, "signin", account_id, now, store.LOGIN_LIFETIME_S)[1])
+
+    async def unissued_request_id(self, age_s: int) -> str:
+        """A request id of this core's form, started ``age_s`` seconds ago, that no request has (nothing is stored)."""
+        return store.new_request_id(self.identity.now() - age_s)
 
     async def end_session(self, credential: str) -> None:
         now = self.identity.now()

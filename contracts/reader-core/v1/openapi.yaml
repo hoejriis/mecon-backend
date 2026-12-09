@@ -579,13 +579,19 @@ paths:
       description: |
         Draft 13. Pre-session, so no caller. Checks, after the transport
         answers: 429 `rate_limited` over the limit for `client_address`; 404
-        `not_found` for a request that is unknown, expired, ended by too many
-        codes, or already delivered; 409 `not_approved` while its link is
-        not yet confirmed (the code is not checked and no attempt is
-        counted); 422 `code_rejected` for a wrong code, with
-        `attempts_left` (0 means the request has ended). On the correct
-        code the answer carries the new session, once; the request then
-        reads `delivered`.
+        `not_found` for a request that is unknown (below), expired, ended by
+        too many codes, or already delivered; 409 `not_approved` while its
+        link is not yet confirmed (the code is not checked and no attempt is
+        counted); 422 `code_rejected` for a wrong code, with `attempts_left`
+        (0 means the request has ended). On the correct code the answer
+        carries the new session, once; the request then reads `delivered`.
+
+        Deliberately, a well-formed request id the core never issued answers
+        409 `not_approved` for as long as a request started at its time
+        would live, exactly as a request for an address with no account
+        does: no answer tells whether an address has an account (no account
+        oracle). A malformed id, or a well-formed one past that lifetime, is
+        404 `not_found`.
       requestBody:
         required: true
         content:

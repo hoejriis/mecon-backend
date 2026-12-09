@@ -109,7 +109,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
                    "contacts", "channels", "push", "offers"), PREFIX,
-                  ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "set-switch", "events-checkpoint", "age-out-events",
+                  ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
@@ -254,6 +254,8 @@ class Replay:
             self.captures[step["capture"]] = token
         elif name == "sign-in-link":
             self.captures[step["capture"]] = self.core.sign_in_link(args["user"])
+        elif name == "unissued-request-id":
+            self.captures[step["capture"]] = self.core.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             set_switch(w, args["switch"], args["value"])
         elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
@@ -285,7 +287,7 @@ class Replay:
         else:
             raise NotApplicable(f"action {name} is not mapped")
         if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
-                                              "invite-link"):
+                                              "invite-link", "unissued-request-id"):
             raise NotApplicable(f"action {name} does not capture")
 
     def push_action(self, name: str, args: dict) -> None:

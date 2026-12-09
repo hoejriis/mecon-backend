@@ -146,6 +146,26 @@ def test_a_confirmation_from_another_origin_is_the_403_page_and_uses_nothing(hea
     run(go())
 
 
+def test_the_precheck_refuses_a_foreign_confirmation_before_the_core():
+    rig = Rig()
+    calls = []
+    inner = rig.core.approve_link
+
+    async def recording(token, **kw):
+        calls.append(kw)
+        return await inner(token, **kw)
+    rig.core.approve_link = recording
+
+    async def go():
+        async with rig.client() as c:
+            token = rig.core.sign_in_link("alice")
+            r = await c.post(LINK, content=f"token={token}", headers=FORM | {"Origin": FOREIGN_ORIGIN})
+            assert_page(r, 403)
+            assert calls == []  # refused by the facade, the core never asked
+            assert not rig.world.links[token].used
+    run(go())
+
+
 def test_the_core_applies_the_origin_rule_without_the_precheck():
     rig = Rig(login_origin_precheck=False)
 

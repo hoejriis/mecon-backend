@@ -173,6 +173,9 @@ MUTANTS = [
        "                                          LOGIN_LIFETIME_S if active else LOGIN_LIFETIME_S - 1, with_token=active is not None)")]),
     ("u3", "an unknown well-formed request id reads expired at once", "identity/store.py",
      [('        return "expired"\n    return "pending"\n', '        return "expired"\n    return "expired"\n')]),
+    ("u4", "a never-issued young request id's code is not found (an account oracle)", "identity/store.py",
+     [('        return ("not_approved",) if _unknown_state(request_id, now) == "pending" else ("not_found",)\n',
+       '        return ("not_found",)\n')]),
     # ---- identity: rate limits ----
     ("r1", "the login start limit is not applied", "identity/service.py",
      [("        refused = self.limited(self.start_limit, client)\n", "        refused = None\n")]),

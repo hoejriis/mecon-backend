@@ -1,6 +1,242 @@
-"""The devices module's schema steps, in order (``mecon_core.migrations``). None yet."""
+"""The devices module's schema steps, in order (``mecon_core.migrations``).
+
+Step 1: fleets, fleet roles (owner or member), device records, assignments and their audit log, and two views, the
+module's public SQL. It depends on the identity step (accounts) and the messaging step (the event log). The rules
+live in the schema, so no code path can skip them:
+
+- One live assignment per device and at most five per account: two partial unique indexes. An assignment takes the
+  lowest free slot (1 to 5) of its account in its own ``INSERT``; with five live ones the slot is NULL and the
+  ``NOT NULL`` constraint refuses the row.
+- A ``BEFORE INSERT`` trigger names the reason an assignment is refused (``not_found``, ``device_revoked``,
+  ``unsupported``, ``user_not_in_fleet``, ``device_assigned``, ``assignment_limit``); the indexes stay the guarantee.
+- An assignment is history: it cannot be deleted; only its three end columns change, and only once.
+- Every assignment start and end writes its audit entry (``devices_audit``), an ``authorization_changed`` event for
+  its account (``messaging_events``) and raises the device's ``revision``, by trigger, in the same statement.
+- A fleet keeps at least one owner (``last_owner``); a role row whose account holds a live assignment of a device of
+  that fleet cannot be removed (``member_assigned``). A role change or removal writes ``authorization_changed``.
+- When an account becomes ``disabled``, every live assignment of it ends, by the system (``account_disabled``).
+"""
 from __future__ import annotations
 
 from ..migrations import Step
 
-STEPS: tuple[Step, ...] = ()
+STEPS: tuple[Step, ...] = (
+    Step(
+        1,
+        up="""
+CREATE TABLE devices_fleets (
+    fleet_id   TEXT    PRIMARY KEY,
+    name       TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 64),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE devices_fleet_roles (
+    fleet_id   TEXT    NOT NULL REFERENCES devices_fleets (fleet_id),
+    account_id TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    role       TEXT    NOT NULL CHECK (role IN ('owner', 'member')),
+    granted_at INTEGER NOT NULL,
+    PRIMARY KEY (fleet_id, account_id)
+) WITHOUT ROWID;
+CREATE INDEX devices_fleet_roles_account ON devices_fleet_roles (account_id, role);
+CREATE TABLE devices_devices (
+    device_id  TEXT    PRIMARY KEY,
+    fleet_id   TEXT    NOT NULL REFERENCES devices_fleets (fleet_id),
+    role       TEXT    NOT NULL CHECK (role IN ('companion', 'repeater', 'room_server', 'unknown')),
+    label      TEXT    NOT NULL CHECK (length(label) BETWEEN 1 AND 64),
+    lifecycle  TEXT    NOT NULL DEFAULT 'active' CHECK (lifecycle IN ('active', 'revoked', 'lost')),
+    revision   INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX devices_devices_fleet ON devices_devices (fleet_id, device_id);
+CREATE TABLE devices_assignments (
+    assignment_id TEXT    PRIMARY KEY,
+    device_id     TEXT    NOT NULL REFERENCES devices_devices (device_id),
+    account_id    TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    slot          INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 5),
+    started_at    INTEGER NOT NULL,
+    started_by    TEXT    NOT NULL,
+    ended_at      INTEGER,
+    ended_by      TEXT,
+    end_reason    TEXT    CHECK (end_reason IN ('unassigned', 'account_disabled')),
+    CHECK ((ended_at IS NULL) = (end_reason IS NULL) AND (ended_at IS NULL) = (ended_by IS NULL))
+);
+CREATE UNIQUE INDEX devices_assignments_one_per_device ON devices_assignments (device_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX devices_assignments_five_per_account ON devices_assignments (account_id, slot) WHERE ended_at IS NULL;
+CREATE TABLE devices_audit (
+    seq           INTEGER PRIMARY KEY,
+    at            INTEGER NOT NULL,
+    actor         TEXT    NOT NULL,
+    action        TEXT    NOT NULL,
+    fleet_id      TEXT,
+    device_id     TEXT,
+    account_id    TEXT,
+    assignment_id TEXT
+);
+CREATE INDEX devices_audit_fleet ON devices_audit (fleet_id, seq);
+CREATE INDEX devices_audit_device ON devices_audit (device_id, seq);
+CREATE TRIGGER devices_assignments_preconditions BEFORE INSERT ON devices_assignments
+BEGIN
+    SELECT RAISE(ABORT, 'assignment_history') WHERE NEW.ended_at IS NOT NULL OR NEW.ended_by IS NOT NULL
+        OR NEW.end_reason IS NOT NULL;
+    SELECT RAISE(ABORT, 'not_found')
+        WHERE NOT EXISTS (SELECT 1 FROM devices_devices WHERE device_id = NEW.device_id);
+    SELECT RAISE(ABORT, 'device_revoked')
+        WHERE (SELECT lifecycle FROM devices_devices WHERE device_id = NEW.device_id) IS NOT 'active';
+    SELECT RAISE(ABORT, 'unsupported')
+        WHERE (SELECT role FROM devices_devices WHERE device_id = NEW.device_id) IS NOT 'companion';
+    SELECT RAISE(ABORT, 'user_not_in_fleet')
+        WHERE NOT EXISTS (SELECT 1 FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+                           WHERE d.device_id = NEW.device_id AND r.account_id = NEW.account_id)
+           OR NOT EXISTS (SELECT 1 FROM identity_accounts
+                           WHERE account_id = NEW.account_id AND state IN ('invited', 'active'));
+    SELECT RAISE(ABORT, 'device_assigned')
+        WHERE EXISTS (SELECT 1 FROM devices_assignments WHERE device_id = NEW.device_id AND ended_at IS NULL);
+    SELECT RAISE(ABORT, 'assignment_limit')
+        WHERE NEW.slot IS NULL
+           OR (SELECT count(*) FROM devices_assignments WHERE account_id = NEW.account_id AND ended_at IS NULL) >= 5;
+END;
+CREATE TRIGGER devices_assignments_no_delete BEFORE DELETE ON devices_assignments
+BEGIN
+    SELECT RAISE(ABORT, 'assignment_history');
+END;
+CREATE TRIGGER devices_assignments_ended_is_history BEFORE UPDATE ON devices_assignments
+WHEN OLD.ended_at IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'assignment_history');
+END;
+CREATE TRIGGER devices_assignments_fixed_columns BEFORE UPDATE ON devices_assignments
+WHEN NEW.assignment_id IS NOT OLD.assignment_id OR NEW.device_id IS NOT OLD.device_id
+  OR NEW.account_id IS NOT OLD.account_id OR NEW.slot IS NOT OLD.slot
+  OR NEW.started_at IS NOT OLD.started_at OR NEW.started_by IS NOT OLD.started_by
+BEGIN
+    SELECT RAISE(ABORT, 'assignment_history');
+END;
+CREATE TRIGGER devices_assignments_audit_start AFTER INSERT ON devices_assignments
+BEGIN
+    INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id)
+        VALUES (NEW.started_at, NEW.started_by, 'device_assigned',
+                (SELECT fleet_id FROM devices_devices WHERE device_id = NEW.device_id),
+                NEW.device_id, NEW.account_id, NEW.assignment_id);
+END;
+CREATE TRIGGER devices_assignments_audit_end AFTER UPDATE OF ended_at ON devices_assignments
+WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL
+BEGIN
+    INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id)
+        VALUES (NEW.ended_at, NEW.ended_by, 'device_unassigned',
+                (SELECT fleet_id FROM devices_devices WHERE device_id = NEW.device_id),
+                NEW.device_id, NEW.account_id, NEW.assignment_id);
+END;
+CREATE TRIGGER devices_assignments_notify_start AFTER INSERT ON devices_assignments
+BEGIN
+    INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at)
+        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.started_at);
+END;
+CREATE TRIGGER devices_assignments_notify_end AFTER UPDATE OF ended_at ON devices_assignments
+WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL
+BEGIN
+    INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at)
+        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.ended_at);
+END;
+CREATE TRIGGER devices_assignments_revision_start AFTER INSERT ON devices_assignments
+BEGIN
+    UPDATE devices_devices SET revision = revision + 1, updated_at = max(updated_at, NEW.started_at)
+        WHERE device_id = NEW.device_id;
+END;
+CREATE TRIGGER devices_assignments_revision_end AFTER UPDATE OF ended_at ON devices_assignments
+WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL
+BEGIN
+    UPDATE devices_devices SET revision = revision + 1, updated_at = max(updated_at, NEW.ended_at)
+        WHERE device_id = NEW.device_id;
+END;
+CREATE TRIGGER devices_fleet_roles_last_owner_delete BEFORE DELETE ON devices_fleet_roles
+WHEN OLD.role = 'owner' AND NOT EXISTS (SELECT 1 FROM devices_fleet_roles
+                                         WHERE fleet_id = OLD.fleet_id AND role = 'owner'
+                                           AND account_id != OLD.account_id)
+BEGIN
+    SELECT RAISE(ABORT, 'last_owner');
+END;
+CREATE TRIGGER devices_fleet_roles_last_owner_update BEFORE UPDATE OF role ON devices_fleet_roles
+WHEN OLD.role = 'owner' AND NEW.role IS NOT 'owner'
+ AND NOT EXISTS (SELECT 1 FROM devices_fleet_roles
+                  WHERE fleet_id = OLD.fleet_id AND role = 'owner' AND account_id != OLD.account_id)
+BEGIN
+    SELECT RAISE(ABORT, 'last_owner');
+END;
+CREATE TRIGGER devices_fleet_roles_fixed_keys BEFORE UPDATE OF fleet_id, account_id ON devices_fleet_roles
+WHEN NEW.fleet_id IS NOT OLD.fleet_id OR NEW.account_id IS NOT OLD.account_id
+BEGIN
+    SELECT RAISE(ABORT, 'role_fixed');
+END;
+CREATE TRIGGER devices_fleet_roles_member_assigned BEFORE DELETE ON devices_fleet_roles
+WHEN EXISTS (SELECT 1 FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+              WHERE a.account_id = OLD.account_id AND a.ended_at IS NULL AND d.fleet_id = OLD.fleet_id)
+BEGIN
+    SELECT RAISE(ABORT, 'member_assigned');
+END;
+CREATE TRIGGER devices_fleet_roles_notify_change AFTER UPDATE OF role ON devices_fleet_roles
+WHEN OLD.role IS NOT NEW.role
+BEGIN
+    INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at)
+        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.granted_at);
+END;
+CREATE TRIGGER devices_fleet_roles_notify_remove AFTER DELETE ON devices_fleet_roles
+BEGIN
+    INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at)
+        VALUES ('authorization_changed', NULL, 'account', OLD.account_id, CAST(strftime('%s', 'now') AS INTEGER));
+END;
+CREATE TRIGGER devices_unassign_disabled AFTER UPDATE OF state ON identity_accounts
+WHEN NEW.state = 'disabled' AND OLD.state IS NOT 'disabled'
+BEGIN
+    UPDATE devices_assignments SET ended_at = NEW.updated_at, ended_by = 'system', end_reason = 'account_disabled'
+        WHERE account_id = NEW.account_id AND ended_at IS NULL;
+END;
+CREATE VIEW devices_v_principals AS
+    SELECT a.account_id, a.device_id, d.fleet_id, 'assigned_user' AS principal
+      FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+      JOIN identity_accounts acc ON acc.account_id = a.account_id
+     WHERE a.ended_at IS NULL AND acc.state = 'active'
+    UNION ALL
+    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role
+      FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+      JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active';
+CREATE VIEW devices_v_fleet_principals AS
+    SELECT r.account_id, r.fleet_id, 'fleet_' || r.role AS principal
+      FROM devices_fleet_roles r JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active';
+""",
+        down="""
+DROP VIEW devices_v_fleet_principals;
+DROP VIEW devices_v_principals;
+DROP TRIGGER devices_unassign_disabled;
+DROP TRIGGER devices_fleet_roles_notify_remove;
+DROP TRIGGER devices_fleet_roles_notify_change;
+DROP TRIGGER devices_fleet_roles_member_assigned;
+DROP TRIGGER devices_fleet_roles_fixed_keys;
+DROP TRIGGER devices_fleet_roles_last_owner_update;
+DROP TRIGGER devices_fleet_roles_last_owner_delete;
+DROP TRIGGER devices_assignments_revision_end;
+DROP TRIGGER devices_assignments_revision_start;
+DROP TRIGGER devices_assignments_notify_end;
+DROP TRIGGER devices_assignments_notify_start;
+DROP TRIGGER devices_assignments_audit_end;
+DROP TRIGGER devices_assignments_audit_start;
+DROP TRIGGER devices_assignments_fixed_columns;
+DROP TRIGGER devices_assignments_ended_is_history;
+DROP TRIGGER devices_assignments_no_delete;
+DROP TRIGGER devices_assignments_preconditions;
+DROP INDEX devices_audit_device;
+DROP INDEX devices_audit_fleet;
+DROP TABLE devices_audit;
+DROP INDEX devices_assignments_five_per_account;
+DROP INDEX devices_assignments_one_per_device;
+DROP TABLE devices_assignments;
+DROP INDEX devices_devices_fleet;
+DROP TABLE devices_devices;
+DROP INDEX devices_fleet_roles_account;
+DROP TABLE devices_fleet_roles;
+DROP TABLE devices_fleets;
+""",
+    ),
+)

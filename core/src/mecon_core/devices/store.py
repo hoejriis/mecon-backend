@@ -1,0 +1,237 @@
+"""The devices module's storage. Internal to the module.
+
+Every function takes a connection. A function that writes runs inside the caller's write transaction (an operator
+command's own ``BEGIN IMMEDIATE``, or a job of the file's writer), so a change and its audit entry commit together or
+not at all. The schema holds the rules (``migrations``); a function here does not read first and write later to
+enforce one. A refusal by the database is mapped to its code (``DevicesRefused.code``) from the trigger's message or
+the constraint that failed.
+
+Assignment audit entries and ``authorization_changed`` events are written by triggers. Fleet, role and device audit
+entries are written here, in the same transaction, with the actor the caller names.
+"""
+from __future__ import annotations
+
+import secrets
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+LOCAL_OPERATOR = "local operator"
+SYSTEM = "system"
+FLEET_ROLES = ("owner", "member")
+DEVICE_ROLES = ("companion", "repeater")  # what `device add` registers; the schema also knows room_server, unknown
+NAME_MAX = 64
+SLOTS = 5
+
+MESSAGES = {
+    "not_found": "no such device",
+    "fleet_not_found": "no such fleet",
+    "account_not_found": "no such account",
+    "device_revoked": "the device is revoked or lost",
+    "unsupported": "only a Companion can be assigned to a user",
+    "user_not_in_fleet": "the account is not an owner or member of the device's fleet, or it is disabled",
+    "device_assigned": "the device is assigned already; unassign it first",
+    "assignment_limit": f"the account holds {SLOTS} devices already",
+    "not_assigned": "the device is not assigned",
+    "last_owner": "this is the fleet's last owner; grant another owner first",
+    "member_assigned": "the account holds a device of this fleet; unassign it first",
+    "not_in_fleet": "the account has no role in this fleet",
+    "role_unchanged": "the account has this role in the fleet already",
+    "invalid": "a name or label is 1 to 64 characters",
+    "assignment_history": "an assignment is history: it cannot be deleted, and only a live one can end",
+    "role_fixed": "a role row's fleet and account cannot change",
+    "unavailable": "the change could not be written with its audit entry, so nothing was changed; try again",
+}
+
+# A constraint failure the triggers did not name: the code it stands for.
+_CONSTRAINTS = {
+    "UNIQUE constraint failed: devices_assignments.device_id": "device_assigned",
+    "UNIQUE constraint failed: devices_assignments.account_id, devices_assignments.slot": "assignment_limit",
+    "NOT NULL constraint failed: devices_assignments.slot": "assignment_limit",
+}
+
+
+class DevicesRefused(Exception):
+    """A change the rules refuse. ``code`` is the contract's code (or a core-internal one); nothing was changed."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(MESSAGES.get(code, code))
+        self.code = code
+
+
+def refusal(e: sqlite3.DatabaseError) -> DevicesRefused | None:
+    """The code of a refusal by the database: a trigger's ``RAISE`` message, or a known constraint. None for any
+    other error, which the caller treats as the core being unavailable (and so as an audit that failed)."""
+    msg = str(e)
+    if msg in MESSAGES:
+        return DevicesRefused(msg)
+    if msg in _CONSTRAINTS:
+        return DevicesRefused(_CONSTRAINTS[msg])
+    return None
+
+
+@contextmanager
+def refusals() -> Iterator[None]:
+    """Map a refusal by the database to ``DevicesRefused``; any other error is raised as it is."""
+    try:
+        yield
+    except sqlite3.IntegrityError as e:
+        r = refusal(e)
+        if r is None:
+            raise
+        raise r from None
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{secrets.token_hex(16)}"
+
+
+def _name(value: str) -> str:
+    v = value.strip()
+    if not 1 <= len(v) <= NAME_MAX:
+        raise DevicesRefused("invalid")
+    return v
+
+
+def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_id: str | None = None,
+          device_id: str | None = None, account_id: str | None = None, assignment_id: str | None = None) -> None:
+    """One audit entry, ids and the time only, in the caller's transaction."""
+    conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?)", (now, actor, action, fleet_id, device_id, account_id, assignment_id))
+
+
+# -- fleets and roles ------------------------------------------------------------------------------------------------
+
+def fleet_exists(conn: sqlite3.Connection, fleet_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM devices_fleets WHERE fleet_id = ?", (fleet_id,)).fetchone() is not None
+
+
+def create_fleet(conn: sqlite3.Connection, name: str, owner_account_id: str, now: int,
+                 actor: str = LOCAL_OPERATOR) -> str:
+    """A fleet and its first owner, in one transaction (a fleet never exists without an owner)."""
+    fleet_id = new_id("flt")
+    conn.execute("INSERT INTO devices_fleets (fleet_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                 (fleet_id, _name(name), now, now))
+    conn.execute("INSERT INTO devices_fleet_roles (fleet_id, account_id, role, granted_at) VALUES (?, ?, 'owner', ?)",
+                 (fleet_id, owner_account_id, now))
+    audit(conn, now, actor, "fleet_created", fleet_id=fleet_id, account_id=owner_account_id)
+    return fleet_id
+
+
+def role_of(conn: sqlite3.Connection, fleet_id: str, account_id: str) -> str | None:
+    row = conn.execute("SELECT role FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?",
+                       (fleet_id, account_id)).fetchone()
+    return None if row is None else row[0]
+
+
+def grant_role(conn: sqlite3.Connection, fleet_id: str, account_id: str, role: str, now: int,
+               actor: str = LOCAL_OPERATOR) -> str:
+    """Grant ``role`` (a new role row) or change an existing one. Returns ``granted`` or ``changed``. A demotion of
+    the last owner is refused by the database (``last_owner``)."""
+    if role not in FLEET_ROLES:
+        raise ValueError(f"role must be one of {FLEET_ROLES}")
+    if not fleet_exists(conn, fleet_id):
+        raise DevicesRefused("fleet_not_found")
+    held = role_of(conn, fleet_id, account_id)
+    if held == role:
+        raise DevicesRefused("role_unchanged")
+    if held is None:
+        with refusals():
+            conn.execute("INSERT INTO devices_fleet_roles (fleet_id, account_id, role, granted_at) VALUES (?, ?, ?, ?)",
+                         (fleet_id, account_id, role, now))
+        action = "fleet_role_granted"
+    else:
+        with refusals():
+            conn.execute("UPDATE devices_fleet_roles SET role = ?, granted_at = ? WHERE fleet_id = ? AND account_id = ?",
+                         (role, now, fleet_id, account_id))
+        action = "fleet_role_changed"
+    audit(conn, now, actor, action, fleet_id=fleet_id, account_id=account_id)
+    return action.rsplit("_", 1)[1]
+
+
+def remove_role(conn: sqlite3.Connection, fleet_id: str, account_id: str, now: int,
+                actor: str = LOCAL_OPERATOR) -> None:
+    """Remove the account's role in the fleet. The database refuses the last owner (``last_owner``) and an account
+    that holds a device of the fleet (``member_assigned``)."""
+    if not fleet_exists(conn, fleet_id):
+        raise DevicesRefused("fleet_not_found")
+    with refusals():
+        cur = conn.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?",
+                           (fleet_id, account_id))
+    if cur.rowcount == 0:
+        raise DevicesRefused("not_in_fleet")
+    audit(conn, now, actor, "fleet_role_removed", fleet_id=fleet_id, account_id=account_id)
+
+
+def fleets_without_owner(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT fleet_id FROM devices_fleets f WHERE NOT EXISTS "
+        "(SELECT 1 FROM devices_fleet_roles r WHERE r.fleet_id = f.fleet_id AND r.role = 'owner') ORDER BY fleet_id")]
+
+
+# -- devices and assignments -----------------------------------------------------------------------------------------
+
+def add_device(conn: sqlite3.Connection, fleet_id: str, role: str, label: str, now: int,
+               actor: str = LOCAL_OPERATOR) -> str:
+    """A device record in the fleet: no node key, nothing enrolled or reachable."""
+    if role not in DEVICE_ROLES:
+        raise ValueError(f"role must be one of {DEVICE_ROLES}")
+    if not fleet_exists(conn, fleet_id):
+        raise DevicesRefused("fleet_not_found")
+    device_id = new_id("dev")
+    conn.execute("INSERT INTO devices_devices (device_id, fleet_id, role, label, created_at, updated_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?)", (device_id, fleet_id, role, _name(label), now, now))
+    audit(conn, now, actor, "device_registered", fleet_id=fleet_id, device_id=device_id)
+    return device_id
+
+
+_ASSIGN = """
+INSERT INTO devices_assignments (assignment_id, device_id, account_id, slot, started_at, started_by)
+VALUES (?, ?, ?,
+        (WITH slots(s) AS (VALUES (1), (2), (3), (4), (5))
+         SELECT min(s) FROM slots WHERE s NOT IN
+             (SELECT slot FROM devices_assignments WHERE account_id = ? AND ended_at IS NULL)),
+        ?, ?)
+"""
+
+
+def assign(conn: sqlite3.Connection, device_id: str, account_id: str, now: int,
+           actor: str = LOCAL_OPERATOR) -> tuple[str, int]:
+    """Assign the device to the account, in the lowest free slot, in one statement. Returns (assignment id, slot).
+    Every precondition is the database's: the trigger names the reason, the indexes are the guarantee."""
+    assignment_id = new_id("asg")
+    with refusals():
+        conn.execute(_ASSIGN, (assignment_id, device_id, account_id, account_id, now, actor))
+    slot = conn.execute("SELECT slot FROM devices_assignments WHERE assignment_id = ?", (assignment_id,)).fetchone()[0]
+    return assignment_id, slot
+
+
+def unassign(conn: sqlite3.Connection, device_id: str, now: int, actor: str = LOCAL_OPERATOR,
+             reason: str = "unassigned") -> tuple[str, str]:
+    """End the device's live assignment. Returns (assignment id, the account that held it)."""
+    if conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone() is None:
+        raise DevicesRefused("not_found")
+    with refusals():
+        row = conn.execute("UPDATE devices_assignments SET ended_at = ?, ended_by = ?, end_reason = ? "
+                           "WHERE device_id = ? AND ended_at IS NULL RETURNING assignment_id, account_id",
+                           (now, actor, reason, device_id)).fetchone()
+    if row is None:
+        raise DevicesRefused("not_assigned")
+    return row[0], row[1]
+
+
+# -- the audit log ---------------------------------------------------------------------------------------------------
+
+_AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id")
+
+
+def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,
+                  device_id: str | None = None) -> list[dict]:
+    """The audit log in order, all of it or one fleet's or one device's: ids and times only."""
+    sql = f"SELECT {', '.join(_AUDIT_COLS)} FROM devices_audit"
+    args: tuple = ()
+    if fleet_id is not None:
+        sql, args = sql + " WHERE fleet_id = ?", (fleet_id,)
+    elif device_id is not None:
+        sql, args = sql + " WHERE device_id = ?", (device_id,)
+    return [dict(zip(_AUDIT_COLS, r)) for r in conn.execute(sql + " ORDER BY seq", args)]

@@ -21,7 +21,18 @@
                                                            ends every session of ACCOUNT (an id or its address) and
                                                            moves its sign-in to NEW; an Instance Admin needs
                                                            --confirm with its current address
-    mecon-core [--config PATH] disable ACCOUNT             disables ACCOUNT and ends every session it has
+    mecon-core [--config PATH] disable ACCOUNT             disables ACCOUNT, ends every session it has and
+                                                           ends every assignment it holds (by the system)
+    mecon-core [--config PATH] fleet create NAME --owner ACCOUNT
+    mecon-core [--config PATH] fleet grant FLEET ACCOUNT --role owner|member
+    mecon-core [--config PATH] fleet remove FLEET ACCOUNT  refused for the last owner, and for an account that
+                                                           holds a device of the fleet
+    mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL
+                                                           a record only: no node key, not enrolled, not reachable
+    mecon-core [--config PATH] assign DEVICE ACCOUNT
+    mecon-core [--config PATH] unassign DEVICE
+    mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
+                                                           the devices audit log, ids and times only (JSON lines)
 
 A printed link goes to stdout only when stdout is a terminal; otherwise the command is refused before it changes
 anything unless --print-link-to-file names a new file, which is created mode 600 and receives the link instead.
@@ -40,6 +51,7 @@ import sys
 from . import backup as B
 from .config import ConfigError, config_path, load
 from .db import connect
+from .devices import api as devices_api
 from .errors import StartRefused
 from .identity import api as identity_api
 from .registry import MODULES
@@ -47,6 +59,7 @@ from .service import Core, secure_process
 
 GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
+DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -81,6 +94,33 @@ def _parser() -> argparse.ArgumentParser:
     rc.add_argument("--print-link-to-file", metavar="PATH", help="write a printed link to this new file (mode 600)")
     ds = sub.add_parser("disable", help="disable an account and end every session it has")
     ds.add_argument("account", help="the account's id or its address")
+    fl = sub.add_parser("fleet", help="create a fleet, grant or remove a fleet role").add_subparsers(
+        dest="action", required=True)
+    fc = fl.add_parser("create", help="a new fleet with its first owner")
+    fc.add_argument("name")
+    fc.add_argument("--owner", required=True, help="the owner's account id or address")
+    fg = fl.add_parser("grant", help="grant an account a role in a fleet, or change its role")
+    fg.add_argument("fleet")
+    fg.add_argument("account")
+    fg.add_argument("--role", required=True, choices=devices_api.FLEET_ROLES)
+    fr = fl.add_parser("remove", help="remove an account's role in a fleet")
+    fr.add_argument("fleet")
+    fr.add_argument("account")
+    dv = sub.add_parser("device", help="register a device record").add_subparsers(dest="action", required=True)
+    da = dv.add_parser("add", help="a device record only: no node key, not enrolled, cannot be reached")
+    da.add_argument("fleet")
+    da.add_argument("--role", required=True, choices=devices_api.DEVICE_ROLES)
+    da.add_argument("--label", required=True)
+    asg = sub.add_parser("assign", help="assign a Companion to an account")
+    asg.add_argument("device")
+    asg.add_argument("account")
+    un = sub.add_parser("unassign", help="end a device's assignment")
+    un.add_argument("device")
+    ac = sub.add_parser("access", help="the devices audit log").add_subparsers(dest="action", required=True)
+    au = ac.add_parser("audit", help="audit entries, ids and times only, as JSON lines")
+    which = au.add_mutually_exclusive_group()
+    which.add_argument("--fleet")
+    which.add_argument("--device")
     return p
 
 
@@ -143,7 +183,73 @@ def main(argv: list[str] | None = None) -> int:
         return _migrate(core, args)
     if args.command in IDENTITY_COMMANDS:
         return _identity(core, args)
+    if args.command in DEVICES_COMMANDS:
+        return _devices(core, args)
     return 2
+
+
+def _prepare(core: Core, command: str) -> int | None:
+    """Before an operator command: the start checks, and a schema behind its head brought up first when no process
+    holds the data directory. None when the command may run, else its exit status (the reason is on stderr)."""
+    os.makedirs(core.cfg.data_dir, mode=0o700, exist_ok=True)
+    try:
+        core.check_start()
+        if core.at_head_missing():
+            try:
+                core.lock.acquire()
+            except StartRefused:
+                _say(f"{command} refused: the serving process is behind its schema head; stop it and run "
+                     f"migrate up first")
+                return 1
+            try:
+                core.migrate_up()
+            finally:
+                core.lock.release()
+    except StartRefused as e:
+        _say(f"{command} refused: {e}")
+        return 1
+    except B.BackupFailed as e:
+        _say(f"{command} failed: {e}")
+        return 1
+    return None
+
+
+def _devices(core: Core, args: argparse.Namespace) -> int:
+    """A devices command (``fleet``, ``device``, ``assign``, ``unassign``, ``access audit``) on this host's data
+    directory, beside a serving process or without one: one transaction with its audit entry."""
+    name = " ".join(x for x in (args.command, getattr(args, "action", None)) if x)
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    now = int(core.clock())
+    cmds = devices_api.commands
+    conn = connect(core.path(devices_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        if name == "access audit":
+            for entry in cmds.access_audit(conn, fleet_id=args.fleet, device_id=args.device):
+                print(json.dumps(entry, sort_keys=True))
+            return 0
+        if name == "fleet create":
+            out = cmds.fleet_create(conn, args.name, args.owner, now)
+        elif name == "fleet grant":
+            out = cmds.fleet_grant(conn, args.fleet, args.account, args.role, now)
+        elif name == "fleet remove":
+            out = cmds.fleet_remove(conn, args.fleet, args.account, now)
+        elif name == "device add":
+            out = cmds.device_add(conn, args.fleet, args.role, args.label, now)
+        elif name == "assign":
+            out = cmds.assign(conn, args.device, args.account, now)
+        else:
+            out = cmds.unassign(conn, args.device, now)
+    except devices_api.DevicesRefused as e:
+        _say(f"{name} refused: {e} ({e.code})")
+        return 1
+    finally:
+        conn.close()
+    _say(out.message)
+    if out.value:
+        print(out.value, flush=True)
+    return 0
 
 
 def _identity(core: Core, args: argparse.Namespace) -> int:
@@ -153,26 +259,9 @@ def _identity(core: Core, args: argparse.Namespace) -> int:
     if icfg is None and args.command != "disable":
         _say(f"{args.command} refused: the config has no [identity] section (its public_base_url makes the link)")
         return 1
-    os.makedirs(core.cfg.data_dir, mode=0o700, exist_ok=True)
-    try:
-        core.check_start()
-        if core.at_head_missing():
-            try:
-                core.lock.acquire()
-            except StartRefused:
-                _say(f"{args.command} refused: the serving process is behind its schema head; stop it and run "
-                     f"migrate up first")
-                return 1
-            try:
-                core.migrate_up()
-            finally:
-                core.lock.release()
-    except StartRefused as e:
-        _say(f"{args.command} refused: {e}")
-        return 1
-    except B.BackupFailed as e:
-        _say(f"{args.command} failed: {e}")
-        return 1
+    status = _prepare(core, args.command)
+    if status is not None:
+        return status
     link_file = getattr(args, "print_link_to_file", None)
     to_tty = stdout_is_terminal()
     prints = args.command == "bootstrap-admin" or (args.command in ("invite", "recover") and icfg.smtp is None)

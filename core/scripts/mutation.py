@@ -3,7 +3,9 @@
 at start, the full writer queue's 503, the /healthz probe cap, the process umask and the file-mode guard of the data
 and backup directories, and the identity module's authentication guards (sessions, CSRF and Origin, approve tokens and
 invitations used once, `approved` answered once, the bootstrap, no account oracle, the rate limits, hashed credentials
-and the service token).
+and the service token), and the devices module's rules (one assignee per device, five per account, assignments kept
+as history, the named preconditions, the audit and authorization_changed triggers, the system unassignment on disable,
+the last owner, members who hold devices, the views), its commands' transaction and the module dependencies.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -231,6 +233,105 @@ MUTANTS = [
     ("t4", "any Authorization header passes", "identity/tokens.py",
      [('    if not authorization or not authorization.startswith("Bearer "):\n        return False\n',
        '    if not authorization or not authorization.startswith("Bearer "):\n        return True\n')]),
+    # ---- devices: one assignee per device, five per account ----
+    ("v1", "the one-assignee-per-device index is not unique", "devices/migrations.py",
+     [("CREATE UNIQUE INDEX devices_assignments_one_per_device", "CREATE INDEX devices_assignments_one_per_device")]),
+    ("v2", "the five-per-account slot index is not unique", "devices/migrations.py",
+     [("CREATE UNIQUE INDEX devices_assignments_five_per_account", "CREATE INDEX devices_assignments_five_per_account")]),
+    ("v3", "the slot may be NULL", "devices/migrations.py",
+     [("    slot          INTEGER NOT NULL CHECK", "    slot          INTEGER CHECK")]),
+    # ---- devices: the preconditions the database names ----
+    ("v4", "an account with no role in the device's fleet can be assigned", "devices/migrations.py",
+     [("    SELECT RAISE(ABORT, 'user_not_in_fleet')\n        WHERE NOT EXISTS",
+       "    SELECT RAISE(ABORT, 'user_not_in_fleet')\n        WHERE 0 AND NOT EXISTS")]),
+    ("v5", "a disabled account can be assigned", "devices/migrations.py",
+     [("WHERE account_id = NEW.account_id AND state IN ('invited', 'active'));",
+       "WHERE account_id = NEW.account_id AND state IN ('invited', 'active', 'disabled'));")]),
+    ("v6", "a revoked device can be assigned", "devices/migrations.py",
+     [("    SELECT RAISE(ABORT, 'device_revoked')\n        WHERE ",
+       "    SELECT RAISE(ABORT, 'device_revoked')\n        WHERE 0 AND ")]),
+    ("v7", "a device that is not a Companion can be assigned", "devices/migrations.py",
+     [("    SELECT RAISE(ABORT, 'unsupported')\n        WHERE ", "    SELECT RAISE(ABORT, 'unsupported')\n        WHERE 0 AND ")]),
+    ("v8", "a second live assignment is not named device_assigned", "devices/migrations.py",
+     [("    SELECT RAISE(ABORT, 'device_assigned')\n        WHERE ",
+       "    SELECT RAISE(ABORT, 'device_assigned')\n        WHERE 0 AND ")]),
+    ("v9", "a sixth assignment is not named assignment_limit", "devices/migrations.py",
+     [("        WHERE NEW.slot IS NULL\n           OR (SELECT count(*) FROM devices_assignments WHERE account_id = "
+       "NEW.account_id AND ended_at IS NULL) >= 5;", "        WHERE 0;")]),
+    ("v10", "an assignment can be inserted already ended", "devices/migrations.py",
+     [("    SELECT RAISE(ABORT, 'assignment_history') WHERE NEW.ended_at IS NOT NULL OR NEW.ended_by IS NOT NULL\n"
+       "        OR NEW.end_reason IS NOT NULL;", "    SELECT RAISE(ABORT, 'assignment_history') WHERE 0;")]),
+    # ---- devices: an assignment is history ----
+    ("v11", "an assignment can be deleted", "devices/migrations.py",
+     [("BEFORE DELETE ON devices_assignments\nBEGIN\n    SELECT RAISE(ABORT, 'assignment_history');",
+       "BEFORE DELETE ON devices_assignments\nBEGIN\n    SELECT RAISE(ABORT, 'assignment_history') WHERE 0;")]),
+    ("v12", "an ended assignment can change", "devices/migrations.py",
+     [("WHEN OLD.ended_at IS NOT NULL\nBEGIN", "WHEN 0\nBEGIN")]),
+    ("v13", "a live assignment's fixed columns can change", "devices/migrations.py",
+     [("WHEN NEW.assignment_id IS NOT OLD.assignment_id OR NEW.device_id IS NOT OLD.device_id\n"
+       "  OR NEW.account_id IS NOT OLD.account_id OR NEW.slot IS NOT OLD.slot\n"
+       "  OR NEW.started_at IS NOT OLD.started_at OR NEW.started_by IS NOT OLD.started_by\n", "WHEN 0\n")]),
+    # ---- devices: audit, events, revision ----
+    ("v14", "an assignment start writes no audit entry", "devices/migrations.py",
+     [("    INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id)\n"
+       "        VALUES (NEW.started_at, NEW.started_by, 'device_assigned',\n"
+       "                (SELECT fleet_id FROM devices_devices WHERE device_id = NEW.device_id),\n"
+       "                NEW.device_id, NEW.account_id, NEW.assignment_id);", "    SELECT 1;")]),
+    ("v15", "an assignment end writes no audit entry", "devices/migrations.py",
+     [("    INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id)\n"
+       "        VALUES (NEW.ended_at, NEW.ended_by, 'device_unassigned',\n"
+       "                (SELECT fleet_id FROM devices_devices WHERE device_id = NEW.device_id),\n"
+       "                NEW.device_id, NEW.account_id, NEW.assignment_id);", "    SELECT 1;")]),
+    ("v16", "an assignment start sends no authorization_changed", "devices/migrations.py",
+     [("        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.started_at);",
+       "        SELECT 'authorization_changed', NULL, 'account', NEW.account_id, NEW.started_at WHERE 0;")]),
+    ("v17", "an unassignment sends no authorization_changed", "devices/migrations.py",
+     [("        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.ended_at);",
+       "        SELECT 'authorization_changed', NULL, 'account', NEW.account_id, NEW.ended_at WHERE 0;")]),
+    ("v18", "an assignment does not raise the device's revision", "devices/migrations.py",
+     [("    UPDATE devices_devices SET revision = revision + 1, updated_at = max(updated_at, NEW.started_at)",
+       "    UPDATE devices_devices SET revision = revision, updated_at = max(updated_at, NEW.started_at)")]),
+    ("v19", "a role removal sends no authorization_changed", "devices/migrations.py",
+     [("        VALUES ('authorization_changed', NULL, 'account', OLD.account_id, CAST(strftime('%s', 'now') AS INTEGER));",
+       "        SELECT 'authorization_changed', NULL, 'account', OLD.account_id, 0 WHERE 0;")]),
+    ("v20", "a store-written audit entry (fleet, role, device) is not written", "devices/store.py",
+     [('    conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id) "\n'
+       '                 "VALUES (?, ?, ?, ?, ?, ?, ?)", (now, actor, action, fleet_id, device_id, account_id, assignment_id))\n',
+       "    pass\n")]),
+    ("v21", "a command's change and its audit entry are not one transaction", "devices/commands.py",
+     [("        with transaction(conn):\n            return fn(conn)\n", "        return fn(conn)\n")]),
+    # ---- devices: disable unassigns, the last owner, members holding devices ----
+    ("v22", "disabling an account ends none of its assignments", "devices/migrations.py",
+     [("WHEN NEW.state = 'disabled' AND OLD.state IS NOT 'disabled'", "WHEN 0")]),
+    ("v23", "the system unassignment is recorded as the operator's", "devices/migrations.py",
+     [("ended_by = 'system', end_reason = 'account_disabled'",
+       "ended_by = 'local operator', end_reason = 'account_disabled'")]),
+    ("v24", "the last owner can be removed", "devices/migrations.py",
+     [("WHEN OLD.role = 'owner' AND NOT EXISTS", "WHEN 0 AND OLD.role = 'owner' AND NOT EXISTS")]),
+    ("v25", "the last owner can be demoted", "devices/migrations.py",
+     [("WHEN OLD.role = 'owner' AND NEW.role IS NOT 'owner'", "WHEN 0 AND OLD.role = 'owner' AND NEW.role IS NOT 'owner'")]),
+    ("v26", "a role row can move to another fleet or account", "devices/migrations.py",
+     [("WHEN NEW.fleet_id IS NOT OLD.fleet_id OR NEW.account_id IS NOT OLD.account_id", "WHEN 0")]),
+    ("v27", "a member who holds a device of the fleet can be removed", "devices/migrations.py",
+     [("WHEN EXISTS (SELECT 1 FROM devices_assignments a JOIN",
+       "WHEN 0 AND EXISTS (SELECT 1 FROM devices_assignments a JOIN")]),
+    # ---- devices: the views ----
+    ("v28", "the principals view counts an ended assignment", "devices/migrations.py",
+     [("     WHERE a.ended_at IS NULL AND acc.state = 'active'\n", "     WHERE acc.state = 'active'\n")]),
+    ("v29", "the principals view gives assigned_user to an account that is not active", "devices/migrations.py",
+     [("     WHERE a.ended_at IS NULL AND acc.state = 'active'\n", "     WHERE a.ended_at IS NULL\n")]),
+    ("v30", "the principals view gives assigned_user to the fleet's owners", "devices/migrations.py",
+     [("    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role\n",
+       "    SELECT r.account_id, d.device_id, d.fleet_id, "
+       "CASE r.role WHEN 'owner' THEN 'assigned_user' ELSE 'fleet_member' END\n")]),
+    # ---- module dependencies and the check ----
+    ("v31", "a module goes down under a module that depends on it", "service.py",
+     [("            if above:\n", "            if False:\n")]),
+    ("v32", "a module goes up before a module it depends on", "service.py",
+     [("            if missing:\n", "            if False:\n")]),
+    ("v33", "check does not report a fleet with no owner", "service.py",
+     [("                        if spec.check is not None and M.current(conn, spec.name) > 0:\n",
+       "                        if False:\n")]),
 ]
 
 

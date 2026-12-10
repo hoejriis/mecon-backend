@@ -2,8 +2,10 @@
 
 The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) with its storage, migrations,
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
-magic-link sign-in, sessions and their revocation. It has no messaging, device, observation or federation behaviour
-yet. Of the reader-core contract it serves the login and logout operations only.
+magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
+their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
+`messaging` module holds only the event log's table. No route serves devices, events, messages, observations or
+federation yet. Of the reader-core contract it serves the login and logout operations only.
 
 **Status.** Implemented and tested in this repository's CI. It has not run in any deployment.
 
@@ -21,7 +23,10 @@ The core is one process with six modules, each a subpackage of `mecon_core`:
   and kept across restarts.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)).
-- The other four modules are empty skeletons with no migration steps.
+- `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
+  [Devices and access](#devices-and-access)).
+- `messaging` holds the event log's table, `messaging_events`, which nothing serves yet.
+- `observations` and `federation` are empty skeletons with no migration steps.
 
 ## Storage
 
@@ -54,6 +59,10 @@ A start (and every `migrate`) is refused, with the reason, when:
 yet. A fresh database has nothing to lose. With `migrate_on_start = true` (the default), a start applies pending steps
 the same way, backup first. With `false`, the core starts behind its head and `/readyz` says so.
 
+A module may depend on others (`ModuleSpec(depends_on=...)`) when its steps put keys, triggers or views on their
+tables: `devices` depends on `identity` and `messaging`. A module goes up only once each module it depends on is above
+step 0, and `migrate down` of a module to step 0 is refused while a module that depends on it is above step 0.
+
 A test checks that up, down and up again leave the same schema, for the real modules and for a test module with a
 foreign key, an index and a trigger.
 
@@ -62,7 +71,7 @@ foreign key, an index and a trigger.
 - At every start: `PRAGMA quick_check`, then `PRAGMA foreign_key_check`, on every file. A failure (or a file SQLite
   cannot read) refuses the start, says which check failed, and writes nothing.
 - `mecon-core check` runs the full `PRAGMA integrity_check` and `foreign_key_check`, and the migration guard, on every
-  file.
+  file, then each module's own consistency check: `devices` reports a fleet with no owner.
 
 ## Backup
 
@@ -228,9 +237,9 @@ tls = "starttls"                                  # starttls (default), implicit
 
 ### Accounts
 
-- An account is `invited`, `active` or `disabled`. Disabling records `disabled_at` and `delete_after` (30 days on).
-  Deleting the account's data on that date and unassigning its devices belong to the device work, which is not built
-  yet: nothing is deleted or unassigned today.
+- An account is `invited`, `active` or `disabled`. Disabling records `disabled_at` and `delete_after` (30 days on),
+  and ends every device assignment the account holds, by the system (see [Devices and access](#devices-and-access)).
+  Deleting the account's data on that date is not built yet: nothing is deleted today.
 - The last active Instance Admin cannot be disabled.
 
 ### Limits
@@ -275,7 +284,7 @@ mecon-core [--config PATH] disable ACCOUNT
   it prints a bearer link. With SMTP it tells the old address of the change, and mails the new one a new invitation
   (an invited account) or a notice to sign in by the normal flow (an active one). An Instance Admin's recovery needs
   `--confirm` with its current address.
-- `disable` ends every session and voids every link of the account at once.
+- `disable` ends every session and voids every link of the account at once, and ends its device assignments.
 - `ACCOUNT` is an account id or its current address.
 - Every change writes an audit entry (actor `local operator`, the account id, masked addresses such as
   `a***@example.org`, the time) in the same transaction, so a change whose entry cannot be written does not happen.
@@ -286,6 +295,60 @@ mecon-core [--config PATH] disable ACCOUNT
   answer or error carries a credential, a CSRF token, a code or a link token.
 - A command runs on its own connection beside a serving process. When the database is behind the code's head it
   migrates first if no process holds the data directory, else it is refused.
+
+## Devices and access
+
+The `devices` module holds who may use which device. It has no route yet: fleets, roles, devices and assignments are
+made with the operator commands below, and nothing reads them for a caller. The capability resolver, scoped lists,
+the event feed and the device-management API are not built yet; `/lookup` still reads every capability `unavailable`.
+
+- **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
+  transaction, and the database refuses to remove or demote its last owner (`last_owner`). Co-owners are equal.
+- **Devices** are records only: a fleet, a role (`companion` or `repeater`), a label and a lifecycle. A device added
+  by `device add` has no node key, is not enrolled and cannot be reached. Enrolment comes later.
+- **Assignments** give a Companion to one account. The database holds the rules, below any code path:
+  - one live assignment per device and five per account, by two partial unique indexes: an assignment takes the
+    lowest free slot (1 to 5) of its account in its own `INSERT`, and with five live ones the slot is NULL and refused;
+  - a trigger names the reason a new assignment is refused: `device_revoked`, `unsupported` (not a Companion),
+    `user_not_in_fleet` (no role in the device's fleet, or a disabled account; an invited member may be assigned),
+    `device_assigned`, `assignment_limit`;
+  - an assignment is history: it cannot be deleted, only its end can be written, and only once. A reassignment is an
+    unassignment, then a new assignment;
+  - a role row whose account holds a device of that fleet cannot be removed (`member_assigned`) until the device is
+    unassigned.
+- **Disabling an account** ends every live assignment it holds, in the same transaction, with the actor `system` and
+  the reason `account_disabled`. Enabling it again restores none.
+- **Audit.** Every fleet creation, role grant, change and removal, device registration, assignment start and end
+  writes one `devices_audit` entry: actor (an account id, `local operator` or `system`), action, fleet, device,
+  subject account, assignment and time. No label, address or name. Assignment entries are written by triggers, the
+  others by the command, always in the same transaction: a change whose entry cannot be written does not happen.
+- **Events.** Each assignment start and end, and each role change or removal, writes an `authorization_changed` row
+  for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing
+  serves the events yet.
+- **Views.** `devices_v_principals` (who is the `assigned_user`, `fleet_owner` or `fleet_member` of each device, for
+  active accounts only; an owner is not a device's assigned user unless an assignment says so) and
+  `devices_v_fleet_principals` are the module's public SQL, for the resolver to come.
+
+### Operator commands
+
+```sh
+mecon-core [--config PATH] fleet create NAME --owner ACCOUNT          # prints the fleet id
+mecon-core [--config PATH] fleet grant FLEET ACCOUNT --role owner|member
+mecon-core [--config PATH] fleet remove FLEET ACCOUNT
+mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL   # prints the device id
+mecon-core [--config PATH] assign DEVICE ACCOUNT                      # prints the assignment id
+mecon-core [--config PATH] unassign DEVICE
+mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
+```
+
+- Like the identity commands, each runs one `BEGIN IMMEDIATE` transaction on its own connection, beside a serving
+  process or without one, with its audit entry (actor `local operator`) in it. A refusal goes to stderr with its
+  code, for example `assign refused: the device is assigned already; unassign it first (device_assigned)`, and exits
+  1 with nothing changed. A change whose audit entry cannot be written is refused as `unavailable`.
+- `ACCOUNT` is an account id or its current address; fleets and devices are named by their ids. Names and labels are
+  1 to 64 characters.
+- `access audit` prints the entries as JSON lines: ids and times only.
+- They are local commands, not routes: they do not go through any authorization of a caller.
 
 ## Commands
 
@@ -299,6 +362,7 @@ mecon-core restore-check FILE
 mecon-core [--config PATH] migrate up [--module M [--to N]]
 mecon-core [--config PATH] migrate down --module M [--to N]   # one step down unless --to says otherwise
 mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # see Identity
+mecon-core [--config PATH] fleet | device | assign | unassign | access audit ...  # see Devices and access
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -342,6 +406,11 @@ python scripts/mutation.py   # every mutant must make a test fail
     case, releases the session once; a recovery tells the old address and ends the session.
 - `tests/test_identity_login.py`, `test_identity_lookup.py` and `test_identity_cli.py` cover the rest of the module
   in process: every Denied reason, the CSRF and Origin rules, the limits, the mailer and the config.
+- `tests/test_devices.py` and `test_devices_cli.py` cover the devices module: below the store, hand-written SQL
+  for a second live assignment, a sixth, an assignment to a non-member, a change to an ended assignment and a delete
+  each fail at the database, and the indexes and the slot hold even with the naming trigger dropped; the audit fails
+  closed for every change, a disable included; the system unassignment; the last owner and members who hold
+  devices; the views; the module dependencies on migration; each command and each of its refusals.
 - `tests/interop_driver.py` drives this core for the facade's interop harness: the facade's `tests/test_core_interop.py`
   runs the Reader API session cases through the facade against it over HTTP.
 - The mutation check breaks these rules one at a time:
@@ -362,7 +431,14 @@ python scripts/mutation.py   # every mutant must make a test fail
   - the same answer for an unknown address;
   - each rate limit, the per-request poll cap, the /64 key, the three mail caps and the fail-closed table;
   - credentials and tokens stored in clear; a secret file open to group or others, or stripped of all whitespace;
-  - and the service token check (plain comparison, skipped, or any header).
+  - and the service token check (plain comparison, skipped, or any header);
+  - devices: each unique index made plain, the slot's `NOT NULL` dropped; each named precondition dropped, an
+    already-ended insert allowed; an assignment deleted, an ended one changed, a live one's fixed columns changed;
+    each assignment audit trigger, each `authorization_changed` trigger and the revision dropped; the store's audit
+    entry dropped, a command's change and its entry not in one transaction; the disable trigger dropped or its actor
+    changed; the last-owner triggers, the fixed role keys and the member-assigned trigger dropped; the principals view
+    counting an ended assignment, an inactive account or a fleet owner as `assigned_user`; the module dependency
+    checks on migrate up and down; the no-owner check.
 
 CI (`.github/workflows/core.yml`) runs both commands. It then builds the image and checks that the image:
 

@@ -1,5 +1,6 @@
-"""Devices: enrolment, assignment and device jobs.
+"""Devices: fleets, fleet roles, device records and their assignment to accounts (core/README.md, "Devices and
+access"). Enrolment and device jobs come later.
 
-An empty skeleton in the foundation (core/README.md, "Modules"): its public interface is ``api``; its schema steps
-are in ``migrations`` and there are none yet. Another module may import ``mecon_core.devices.api`` and nothing else here.
+Its public interface is ``api``; its schema steps are in ``migrations``. Another module may import
+``mecon_core.devices.api`` and nothing else here.
 """

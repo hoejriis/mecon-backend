@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.15';
+export const CONTRACT_VERSION = '1.0.0-draft.16';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -114,7 +114,7 @@ const READ_OPS = { 'health.read': 'health.read', 'diagnostics.read': 'diagnostic
 export const OPERATIONS = {
   'enrolment.create': { allow: ['fleet_owner'], kind: 'enrol' },
   'enrolment.complete': { allow: ['enrolee'], kind: 'enrol' },
-  'enrolment.read': { allow: ['fleet_owner'], kind: 'enrol' },
+  'enrolment.read': { allow: ['enrolee', 'fleet_owner'], kind: 'enrol' },
   'device.read': { allow: ['assigned_user', 'fleet_owner'], kind: 'direct' },
   'releases.list': { allow: ['fleet_owner'], kind: 'direct' },
   'audit.read': { allow: ['fleet_owner'], kind: 'direct' },
@@ -1467,12 +1467,27 @@ export class Backend {
     }
     return bad;
   }
-  /** What must hold of every read of an enrolment: the nonce of any enrolment is nowhere in it, and it names no member the read does not define. */
-  enrolmentReadProblems(body) {
+  /**
+   * What must hold of every read of an enrolment, by `actor`: the nonce of no enrolment is anywhere in it but in its own
+   * `binding_nonce` member, and that member is in the read of the account the enrolment names (and still of its fleet) only. It is
+   * the enrolment's nonce while the enrolment is open and its opener still owns the fleet, and null otherwise. Checked here on its
+   * own terms, not through the model's `nonceServed`, so that a model that serves the nonce wrongly is caught.
+   */
+  enrolmentReadProblems(actor, body) {
     const bad = [];
-    const text = JSON.stringify(body);
+    const { binding_nonce: given, ...rest } = body;
+    const text = JSON.stringify(rest);
     for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a read of an enrolment carries a binding nonce');
-    if ('binding_nonce' in body) bad.push('a read of an enrolment has a binding_nonce member');
+    const en = this.enrolments.get(body.enrolment_id);
+    const enrolee = en !== undefined && en.enrolee === actor && (this.owns(actor, en.fleet) || this.isMember(actor, en.fleet));
+    if (!enrolee) {
+      if ('binding_nonce' in body) bad.push('a read of an enrolment has a binding_nonce member');
+      return bad;
+    }
+    if (!('binding_nonce' in body)) bad.push('the enrolee\'s read of an enrolment has no binding_nonce member');
+    const live = en.state === 'open' && this.owns(en.created_by, en.fleet) && this.enabled(en.created_by);
+    if (live && given !== en.nonce) bad.push('the enrolee\'s read of an open enrolment does not carry its nonce');
+    if (!live && given !== null && given !== undefined) bad.push('the enrolee\'s read carries a nonce after the enrolment stopped being open');
     return bad;
   }
   /** What must hold of every list of fleets: only fleets the caller owns, each once, and no private literal. */
@@ -1493,7 +1508,7 @@ export class Backend {
   enrolmentView(en) {
     return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, binding_nonce: en.nonce, device_refusal: en.refusal ?? null };
   }
-  /** What a read says of an enrolment: its state and who and what it is for, and no secret. The binding nonce is returned by the create and its replay and never by a read. */
+  /** What a read says of an enrolment: its state and who and what it is for, and no secret. The binding nonce is added for the enrolee only (`getEnrolment`). */
   enrolmentState(en) {
     return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, assignee_id: en.role === 'companion' ? en.enrolee : null, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };
   }
@@ -1564,16 +1579,30 @@ export class Backend {
     return this.ok(201, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
   }
   /**
-   * An enrolment's state, for the Fleet Owner who opened it and for any owner of its fleet: the state, the expiry (Unix epoch
-   * seconds on this Backend's clock), the fleet, the role and the assignee. Anyone else, and an enrolment that does not exist, is
-   * `not_found`. It carries no secret: the binding nonce is never in a read.
+   * The principals a caller holds toward an enrolment: those toward its fleet, and `enrolee` when the enrolment names them and they
+   * are still an owner or a member of its fleet, as for the bind.
+   */
+  enrolmentHeld(actor, en) {
+    const held = this.fleetHeld(actor, en.fleet);
+    if (en.enrolee === actor && (this.owns(actor, en.fleet) || this.isMember(actor, en.fleet))) held.add('enrolee');
+    return held;
+  }
+  /** Whether an enrolment's nonce may still be served to its enrolee: while it is open and its opener's authority stands. */
+  nonceServed(en) { return en.state === 'open' && this.owns(en.created_by, en.fleet) && this.enabled(en.created_by); }
+  /**
+   * An enrolment's state, for the Fleet Owner who opened it, for any owner of its fleet and for the account it names: the state, the
+   * expiry (Unix epoch seconds on this Backend's clock), the fleet, the role and the assignee. Anyone else, and an enrolment that does
+   * not exist, is `not_found`. The account it names, and only it, is also given `binding_nonce`: the nonce while the enrolment is
+   * open and its opener still owns the fleet, so that their own Reader can bind it, and null after, as a replay of the create does.
    */
   getEnrolment(actor, enrolmentId) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     this.sweepJobs();
     const en = this.enrolments.get(enrolmentId);
-    if (!en || !(en.created_by === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet)))) return this.fail('not_found');
-    return this.ok(200, this.enrolmentState(en));
+    const held = en ? this.enrolmentHeld(actor, en) : new Set();
+    if (!en || !(en.created_by === actor || this.allowed('enrolment.read', held))) return this.fail('not_found');
+    if (!held.has('enrolee')) return this.ok(200, this.enrolmentState(en));
+    return this.ok(200, { ...this.enrolmentState(en), binding_nonce: this.nonceServed(en) ? en.nonce : null });
   }
   /**
    * The accounts of a fleet, for choosing the assignee of an enrolment or an assignment: its enabled owners and members, each as

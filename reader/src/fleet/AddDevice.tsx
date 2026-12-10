@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DmNotServedError, type DeviceManagementClient, type DmCapabilities, type DmJob } from '../api/deviceManagement';
 import { useAuth } from '../auth/AuthContext';
-import { errorText } from '../devices/ManagedDevices';
+import { errorText } from '../devices/errorText';
 import { changeFailure, type ChangeFailure } from './changes';
 import {
   confirmVerdict,
@@ -42,6 +42,12 @@ import { ApiError } from '../api/client';
  * emptied, and it is never rendered back, logged, put in a message, the URL or storage, nor sent to
  * the Backend. A board without Wi-Fi is not asked: a Wi-Fi key it lacks would be refused and end the
  * enrolment.
+ *
+ * The enrolee's side (`enrolee`): a Device User for whom a Fleet Owner opened an enrolment runs the same
+ * device steps from their own Reader. Nothing is opened or cancelled here (both are the Fleet Owner's); the
+ * enrolment's nonce is read with getEnrolment, which gives it to the account the enrolment names only,
+ * inside the press that connects (after the chooser is opened), and held in the SecretBox like the
+ * opener's.
  */
 
 type Phase =
@@ -115,6 +121,7 @@ export function AddDevice({
   online,
   onAdded,
   secrets,
+  enrolee,
 }: {
   dm: DeviceManagementClient;
   fleetId: string;
@@ -125,6 +132,11 @@ export function AddDevice({
   onAdded: () => void;
   /** For tests: the box the enrolment's secrets are held in. */
   secrets?: SecretBox;
+  /**
+   * The enrolee's side: an open enrolment that names the caller, opened by a Fleet Owner. The flow starts at
+   * the connection, and its nonce is read from the Backend when the person connects.
+   */
+  enrolee?: PublicEnrolment;
 }) {
   const { session } = useAuth();
   const driver = useEnrolDriver();
@@ -132,8 +144,9 @@ export function AddDevice({
   const alive = useRef(true);
   const lock = useRef(false);
   const added = useRef(false);
-  const [st, setSt] = useState<State>(START);
-  const stRef = useRef(START);
+  const first: State = enrolee ? { ...START, phase: { k: 'open', busy: null }, enrolment: enrolee } : START;
+  const [st, setSt] = useState<State>(first);
+  const stRef = useRef(first);
   const set = useCallback((patch: Partial<State>) => {
     if (!alive.current) return;
     stRef.current = { ...stRef.current, ...patch };
@@ -167,7 +180,7 @@ export function AddDevice({
   // The Backend's own word on enrolment, when the inventory did not carry the capabilities.
   const [fetched, setFetched] = useState<{ caps: DmCapabilities | null; error: string | null; notServed: boolean }>({ caps: null, error: null, notServed: false });
   useEffect(() => {
-    if (capsSource || !online || fetched.caps || fetched.notServed) return;
+    if (enrolee || capsSource || !online || fetched.caps || fetched.notServed) return;
     let live = true;
     dm.getCapabilities().then(
       (caps) => live && setFetched({ caps, error: null, notServed: false }),
@@ -176,11 +189,11 @@ export function AddDevice({
     return () => {
       live = false;
     };
-  }, [dm, capsSource, online, fetched.caps, fetched.notServed]);
+  }, [dm, enrolee, capsSource, online, fetched.caps, fetched.notServed]);
 
   const sessionFleet = session?.capabilities.fleet === 'available';
   const caps = capsSource ?? fetched.caps;
-  const offer = fetched.notServed && !capsSource ? ({ kind: 'not_served' } as const) : fetched.error && !caps ? ({ kind: 'unknown', message: fetched.error } as const) : enrolOffer({ sessionFleet, caps, fleetId });
+  const offer = enrolee ? ({ kind: 'available' } as const) : fetched.notServed && !capsSource ? ({ kind: 'not_served' } as const) : fetched.error && !caps ? ({ kind: 'unknown', message: fetched.error } as const) : enrolOffer({ sessionFleet, caps, fleetId });
 
   const finishAdded = () => {
     box.clear();
@@ -387,16 +400,48 @@ export function AddDevice({
       if (await doBind()) await doWriteAndConfirm();
     });
 
+  /**
+   * The enrolee's nonce, read from the Backend: only the account an enrolment names is given it, and only while the
+   * enrolment is open. Anything else ends the flow here, with nothing bound.
+   */
+  const readOwnNonce = async (e: PublicEnrolment): Promise<string | null> => {
+    set({ phase: { k: 'open', busy: 'Reading the enrolment from the Backend' } });
+    try {
+      const r = await dm.getEnrolment(e.enrolment_id);
+      if (r.state === 'open' && typeof r.binding_nonce === 'string') return r.binding_nonce;
+      if (r.state === 'open' && !('binding_nonce' in r)) {
+        set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: 'This Backend does not give you the enrolment’s code, so it cannot be completed from this Reader.', requestId: null } });
+      } else if (r.state === 'open') over('gone', 'The Fleet Owner who opened this enrolment can no longer authorize it. Nothing was added.');
+      else if (r.state === 'expired') over('expired', 'This enrolment has expired. Nothing was added.');
+      else if (r.state === 'cancelled') over('cancelled', 'This enrolment was cancelled. Nothing was added.');
+      else over('gone', `The Backend says the enrolment is ${r.state}, so it cannot be continued here.`);
+      return null;
+    } catch (err) {
+      if (!alive.current) return null;
+      if (await endsOn(err)) return null;
+      set({ phase: { k: 'open', busy: null }, failure: changeFailure(err) });
+      return null;
+    }
+  };
+
   /** The press that chooses a transport. `open` runs before anything is awaited: the chooser needs the gesture. */
   const connect = (transport: EnrolTransport) => {
-    if (lock.current || !driver || stRef.current.enrolment === null || box.nonce === null) return;
+    if (lock.current || !driver || stRef.current.enrolment === null || (box.nonce === null && !enrolee)) return;
     lock.current = true;
     const opening = driver.open(transport);
     void (async () => {
-      const nonce = box.nonce!;
       const e = stRef.current.enrolment!;
       set({ transport, failure: null, note: null, deviceRefusal: null, phase: { k: 'open', busy: 'Connecting to the device' } });
       try {
+        if (box.nonce === null) {
+          const own = await readOwnNonce(e);
+          if (own === null || !alive.current) {
+            void opening.then((x) => x.close()).catch(() => {});
+            return;
+          }
+          box.hold({ nonce: own });
+        }
+        const nonce = box.nonce!;
         const sess = await opening;
         if (!alive.current) {
           void sess.close().catch(() => {});
@@ -589,21 +634,25 @@ export function AddDevice({
         <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false)} disabled={!online}>
           Continue without Wi-Fi
         </button>
-        <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online}>
-          Cancel the enrolment
-        </button>
+        {!enrolee && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online}>
+            Cancel the enrolment
+          </button>
+        )}
       </>
     );
   } else if (ph.k === 'added') {
     content = (
       <>
         <p className="state-body" role="status">
-          Added: the Backend confirmed the enrolment{e?.device_id ? ` of device ${e.device_id}` : ''}. The fleet is being read again.
+          Added: the Backend confirmed the enrolment{e?.device_id ? ` of device ${e.device_id}` : ''}. {enrolee ? 'Your devices are' : 'The fleet is'} being read again.
         </p>
         {st.note && <p className="notice" role="status">{st.note}</p>}
-        <button type="button" className="btn btn-small btn-secondary" onClick={again}>
-          Add another device
-        </button>
+        {!enrolee && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={again}>
+            Add another device
+          </button>
+        )}
       </>
     );
   } else if (ph.k === 'over') {
@@ -613,9 +662,13 @@ export function AddDevice({
           {ph.text}
         </p>
         {st.failure && <Failure failure={st.failure} />}
-        <button type="button" className="btn btn-small" onClick={again}>
-          Open a new enrolment
-        </button>
+        {enrolee ? (
+          <p className="state-body">A Fleet Owner of the fleet can open a new enrolment for you.</p>
+        ) : (
+          <button type="button" className="btn btn-small" onClick={again}>
+            Open a new enrolment
+          </button>
+        )}
       </>
     );
   } else {
@@ -626,8 +679,10 @@ export function AddDevice({
       <>
         <p className="state-body">
           Enrolment {e!.enrolment_id} is open for a {e!.role === 'repeater' ? 'Repeater' : 'Companion'}
-          {e!.role === 'companion' ? ` of account ${e!.enrolee_id}` : ''}, until {new Date(e!.expires_at * 1000).toUTCString()} (the Backend&apos;s clock). Its code is held
-          by this page for the device and is not shown.
+          {e!.role === 'companion' ? ` of account ${e!.enrolee_id}` : ''}, until {new Date(e!.expires_at * 1000).toUTCString()} (the Backend&apos;s clock).{' '}
+          {enrolee
+            ? 'Its code is read from the Backend when you connect, held by this page for the device and not shown.'
+            : 'Its code is held by this page for the device and is not shown.'}
         </p>
         <p className="state-body">
           {st.bound
@@ -703,7 +758,7 @@ export function AddDevice({
             </ul>
           </>
         )}
-        {(ph.k === 'open' || ph.k === 'bind_unknown') && !st.bound && (
+        {!enrolee && (ph.k === 'open' || ph.k === 'bind_unknown') && !st.bound && (
           <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online || busy !== null}>
             Cancel the enrolment
           </button>
@@ -716,7 +771,7 @@ export function AddDevice({
   }
 
   return (
-    <Section id="fleet-add-h" title="Add device">
+    <Section id={enrolee ? `enrol-own-${enrolee.enrolment_id}-h` : 'fleet-add-h'} title={enrolee ? `Enrol your device (${enrolee.enrolment_id})` : 'Add device'}>
       {content}
     </Section>
   );

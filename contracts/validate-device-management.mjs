@@ -254,8 +254,8 @@ export function replayCase(c, ctx) {
         for (const m of provisioningProblems(p)) errors.push(`${where}: ${m}`);
         for (const sx of p.before) seen.stepKinds.add(sx.kind);
       }
-      // A read of an enrolment carries no binding nonce; a list of a fleet's accounts carries an id and a display name only.
-      if (op === 'getEnrolment' && r.status === 200) for (const m of d.enrolmentReadProblems(r.body)) errors.push(`${where}: ${m}`);
+      // A read of an enrolment carries no binding nonce but its own, to its enrolee while it is open; a list of a fleet's accounts carries an id and a display name only.
+      if (op === 'getEnrolment' && r.status === 200) for (const m of d.enrolmentReadProblems(st.actor, r.body)) errors.push(`${where}: ${m}`);
       if (op === 'listFleetAccounts' && r.status === 200) for (const m of d.accountsProblems(st.fleet, r.body)) errors.push(`${where}: ${m}`);
       // A replay of a create is 200 and no first answer is; a replay names the first enrolment.
       if (op === 'createEnrolment' && r.status === 200 && !r.body.enrolment_id) errors.push(`${where}: a replay that names no enrolment`);
@@ -289,7 +289,7 @@ export function replayCase(c, ctx) {
 
 /** The widest each operation may be, read from the roles and permissions, access model and fleet owner documents, never from the table it checks. */
 export const CEILING = {
-  'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'enrolment.read': ['fleet_owner'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
+  'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'enrolment.read': ['enrolee', 'fleet_owner'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
   'health.read': ['assigned_user', 'fleet_owner'], 'diagnostics.read': ['fleet_owner'], 'logs.read': ['fleet_owner'], 'firmware.update': ['fleet_owner'], 'device.assign': ['fleet_owner'], 'device.unassign': ['fleet_owner'],
   'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'], 'fleet.accounts': ['fleet_owner'],
   'device.move': ['fleet_owner'], 'device.remove': ['fleet_owner'], 'device.revoke': ['fleet_owner'], 'device.report_lost': ['fleet_owner'],
@@ -307,7 +307,7 @@ export function allowlistProblems(ops = OPERATIONS) {
       if (!PRINCIPALS.includes(p)) bad.push(`${name}: ${p} is not a principal`);
       if (p === 'instance_admin') bad.push(`${name}: an Instance Admin who does not own the fleet operates no device`);
       if (!(CEILING[name] ?? []).includes(p)) bad.push(`${name}: ${p} is wider than the documents allow`);
-      if (p === 'enrolee' && name !== 'enrolment.complete') bad.push(`${name}: the enrolee completes an enrolment and does nothing else`);
+      if (p === 'enrolee' && !['enrolment.complete', 'enrolment.read'].includes(name)) bad.push(`${name}: the enrolee completes and reads their enrolment and does nothing else`);
       if (p === 'assigned_user' && ['change', 'enrol', 'run'].includes(o.kind)) bad.push(`${name}: an assigned user changes nothing of the device`);
     }
     if (o.allow.length === 0) bad.push(`${name}: nobody may ask for it`);

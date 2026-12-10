@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.15",
+ "contract": "mecon-device-management/1.0.0-draft.16",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -4373,7 +4373,7 @@
   },
   {
    "id": "enr-26",
-   "title": "An enrolment is read by the Fleet Owner who opened it and by every owner of its fleet, with its state, expiry, fleet, role and assignee and no nonce; the account it names, a member, an Instance Admin and another fleet's owner are told not_found",
+   "title": "An enrolment is read by the Fleet Owner who opened it and by every owner of its fleet, with its state, expiry, fleet, role and assignee and no nonce, and by the account it names with its nonce; a member it does not name, an Instance Admin and another fleet's owner are told not_found; once the opener no longer owns the fleet the account it names is told the state with a null nonce",
    "rules": [
     "dm-enrol-read",
     "dm-hide",
@@ -4446,8 +4446,13 @@
      "actor": "u-user-4",
      "enrolment": "enr-1",
      "expect": {
-      "status": 404,
-      "code": "not_found"
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "enrolee_id": "u-user-4",
+       "state": "open",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
      }
     },
     {
@@ -4578,6 +4583,19 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "open",
+       "binding_nonce": null
+      }
      }
     },
     {
@@ -5962,6 +5980,453 @@
       "body": {
        "device_id": "dev-102",
        "hardware": "Heltec V4 OLED"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-35",
+   "title": "The account an enrolment names finds it by its job, reads its nonce while it is open and binds it with that nonce on its own Reader; another user, a member it does not name, another fleet's owner and an Instance Admin are told not_found, and the opener's read is unchanged; after the bind, the completion, the expiry and a cancel the read says the state with a null nonce, and so it does once the opener is disabled; an account that left the fleet is told not_found",
+   "rules": [
+    "dm-enrol-read",
+    "dm-enrol-binding",
+    "dm-enrol-state",
+    "dm-hide"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e52",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1",
+       "enrolee_id": "u-user-4"
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.enrol",
+       "state": "accepted",
+       "enrolment_id": "enr-1",
+       "args": {
+        "enrolee_id": "u-user-4"
+       }
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "fixture": "enrolment-enrolee",
+      "body": {
+       "enrolment_id": "enr-1",
+       "fleet_id": "fl-a",
+       "role": "companion",
+       "enrolee_id": "u-user-4",
+       "assignee_id": "u-user-4",
+       "state": "open",
+       "expires_at": 1000900,
+       "device_id": null,
+       "job_id": "job-1",
+       "device_refusal": null,
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-1",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-3",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-b",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-admin",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-outsider",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "enrolee_id": "u-user-4",
+       "state": "open"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "bce3615918839df8bed8e800415dc4d2",
+       "node_key": "74431743093ef93c12399e38060d987a2d0bb685cc480efa024c0e77c22e49a4",
+       "device_id_sig_nonce": "Q6U0dOp3hj+ulnBhJxhkcYP5A1rdQvxdshepTiQxDfhY41QNY3j1E1bNHdJXkEDbr81MkDOxyPCHCIbLz3MkAw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101",
+       "binding_nonce": null
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"bce3615918839df8bed8e800415dc4d2\",\"node_key\":\"74431743093ef93c12399e38060d987a2d0bb685cc480efa024c0e77c22e49a4\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"2DAfDt4NtITUxv+09zDTj+0bxNNxFVL2H9ecwI7LMqr2HWpz+eYjo+t643M7XGuozBXJYX3RI1+S14X+3h5aDg==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "binding_nonce": null
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4",
+      "ttl_s": 30
+     },
+     "idem": "k-e53",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 29
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "binding_nonce": null
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e54",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-3",
+       "job_id": "job-3"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "610b254ae01970b4aea4ed33e2f0662f"
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "binding_nonce": null
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e55",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-4"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e56",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-5"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "e7b47a598f9d5904de9f084585ad11ad"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2"
+      ]
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-4",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-4",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "e7b47a598f9d5904de9f084585ad11ad",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "2071a335421af077ae54b3b0d5b62304",
+       "node_key": "167467c23dcdf585f3837fe63af979afd89546e975e585306220d231aec20577",
+       "device_id_sig_nonce": "g/vwNYmq5dHnLjJpFueMtW8cW5pETsNxxm0IFVF0vVXHE1NhjOQB6lcIIV987/wQV/9p3C+s6JopwXNAONVDCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "0e5b19e480b6607026d1e710e64f16be"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": null
       }
      }
     }

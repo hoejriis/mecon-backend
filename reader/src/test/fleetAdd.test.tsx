@@ -536,3 +536,99 @@ describe('add device: in the Fleet workspace', () => {
     expect(calls(b, 'GET', '/fleets/fl-a/devices?limit=200').length).toBe(2);
   });
 });
+
+/*
+ * The enrolee's side: a Fleet Owner opened the enrolment for this Device User, who completes it from their own
+ * Reader. The nonce is read with getEnrolment inside the connect press; nothing is opened or cancelled here.
+ */
+describe("add device: the enrolee's side", () => {
+  const OWN = { enrolment_id: 'enr-1', fleet_id: 'fl-a', role: 'companion' as const, enrolee_id: 'u-user-4', expires_at: 1000900, job_id: 'job-1', device_id: null };
+  const READ = { ...enrolmentOpen, assignee_id: 'u-user-4', enrolee_id: 'u-user-4' } as Record<string, unknown>;
+  delete READ.job;
+  delete READ.audit_id;
+  const NO_NONCE = { ...READ };
+  delete NO_NONCE.binding_nonce;
+  function mountOwn(b: Backend, o: { driver?: EnrolDriver | null; secrets?: SecretBox; onAdded?: () => void } = {}) {
+    const session = sessionWith({ fleet: 'unavailable', admin: 'unavailable' } as never);
+    const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
+    const value = { status: 'signedIn', session, devices: { status: 'idle' }, api, refreshSession: async () => null, loadDevices: async () => {} } as unknown as AuthValue;
+    const dm = deviceManagementFor(api, b.fetchMock as unknown as typeof fetch);
+    return render(
+      <AuthContext.Provider value={value}>
+        <EnrolDriverContext.Provider value={o.driver ?? null}>
+          <AddDevice dm={dm} fleetId="fl-a" capsSource={null} online onAdded={o.onAdded ?? (() => {})} secrets={o.secrets} enrolee={OWN} />
+        </EnrolDriverContext.Provider>
+      </AuthContext.Provider>,
+    );
+  }
+  const own = () => within(screen.getByRole('region', { name: 'Enrol your device (enr-1)' }));
+  const press = async (name: string | RegExp) => {
+    fireEvent.click(own().getByRole('button', { name }));
+    await settle();
+  };
+  function enroleeBackend(read: () => Response): Backend {
+    const b = createBackend();
+    route(b, 'GET', '/enrolments/enr-1', read);
+    route(b, 'POST', '/enrolments/enr-1/bind', json(enrolmentBound, 200));
+    route(b, 'POST', '/enrolments/enr-1/confirm', json(enrolmentCompleted, 200));
+    return b;
+  }
+
+  it('reads its own nonce when the person connects, binds with it and is added only on the Backend\'s word; nothing to open or cancel', async () => {
+    const f = fakeDriver();
+    const box = new SecretBox();
+    const onAdded = vi.fn();
+    const b = enroleeBackend(json(READ));
+    mountOwn(b, { driver: f.driver, secrets: box, onAdded });
+    await settle();
+    // no capabilities read, no create, no cancel: they are the Fleet Owner's
+    expect(b.calls).toHaveLength(0);
+    expect(own().queryByRole('button', { name: /Open an enrolment|Cancel/ })).toBeNull();
+    expect(own().getByText(/read from the Backend when you connect/)).toBeInTheDocument();
+    await press('Connect over USB cable');
+    expect(f.opened).toEqual(['usb']);
+    expect(calls(b, 'GET', '/enrolments/enr-1')).toHaveLength(1);
+    expect(f.hello).toHaveBeenCalledWith(NONCE, 'companion');
+    expect(bindBody(b)).toMatchObject({ fleet_id: 'fl-a', binding_nonce: NONCE, connection: { transport: 'usb' } });
+    expect(own().getByText(/^Added:/)).toBeInTheDocument();
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(own().queryByRole('button', { name: 'Add another device' })).toBeNull();
+    expect(box.empty).toBe(true);
+    expect(document.body.innerHTML).not.toContain(NONCE);
+  });
+
+  it('binds nothing when the read gives no nonce: null while open (the opener lost the fleet), the state after, a not_found, or a Backend that does not give it', async () => {
+    const cases: Array<[() => Response, RegExp]> = [
+      [json({ ...READ, binding_nonce: null }), /can no longer authorize it/],
+      [json({ ...READ, state: 'expired', binding_nonce: null }), /has expired/],
+      [json({ ...READ, state: 'cancelled', binding_nonce: null }), /was cancelled/],
+      [json({ ...READ, state: 'bound', binding_nonce: null }), /enrolment is bound/],
+      [err(404, 'not_found', 'No such enrolment.'), /not yours to continue/],
+      [json(NO_NONCE), /does not give you the enrolment’s code/],
+    ];
+    for (const [read, text] of cases) {
+      const f = fakeDriver();
+      const box = new SecretBox();
+      const b = enroleeBackend(read);
+      const view = mountOwn(b, { driver: f.driver, secrets: box });
+      await settle();
+      await press('Connect over USB cable');
+      await settle();
+      expect(own().getByText(text)).toBeInTheDocument();
+      expect(f.hello).not.toHaveBeenCalled();
+      expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(0);
+      expect(f.close).toHaveBeenCalled();
+      expect(box.nonce).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('offers no connection without a driver, and still nothing to cancel', async () => {
+    const b = enroleeBackend(json(READ));
+    mountOwn(b, { driver: null });
+    await settle();
+    expect(own().queryByRole('button', { name: /Connect over/ })).toBeNull();
+    expect(own().queryByRole('button', { name: /Cancel/ })).toBeNull();
+    expect(b.calls).toHaveLength(0);
+  });
+});

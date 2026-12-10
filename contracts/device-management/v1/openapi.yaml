@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.15
+  version: 1.0.0-draft.16
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -223,8 +223,8 @@ paths:
         another request (another role, assignee, lifetime or fleet) is `idempotency_conflict`. The key belongs to its caller:
         another owner of the fleet sending the same request under the same key opens an enrolment of their own. The
         `binding_nonce` is the first answer's secret and a replay returns it only to the caller who made the key, and only
-        while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. A
-        read never carries it (`getEnrolment`).
+        while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. Of
+        the reads (`getEnrolment`), only the enrolee's carries it, and only while the enrolment is open.
       security:
         - sessionCookie: []
       parameters:
@@ -266,16 +266,19 @@ paths:
         The state of an enrolment, so that a client whose create answer was lost, or that left the page, can continue it: its
         state, its expiry (Unix epoch seconds on the Backend's clock), the fleet, the role, the account that binds it and the
         assignee (the same account for a Companion; null for a Repeater, which is assigned to nobody). Visible to the Fleet
-        Owner who opened it and to every owner of its fleet; anyone else, the account it names included, and an enrolment
-        that does not exist, is `not_found`. It carries no secret: the binding nonce is returned by `createEnrolment` and its
-        replay and never by a read.
+        Owner who opened it, to every owner of its fleet, and to the account it names (the enrolee) while that account is still
+        an owner or a member of the fleet; anyone else, a member it does not name, an Instance Admin and another fleet's owner
+        included, and an enrolment that does not exist, is `not_found`. The owners' reads carry no secret. The enrolee's read,
+        and only theirs, carries `binding_nonce`: the enrolment's nonce while it is `open` and its opener still owns the fleet,
+        so that the enrolee's own Reader can bind it, and null once it is bound, completed, failed, cancelled or expired, or
+        its opener's authority is gone.
       security:
         - sessionCookie: []
       parameters:
         - { $ref: '#/components/parameters/EnrolmentId' }
       responses:
         '200':
-          description: 'The enrolment, with no secret.'
+          description: 'The enrolment; to its enrolee, with `binding_nonce`.'
           headers:
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
@@ -283,6 +286,7 @@ paths:
               schema: { $ref: '#/components/schemas/EnrolmentState' }
               examples:
                 open: { externalValue: fixtures/enrolment-state.json }
+                enrolee: { externalValue: fixtures/enrolment-enrolee.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -1460,14 +1464,14 @@ components:
         expires_at: { type: integer, minimum: 0 }
         device_id: { type: [string, 'null'] }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
-        binding_nonce: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$', description: 'This enrolment''s nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; no read (`getEnrolment`) returns it.' }
+        binding_nonce: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$', description: 'This enrolment''s nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; of the reads (`getEnrolment`), only the enrolee''s returns it, on the same terms.' }
         device_refusal: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,47}$', description: 'The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise.' }
 
     EnrolmentState:
       type: object
       required: [enrolment_id, fleet_id, role, enrolee_id, assignee_id, state, expires_at, device_id, job_id, device_refusal]
       additionalProperties: false
-      description: 'An enrolment as a read shows it: no secret, and no binding nonce.'
+      description: 'An enrolment as a read shows it: no secret, and `binding_nonce` in the enrolee''s read only.'
       properties:
         enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
         fleet_id: { $ref: '#/components/schemas/Id' }
@@ -1479,6 +1483,7 @@ components:
         device_id: { type: [string, 'null'] }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
         device_refusal: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,47}$' }
+        binding_nonce: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$', description: 'In the read of the account the enrolment names, and in no other read: the enrolment''s nonce while it is `open` and the Fleet Owner who opened it still owns the fleet, and null once it is bound, completed, failed, cancelled or expired, or its opener''s authority is gone. Absent from every other read.' }
 
     Account:
       type: object

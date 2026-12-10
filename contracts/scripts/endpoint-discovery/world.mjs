@@ -10,7 +10,7 @@ const E = {
   foreign: ent('ep-foreign', 'cloud', 'X2', 'key-x2', 'https://other.example.org'),
 };
 const body = (version, eps, extra = {}) => ({
-  contract: 'mecon-endpoint-discovery/1.0.0-draft.1', deployment_id: deploymentIdOf(pub('key-d1-root')), genesis_label: 'key-d1-root', root_label: 'key-d1-root',
+  contract: 'mecon-endpoint-discovery/1.0.0-draft.2', deployment_id: deploymentIdOf(pub('key-d1-root')), genesis_label: 'key-d1-root', root_label: 'key-d1-root',
   form: eps.some(isPrivateEntry) ? 'full' : 'public', version, issued_at: 0, expires_at: 2592000, endpoints: eps, revoked_instances: [], ...extra,
 });
 const cats = {
@@ -43,7 +43,7 @@ const cats = {
   'cat-fresh': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy], { issued_at: 10000, expires_at: 2600000 }) },
 };
 const world = {
-  contract: 'mecon-endpoint-discovery/1.0.0-draft.1', synthetic: true,
+  contract: 'mecon-endpoint-discovery/1.0.0-draft.2', synthetic: true,
   note: 'A made-up world: two Deployments, three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a fake signature.',
   deployments: { D1: { genesis_key: 'key-d1-root' }, D2: { genesis_key: 'key-d2-root' } },
   instances: { L1: { deployment: 'D1', key: 'key-l1', id_scope: 'deployment' }, C1: { deployment: 'D1', key: 'key-c1', id_scope: 'deployment' }, X2: { deployment: 'D2', key: 'key-x2', id_scope: 'deployment' } },

@@ -10,7 +10,7 @@
 // Nothing here talks to a network.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
 /** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
 export const WEB_KINDS = ['cloud', 'proxy'];
@@ -43,6 +43,66 @@ export const PARAMS = {
   repost_delays_s: [2, 4],
   event_retain: 5,
 };
+
+/** The invitation a client enrols from: an https URL whose fields sit in the fragment, never the query. */
+export const INVITATION = {
+  format_version: '1',
+  max_length: 2048,
+  token_header: 'Mecon-Invite',
+  fields: ['v', 'd', 'o', 'i'],
+  refusals: ['not_https', 'missing_field', 'bad_field', 'repeated_field', 'unsupported_version', 'too_long', 'bad_origin'],
+};
+export const DEPLOYMENT_ID_PATTERN = /^dep_[0-9a-f]{32}$/;
+export const INVITE_ORIGIN_PATTERN = /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
+export const INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,86}$/;
+
+const refuseInvitation = (reason) => ({ accepted: false, reason });
+const decode = (v) => { try { return decodeURIComponent(v); } catch { return null; } };
+/** The name=value pairs of a fragment, in order. A piece with no equals sign has an empty value; an empty piece is skipped. */
+const pairsOf = (fragment) => fragment.split('&').filter((x) => x !== '').map((x) => { const k = x.indexOf('='); return k < 0 ? [x, ''] : [x.slice(0, k), x.slice(k + 1)]; });
+const fragmentOf = (text) => { const h = text.indexOf('#'); return h < 0 ? '' : text.slice(h + 1); };
+
+/** Parses an invitation, from a link or from the text of a QR code (the same URL). Reads the fragment only, whatever the host and path. */
+export function parseInvitation(text) {
+  if (typeof text !== 'string' || !/^https:\/\//.test(text)) return refuseInvitation('not_https');
+  if (text.length > INVITATION.max_length) return refuseInvitation('too_long');
+  const seen = {};
+  for (const [k, v] of pairsOf(fragmentOf(text))) (seen[k] ??= []).push(v);
+  if (!seen.v) return refuseInvitation('missing_field');
+  if (seen.v.length > 1) return refuseInvitation('repeated_field');
+  if (decode(seen.v[0]) !== INVITATION.format_version) return refuseInvitation('unsupported_version');
+  for (const k of ['d', 'o', 'i']) if ((seen[k]?.length ?? 0) > 1) return refuseInvitation('repeated_field');
+  if (!seen.d) return refuseInvitation('missing_field');
+  const d = decode(seen.d[0]);
+  if (d === null || !DEPLOYMENT_ID_PATTERN.test(d)) return refuseInvitation('bad_field');
+  if (!seen.o) return refuseInvitation('missing_field');
+  const o = decode(seen.o[0]);
+  if (o === null) return refuseInvitation('bad_field');
+  if (!INVITE_ORIGIN_PATTERN.test(o)) return refuseInvitation('bad_origin');
+  let token = null;
+  if (seen.i) {
+    token = decode(seen.i[0]);
+    if (token === null || !INVITE_TOKEN_PATTERN.test(token)) return refuseInvitation('bad_field');
+  }
+  return { accepted: true, deployment_id: d, bootstrap_origin: o, invite_token: token };
+}
+
+/** The payload of a QR code for an invitation: the invitation URL itself, as text. */
+export const qrPayload = (link) => link;
+/** A QR code scanned inside the app is read like any invitation, with no dependence on the host of the link. */
+export const scanQr = (text) => parseInvitation(text);
+
+/** What a user types: an https URL with no d field in its fragment is no invitation but one self-hosted endpoint; with a d field it is an invitation. */
+export function typedUrl(text) {
+  if (typeof text !== 'string' || !/^https:\/\//.test(text)) return refuseInvitation('not_https');
+  if (text.length > INVITATION.max_length) return refuseInvitation('too_long');
+  if (pairsOf(fragmentOf(text)).some(([k]) => k === 'd')) return { mode: 'invitation', ...parseInvitation(text) };
+  let u;
+  try { u = new URL(text); } catch { return refuseInvitation('bad_origin'); }
+  if (u.username || u.password) return refuseInvitation('bad_origin');
+  if (!INVITE_ORIGIN_PATTERN.test(u.origin)) return refuseInvitation('bad_origin');
+  return { accepted: true, mode: 'single_endpoint', origin: u.origin };
+}
 
 const sortKeys = (o) => (Array.isArray(o) ? o.map(sortKeys) : o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])])) : o);
 export const canon = (o) => JSON.stringify(sortKeys(o));

@@ -44,7 +44,7 @@
       "type": "object",
       "required": ["do"],
       "properties": {
-        "do": {"enum": ["enrol", "fetch_catalogue", "identity_requests", "advance", "advance_until", "jump", "net", "instance", "roam", "lossy", "serve_identity", "clear_identity", "serve_catalogue", "refresh_catalogue", "swap_pin", "login", "exchange", "disable_user", "converge", "partition", "heal", "logout", "draft", "send", "resolve", "recheck", "new_attempt", "emit", "restart_client", "request", "check"]},
+        "do": {"enum": ["enrol", "fetch_catalogue", "identity_requests", "advance", "advance_until", "jump", "net", "instance", "roam", "lossy", "serve_identity", "clear_identity", "serve_catalogue", "refresh_catalogue", "swap_pin", "login", "exchange", "disable_user", "converge", "partition", "heal", "logout", "draft", "send", "resolve", "recheck", "new_attempt", "emit", "restart_client", "request", "parse_invitation", "scan_qr", "qr_payload", "typed_url", "check"]},
         "control": {"type": "boolean", "description": "A step that shows the thing refused earlier in the case accepted once it is right."},
         "expect": {"type": "object", "minProperties": 1}
       }

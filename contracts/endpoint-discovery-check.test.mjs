@@ -10,7 +10,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateEndpointDiscovery, replayCase } from './validate-endpoint-discovery.mjs';
-import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, digestOf, sha, pub, DEFINITE_REFUSALS, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
+import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, digestOf, sha, pub, DEFINITE_REFUSALS, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -43,10 +43,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 87 cases', () => {
+test('the endpoint discovery contract validates, with 104 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 87);
+  assert.equal(r.cases, 104);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -179,7 +179,7 @@ test('the validator refuses a host name or an address that is not reserved, an i
   refuses(poison('The address is 100.64.1.1 here.'), /neither a documentation nor a private address: 100.64.1.1/, 'a carrier-grade address');
   refuses(poison(`Tracked as #${'12'}3 elsewhere.`), /issue-style number/, 'an issue number');
   refuses(poison('Authorization: Bearer abcdefghijkl'), /literal token/, 'a literal token');
-  const fine = withCopy(poison('Fine: a.example.org, b.test, c.invalid, d.example, 10.1.2.3, 172.20.0.1, 192.168.4.5, 192.0.2.7, 198.51.100.7, 203.0.113.7, 1.0.0-draft.1 and Bearer <token>.'));
+  const fine = withCopy(poison('Fine: a.example.org, b.test, c.invalid, d.example, 10.1.2.3, 172.20.0.1, 192.168.4.5, 192.0.2.7, 198.51.100.7, 203.0.113.7, 1.0.0-draft.2 and Bearer <token>.'));
   assert.equal(fine.failures, 0, fine.messages);
   refuses(poison('Edge: 172.15.0.1.'), /172\.15\.0\.1/, 'just below the private range');
   refuses(poison('Edge: 172.32.0.1.'), /172\.32\.0\.1/, 'just above the private range');
@@ -195,10 +195,10 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.web_preference = ['proxy', 'cloud']; w('profile.json', p); }, /web_preference differs/, 'a changed web preference');
   refuses((r, w) => { const p = r('profile.json'); p.routes[0].path = '/other/catalogue'; w('profile.json', p); }, /outside client_routes/, 'a route outside the client routes');
   refuses((r, w) => { const p = r('profile.json'); p.builds_on.reader_api = 'mecon-reader-api/9.9.9'; w('profile.json', p); }, /builds_on.reader_api/, 'a version the sibling does not carry');
-  refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.2'; w('profile.json', p); }, /version 1.0.0-draft.2/, 'a version that is not the reference');
+  refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.9'; w('profile.json', p); }, /version 1.0.0-draft.9/, 'a version that is not the reference');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');
-  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.1`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
+  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.2`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
 });
 
 test('the validator refuses a world, an example or a case that the schemas must refuse', () => {
@@ -219,12 +219,101 @@ test('the validator refuses a world, an example or a case that the schemas must 
 });
 
 test('the shipped cases keep the properties the checks rely on', () => {
-  const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 87);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 87);
+  const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'invitation', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
+  assert.equal(cases.length, 104);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 104);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
+});
+
+test('the validator refuses an invitation refusal no case asserts, and an invitation section that differs from the reference', () => {
+  refuses((r, w) => { const p = r('profile.json'); p.invitation.refusals.push('zz_reason'); w('profile.json', p); }, /no case asserts the invitation refusal zz_reason/, 'an invitation refusal');
+  refuses((r, w) => { const p = r('profile.json'); p.invitation.max_length = 4096; w('profile.json', p); }, /invitation differs from the reference/, 'a changed length');
+  refuses((r, w) => { const p = r('profile.json'); p.invitation.token_header = 'X-Invite'; w('profile.json', p); }, /invitation differs from the reference/, 'a changed header');
+  refuses((r, w) => { const p = r('profile.json'); p.invitation.refusals = p.invitation.refusals.slice(1); w('profile.json', p); }, /invitation differs from the reference/, 'a dropped refusal');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); delete x.invitation.invite_token; w('fixtures/examples.json', x); }, /should pass/, 'a golden invitation that fails');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.invitation_without_token_field = x.invitation; w('fixtures/examples.json', x); }, /should be refused/, 'an invitation with no token field that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.invitation_http_origin = x.invitation; w('fixtures/examples.json', x); }, /should be refused/, 'an invalid parsed invitation that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.invitation_padded_token = x.invitation; w('fixtures/examples.json', x); }, /should be refused/, 'a padded token that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.invitation_short_token = x.invitation; w('fixtures/examples.json', x); }, /should be refused/, 'a short token that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.invitation_origin_with_path = x.invitation; w('fixtures/examples.json', x); }, /should be refused/, 'an origin with a path that passes');
+  refuses((r, w) => { const f = r('cases/invitation.json'); const c = findCase(f, 'inv-05'); c.steps = c.steps.filter((s) => !s.control); w('cases/invitation.json', f); }, /no control step/, 'an invitation refusal with no control');
+});
+
+// ---- the invitation parser, tested directly
+const D = 'dep_0123456789abcdef0123456789abcdef';
+const TK = 'AbCdEfGhIjKlMnOpQrSt_-';
+const L = 'https://link.example.org/join';
+const O = 'https%3A%2F%2Fcloud.example.org';
+const OK = { accepted: true, deployment_id: D, bootstrap_origin: 'https://cloud.example.org', invite_token: null };
+const why = (t) => parseInvitation(t).reason;
+
+test('an invitation is read from its fragment: the fields, the origin apart from the link, the token', () => {
+  assert.deepEqual(parseInvitation(`${L}#v=1&d=${D}&o=${O}`), OK);
+  assert.deepEqual(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${TK}`), { ...OK, invite_token: TK });
+  assert.deepEqual(parseInvitation(`https://elsewhere.example.org:9/x?y=1#o=${O}&d=${D}&v=1`), OK, 'the host, the path and the order of the fields do not matter');
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=https%3A%2F%2Flink.example.org`).bootstrap_origin, 'https://link.example.org');
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=https%3A%2F%2Fother.example.org%3A8443`).bootstrap_origin, 'https://other.example.org:8443', 'an origin other than the link host');
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=https://cloud.example.org`).accepted, true, 'an origin that was not encoded');
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(22)}`).accepted, true);
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(86)}`).accepted, true);
+});
+
+test('every refusal of the invitation is its own code, in the stated order', () => {
+  assert.equal(why(`http://link.example.org/#v=1&d=${D}&o=${O}`), 'not_https');
+  assert.equal(why(undefined), 'not_https');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&x=${'a'.repeat(2048)}`), 'too_long');
+  assert.equal(why(`http://link.example.org/#${'a'.repeat(2100)}`), 'not_https', 'https is checked before the length');
+  assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=${O}&x=${'a'.repeat(2048 - `${L}#v=1&d=${D}&o=${O}&x=`.length)}`).accepted, true, 'exactly 2048');
+  assert.equal(why(`${L}?v=1&d=${D}&o=${O}`), 'missing_field');
+  assert.equal(why(`${L}#d=${D}&o=${O}`), 'missing_field');
+  assert.equal(why(`${L}#v=1&o=${O}`), 'missing_field');
+  assert.equal(why(`${L}#v=1&d=${D}`), 'missing_field');
+  assert.equal(why(`${L}#v=2&d=${D}&o=${O}`), 'unsupported_version');
+  assert.equal(why(`${L}#v=2&d=${D}&o=${O}&d=${D}`), 'unsupported_version', 'the version is checked before the repeats');
+  assert.equal(why(`${L}#v=1&v=1&d=${D}&o=${O}`), 'repeated_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&o=${O}`), 'repeated_field');
+  assert.equal(why(`${L}#v=1&d=${D}&d=${D}&o=${O}`), 'repeated_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${TK}&i=${TK}`), 'repeated_field');
+  assert.equal(why(`${L}#v=1&d=bad&d=bad&o=http%3A%2F%2Fx`), 'repeated_field', 'the repeats are checked before the values');
+  assert.equal(why(`${L}#v=1&d=bad&o=${O}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D.toUpperCase()}&o=${O}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=bad&o=http%3A%2F%2Fx`), 'bad_field', 'd is checked before o');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}%`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${TK.slice(1)}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(87)}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=http%3A%2F%2Fcloud.example.org&i=bad`), 'bad_origin', 'o is checked before i');
+  for (const o of ['http%3A%2F%2Fa.example.org', 'https%3A%2F%2Fa.example.org%2Fp', 'https%3A%2F%2Fa.example.org%3Fq', 'https%3A%2F%2Fu%40a.example.org', 'https%3A%2F%2FA.example.org', 'https%3A%2F%2Fa.example.org%23f', 'https%3A%2F%2Fa.example.org%3A']) assert.equal(why(`${L}#v=1&d=${D}&o=${o}`), 'bad_origin', o);
+});
+
+test('an unknown name is ignored, a name is not percent-decoded, and the QR payload is the link', () => {
+  assert.deepEqual(parseInvitation(`${L}#v=1&d=${D}&o=${O}&x=1&x=2&flag&&y=%`), OK);
+  assert.deepEqual(parseInvitation(`${L}#%76=2&v=1&d=${D}&o=${O}`), OK);
+  assert.equal(why(`${L}#V=1&d=${D}&o=${O}`), 'missing_field', 'names are case sensitive');
+  const link = `${L}#v=1&d=${D}&o=${O}&i=${TK}`;
+  assert.equal(qrPayload(link), link);
+  assert.deepEqual(scanQr(link), parseInvitation(link));
+  assert.deepEqual(scanQr(link.replace(L, 'https://scan.example.org/z')), parseInvitation(link));
+  assert.equal(scanQr(link.replace('https:', 'http:')).reason, 'not_https');
+  assert.equal(INVITATION.max_length, 2048);
+  assert.equal(INVITATION.token_header, 'Mecon-Invite');
+});
+
+test('a typed URL is a single endpoint unless it carries a Deployment id, and http is refused', () => {
+  assert.deepEqual(typedUrl('https://self.example.org'), { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' });
+  assert.equal(typedUrl('https://self.example.org:8443/a/b?c=1#e').origin, 'https://self.example.org:8443');
+  assert.equal(typedUrl('https://Self.Example.org').origin, 'https://self.example.org');
+  assert.equal(typedUrl('https://self.example.org/#v=1&o=x').mode, 'single_endpoint', 'no d: not an invitation');
+  assert.equal(typedUrl('http://self.example.org').reason, 'not_https');
+  assert.equal(typedUrl('self.example.org').reason, 'not_https');
+  assert.equal(typedUrl(undefined).reason, 'not_https');
+  assert.equal(typedUrl('https://u:p@self.example.org').reason, 'bad_origin');
+  assert.equal(typedUrl('https://u@self.example.org').reason, 'bad_origin');
+  assert.equal(typedUrl('https://').reason, 'bad_origin');
+  assert.equal(typedUrl(`https://self.example.org/#x=${'a'.repeat(2100)}`).reason, 'too_long');
+  assert.deepEqual(typedUrl(`${L}#v=1&d=${D}&o=${O}`), { mode: 'invitation', ...OK });
+  assert.equal(typedUrl(`${L}#d=${D}`).reason, 'missing_field', 'with a d it is read as an invitation, and refused as one');
 });
 
 // ---- the fake world and client, tested directly

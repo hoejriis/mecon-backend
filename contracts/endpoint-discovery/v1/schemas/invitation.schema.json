@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:invitation",
+  "title": "A parsed Deployment invitation",
+  "description": "What a client holds after reading an invitation link or the text of a QR code (rules inv-format to inv-result): the Deployment id, the bootstrap origin and the invite token, or null when the invitation carries none. The invitation itself is an https URL whose fields sit in the fragment and is not a JSON document; the invite token is presented only on the bootstrap catalogue fetch and is never logged.",
+  "type": "object",
+  "required": ["deployment_id", "bootstrap_origin", "invite_token"],
+  "additionalProperties": false,
+  "properties": {
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+    "bootstrap_origin": {"type": "string", "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$", "description": "Scheme, lowercase host and optional port only: no user information, path, query or fragment. Not required to equal the origin of the link."},
+    "invite_token": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]{22,86}$", "description": "Opaque base64url, no padding; null when the invitation has no i field."}
+  }
+}

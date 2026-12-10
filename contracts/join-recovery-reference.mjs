@@ -108,7 +108,7 @@ export const unseal = (ownLabel, env) => (env && pub(ownLabel) === env.sealed_to
 /** Makes and signs a catalogue document, as the signer of a Deployment does. `chain` is the list of links already signed. */
 export function buildCatalogue({ depId, genesisLabel, rootLabel, chain, version, now, endpoints, revoked = [], recovery }) {
   const body = {
-    contract: 'mecon-endpoint-discovery/1.0.0-draft.1', deployment_id: depId, form: 'full', genesis_key: pub(genesisLabel), root_key: pub(rootLabel), root_chain: clone(chain), version,
+    contract: 'mecon-endpoint-discovery/1.0.0-draft.2', deployment_id: depId, form: 'full', genesis_key: pub(genesisLabel), root_key: pub(rootLabel), root_chain: clone(chain), version,
     issued_at: now, expires_at: now + PARAMS.catalogue_validity_s,
     endpoints: endpoints.map((e) => ({ id: e.endpoint ?? `ep-${e.id}`, kind: e.kind, instance_id: e.id, instance_key: pub(`ik:${e.id}`), origin: e.origin ?? `https://${e.id}.example.org`, tls: { mode: 'public_ca' } })),
     revoked_instances: [...revoked],

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-session-lookup/1.0.0-draft.8",
+ "contract": "mecon-session-lookup/1.0.0-draft.9",
  "synthetic": true,
  "group": "lookup",
  "cases": [
@@ -796,6 +796,310 @@
        "/role": "user",
        "/display_name": "Bob (synthetic)",
        "/capabilities/observations": "forbidden"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-22",
+   "title": "An agent token (draft 9) is a Caller with credential agent_token and every area outside the token forbidden",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices",
+       "events"
+      ],
+      "access": "read"
+     },
+     "capture": "token"
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${token}",
+       "credential_kind": "agent_token",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Caller",
+      "body": {
+       "/role": "instance_admin",
+       "/display_name": "Admin (synthetic)",
+       "/credential": "agent_token",
+       "/capabilities/devices": "available",
+       "/capabilities/events": "available",
+       "/capabilities/messaging": "forbidden",
+       "/capabilities/send": "forbidden",
+       "/capabilities/observations": "forbidden"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-23",
+   "title": "A write lookup with a read agent token is denied out_of_scope",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices"
+      ],
+      "access": "read"
+     },
+     "capture": "token"
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${token}",
+       "credential_kind": "agent_token",
+       "purpose": "write",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "out_of_scope",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-24",
+   "title": "A write lookup with a write agent token needs no Origin and no CSRF token: a bearer is not an ambient credential",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices"
+      ],
+      "access": "write"
+     },
+     "capture": "token"
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${token}",
+       "credential_kind": "agent_token",
+       "purpose": "write",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Caller",
+      "body": {
+       "/credential": "agent_token"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${token}",
+       "credential_kind": "agent_token",
+       "purpose": "write",
+       "origin": "https://elsewhere.example.test",
+       "sec_fetch_site": "cross-site"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Caller",
+      "body": {
+       "/credential": "agent_token"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-25",
+   "title": "An expired or revoked agent token, and one the core never issued, are denied unknown alike",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices"
+      ],
+      "access": "read"
+     },
+     "capture": "expired"
+    },
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices"
+      ],
+      "access": "read"
+     },
+     "capture": "revoked"
+    },
+    {
+     "action": "expire-agent-token",
+     "args": {
+      "credential": "${expired}"
+     }
+    },
+    {
+     "action": "revoke-agent-token",
+     "args": {
+      "credential": "${revoked}"
+     }
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${expired}",
+       "credential_kind": "agent_token",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "unknown",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${revoked}",
+       "credential_kind": "agent_token",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "unknown",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "credential_kind": "agent_token",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "unknown",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-26",
+   "title": "A session cookie sent as an agent token, and an agent token sent as a cookie, are denied unknown",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "admin"
+     },
+     "capture": "cookie"
+    },
+    {
+     "action": "issue-agent-token",
+     "args": {
+      "user": "admin",
+      "areas": [
+       "devices"
+      ],
+      "access": "read"
+     },
+     "capture": "token"
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${cookie}",
+       "credential_kind": "agent_token",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "unknown",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${token}",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": "same-origin"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Denied",
+      "body": {
+       "/reason": "unknown",
+       "/retryable": false
       }
      }
     }

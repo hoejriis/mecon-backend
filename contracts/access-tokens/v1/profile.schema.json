@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:access-tokens:v1:profile",
+  "title": "Access tokens profile",
+  "type": "object",
+  "required": ["contract", "version", "status", "builds_on", "session_lookup_version", "classes", "areas", "access", "revoke_reasons", "audit_actions", "errors", "parameters", "secret_pattern", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-access-tokens"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"type": "string"},
+    "builds_on": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[a-z-]+/v\\d+$"}},
+    "session_lookup_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "classes": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["class", "minted_by", "bound_to", "opens", "default_s", "cap_s"],
+        "additionalProperties": false,
+        "properties": {
+          "class": {"enum": ["agent", "bridge", "connector"]},
+          "minted_by": {"type": "array", "minItems": 1, "items": {"enum": ["assigned_user", "fleet_owner", "instance_admin"]}},
+          "bound_to": {"type": "string"},
+          "opens": {"type": "array", "minItems": 1, "items": {"enum": ["api", "hold", "dfu"]}},
+          "default_s": {"type": "integer", "minimum": 60},
+          "cap_s": {"type": "integer", "minimum": 60}
+        }
+      }
+    },
+    "areas": {"type": "array", "items": {"type": "string"}},
+    "access": {"type": "array", "items": {"type": "string"}},
+    "revoke_reasons": {"type": "array", "items": {"type": "string"}},
+    "audit_actions": {"type": "array", "items": {"type": "string"}},
+    "errors": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 400, "maximum": 599}},
+    "parameters": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "secret_pattern": {"type": "string"},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^at-[a-z-]+$"}, "text": {"type": "string", "minLength": 1}}}},
+    "decisions": {"type": "array", "items": {"type": "object", "required": ["id", "by", "decision", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^dc-[a-z-]+$"}, "by": {"type": "string"}, "decision": {"type": "string"}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},
+    "unchanged": {"type": "object", "additionalProperties": {"type": "string"}},
+    "needs_from_other_contracts": {"type": "array", "items": {"type": "object", "required": ["contract", "need"], "additionalProperties": false, "properties": {"contract": {"type": "string"}, "need": {"type": "string"}}}},
+    "residual_risks": {"type": "array", "items": {"type": "string"}},
+    "not_established": {"type": "array", "items": {"type": "string"}},
+    "open_choices": {"type": "array", "items": {"type": "object", "required": ["id", "question", "options", "recommendation"], "properties": {"id": {"type": "string"}, "question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}, "recommendation": {"type": "string"}}}}
+  }
+}

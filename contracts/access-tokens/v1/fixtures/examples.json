@@ -1,0 +1,397 @@
+{
+ "note": "Synthetic. A golden audit entry and token record, and documents the schemas must refuse. The secret below is a counter, not a secret.",
+ "audit_entry": {
+  "id": "aud-2",
+  "at": 1000020,
+  "actor_id": "u-owner-a",
+  "action": "token_revoked",
+  "class": "connector",
+  "token_id": "tok-1",
+  "binding": {
+   "device_id": "dev-1"
+  },
+  "fleet_id": null,
+  "expires_at": 8776020,
+  "reason": "minter_lost_role"
+ },
+ "token_record": {
+  "id": "tok-1",
+  "class": "agent",
+  "label": "ops agent",
+  "binding": {
+   "areas": [
+    "devices",
+    "events"
+   ],
+   "access": "read"
+  },
+  "fleet_id": "fl-a",
+  "minted_by": "u-admin",
+  "created_at": 1000020,
+  "expires_at": 3592020,
+  "last_used_at": null,
+  "revoked_at": null,
+  "revoked_reason": null,
+  "rate_limit_per_min": 120
+ },
+ "token_record_device": {
+  "id": "tok-2",
+  "class": "bridge",
+  "label": "ops agent",
+  "binding": {
+   "device_id": "dev-1"
+  },
+  "fleet_id": "fl-a",
+  "minted_by": "u-admin",
+  "created_at": 1000020,
+  "expires_at": 3592020,
+  "last_used_at": null,
+  "revoked_at": null,
+  "revoked_reason": null
+ },
+ "invalid": {
+  "audit_with_a_secret": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_revoked",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020,
+   "reason": "minter_lost_role",
+   "secret": "mtk_0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "audit_with_a_hash": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_revoked",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020,
+   "reason": "minter_lost_role",
+   "secret_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "audit_unknown_action": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_read",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020,
+   "reason": "minter_lost_role"
+  },
+  "audit_revoke_without_reason": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_revoked",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020
+  },
+  "audit_mint_with_reason": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_minted",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020,
+   "reason": "minter_lost_role"
+  },
+  "audit_without_actor": {
+   "id": "aud-2",
+   "at": 1000020,
+   "action": "token_revoked",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "expires_at": 8776020,
+   "reason": "minter_lost_role"
+  },
+  "audit_without_expiry": {
+   "id": "aud-2",
+   "at": 1000020,
+   "actor_id": "u-owner-a",
+   "action": "token_revoked",
+   "class": "connector",
+   "token_id": "tok-1",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": null,
+   "reason": "minter_lost_role"
+  },
+  "token_with_a_secret": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120,
+   "secret": "mtk_0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "token_with_a_hash": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120,
+   "secret_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "token_until_revoked": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": null,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_without_expiry": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_unknown_class": {
+   "id": "tok-1",
+   "class": "master",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_unknown_area": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "radio"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_no_area": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_agent_bound_to_a_device": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_device_bound_to_areas": {
+   "id": "tok-2",
+   "class": "bridge",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null
+  },
+  "token_device_with_a_rate": {
+   "id": "tok-2",
+   "class": "bridge",
+   "label": "ops agent",
+   "binding": {
+    "device_id": "dev-1"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_agent_without_a_rate": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": null
+  },
+  "token_revoked_without_a_reason": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": 1000080,
+   "revoked_reason": null,
+   "rate_limit_per_min": 120
+  },
+  "token_reason_without_a_revocation": {
+   "id": "tok-1",
+   "class": "agent",
+   "label": "ops agent",
+   "binding": {
+    "areas": [
+     "devices",
+     "events"
+    ],
+    "access": "read"
+   },
+   "fleet_id": "fl-a",
+   "minted_by": "u-admin",
+   "created_at": 1000020,
+   "expires_at": 3592020,
+   "last_used_at": null,
+   "revoked_at": null,
+   "revoked_reason": "revoked",
+   "rate_limit_per_min": 120
+  }
+ }
+}

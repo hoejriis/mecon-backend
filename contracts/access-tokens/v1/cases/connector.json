@@ -1,0 +1,1289 @@
+{
+ "contract": "mecon-access-tokens/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "connector",
+ "cases": [
+  {
+   "id": "connector-01",
+   "title": "An owner of the device's fleet mints a connector token without an expiry: 90 days, bound to one device",
+   "rules": [
+    "at-connector-mint",
+    "at-expiry-default",
+    "at-secret-once",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "fixture": "mint-connector",
+      "body": {
+       "token": {
+        "id": "tok-1",
+        "class": "connector",
+        "binding": {
+         "device_id": "dev-2"
+        },
+        "minted_by": "u-owner-a",
+        "expires_at": 8776020
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "token_minted",
+        "class": "connector",
+        "token_id": "tok-1",
+        "expires_at": 8776020
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-02",
+   "title": "A connector token above its cap of 365 days is refused; 365 days is accepted",
+   "rules": [
+    "at-expiry-bounds"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      },
+      "expires_in_s": 31536001
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      },
+      "expires_in_s": 59
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      },
+      "expires_in_s": 31536000
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "expires_at": 32536020
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-03",
+   "title": "Who mints a connector token: an owner of the device's fleet and an Instance Admin; the assigned user is refused, the owner of another fleet cannot tell the device exists",
+   "rules": [
+    "at-connector-mint"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden",
+      "fixture": "error-forbidden"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-b",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-gone",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-04",
+   "title": "A connector token opens its device's hold socket and the DFU fetch of an open job of that device, and nothing else",
+   "rules": [
+    "at-connector-live",
+    "at-opens"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-2",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-9",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-nobody",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-05",
+   "title": "A connector token works until its expiry and not at it",
+   "rules": [
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 120
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 119
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-06",
+   "title": "A revoked connector token closes its open socket with the refused frame and 1008 and is refused after; only its minter revokes it by id, and another owner of the same fleet, an Instance Admin and the owner of another fleet get the answer a token that does not exist gets",
+   "rules": [
+    "at-revoke",
+    "at-revoke-signal",
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-b",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-user-1",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a2",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "frame": {
+         "type": "refused",
+         "reason": "connector token revoked"
+        },
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "tok-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-07",
+   "title": "A connector token presented to the mint route is refused",
+   "rules": [
+    "at-no-token-mint"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-08",
+   "title": "The live check: the minter must still be an owner of the device's fleet or an enabled Instance Admin; an Instance Admin whose role is withdrawn stops the token with the same refusal as an unknown one",
+   "rules": [
+    "at-connector-live",
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "unadmin",
+     "user": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "world",
+     "op": "readmin",
+     "user": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-09",
+   "title": "An owner who loses the role: the token stops working with the indistinguishable refusal, and every bridge and connector token they minted for that fleet's devices is revoked at once, one audit entry each, reason minter_lost_role",
+   "rules": [
+    "at-minter-lost-role",
+    "at-connector-live",
+    "at-indistinguishable",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a2",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t4",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "remove_owner",
+     "fleet": "fl-a",
+     "user": "u-owner-a",
+     "actor": "u-owner-a2"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t3",
+     "device": "dev-2",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t4",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-1",
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 6,
+      "items": [
+       {},
+       {},
+       {},
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-owner-a2",
+        "token_id": "tok-1",
+        "reason": "minter_lost_role"
+       },
+       {
+        "action": "token_revoked",
+        "token_id": "tok-2",
+        "reason": "minter_lost_role"
+       }
+      ]
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "class": "connector",
+         "binding": {
+          "device_id": null
+         },
+         "revoked_reason": "minter_lost_role"
+        },
+        {
+         "id": "tok-2",
+         "class": "bridge",
+         "binding": {
+          "device_id": null
+         },
+         "revoked_reason": "minter_lost_role"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-3",
+         "revoked_at": null
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-10",
+   "title": "An owner who loses the role of one fleet keeps the tokens they minted for another fleet's devices",
+   "rules": [
+    "at-minter-lost-role"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-b": {
+      "owners": [
+       "u-owner-b",
+       "u-owner-a"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-3",
+      "binding": {
+       "device_id": "dev-3"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "remove_owner",
+     "fleet": "fl-b",
+     "user": "u-owner-a",
+     "actor": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-3",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {},
+       {},
+       {
+        "token_id": "tok-2",
+        "reason": "minter_lost_role"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-11",
+   "title": "A fleet transferred: every bridge and connector token for its devices is revoked at once with the reason fleet_transferred, whoever minted it, an Instance Admin included; agent tokens and other fleets are untouched",
+   "rules": [
+    "at-fleet-transferred",
+    "at-revoke-signal",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a2",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-b",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-3",
+      "binding": {
+       "device_id": "dev-3"
+      }
+     },
+     "as": "t4",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "fleet_id": "fl-a"
+     },
+     "as": "t5",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "transfer",
+     "fleet": "fl-a",
+     "from": "u-owner-a",
+     "to": "u-outsider",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t3",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t4",
+     "device": "dev-3",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t5",
+     "area": "devices",
+     "device": "dev-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-1",
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 8,
+      "items": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-owner-a",
+        "token_id": "tok-1",
+        "reason": "fleet_transferred"
+       },
+       {
+        "token_id": "tok-2",
+        "reason": "fleet_transferred"
+       },
+       {
+        "token_id": "tok-3",
+        "reason": "fleet_transferred"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-12",
+   "title": "After a transfer the new owner mints their own tokens, which work",
+   "rules": [
+    "at-fleet-transferred",
+    "at-connector-mint"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "transfer",
+     "fleet": "fl-a",
+     "from": "u-owner-a",
+     "to": "u-outsider",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-outsider",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-13",
+   "title": "After a fleet transfer the former owner's list still shows their connector and bridge tokens, with the class, the label, the reason fleet_transferred and the times, and with the device id hidden: the device now answers to someone else; the audit keeps it",
+   "rules": [
+    "at-fleet-transferred",
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      },
+      "expires_in_s": 3600
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "world",
+     "op": "transfer",
+     "fleet": "fl-a",
+     "from": "u-owner-a",
+     "to": "u-outsider",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "class": "connector",
+         "label": "connector for dev-1",
+         "binding": {
+          "device_id": null
+         },
+         "fleet_id": null,
+         "minted_by": "u-owner-a",
+         "created_at": 1000020,
+         "expires_at": 8776020,
+         "revoked_at": 1000050,
+         "revoked_reason": "fleet_transferred"
+        },
+        {
+         "id": "tok-2",
+         "class": "bridge",
+         "label": "bridge for dev-2",
+         "binding": {
+          "device_id": null
+         },
+         "created_at": 1000020,
+         "expires_at": 1003620,
+         "revoked_at": 1000050,
+         "revoked_reason": "fleet_transferred"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "binding": {
+        "device_id": null
+       },
+       "revoked_reason": "fleet_transferred"
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {},
+       {},
+       {
+        "token_id": "tok-1",
+        "reason": "fleet_transferred",
+        "binding": {
+         "device_id": "dev-1"
+        }
+       },
+       {
+        "token_id": "tok-2",
+        "reason": "fleet_transferred",
+        "binding": {
+         "device_id": "dev-2"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

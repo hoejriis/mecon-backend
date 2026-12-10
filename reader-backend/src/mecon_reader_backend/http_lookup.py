@@ -25,15 +25,15 @@ from typing import Any, AsyncIterator, Union
 
 import httpx
 
-from .ports import CAPABILITY_NAMES, CAPABILITY_STATES, OPTIONAL_CAPABILITY_NAMES, Caller, Denied, Revocation, Subscribed
+from .ports import CALLER_CREDENTIALS, CAPABILITY_NAMES, CREDENTIAL_KINDS, CAPABILITY_STATES, OPTIONAL_CAPABILITY_NAMES, Caller, Denied, Revocation, Subscribed
 
 log = logging.getLogger("mecon_reader_backend.http_lookup")
 
 # The reasons a 403 may carry (the contract's Denied schema). core_unavailable is a 503, never a 403.
-DENIED_403 = ("expired", "revoked", "unknown", "csrf_failed", "origin_rejected")
+DENIED_403 = ("expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "out_of_scope")
 CALLER_REQUIRED = frozenset(("user_id", "session_ref", "role", "break_glass", "display_name", "capabilities",
                              "expires_at"))
-CALLER_FIELDS = CALLER_REQUIRED | {"csrf_token"}
+CALLER_FIELDS = CALLER_REQUIRED | {"csrf_token", "credential"}
 ROLES = ("instance_admin", "user")
 # RFC 3339 date-time, as the schema's `format: date-time` means it: a full date, a time and an offset.
 _DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})")
@@ -83,16 +83,18 @@ def parse_caller(obj: Any) -> Caller | None:
         return None
     if "csrf_token" in obj and not _is_str(obj["csrf_token"], 16, 512):
         return None
+    if "credential" in obj and not (_is_str(obj["credential"]) and obj["credential"] in CALLER_CREDENTIALS):
+        return None
     expires_at = parse_date_time(obj["expires_at"])
     if expires_at is None:
         return None
     return Caller(session_ref=obj["session_ref"], user_id=obj["user_id"], display_name=obj["display_name"],
                   role=obj["role"], break_glass=obj["break_glass"], capabilities=dict(caps),
-                  expires_at=expires_at, csrf_token=obj.get("csrf_token"))
+                  expires_at=expires_at, csrf_token=obj.get("csrf_token"), credential=obj.get("credential"))
 
 
 def parse_denied(obj: Any) -> Denied | None:
-    """The contract's Denied schema (a 403 body): one of the five reasons, retryable false, nothing else."""
+    """The contract's Denied schema (a 403 body): one of the six reasons, retryable false, nothing else."""
     if not isinstance(obj, dict) or set(obj) != {"reason", "retryable"}:
         return None
     if obj["retryable"] is not False:
@@ -194,7 +196,7 @@ class HttpSessionLookup:
 
     @staticmethod
     def _lookup_body(credential: str, purpose: str, csrf_token: str | None, origin: str | None,
-                     sec_fetch_site: str | None) -> dict[str, Any]:
+                     sec_fetch_site: str | None, credential_kind: str = "cookie") -> dict[str, Any]:
         # A value past its schema bound is never sent. An over-long Origin or Sec-Fetch-Site is sent as absent:
         # no allow-listed origin is that long and absent is never "same-origin", so this never accepts what the
         # core would refuse. An over-long CSRF token is left out, which the core answers with csrf_failed.
@@ -204,16 +206,21 @@ class HttpSessionLookup:
             "sec_fetch_site": sec_fetch_site if sec_fetch_site is None or len(sec_fetch_site) <= MAX_SEC_FETCH_SITE
             else None,
         }
+        if credential_kind != "cookie":
+            body["credential_kind"] = credential_kind  # draft 9; the default (a cookie) is not sent, as before
         if purpose == "write" and csrf_token and len(csrf_token) <= MAX_CSRF:
             body["csrf_token"] = csrf_token
         return body
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
-                      origin: str | None = None, sec_fetch_site: str | None = None) -> Union[Caller, Denied]:
+                      origin: str | None = None, sec_fetch_site: str | None = None,
+                      credential_kind: str = "cookie") -> Union[Caller, Denied]:
         if not credential or len(credential) > MAX_CREDENTIAL:
             return Denied("unknown")  # no session cookie has that form: nothing to ask the core
+        if credential_kind not in CREDENTIAL_KINDS:
+            return Denied("unknown")  # not a kind the contract knows: nothing to ask the core
         try:
-            body = self._lookup_body(credential, purpose, csrf_token, origin, sec_fetch_site)
+            body = self._lookup_body(credential, purpose, csrf_token, origin, sec_fetch_site, credential_kind)
             status, raw = await asyncio.wait_for(self._post_lookup(body), self.timeout_s)
         except asyncio.CancelledError:
             raise

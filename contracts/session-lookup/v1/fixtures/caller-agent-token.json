@@ -1,0 +1,1 @@
+{"user_id":"usr_synthetic_0002","session_ref":"tok-1","role":"instance_admin","break_glass":false,"display_name":"Admin (synthetic)","capabilities":{"devices":"available","messaging":"forbidden","send":"forbidden","events":"available","observations":"forbidden","fleet":"forbidden","admin":"forbidden"},"expires_at":"2030-01-15T10:00:00Z","credential":"agent_token"}

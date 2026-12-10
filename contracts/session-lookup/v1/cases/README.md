@@ -14,7 +14,7 @@ The format and the replay rules are the Reader API's, in [`../../../reader-api/v
 ## Files
 
 - `cases.schema.json`: the shape of a case file.
-- `worlds.json`: the `basic` world (one allow-listed origin, an instance admin, a user, and a user without the observations grant) and the runner actions. A user marked `"observations_grant": "withheld"` is an account whose grant an Instance Admin has withheld; the runner sets that up by whatever means the core's tests use.
+- `worlds.json`: the `basic` world (one allow-listed origin, an instance admin, a user, and a user without the observations grant) and the runner actions, `issue-agent-token`, `expire-agent-token` and `revoke-agent-token` among them (draft 9). A user marked `"observations_grant": "withheld"` is an account whose grant an Instance Admin has withheld; the runner sets that up by whatever means the core's tests use.
 - `lookup.json`: the cases.
 
 ## What the cases cover
@@ -22,6 +22,7 @@ The format and the replay rules are the Reader API's, in [`../../../reader-api/v
 - A live session gives a Caller with exactly the documented fields (the schema allows no others, so no resource scope) and the expected role.
 - An account without the observations grant gives a Caller whose `observations` capability is `forbidden`. How the facade answers it (403 on every observation API operation) is the observation API's cases.
 - `expired`, `revoked` and `unknown`.
+- An agent token (draft 9, `credential_kind: agent_token`): a Caller with `credential: agent_token` and every area outside the token `forbidden`; a write with a `read` token is `out_of_scope`; a write with a `write` token needs no Origin and no CSRF token; an expired, revoked or unknown token is `unknown`, and so is a cookie sent as a token or a token sent as a cookie.
 - A write without a CSRF token and with a wrong one gives `csrf_failed`.
 - Origin: the allow-listed origin with and without a trailing slash; same-origin with an absent or foreign Origin; refusals for a foreign origin and for no origin with `cross-site` or no `sec_fetch_site`; reads and streams are not subject to the rule.
 - A missing or wrong service token gives 401 `service_unauthorized`, on `/lookup` and on `/revocations`.

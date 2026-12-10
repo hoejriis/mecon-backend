@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-session-lookup/1.0.0-draft.8",
+  "contract": "mecon-session-lookup/1.0.0-draft.9",
   "synthetic": true,
   "actions": {
     "issue-session": {
@@ -33,6 +33,26 @@
     "core-recovered": {
       "args": [],
       "description": "Undo `core-degraded`."
+    },
+    "issue-agent-token": {
+      "args": [
+        "user",
+        "areas",
+        "access"
+      ],
+      "description": "Mint an agent token of the access tokens contract for `user` (an Instance Admin) with those areas and `read` or `write`, and capture its secret (the credential), by whatever means the core's tests use. The secret is made up and never a real one."
+    },
+    "expire-agent-token": {
+      "args": [
+        "credential"
+      ],
+      "description": "Move the agent token's expiry into the past, as time passing would."
+    },
+    "revoke-agent-token": {
+      "args": [
+        "credential"
+      ],
+      "description": "Revoke the agent token on the core, as its minter or an Instance Admin would."
     }
   },
   "worlds": {

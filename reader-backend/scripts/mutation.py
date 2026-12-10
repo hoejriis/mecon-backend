@@ -279,6 +279,8 @@ MUTANTS = [
     ("a5", "a withheld observations grant is reported as unavailable, not forbidden (fake lookup)", "fakes/lookup.py",
      [('"observations": "forbidden" if user.observations == "forbidden"',
        '"observations": "unavailable" if user.observations == "forbidden"')]),
+    ("a6", "a write lookup with a read agent token is answered unknown, not out_of_scope (fake lookup)", "fakes/lookup.py",
+     [('            return Denied("out_of_scope")\n', '            return Denied("unknown")\n')]),
     # ---- the HTTP session-lookup adapter (contracts/session-lookup/v1) ----
     ("hl1", "a 503 is read as a Caller", "http_lookup.py",
      [("        if status == 200:\n", "        if status in (200, 503):\n")]),
@@ -337,6 +339,11 @@ MUTANTS = [
      [('        if old == "service_unauthorized" and new != "ok":\n', "        if False:\n")]),
     ("hl23", "the data lines of one feed event are not bounded in total", "http_lookup.py",
      [("                    if data_bytes > MAX_FEED_EVENT:\n", "                    if False:\n")]),
+    ("hl24", "an agent token is sent to the core as a cookie (no credential_kind)", "http_lookup.py",
+     [('        if credential_kind != "cookie":\n', "        if False:\n")]),
+    ("hl25", "a Caller with an unknown credential is accepted", "http_lookup.py",
+     [('    if "credential" in obj and not (_is_str(obj["credential"]) and obj["credential"] in CALLER_CREDENTIALS):\n',
+       '    if "credential" in obj and not _is_str(obj["credential"]):\n')]),
     # ---- the reader-core contract (contracts/reader-core/v1): the fake core scopes, the stub core keeps the order ----
     ("rc1", "another user's conversation answers 403, not the 404 a missing one gets (fake core)", "fakes/core.py",
      [('        if c is None:\n            raise CoreError("not_found")\n        return u, c',

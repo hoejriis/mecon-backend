@@ -33,7 +33,7 @@ from stub_core import StubCore, answer_wire, item_wire, serve, world_from_lookup
 
 LOOKUP = Contract("mecon-session-lookup", REPO / "contracts" / "session-lookup" / "v1", ("lookup",), "",
                   ("issue-session", "expire-session", "revoke-session", "csrf-for", "core-degraded",
-                   "core-recovered"),
+                   "core-recovered", "issue-agent-token", "expire-agent-token", "revoke-agent-token"),
                   lambda desc: (None, None, None, {}))
 MODES = ("http", "fake")
 STREAM_BOUND_S = 2.0
@@ -42,7 +42,8 @@ FAKE_NO_TOKEN = "the fake lookup is a Python port with no service token; the tok
 
 def port_args(body: dict) -> dict[str, Any]:
     return {"credential": body["credential"], "purpose": body["purpose"], "csrf_token": body.get("csrf_token"),
-            "origin": body.get("origin"), "sec_fetch_site": body.get("sec_fetch_site")}
+            "origin": body.get("origin"), "sec_fetch_site": body.get("sec_fetch_site"),
+            "credential_kind": body.get("credential_kind", "cookie")}
 
 
 class LookupReplay:
@@ -91,6 +92,12 @@ class LookupReplay:
             raise CaseFailed(f"{self.case['id']}: no session holds that credential")
         return s
 
+    def agent_token(self, credential: str):
+        t = self.world.agent_tokens.get(credential)
+        if t is None:
+            raise CaseFailed(f"{self.case['id']}: no agent token holds that credential")
+        return t
+
     # ---- actions ----
 
     def act(self, step: dict) -> None:
@@ -106,6 +113,12 @@ class LookupReplay:
             self.world.revoke(self.session(args["credential"]))
         elif name == "csrf-for":
             captured = self.world.csrf_for(self.session(args["credential"]))
+        elif name == "issue-agent-token":
+            captured = self.world.mint_agent_token(args["user"], args["areas"], args["access"]).credential
+        elif name == "expire-agent-token":
+            self.agent_token(args["credential"]).expires_at = now() - timedelta(seconds=1)
+        elif name == "revoke-agent-token":
+            self.world.revoke_agent_token(self.agent_token(args["credential"]))
         elif name == "core-degraded":
             self.target_lookup().unavailable = True
         elif name == "core-recovered":

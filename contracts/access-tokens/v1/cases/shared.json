@@ -1,0 +1,700 @@
+{
+ "contract": "mecon-access-tokens/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "shared",
+ "cases": [
+  {
+   "id": "shared-01",
+   "title": "The list shows id, class, label, binding, creation, expiry, last use and revocation, and never the secret or its hash",
+   "rules": [
+    "at-list",
+    "at-secret-once"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "fixture": "token-list",
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "class": "agent",
+         "label": "ops agent",
+         "binding": {
+          "areas": [
+           "devices"
+          ],
+          "access": "read"
+         },
+         "fleet_id": null,
+         "minted_by": "u-admin",
+         "created_at": 1000020,
+         "expires_at": 3592020,
+         "last_used_at": 1000020,
+         "revoked_at": null,
+         "revoked_reason": null,
+         "rate_limit_per_min": 120
+        },
+        {
+         "id": "tok-2",
+         "class": "bridge"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-02",
+   "title": "Each caller sees only the tokens they minted, whoever they are: an Instance Admin and a fleet owner included; a revoke of anyone else's token id is 404, the answer for a token that does not exist",
+   "rules": [
+    "at-list",
+    "at-revoke"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-b",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-3",
+      "binding": {
+       "device_id": "dev-3"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "tok-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-user-1",
+     "token": "tok-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin-2",
+     "token": "tok-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin-2",
+     "token": "tok-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-04",
+   "title": "An owner's list leaves out the bridge token the device's assignee minted, and so does an Instance Admin's: the assignee's device ids are shown to nobody else",
+   "rules": [
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-2",
+         "minted_by": "u-owner-a"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "binding": {
+          "device_id": "dev-1"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-05",
+   "title": "The owner revoking the id of the bridge token the assignee minted gets 404, the answer a token that does not exist gets, and the token keeps working",
+   "rules": [
+    "at-revoke",
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "tok-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-03",
+   "title": "An unknown, an expired and a revoked token get the same answer at the facade, at the hold socket and at the DFU fetch",
+   "rules": [
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 60
+     },
+     "as": "a1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "a2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 60
+     },
+     "as": "c1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "c2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$a2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$c2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 60
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated",
+      "fixture": "error-unauthenticated"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$a1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$a2",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$c1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$c2",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$c1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$c2",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-06",
+   "title": "A device token revoked for any other reason keeps its device id in its minter's list: a plain revoke, an enrolment revoked, a device retired",
+   "rules": [
+    "at-list",
+    "at-revoke",
+    "at-cascade"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "binding": {
+        "device_id": "dev-1"
+       },
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "revoke_enrolment",
+     "device": "dev-2",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "world",
+     "op": "retire_device",
+     "device": "dev-1",
+     "actor": "u-admin"
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "binding": {
+          "device_id": "dev-1"
+         },
+         "revoked_reason": "revoked"
+        },
+        {
+         "id": "tok-2",
+         "binding": {
+          "device_id": "dev-2"
+         },
+         "revoked_reason": "enrolment_revoked"
+        },
+        {
+         "id": "tok-3",
+         "binding": {
+          "device_id": "dev-1"
+         },
+         "revoked_reason": "device_retired"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

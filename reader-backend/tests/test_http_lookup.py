@@ -122,6 +122,11 @@ def test_a_session_lookup_caller_carries_its_csrf_token(tmp_path):
     assert isinstance(got, Caller) and got.csrf_token == "synthetic_csrf_token_alice"
 
 
+def test_a_caller_of_an_agent_token_says_so(tmp_path):
+    got, _ = run(lookup_once(tmp_path, answer(200, dict(CALLER, credential="agent_token"))))
+    assert isinstance(got, Caller) and got.credential == "agent_token"
+
+
 def _bad_callers():
     out = {"extra member": dict(CALLER, fleets=["x"]), "extra capability": copy.deepcopy(CALLER),
            "not an object": [CALLER], "role outside the enum": dict(CALLER, role="owner"),
@@ -132,7 +137,9 @@ def _bad_callers():
            "display_name not a string": dict(CALLER, display_name=None),
            "user_id over 128": dict(CALLER, user_id="u" * 129), "csrf_token under 16": dict(CALLER, csrf_token="t" * 15),
            "csrf_token over 512": dict(CALLER, csrf_token="t" * 513),
-           "fleet outside the enum": copy.deepcopy(CALLER), "admin not a string": copy.deepcopy(CALLER)}
+           "fleet outside the enum": copy.deepcopy(CALLER), "admin not a string": copy.deepcopy(CALLER),
+           "credential outside the enum": dict(CALLER, credential="service_token"),
+           "credential not a string": dict(CALLER, credential=1)}
     out["extra capability"]["capabilities"]["fleets"] = "available"
     out["capability outside the enum"]["capabilities"]["send"] = "maybe"
     out["fleet outside the enum"]["capabilities"]["fleet"] = "owner"

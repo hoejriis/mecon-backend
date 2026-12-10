@@ -1,0 +1,1605 @@
+{
+ "contract": "mecon-access-tokens/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "agent",
+ "cases": [
+  {
+   "id": "agent-01",
+   "title": "An Instance Admin mints an agent token without an expiry: it gets the default of 30 days, the secret once, and the record without it",
+   "rules": [
+    "at-agent-mint",
+    "at-expiry-default",
+    "at-secret-once",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices",
+        "events"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "fixture": "mint-agent",
+      "body": {
+       "token": {
+        "id": "tok-1",
+        "class": "agent",
+        "binding": {
+         "areas": [
+          "devices",
+          "events"
+         ],
+         "access": "read"
+        },
+        "fleet_id": null,
+        "minted_by": "u-admin",
+        "created_at": 1000020,
+        "expires_at": 3592020,
+        "last_used_at": null,
+        "revoked_at": null,
+        "revoked_reason": null,
+        "rate_limit_per_min": 120
+       },
+       "secret": "mtk_0000000000000000000000000000000000000000000000000000000000000001"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "token_minted",
+        "actor_id": "u-admin",
+        "class": "agent",
+        "token_id": "tok-1",
+        "binding": {
+         "areas": [
+          "devices",
+          "events"
+         ],
+         "access": "read"
+        },
+        "expires_at": 3592020
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-02",
+   "title": "An agent token above its cap of 365 days, or below the floor of 60 seconds, is refused and not clamped; the cap and the floor themselves are accepted",
+   "rules": [
+    "at-expiry-bounds"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 31536001
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry",
+      "fixture": "error-invalid-expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 59
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 31536000
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "expires_at": 32536020
+       }
+      }
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 60
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "expires_at": 1000080
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-03",
+   "title": "No token is \"until revoked\": an expiry of null, a fraction of a second or a string is refused",
+   "rules": [
+    "at-expiry-bounds"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": null
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 3600.5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": "never"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-04",
+   "title": "Only an enabled Instance Admin mints an agent token: a Fleet Owner, a Device User and an outsider are refused, and no session or a disabled account is unauthenticated",
+   "rules": [
+    "at-agent-mint",
+    "at-session"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-outsider",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": null,
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-gone",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "list",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": null,
+     "token": "tok-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-05",
+   "title": "An agent binding is a non-empty set of known areas, each once, with read or write; a label is 1 to 64 characters; a class is one of three",
+   "rules": [
+    "at-binding-shape"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices",
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "radio"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "admin"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "x",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read",
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "master",
+      "label": "x",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    }
+   ]
+  },
+  {
+   "id": "agent-06",
+   "title": "An agent token opens the routes of its areas as its account; another area, and a write with a read token, are refused",
+   "rules": [
+    "at-agent-live",
+    "at-opens",
+    "at-live-check"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices",
+        "events"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200,
+      "body": {
+       "user_id": "u-admin",
+       "token_id": "tok-1"
+      }
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "events",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "messaging",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "admin",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "write": true,
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-07",
+   "title": "A write made with an agent token is audited with the token id beside the account; a read is not an audit entry",
+   "rules": [
+    "at-audit-write",
+    "at-agent-live"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "write"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "write": true,
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "token_minted"
+       },
+       {
+        "action": "token_write",
+        "actor_id": "u-admin",
+        "token_id": "tok-1",
+        "area": "devices"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-08",
+   "title": "An agent token works until its expiry and not at it",
+   "rules": [
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 3600
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3599
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown",
+       "retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-09",
+   "title": "A revoke takes effect at once: the next request is refused and the token ends on the revocation feed with the reason revoked",
+   "rules": [
+    "at-revoke",
+    "at-revoke-signal",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "fixture": "revoked",
+      "body": {
+       "id": "tok-1",
+       "revoked_at": 1000020,
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "feed",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "type": "revocation",
+        "session_ref": "tok-1",
+        "reason": "revoked"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "token_minted"
+       },
+       {
+        "action": "token_revoked",
+        "actor_id": "u-admin",
+        "token_id": "tok-1",
+        "class": "agent",
+        "reason": "revoked",
+        "expires_at": 3592020
+       }
+      ]
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "revoked_at": 1000020,
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-10",
+   "title": "An agent token presented to the mint, list and revoke routes is refused, even with a session beside it: no token mints its successor",
+   "rules": [
+    "at-no-token-mint"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "admin",
+        "devices"
+       ],
+       "access": "write"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "admin"
+       ],
+       "access": "write"
+      }
+     },
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint",
+      "fixture": "error-token-cannot-mint"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": null,
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "admin"
+       ],
+       "access": "write"
+      }
+     },
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "list",
+     "actor": null,
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": null,
+     "token": "$t1",
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": null,
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "admin"
+       ],
+       "access": "write"
+      }
+     },
+     "bearer": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "admin",
+     "write": true,
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-11",
+   "title": "The minting account must still be an enabled Instance Admin at every use: a withdrawn role refuses the next request, with no cache",
+   "rules": [
+    "at-agent-live",
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "unadmin",
+     "user": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "world",
+     "op": "readmin",
+     "user": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-12",
+   "title": "Disabling the minting account revokes every token it minted, each with its audit entry and the reason account_disabled",
+   "rules": [
+    "at-cascade",
+    "at-revoke-signal",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin-2",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin-2",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "disable",
+     "user": "u-admin-2",
+     "actor": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t3",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-3",
+         "revoked_at": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "feed",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "session_ref": "tok-1",
+        "reason": "revoked"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 5,
+      "items": [
+       {},
+       {},
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-admin",
+        "token_id": "tok-1",
+        "reason": "account_disabled"
+       },
+       {
+        "action": "token_revoked",
+        "token_id": "tok-2",
+        "reason": "account_disabled"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-13",
+   "title": "An agent token has a per-minute limit, 120 by default and at most 600; above it the answer is 429 rate_limited with Retry-After to the next minute",
+   "rules": [
+    "at-rate-limit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "rate_limit_per_min": 2
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "rate_limit_per_min": 2
+       }
+      }
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 20
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 10
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 429,
+      "code": "rate_limited",
+      "retry_after_s": 30,
+      "retryable": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "rate_limit_per_min": 601
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "rate_limit_per_min": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "rate_limit_per_min": 600
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "rate_limit_per_min": 600
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-14",
+   "title": "last_used_at moves at most once a minute",
+   "rules": [
+    "at-last-used"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 59
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "last_used_at": 1000020
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "last_used_at": 1000080
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "agent-15",
+   "title": "An agent token bound to a fleet sees that fleet's devices and nothing outside it; a fleet that does not exist is refused at the mint",
+   "rules": [
+    "at-fleet-bound"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "fleet_id": "fl-a"
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "fleet_id": "fl-a"
+       }
+      }
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "device": "dev-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "device": "dev-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "device": "dev-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "fleet_id": "fl-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t2",
+     "area": "devices",
+     "device": "dev-3",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  }
+ ]
+}

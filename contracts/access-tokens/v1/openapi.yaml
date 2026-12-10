@@ -1,0 +1,336 @@
+openapi: 3.1.0
+info:
+  title: MECON Access Tokens
+  version: 1.0.0-draft.1
+  summary: 'Minting, listing and revoking the three token classes: agent tokens for the API, bridge and connector tokens for one device''s hold socket.'
+  description: |
+    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
+    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
+    conformance cases.
+
+    Three classes of token, each bound when it is minted:
+
+    - `agent`: minted by an Instance Admin, bound to the minting account, a set of areas and `read` or `write`. It opens
+      the facade's API routes in its areas, as that account, presented as `Authorization: Bearer <token>` and passed to
+      the core by session lookup with `credential_kind: agent_token` (session-lookup/v1, draft 9). 30 days by default,
+      365 at most.
+    - `bridge`: minted by the device's assigned user, an owner of its fleet or an Instance Admin, bound to one device. It
+      opens that device's hold socket (connector-hold/v1) and nothing else. 24 hours by default, 7 days at most.
+    - `connector`: minted by an owner of the device's fleet or an Instance Admin, bound to one device. It opens that
+      device's hold socket and its DFU package fetch. 90 days by default, 365 at most.
+
+    The routes here accept a browser session only: the Reader API's session cookie and CSRF token, unchanged and not
+    repeated here. A token presented to any of them, with or without a session beside it, is refused with 403
+    `token_cannot_mint`, so no token mints its successor or any other token.
+
+    The secret is 256 random bits, written `mtk_` and 64 lowercase hexadecimal digits. It is returned once, in the
+    answer of the mint, and never again. Only its SHA-256 is stored; no answer, audit entry or event carries either.
+    A mint without `expires_in_s` gets the class default; one above the class's cap or below 60 seconds is refused with
+    422 `invalid_expiry`, never clamped, and no token lasts until revoked.
+
+    Every use re-checks the token against the tables, with no cache: not expired, not revoked, and the binding still
+    valid (the minting account enabled and still holding the role the class needs, the device still enrolled and in the
+    fleet the token names). An unknown, expired or revoked token gets one answer: 401 `unauthenticated` at the facade,
+    403 before accept at the hold socket, 404 at the DFU package fetch.
+
+    Errors use the Reader API's body: `{code, message, request_id, retryable}`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/tokens/v1
+    description: 'Same origin as the Backend; never reachable through the Proxy'
+tags:
+  - name: tokens
+    description: Mint, list and revoke.
+
+paths:
+  /tokens:
+    post:
+      tags: [tokens]
+      operationId: mintToken
+      summary: Mint a token of one class, bound to an account and areas or to one device
+      description: |
+        Order of checks: a presented token (403 `token_cannot_mint`), the session (401), the class (422), who may mint it
+        (`forbidden` for an agent token from an account that is not an Instance Admin; for a device class, `not_found`
+        when the caller has no relation to the device and `forbidden` when it has one and may not mint the class), the
+        binding and the label (422 `invalid_value`), the fleet (`not_found` for a fleet that does not exist, 422
+        `fleet_mismatch` for a device outside it), the rate limit of an agent token (422 `invalid_value`), and the expiry
+        (422 `invalid_expiry`). The answer is the only one that carries the secret.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MintRequest' }
+      responses:
+        '201':
+          description: 'Minted. The secret is here and nowhere else, ever.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MintResult' }
+              examples:
+                agent: { externalValue: fixtures/mint-agent.json }
+                bridge: { externalValue: fixtures/mint-bridge.json }
+                connector: { externalValue: fixtures/mint-connector.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    get:
+      tags: [tokens]
+      operationId: listTokens
+      summary: The tokens the caller minted, without their secrets
+      description: |
+        The tokens the caller minted, and no others, whoever the caller is: an Instance Admin and a fleet owner included,
+        so another person's device ids are never shown. A bridge or connector token revoked because its minter lost access
+        (`minter_lost_role` or `fleet_transferred`) is still listed, with its class, label, reason and times, and with
+        `device_id` null: the device now answers to someone else. Any other revoked token keeps its binding. Each record has the id, the class, the label, the binding, the
+        creation time, the expiry, the last use and the revocation, and never the secret or its hash.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The tokens, oldest first.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenList' }
+              examples:
+                list: { externalValue: fixtures/token-list.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tokens/{token_id}/revoke:
+    post:
+      tags: [tokens]
+      operationId: revokeToken
+      summary: Revoke a token at once
+      description: |
+        By the token's minter only. Anyone else's token id, an Instance Admin's or a fleet owner's request included, is
+        `not_found`, the answer for a token that does not exist, and the token is untouched. An owner or an Instance Admin
+        cuts off another person's bridge or connector token by revoking the device's enrolment, retiring the device,
+        removing the person's role in the fleet or ending their assignment of the device, each of which revokes it in the
+        same step (reasons `enrolment_revoked`, `device_retired` and `minter_lost_role`). A revoke takes effect at once:
+        an agent token ends on the session lookup's revocation feed with the reason `revoked`, and a hold socket open on a
+        bridge or connector token gets `{"type":"refused","reason":"connector token revoked"}` and close 1008. Revoking a
+        token that is already revoked answers its record and changes nothing.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { name: token_id, in: path, required: true, schema: { $ref: '#/components/schemas/TokenId' } }
+      responses:
+        '200':
+          description: 'The token, revoked.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+              examples:
+                revoked: { externalValue: fixtures/revoked.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mecon_session
+
+  parameters:
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+      description: 'The Reader API''s CSRF token, on every state-changing request.'
+
+  responses:
+    Unauthenticated:
+      description: 'No session, or the session of a disabled account (`unauthenticated`). At the facade, also the one answer to an unknown, expired or revoked agent token.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-unauthenticated.json } } } }
+    Forbidden:
+      description: 'A token was presented to a route that takes a browser session only (`token_cannot_mint`), or the caller may not mint this class (`forbidden`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { tokenCannotMint: { externalValue: fixtures/error-token-cannot-mint.json }, forbidden: { externalValue: fixtures/error-forbidden.json } } } }
+    NotFound:
+      description: 'The device, the fleet or the token does not exist, or the caller has no relation to it (`not_found`; the same answer).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-not-found.json } } } }
+    Unprocessable:
+      description: 'The class, the binding, the label or the rate limit is refused (`invalid_value`), the expiry is above the class''s cap or below the floor (`invalid_expiry`), or the device is not in the fleet named (`fleet_mismatch`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { invalidExpiry: { externalValue: fixtures/error-invalid-expiry.json }, fleetMismatch: { externalValue: fixtures/error-fleet-mismatch.json } } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [unauthenticated, token_cannot_mint, forbidden, not_found, invalid_value, invalid_expiry, fleet_mismatch, rate_limited]
+          description: '`rate_limited` (429, with `Retry-After`) is the facade''s answer to an agent token over its per-minute limit; no route of this document returns it.'
+        message: { type: string }
+        request_id: { type: string, pattern: '^req-[0-9]+$' }
+        retryable: { type: boolean }
+
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,64}$'
+    TokenId:
+      type: string
+      pattern: '^tok-[0-9]+$'
+    TokenClass:
+      type: string
+      enum: [agent, bridge, connector]
+    Area:
+      type: string
+      enum: [devices, messaging, send, events, observations, fleet, admin]
+      description: 'An area of the facade''s API: a capability of the session lookup''s Caller.'
+    Secret:
+      type: string
+      pattern: '^mtk_[0-9a-f]{64}$'
+      description: '256 random bits. In the answer of the mint only.'
+    Seconds:
+      type: integer
+      minimum: 0
+    RevocationReason:
+      type: string
+      enum: [revoked, enrolment_revoked, device_retired, account_disabled, minter_lost_role, fleet_transferred]
+
+    AgentBinding:
+      type: object
+      required: [areas, access]
+      additionalProperties: false
+      properties:
+        areas:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Area' }
+        access: { type: string, enum: [read, write] }
+    DeviceBinding:
+      type: object
+      required: [device_id]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+    RecordDeviceBinding:
+      type: object
+      description: 'A device token''s binding as a record shows it. `device_id` is null only on a token revoked because its minter lost access (`minter_lost_role` or `fleet_transferred`): the device now answers to someone else, and its id is no longer shown to the former holder.'
+      required: [device_id]
+      additionalProperties: false
+      properties:
+        device_id:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
+
+    MintRequest:
+      oneOf:
+        - type: object
+          required: [class, label, binding]
+          additionalProperties: false
+          properties:
+            class: { const: agent }
+            label: { type: string, minLength: 1, maxLength: 64 }
+            binding: { $ref: '#/components/schemas/AgentBinding' }
+            fleet_id: { $ref: '#/components/schemas/Id' }
+            expires_in_s: { type: integer, minimum: 60, maximum: 31536000, description: 'Absent: 30 days.' }
+            rate_limit_per_min: { type: integer, minimum: 1, maximum: 600, description: 'Absent: 120.' }
+        - type: object
+          required: [class, label, binding]
+          additionalProperties: false
+          properties:
+            class: { const: bridge }
+            label: { type: string, minLength: 1, maxLength: 64 }
+            binding: { $ref: '#/components/schemas/DeviceBinding' }
+            fleet_id: { $ref: '#/components/schemas/Id' }
+            expires_in_s: { type: integer, minimum: 60, maximum: 604800, description: 'Absent: 24 hours.' }
+        - type: object
+          required: [class, label, binding]
+          additionalProperties: false
+          properties:
+            class: { const: connector }
+            label: { type: string, minLength: 1, maxLength: 64 }
+            binding: { $ref: '#/components/schemas/DeviceBinding' }
+            fleet_id: { $ref: '#/components/schemas/Id' }
+            expires_in_s: { type: integer, minimum: 60, maximum: 31536000, description: 'Absent: 90 days.' }
+
+    Token:
+      type: object
+      description: 'A token''s record. Never its secret or the hash of it.'
+      required: [id, class, label, binding, fleet_id, minted_by, created_at, expires_at, last_used_at, revoked_at, revoked_reason]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/TokenId' }
+        class: { $ref: '#/components/schemas/TokenClass' }
+        label: { type: string, minLength: 1, maxLength: 64 }
+        binding:
+          oneOf:
+            - { $ref: '#/components/schemas/AgentBinding' }
+            - { $ref: '#/components/schemas/RecordDeviceBinding' }
+        fleet_id:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
+        minted_by: { $ref: '#/components/schemas/Id' }
+        created_at: { $ref: '#/components/schemas/Seconds' }
+        expires_at: { $ref: '#/components/schemas/Seconds' }
+        last_used_at:
+          oneOf:
+            - { $ref: '#/components/schemas/Seconds' }
+            - { type: 'null' }
+        revoked_at:
+          oneOf:
+            - { $ref: '#/components/schemas/Seconds' }
+            - { type: 'null' }
+        revoked_reason:
+          oneOf:
+            - { $ref: '#/components/schemas/RevocationReason' }
+            - { type: 'null' }
+        rate_limit_per_min: { type: integer, minimum: 1, maximum: 600, description: 'An agent token only.' }
+      if: { required: [binding], properties: { binding: { required: [device_id], properties: { device_id: { type: 'null' } } } } }
+      then: { properties: { revoked_reason: { enum: [minter_lost_role, fleet_transferred] } } }
+    MintResult:
+      type: object
+      required: [token, secret]
+      additionalProperties: false
+      properties:
+        token: { $ref: '#/components/schemas/Token' }
+        secret: { $ref: '#/components/schemas/Secret' }
+    TokenList:
+      type: object
+      required: [tokens]
+      additionalProperties: false
+      properties:
+        tokens:
+          type: array
+          items: { $ref: '#/components/schemas/Token' }
+
+    AuditEntry:
+      type: object
+      description: 'One mint, one revoke, or one write made with an agent token. Ids and the binding, never the secret or its hash.'
+      required: [id, at, actor_id, action, class, token_id, binding, fleet_id, expires_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^aud-[0-9]+$' }
+        at: { $ref: '#/components/schemas/Seconds' }
+        actor_id: { $ref: '#/components/schemas/Id' }
+        action: { type: string, enum: [token_minted, token_revoked, token_write] }
+        class: { $ref: '#/components/schemas/TokenClass' }
+        token_id: { $ref: '#/components/schemas/TokenId' }
+        binding:
+          oneOf:
+            - { $ref: '#/components/schemas/AgentBinding' }
+            - { $ref: '#/components/schemas/DeviceBinding' }
+        fleet_id:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
+        expires_at: { $ref: '#/components/schemas/Seconds' }
+        reason: { $ref: '#/components/schemas/RevocationReason' }
+        area: { $ref: '#/components/schemas/Area' }

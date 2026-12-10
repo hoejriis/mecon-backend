@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:access-tokens:v1:token",
+  "title": "A token's record",
+  "description": "What a list shows of a token: the id, the class, the label, the binding, the creation, the expiry, the last use and the revocation. Never the secret or its hash. An agent token is bound to areas and an access and carries its rate limit; a bridge or connector token is bound to one device, shown as null once the token is revoked because its minter lost access. The same shape as Token in openapi.yaml.",
+  "type": "object",
+  "required": ["id", "class", "label", "binding", "fleet_id", "minted_by", "created_at", "expires_at", "last_used_at", "revoked_at", "revoked_reason"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^tok-[0-9]+$"},
+    "class": {"enum": ["agent", "bridge", "connector"]},
+    "label": {"type": "string", "minLength": 1, "maxLength": 64},
+    "binding": {"$ref": "#/$defs/record_binding"},
+    "fleet_id": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "minted_by": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "created_at": {"type": "integer", "minimum": 0},
+    "expires_at": {"type": "integer", "minimum": 0},
+    "last_used_at": {"type": ["integer", "null"], "minimum": 0},
+    "revoked_at": {"type": ["integer", "null"], "minimum": 0},
+    "revoked_reason": {"enum": ["revoked", "enrolment_revoked", "device_retired", "account_disabled", "minter_lost_role", "fleet_transferred", null]},
+    "rate_limit_per_min": {"type": "integer", "minimum": 1, "maximum": 600}
+  },
+  "allOf": [
+    {"if": {"properties": {"class": {"const": "agent"}}}, "then": {"required": ["rate_limit_per_min"], "properties": {"binding": {"$ref": "#/$defs/agent_binding"}}}, "else": {"not": {"required": ["rate_limit_per_min"]}, "properties": {"binding": {"$ref": "#/$defs/record_device_binding"}}}},
+    {"if": {"properties": {"revoked_at": {"type": "null"}}}, "then": {"properties": {"revoked_reason": {"const": null}}}, "else": {"properties": {"revoked_reason": {"type": "string"}}}},
+    {"if": {"required": ["binding"], "properties": {"binding": {"required": ["device_id"], "properties": {"device_id": {"type": "null"}}}}}, "then": {"properties": {"revoked_reason": {"enum": ["minter_lost_role", "fleet_transferred"]}}}}
+  ],
+  "$defs": {
+    "binding": {"oneOf": [{"$ref": "#/$defs/agent_binding"}, {"$ref": "#/$defs/device_binding"}]},
+    "record_binding": {"oneOf": [{"$ref": "#/$defs/agent_binding"}, {"$ref": "#/$defs/record_device_binding"}]},
+    "record_device_binding": {
+      "description": "A device token's binding as a record shows it: device_id is null only on a token revoked because its minter lost access (minter_lost_role or fleet_transferred); the device now answers to someone else.",
+      "type": "object",
+      "required": ["device_id"],
+      "additionalProperties": false,
+      "properties": {"device_id": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$"}}
+    },
+    "agent_binding": {
+      "type": "object",
+      "required": ["areas", "access"],
+      "additionalProperties": false,
+      "properties": {
+        "areas": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["devices", "messaging", "send", "events", "observations", "fleet", "admin"]}},
+        "access": {"enum": ["read", "write"]}
+      }
+    },
+    "device_binding": {
+      "type": "object",
+      "required": ["device_id"],
+      "additionalProperties": false,
+      "properties": {"device_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"}}
+    }
+  }
+}

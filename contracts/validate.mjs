@@ -184,6 +184,8 @@ import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
 import { validateFederation } from './validate-federation.mjs';
 // The settings and fleet scopes contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
 import { validateSettingsScopes } from './validate-settings-scopes.mjs';
+// The access tokens contract: the OpenAPI document, profile, schemas, fixtures, the session lookup's draft 9, and every case replayed against the reference model.
+import { validateAccessTokens } from './validate-access-tokens.mjs';
 // The join and recovery contract: profile, schemas, fixtures, and every case replayed against the fake world of peers, joiners and a new host.
 import { validateJoinRecovery } from './validate-join-recovery.mjs';
 // The Admin API contract: the OpenAPI document, profile, schema, fixtures, and every case replayed against the reference model.
@@ -194,7 +196,7 @@ import { validateDeviceManagement } from './validate-device-management.mjs';
 import { validateIdentityCustody } from './validate-identity-custody.mjs';
 // The fleet receivers contract: every case replayed against the reference core, and the case set's required coverage.
 import { validateFleetReceivers } from './validate-fleet-receivers.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers()]) {
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers(), validateAccessTokens()]) {
   checked += r.checked;
   failures += r.failures;
 }

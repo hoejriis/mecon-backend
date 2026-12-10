@@ -284,6 +284,14 @@
     },
     {
      "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%3A123456",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
      "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
      "expect": {
       "accepted": true,
@@ -414,6 +422,14 @@
     {
      "do": "parse_invitation",
      "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-==",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt%2B/",
      "expect": {
       "accepted": false,
       "reason": "bad_field"

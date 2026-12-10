@@ -9,7 +9,7 @@ Measured on 2026-12-08 against `main` at `626dcb97`. The levels are those of the
 | Contract | App phase that uses it | Version the app pins | Published | Implemented | Verified in a deployment |
 |---|---|---|---|---|---|
 | [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Endpoint and session, identities and history, events | `1.0.0-draft.16` at `626dcb97`. The app's adapter vendors `openapi.yaml` and `fixtures/` with a SHA-256 per file, and its tests fail when a vendored file no longer matches. | Yes, draft.16, 272 cases | Facade in `reader-backend/`, run against fakes and a stub only; no public core | No public deployment. The reference Backend was replayed at draft.12, not at draft.13–16. |
-| [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) | Endpoint configuration | Not yet pinned | Yes, draft.1 | Not built (interface only) | No |
+| [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) | Endpoint configuration | Not yet pinned | Yes, draft.2 | Not built (interface only) | No |
 | [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) | Mobile packet observation and coverage (design not started in the app) | Not yet pinned | Yes, draft.2 | Implemented in `coverage/` (released in v0.9.20): the native upload and compatibility routes, durable acknowledgment, federation catch-up, group commit and scheduled store maintenance | Not run in a deployment yet |
 
 The app's reproducible fixtures are the vendored Reader API set above. The adapter's contract tests run them on Linux and macOS in the app's CI.

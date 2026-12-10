@@ -283,8 +283,10 @@ test('every refusal of the invitation is its own code, in the stated order', () 
   assert.equal(why(`${L}#v=1&d=${D}&o=${O}%`), 'bad_field');
   assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${TK.slice(1)}`), 'bad_field');
   assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(87)}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${TK.slice(0, 20)}+/`), 'bad_field', 'standard base64 characters');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=${TK.slice(0, 20)}=_`), 'bad_field', 'padding');
   assert.equal(why(`${L}#v=1&d=${D}&o=http%3A%2F%2Fcloud.example.org&i=bad`), 'bad_origin', 'o is checked before i');
-  for (const o of ['http%3A%2F%2Fa.example.org', 'https%3A%2F%2Fa.example.org%2Fp', 'https%3A%2F%2Fa.example.org%3Fq', 'https%3A%2F%2Fu%40a.example.org', 'https%3A%2F%2FA.example.org', 'https%3A%2F%2Fa.example.org%23f', 'https%3A%2F%2Fa.example.org%3A']) assert.equal(why(`${L}#v=1&d=${D}&o=${o}`), 'bad_origin', o);
+  for (const o of ['http%3A%2F%2Fa.example.org', 'https%3A%2F%2Fa.example.org%2Fp', 'https%3A%2F%2Fa.example.org%3Fq', 'https%3A%2F%2Fu%40a.example.org', 'https%3A%2F%2FA.example.org', 'https%3A%2F%2Fa.example.org%23f', 'https%3A%2F%2Fa.example.org%3A', 'https%3A%2F%2Fa.example.org%3A123456']) assert.equal(why(`${L}#v=1&d=${D}&o=${o}`), 'bad_origin', o);
 });
 
 test('an unknown name is ignored, a name is not percent-decoded, and the QR payload is the link', () => {

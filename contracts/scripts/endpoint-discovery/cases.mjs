@@ -339,6 +339,7 @@ add('invitation', 'inv', [
     refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fuser%40cloud.example.org`), 'bad_origin'),
     refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2FCloud.example.org`), 'bad_origin'),
     refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%2F`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%3A123456`), 'bad_origin'),
     okLink,
   ]),
   T('A missing version, Deployment id or bootstrap origin is refused', ['inv-fields', 'inv-result'], bare(), [
@@ -356,6 +357,7 @@ add('invitation', 'inv', [
     refused(inv(`${good}&i=${TOKEN.slice(1)}`), 'bad_field'),
     refused(inv(`${good}&i=${'A'.repeat(87)}`), 'bad_field'),
     refused(inv(`${good}&i=${TOKEN}==`), 'bad_field'),
+    refused(inv(`${good}&i=${TOKEN.slice(0, 20)}%2B/`), 'bad_field'),
     refused(inv(`${good}&i=`), 'bad_field'),
     refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%`), 'bad_field'),
     ctl(parse(inv(`${good}&i=${TOKEN}`), parsed('https://cloud.example.org', TOKEN))),

@@ -10,7 +10,7 @@
 // on the capability still works against either.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.19';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.20';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {

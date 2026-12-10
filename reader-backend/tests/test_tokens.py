@@ -626,7 +626,7 @@ def test_the_reader_core_adapter_keeps_a_cores_rate_limited_on_any_caller_operat
     assert got[2:] == [UNAVAILABLE, UNAVAILABLE]
 
 
-def test_a_429_throttled_on_an_operation_that_declares_none_is_still_core_unavailable(tmp_path):
+def test_a_429_throttled_where_only_rate_limited_is_declared_is_still_core_unavailable(tmp_path):
     got = run(_reader_calls(tmp_path, [answer(429, r("throttled", True, retry_after_s=7))], "list_devices",
                             (C, None, 50)))
     assert got == [UNAVAILABLE]

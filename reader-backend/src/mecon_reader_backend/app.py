@@ -50,40 +50,45 @@ DECLARED: dict[str, frozenset[int]] = {
     "getLoginLinkScript": frozenset({200}),
     "getSession": frozenset({200, 401, 503}),
     "logout": frozenset({204, 401, 403, 503}),
-    "listDevices": frozenset({200, 401, 422, 503}),
-    "listIdentities": frozenset({200, 401, 503}),
+    "listDevices": frozenset({200, 401, 422, 429, 503}),
+    "listIdentities": frozenset({200, 401, 429, 503}),
     "listConversations": frozenset({200, 401, 422, 429, 503}),
-    "getConversation": frozenset({200, 401, 404, 503}),
-    "markConversationRead": frozenset({204, 401, 403, 404, 422, 503}),
+    "getConversation": frozenset({200, 401, 404, 429, 503}),
+    "markConversationRead": frozenset({204, 401, 403, 404, 422, 429, 503}),
     "listMessages": frozenset({200, 401, 404, 422, 429, 503}),
-    "listContacts": frozenset({200, 401, 422, 503}),
-    "listChannels": frozenset({200, 401, 503}),
+    "listContacts": frozenset({200, 401, 422, 429, 503}),
+    "listChannels": frozenset({200, 401, 429, 503}),
     "createSendAttempt": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
-    "getSendAttempt": frozenset({200, 401, 404, 503}),
-    "getSendOptions": frozenset({200, 401, 404, 422, 503}),
+    "getSendAttempt": frozenset({200, 401, 404, 429, 503}),
+    "getSendOptions": frozenset({200, 401, 404, 422, 429, 503}),
     "reportLocalSend": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
-    "addContact": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
-    "updateContact": frozenset({200, 401, 403, 404, 409, 422, 503}),
-    "removeContact": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
-    "listChannelCatalogue": frozenset({200, 401, 404, 503}),
-    "addChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
-    "leaveChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
+    "addContact": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "updateContact": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "removeContact": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "listChannelCatalogue": frozenset({200, 401, 404, 429, 503}),
+    "addChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "leaveChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
     "createChannelInvite": frozenset({201, 401, 403, 404, 422, 429, 503}),
-    "getDeviceWrite": frozenset({200, 401, 404, 503}),
-    "getPushKey": frozenset({200, 401, 404, 503}),
-    "listPushSubscriptions": frozenset({200, 401, 404, 503}),
-    "createPushSubscription": frozenset({200, 201, 401, 403, 404, 422, 503}),
-    "deletePushSubscription": frozenset({204, 401, 403, 404, 503}),
+    "getDeviceWrite": frozenset({200, 401, 404, 429, 503}),
+    "getPushKey": frozenset({200, 401, 404, 429, 503}),
+    "listPushSubscriptions": frozenset({200, 401, 404, 429, 503}),
+    "createPushSubscription": frozenset({200, 201, 401, 403, 404, 422, 429, 503}),
+    "deletePushSubscription": frozenset({204, 401, 403, 404, 429, 503}),
     "testPushSubscription": frozenset({202, 401, 403, 404, 429, 503}),
-    "getPushPreferences": frozenset({200, 401, 404, 503}),
-    "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 503}),
-    "listAssignmentOffers": frozenset({200, 401, 404, 503}),
-    "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 503}),
-    "declineAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 503}),
-    "streamEvents": frozenset({200, 401, 410, 422, 503}),
+    "getPushPreferences": frozenset({200, 401, 404, 429, 503}),
+    "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
+    "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "declineAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "streamEvents": frozenset({200, 401, 410, 422, 429, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
-    "listLeaseKeys": frozenset({200, 401, 404, 503}),
+    "listLeaseKeys": frozenset({200, 401, 404, 429, 503}),
 }
+
+# The operations with a limit of their own (429 `throttled`). Reader API draft 20 declares a 429 on every operation that
+# reads or writes data through the session, for an agent token's `rate_limited`; on the others a `throttled` is a 503.
+OWN_LIMIT = frozenset({"listConversations", "listMessages", "createSendAttempt", "reportLocalSend", "createChannelInvite",
+                       "testPushSubscription", "createLease"})
 
 
 @dataclass
@@ -344,15 +349,16 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 raise Refusal(401, "unauthenticated", "no valid session", clear_cookie=True) from None
             if e.code == "core_unavailable":
                 raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
-            if e.code == "rate_limited":
-                # access-tokens v1: an agent token over its per-minute limit, whatever the operation declares.
+            if e.code == "rate_limited" and 429 in DECLARED[op]:
+                # An agent token over its per-minute limit: Reader API draft 20 declares it on every route that reads
+                # or writes data through the session. Where it is not declared (logout) it is a 503, below.
                 raise Refusal(429, "rate_limited", "too many requests", retryable=True,
                               headers={"Retry-After": str(e.retry_after_s or 60)}) from None
             if e.kind == "not_found" and 404 not in DECLARED[op] and 403 in DECLARED[op]:
                 # A send to an identity or target the caller cannot use: refused, never an existence oracle.
                 raise Refusal(403, "forbidden", "not permitted") from None
             status = KIND_STATUS[e.kind]
-            if status not in DECLARED[op]:
+            if status not in DECLARED[op] or (e.kind == "throttled" and op not in OWN_LIMIT):
                 if e.kind in ("forbidden", "not_found") and 404 in DECLARED[op]:
                     status, code = 404, "not_found"  # never an existence oracle
                     raise Refusal(404, code, "not found") from None
@@ -582,8 +588,11 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         body = {"user": {"id": c.user_id, "display_name": c.display_name},
                 "capabilities": dict(c.capabilities), "contract_version": cfg.contract_version,
                 "csrf_token": c.csrf_token, "expires_at": iso(c.expires_at)}
-        if c.csrf_token is None:
-            del body["csrf_token"]  # an agent token: its lookup returns none, and it needs none (no CSRF check)
+        if c.credential == "agent_token":
+            # Reader API draft 20: an agent token's session names its credential and carries no CSRF token (its
+            # lookup returns none, and a bearer request is not checked for one).
+            del body["csrf_token"]
+            body["credential"] = "agent_token"
         return ok(body)
 
     async def logout(request: Request) -> Response:

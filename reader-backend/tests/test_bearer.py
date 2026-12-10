@@ -18,7 +18,7 @@ from mecon_reader_backend.fakes import FakeTokenCore, build
 from mecon_reader_backend.fakes.world import now
 from mecon_reader_backend.observations import PREFIX as OBS_PREFIX
 from mecon_reader_backend.ports import Caller
-from replay import BASE, FOREIGN_ORIGIN, OBSERVATIONS, SAME_ORIGIN, WORLDS, asgi_get_stream, parse_sse
+from replay import BASE, FOREIGN_ORIGIN, OBSERVATIONS, SAME_ORIGIN, WORLDS, asgi_get_stream, parse_sse, schema_validator
 
 ERROR_KEYS = {"code", "message", "request_id", "retryable"}
 
@@ -331,7 +331,8 @@ def test_the_session_of_a_bearer_has_its_areas_and_no_csrf_token():
         assert r.status_code == 200, r.text
         no_cookie(r)
         body = r.json()
-        assert "csrf_token" not in body
+        assert "csrf_token" not in body and body["credential"] == "agent_token"
+        assert not list(schema_validator("Session").iter_errors(body))  # Reader API draft 20
         assert body["capabilities"]["devices"] == "available"
         assert {k: v for k, v in body["capabilities"].items() if k != "devices"} == {
             "messaging": "forbidden", "send": "forbidden", "events": "forbidden", "observations": "forbidden"}

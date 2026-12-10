@@ -355,7 +355,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       cache: 'no-store',
       ...(o.signal ? { signal: o.signal } : {}),
     });
-    csrfToken = session.csrf_token;
+    csrfToken = session.csrf_token ?? null; // the Reader signs in with the cookie, so it is present (absent only for an agent token)
     capabilities = session.capabilities;
     return session;
   }

@@ -325,9 +325,9 @@ test('the operations: the writes take the CSRF token and a required key, and eac
   for (const o of OFFER_WRITE_OPERATIONS) {
     assert.ok(names(ops[o].op).includes('Csrf'), `${o} takes the CSRF token`);
     assert.equal(ops[o].op.parameters.find((p) => p.name === 'Idempotency-Key')?.required, true, `${o} needs a key`);
-    assert.deepEqual(Object.keys(ops[o].op.responses).sort(), ['200', '401', '403', '404', '409', '422', '503']);
+    assert.deepEqual(Object.keys(ops[o].op.responses).sort(), ['200', '401', '403', '404', '409', '422', '429', '503']); // 429: an agent token over its rate (draft 20)
   }
-  assert.deepEqual(Object.keys(ops.listAssignmentOffers.op.responses).sort(), ['200', '401', '404', '503']);
+  assert.deepEqual(Object.keys(ops.listAssignmentOffers.op.responses).sort(), ['200', '401', '404', '429', '503']);
   const caps = doc.components.schemas.Session.properties.capabilities;
   assert.ok(caps.properties.assignment_offers);
   assert.ok(!caps.required.includes('assignment_offers'));

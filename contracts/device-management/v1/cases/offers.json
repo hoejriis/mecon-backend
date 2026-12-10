@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.12",
+ "contract": "mecon-device-management/1.0.0-draft.13",
  "synthetic": true,
  "group": "offers",
  "cases": [
@@ -4170,6 +4170,1518 @@
         "target_user_id": "u-owner-a2"
        }
       ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-21",
+   "title": "An offer to the address of an account outside the fleet is accepted by that account, which becomes a member of the fleet at the accept and holds the device; the address is normalised, shown to the owner as offered_to, and the audit names the offer and never the address",
+   "rules": [
+    "dm-offer-address",
+    "dm-offer",
+    "dm-members",
+    "dm-offer-answer",
+    "dm-offer-read",
+    "dm-offer-audit"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "  Planted-Address-Outsider@Example.Invalid "
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.offer",
+       "change": {
+        "offer_address": "planted-address-outsider@example.invalid",
+        "offer_expires_at": 1604800,
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "id": "aoff-1",
+        "device_id": "dev-3",
+        "offered_to": "planted-address-outsider@example.invalid",
+        "offered_by": "u-owner-a",
+        "state": "pending",
+        "expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "offered_to": "planted-address-outsider@example.invalid",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-outsider",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted",
+      "job_id": "job-1"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-outsider",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-outsider",
+       "identity_sync": "pending"
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        },
+        {
+         "user_id": "u-outsider"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "offered_to": "planted-address-outsider@example.invalid",
+         "state": "accepted",
+         "answered_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "actor_id": "u-owner-a",
+         "offer_id": "aoff-1"
+        },
+        {
+         "action": "offer_accepted",
+         "actor_id": "u-outsider",
+         "offer_id": "aoff-1",
+         "job_id": "job-1",
+         "target_user_id": "u-outsider"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "invitations",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-22",
+   "title": "An offer by address answers alike for an address that has an account and one that has none: the preview, the apply and the offers of the device are the same but for the ids and the address, and an invitation is issued for the one that has none and recorded nowhere the owner reads",
+   "rules": [
+    "dm-offer-address",
+    "dm-offer-invitation",
+    "dm-hide"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-outsider@example.invalid"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_address": "planted-address-outsider@example.invalid",
+        "offer_expires_at": 1604800,
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "same_shape_as": 1,
+      "body": {
+       "change": {
+        "offer_address": "someone.new@example.invalid",
+        "offer_expires_at": 1604800,
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "offered_to": "planted-address-outsider@example.invalid",
+        "state": "pending",
+        "expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "same_shape_as": 3,
+      "body": {
+       "job": null,
+       "offer": {
+        "offered_to": "someone.new@example.invalid",
+        "state": "pending",
+        "expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "offered_to": "planted-address-outsider@example.invalid",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "same_shape_as": 5,
+      "body": {
+       "items": [
+        {
+         "offered_to": "someone.new@example.invalid",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "invitations",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "address": "someone.new@example.invalid",
+        "issued_at": 1000000,
+        "expires_at": 1604800,
+        "state": "pending"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "offer_made",
+        "offer_id": "aoff-1"
+       },
+       {
+        "action": "offer_made",
+        "offer_id": "aoff-2"
+       }
+      ]
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "not-an-address"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "two words@example.invalid"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": 5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-outsider@example.invalid",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_assigned"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "invitations",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-23",
+   "title": "An offer to an address with no account is accepted after the person opens the invitation: the account is made, the offer is its own, and the accept makes it a member; a second use of the invitation makes nothing",
+   "rules": [
+    "dm-offer-invitation",
+    "dm-offer-address",
+    "dm-members"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "as": "a1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a1",
+     "idem": "k-a1",
+     "confirm": "$a1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-new",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1000
+    },
+    {
+     "do": "world",
+     "op": "invitation-activated",
+     "address": "someone.new@example.invalid",
+     "user": "u-user-1",
+     "expect": {
+      "activated": false,
+      "refused": "account_exists"
+     }
+    },
+    {
+     "do": "world",
+     "op": "invitation-activated",
+     "address": "someone.new@example.invalid",
+     "user": "u-new",
+     "expect": {
+      "activated": true,
+      "account_id": "u-new"
+     }
+    },
+    {
+     "do": "world",
+     "op": "invitation-activated",
+     "address": "someone.new@example.invalid",
+     "user": "u-new-2",
+     "expect": {
+      "activated": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "invitation-activated",
+     "address": "nobody@example.invalid",
+     "user": "u-new-3",
+     "expect": {
+      "activated": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-new",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted",
+      "job_id": "job-1"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-new",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-new"
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        },
+        {
+         "user_id": "u-new"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "invitations",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "address": "someone.new@example.invalid",
+        "state": "accepted"
+       }
+      ]
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "offered_to": "someone.new@example.invalid",
+         "state": "accepted"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-24",
+   "title": "An offer to an address is never longer than the invitation lives, whether the address has an account or not: with a shorter invitation both offers end with it, an offer by account keeps its own lifetime, and an invitation that has run out makes no account",
+   "rules": [
+    "dm-offer-invitation",
+    "dm-offer-lifetime",
+    "dm-offer-address"
+   ],
+   "setup": {
+    "invitation_ttl_s": 3600
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-outsider@example.invalid"
+     },
+     "as": "a1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a1",
+     "idem": "k-a1",
+     "confirm": "$a1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "address": "someone.new@example.invalid"
+     },
+     "as": "a2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a2",
+     "idem": "k-a2",
+     "confirm": "$a2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "address": "another.new@example.invalid",
+      "expires_in_s": 300
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_expires_at": 1000300
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "offered_to": "planted-address-outsider@example.invalid",
+         "state": "pending",
+         "created_at": 1000000,
+         "expires_at": 1003600
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "offered_to": "someone.new@example.invalid",
+         "state": "pending",
+         "created_at": 1000000,
+         "expires_at": 1003600
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "invitations",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "address": "someone.new@example.invalid",
+        "issued_at": 1000000,
+        "expires_at": 1003600,
+        "state": "pending"
+       }
+      ]
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3599
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "state": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "state": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "invitation-activated",
+     "address": "someone.new@example.invalid",
+     "user": "u-new",
+     "expect": {
+      "activated": false,
+      "refused": "invitation_expired"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-outsider",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_expired"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-new",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-25",
+   "title": "An offer by address is the account's own and is answered by that account only: a disabled account is refused and the offer stays pending, an account that holds five devices is refused at the accept and not at the offer, and another account is told not found",
+   "rules": [
+    "dm-offer-address",
+    "dm-offer-answer",
+    "dm-enrol-limit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l5": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0005",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-gone@example.invalid"
+     },
+     "as": "a1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a1",
+     "idem": "k-a1",
+     "confirm": "$a1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-user-4@example.invalid"
+     },
+     "as": "a2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a2",
+     "idem": "k-a2",
+     "confirm": "$a2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-gone",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-gone",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-outsider",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-4",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "assignment_limit"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-4",
+     "answer": "decline",
+     "expect": {
+      "answered": true,
+      "state": "declined"
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-26",
+   "title": "An offer by address needs no membership, but an assignment still does: the same outsider is refused user_not_in_fleet for device.assign and for an offer by account_id, and an offer by account_id still checks the account",
+   "rules": [
+    "dm-offer-address",
+    "dm-offer-refusals",
+    "dm-assign",
+    "dm-members"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l5": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0005",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-outsider"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-outsider"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-outsider@example.invalid"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_account_id": "u-user-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-user-4@example.invalid"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-27",
+   "title": "Only the owners of the fleet see the address an offer was made to: a member, the device's user, an Instance Admin and another fleet's owner read none of its offers, and the audit page the owners read names the offer and the device and no address",
+   "rules": [
+    "dm-offer-address",
+    "dm-offer-read",
+    "dm-offer-audit",
+    "dm-no-widen"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "address": "planted-address-outsider@example.invalid"
+     },
+     "as": "a1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$a1",
+     "idem": "k-a1",
+     "confirm": "$a1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-admin",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-b",
+     "device": "dev-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": null,
+     "device": "dev-3",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "actor_id": "u-owner-a",
+         "device_id": "dev-3",
+         "fleet_id": "fl-a",
+         "offer_id": "aoff-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a2",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "offered_to": "planted-address-outsider@example.invalid",
+         "state": "pending"
+        }
+       ]
+      }
      }
     }
    ]

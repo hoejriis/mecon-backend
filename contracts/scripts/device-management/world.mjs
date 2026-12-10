@@ -14,10 +14,10 @@ export const WORLD = {
     'u-owner-b': { name: 'Zed Owner (synthetic)' },
     'u-user-1': { name: 'Finn User (synthetic)', email: 'planted-address-user-1@example.invalid' },
     'u-user-2': { name: 'Gus User (synthetic)' },
-    'u-user-3': { name: 'Hana User (synthetic)' },
+    'u-user-3': { name: 'Hana User (synthetic)', email: 'planted-address-user-3@example.invalid' },
     'u-user-4': { name: 'Ida User (synthetic)', email: 'planted-address-user-4@example.invalid' },
-    'u-outsider': { name: 'Jo Outsider (synthetic)' },
-    'u-gone': { disabled: true, name: 'Kit Gone (synthetic)' },
+    'u-outsider': { name: 'Jo Outsider (synthetic)', email: 'planted-address-outsider@example.invalid' },
+    'u-gone': { disabled: true, name: 'Kit Gone (synthetic)', email: 'planted-address-gone@example.invalid' },
   },
   fleets: {
     'fl-a': { name: 'North fleet (synthetic)', owners: ['u-owner-a'], members: ['u-user-1', 'u-user-2', 'u-user-4'] },

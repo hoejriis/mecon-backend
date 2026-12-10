@@ -92,7 +92,7 @@ export function AssignmentOfferList({ load }: { load: AssignmentOffersLoad }): R
         <ul className="cap-list" aria-label="Offers of this device">
           {load.items.map((o) => (
             <li key={o.id}>
-              <strong>{o.id}</strong> to {o.account_id}, by {o.offered_by}, made {at(o.created_at)}: {STATE_TEXT[o.state]}
+              <strong>{o.id}</strong> to {o.offered_to ?? o.account_id}, by {o.offered_by}, made {at(o.created_at)}: {STATE_TEXT[o.state]}
               {when(o)}
             </li>
           ))}
@@ -113,7 +113,7 @@ export function offerPreview(p: DmPreview): ReactNode {
   const c = p.change;
   return (
     <ul className="cap-list" aria-label="What the offer does">
-      <Item label="Offered to" value={c.offer_account_id ?? 'Not named by the preview'} />
+      <Item label="Offered to" value={c.offer_account_id ?? c.offer_address ?? 'Not named by the preview'} />
       <Item
         label="Expires"
         value={
@@ -133,7 +133,7 @@ export function withdrawPreview(p: DmPreview): ReactNode {
   return (
     <ul className="cap-list" aria-label="What the withdrawal does">
       <Item label="Offer" value={c.offer_id ?? 'Not named by the preview'} />
-      <Item label="Offered to" value={c.offer_account_id ?? 'Not named by the preview'} />
+      <Item label="Offered to" value={c.offer_account_id ?? c.offer_address ?? 'Not named by the preview'} />
       <Item label="Afterwards" value="The person can no longer accept it" />
     </ul>
   );

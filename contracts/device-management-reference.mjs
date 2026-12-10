@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.12';
+export const CONTRACT_VERSION = '1.0.0-draft.13';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -137,6 +137,17 @@ export const OFFER_STATES = ['pending', 'accepted', 'declined', 'withdrawn', 'ex
 export const OFFER_TTL_DEFAULT_S = 604800;
 export const OFFER_TTL_MIN_S = 300;
 export const OFFER_TTL_MAX_S = 604800;
+/** The lifetime of the invitation an offer to an address with no account carries, in seconds from its issue: the identity module's mailed invitation (7 days). An offer never outlives the invitation it was made with. */
+export const INVITATION_TTL_S = 604800;
+/** A login address as the identity module normalises it: trimmed and lower-cased, `name@domain`, at most 254 characters; anything else is null. */
+export function normalizeAddress(a) {
+  if (typeof a !== 'string') return null;
+  const n = a.trim().toLowerCase();
+  return n.length >= 1 && n.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(n) ? n : null;
+}
+/** The members that carry an address a Fleet Owner typed in an offer: the one place an address may be, and only for the owners of the fleet. */
+const OFFER_ADDRESS_KEYS = new Set(['offered_to', 'offer_address', 'address']);
+const withoutOfferAddresses = (value) => JSON.stringify(value, (k, v) => (OFFER_ADDRESS_KEYS.has(k) ? undefined : v));
 /** The audit actions of an offer. Its expiry writes none: it is the clock. */
 export const OFFER_ACTIONS = ['offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined'];
 /** The refusal for an offer that is no longer pending, by its state: the Reader API's codes for the same states. */
@@ -506,7 +517,7 @@ export class Backend {
     this.jobs = [];
     this.audit = [];
     this.events = [];
-    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0, aoff: 0, cst: 0 };
+    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0, aoff: 0, cst: 0, inv: 0 };
     /** The device assignment offers made at this peer, by id, each with every state it has been in. */
     this.offers = new Map();
     /** Each accept that assigned a device: the offer, the account, and whether its offerer held `device.assign` then. */
@@ -514,9 +525,13 @@ export class Backend {
     this.auditDown = false;
     /** The contests of device ids: opened by a refused claim on a bound id, closed by an Instance Admin. */
     this.contests = new Map();
+    this.invitations = new Map();
+    this.invitationLog = [];
     this.refusedClaims = new Set();
     /** Whether this Deployment hands each device it provisions a local unlock secret (the firmware's authority contract, sections 6.1 and 10). */
     this.unlockSecrets = setup.unlock_secret === true;
+    // the life of an invitation, and so of an offer made to an address: the identity module's seven days, or the less a Deployment sets
+    this.invitationTtl = setup.invitation_ttl_s ?? INVITATION_TTL_S;
     /** Whether the release catalogue cannot be read: the releases of a device are not listed and the release of an update is not resolved, each `unavailable`. */
     this.catalogueDown = false;
     /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
@@ -1814,15 +1829,24 @@ export class Backend {
       change = { lifecycle_before: before, lifecycle_after: after, assigned_user_before: u, assigned_user_after: null, authorization_revoked_for: u !== null ? [u] : [], ...(op === 'device.remove' ? { fleet_before: dev.fleet, fleet_after: null } : {}) };
     } else if (op === 'device.offer') {
       // an offer is refused as an assignment would be: the account must be able to hold a device of the fleet, and a device that has an assignee is unassigned first
+      // the target is an account of the fleet (`account_id`) or an address (`address`), exactly one; an address is not looked up: nothing here depends on whether it has an account
+      if ((body.account_id !== undefined) === (body.address !== undefined)) return this.fail('invalid_value');
+      const address = body.address !== undefined ? normalizeAddress(body.address) : null;
       const account = body.account_id;
-      if (typeof account !== 'string' || !ID.test(account)) return this.fail('invalid_value');
+      if (body.address !== undefined ? address === null : (typeof account !== 'string' || !ID.test(account))) return this.fail('invalid_value');
       const ttl = body.expires_in_s ?? OFFER_TTL_DEFAULT_S;
       if (!Number.isInteger(ttl) || ttl < OFFER_TTL_MIN_S || ttl > OFFER_TTL_MAX_S) return this.fail('invalid_value');
-      if (!this.inFleet(account, dev.fleet)) return this.fail('user_not_in_fleet');
-      if (dev.assigned ?? null) return this.fail('device_assigned');
-      if (this.assignedCount(account) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
-      args = { account_id: account, expires_in_s: ttl };
-      change = { offer_account_id: account, offer_expires_at: this.now + ttl, withdraws_offer_id: this.pendingOffer(deviceId)?.id ?? null };
+      if (address !== null) {
+        if (dev.assigned ?? null) return this.fail('device_assigned');
+        args = { address, expires_in_s: ttl };
+        change = { offer_address: address, offer_expires_at: this.now + Math.min(ttl, this.invitationTtl), withdraws_offer_id: this.pendingOffer(deviceId)?.id ?? null };
+      } else {
+        if (!this.inFleet(account, dev.fleet)) return this.fail('user_not_in_fleet');
+        if (dev.assigned ?? null) return this.fail('device_assigned');
+        if (this.assignedCount(account) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+        args = { account_id: account, expires_in_s: ttl };
+        change = { offer_account_id: account, offer_expires_at: this.now + ttl, withdraws_offer_id: this.pendingOffer(deviceId)?.id ?? null };
+      }
     } else if (op === 'device.offer_withdraw') {
       const id = body.offer_id;
       if (typeof id !== 'string' || !ID.test(id)) return this.fail('invalid_value');
@@ -1894,8 +1918,10 @@ export class Backend {
     if (p.operation === 'device.offer') {
       // the account is not the device's, and an offer does not move the revision: both are checked again as they are now
       const u = p.args.account_id;
-      if (!this.inFleet(u, o.dev.fleet)) return this.fail('user_not_in_fleet');
-      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+      if (u !== undefined) {
+        if (!this.inFleet(u, o.dev.fleet)) return this.fail('user_not_in_fleet');
+        if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+      }
       const pending = this.pendingOffer(p.device);
       if (pending && pending.id !== p.change.withdraws_offer_id) return this.fail('stale_preview');
     }
@@ -2033,9 +2059,46 @@ export class Backend {
   /** The one pending offer of a device, or none. */
   pendingOffer(deviceId) { return [...this.offers.values()].find((o) => o.device_id === deviceId && this.offerState(o) === 'pending') ?? null; }
   makeOffer(actor, deviceId, args) {
-    const o = { id: this.next('aoff'), device_id: deviceId, account_id: args.account_id, offered_by: actor, state: 'pending', created_at: this.now, expires_at: this.now + args.expires_in_s, answered_at: null, withdrawn_at: null, history: ['pending'] };
+    const id = this.next('aoff');
+    // an offer to an address is never longer than an invitation lives, whether or not it needs one: nothing about the address shows in the expiry
+    let expires = this.now + (args.address !== undefined ? Math.min(args.expires_in_s, this.invitationTtl) : args.expires_in_s);
+    let invitation = null;
+    // an offer to an address with no account is made with an invitation, and expires with it; whether the address has an account is answered by nothing the owner can read
+    if (args.address !== undefined && this.accountByAddress(args.address) === null) invitation = this.issueInvitation(args.address);
+    const o = { id, device_id: deviceId, account_id: args.account_id ?? null, address: args.address ?? null, invitation: invitation?.id ?? null, offered_by: actor, state: 'pending', created_at: this.now, expires_at: expires, answered_at: null, withdrawn_at: null, history: ['pending'] };
     this.offers.set(o.id, o);
     return o;
+  }
+  /** The account that holds an address (any account, disabled or not: its address is taken), or null. */
+  accountByAddress(address) { return Object.entries(this.users).find(([, u]) => normalizeAddress(u.email) === address)?.[0] ?? null; }
+  /** The account an offer belongs to: the one it names, or the one that holds the address it was made to, if any does yet. */
+  offerAccount(o) { return o.account_id ?? (o.address !== null && o.address !== undefined ? this.accountByAddress(o.address) : null); }
+  /**
+   * The invitation an offer to an unknown address carries: the identity module's, issued by the Backend. Here it is recorded and no mail is
+   * sent. One is pending per address: issuing again replaces it, as the identity module invites an address again, and its life starts anew.
+   */
+  issueInvitation(address) {
+    const old = this.invitations.get(address);
+    if (old && old.state === 'pending') old.state = 'superseded';
+    const inv = { id: this.next('inv'), address, issued_at: this.now, expires_at: this.now + this.invitationTtl, state: 'pending', account_id: null };
+    this.invitations.set(address, inv);
+    this.invitationLog.push(inv);
+    return inv;
+  }
+  /**
+   * The person opens the invitation of an address and its account is made and active: the identity module's, not a request of this API,
+   * so a world step in the cases. An invitation that has run out makes nothing. From then on the pending offers made to the address are the account's own.
+   */
+  activateInvitation(address, user) {
+    const addr = normalizeAddress(address);
+    const inv = addr === null ? undefined : this.invitations.get(addr);
+    if (!inv || inv.state !== 'pending') return { activated: false, refused: 'not_found' };
+    if (this.now >= inv.expires_at) { inv.state = 'expired'; return { activated: false, refused: 'invitation_expired' }; }
+    if (this.users[user] !== undefined) return { activated: false, refused: 'account_exists' };
+    this.users[user] = { name: `${user} (synthetic, invited)`, email: addr };
+    inv.state = 'accepted';
+    inv.account_id = user;
+    return { activated: true, account_id: user };
   }
   /** An offer leaves `pending` once, for a final state, at the time of the clock. */
   closeOffer(o, state) {
@@ -2046,7 +2109,8 @@ export class Backend {
   /** An offer as its offerer's side reads it: ids, its state and its times, and nothing else. */
   offerView(o) {
     const state = this.offerState(o);
-    return { id: o.id, device_id: o.device_id, account_id: o.account_id, offered_by: o.offered_by, state, created_at: o.created_at, expires_at: o.expires_at, ...(o.answered_at !== null ? { answered_at: o.answered_at } : {}), ...(o.withdrawn_at !== null ? { withdrawn_at: o.withdrawn_at } : {}) };
+    // an offer to an address shows that address to the owners of the fleet as `offered_to` and never an account, whether or not the address has one
+    return { id: o.id, device_id: o.device_id, ...(o.address ? { offered_to: o.address } : { account_id: o.account_id }), offered_by: o.offered_by, state, created_at: o.created_at, expires_at: o.expires_at, ...(o.answered_at !== null ? { answered_at: o.answered_at } : {}), ...(o.withdrawn_at !== null ? { withdrawn_at: o.withdrawn_at } : {}) };
   }
   /** Whether an account holds `device.assign` on a device now: an enabled owner of its fleet, the device in it and live. */
   holdsAssign(u, deviceId) {
@@ -2072,7 +2136,7 @@ export class Backend {
     const refuse = (code) => ({ answered: false, refused: code });
     const o = this.offers.get(offerId);
     // another account's offer, like one that does not exist, is not found: the Reader API's own rule
-    if (!o || o.account_id !== account || !this.session(account)) return refuse('not_found');
+    if (!o || this.offerAccount(o) !== account || !this.session(account)) return refuse('not_found');
     const closed = OFFER_CLOSED[this.offerState(o)];
     if (closed) return refuse(closed);
     const dev = this.devices[o.device_id];
@@ -2080,7 +2144,8 @@ export class Backend {
       if (!this.holdsAssign(o.offered_by, o.device_id)) return refuse('offer_authority_lost');
       // the account the offer names may already hold the device: then nothing is assigned again
       if (dev.assigned && dev.assigned !== account) return refuse('device_assigned');
-      if (!this.inFleet(account, dev.fleet)) return refuse('user_not_in_fleet');
+      // an offer to an address does not need the account to be in the fleet: membership starts at the accept
+      if (o.address === null && !this.inFleet(account, dev.fleet)) return refuse('user_not_in_fleet');
       if (!dev.assigned && this.assignedCount(account) >= MAX_DEVICES_PER_USER) return refuse('assignment_limit');
       if (dev.update) return refuse('device_busy');
     }
@@ -2101,6 +2166,7 @@ export class Backend {
       dev.grant = { stamp: job.assignment_stamp, user: account };
       this.bump(o.device_id);
     }
+    if (!this.owns(account, dev.fleet) && !this.isMember(account, dev.fleet)) this.fleets[dev.fleet].members.push(account);
     this.accepts.push({ offer: o.id, account: account, right: this.holdsAssign(o.offered_by, o.device_id) });
     this.closeOffer(o, 'accepted');
     this.writeAudit(account, 'offer_accepted', { ...ids, job_id: job?.id });
@@ -2121,14 +2187,19 @@ export class Backend {
       if (o.history.slice(1).some((x) => x === 'pending') || o.history.length > 2 || !o.history.every((x) => OFFER_STATES.includes(x))) bad.push(`offer ${o.id} left a final state, or is in a state that is not one: ${o.history.join(' -> ')}`);
       const ttl = o.expires_at - o.created_at;
       if (ttl < OFFER_TTL_MIN_S || ttl > OFFER_TTL_MAX_S) bad.push(`offer ${o.id} lives ${ttl} seconds`);
+      const inv = o.invitation === null ? null : this.invitationLog.find((x) => x.id === o.invitation);
+      if (inv && o.expires_at > inv.expires_at) bad.push(`offer ${o.id} outlives the invitation it was made with`);
+      if ((o.account_id === null) === (o.address === null)) bad.push(`offer ${o.id} names an account and an address, or neither`);
       if ((o.answered_at !== null) !== ['accepted', 'declined'].includes(o.state) || (o.withdrawn_at !== null) !== (o.state === 'withdrawn')) bad.push(`offer ${o.id} is ${o.state} and its times disagree`);
     }
     for (const a of this.accepts) {
       if (!a.right) bad.push(`offer ${a.offer} was accepted after its offerer lost device.assign`);
       if (this.offers.get(a.offer).state !== 'accepted') bad.push(`offer ${a.offer} was accepted and is ${this.offers.get(a.offer).state}`);
     }
-    const text = JSON.stringify([offers, offers.map((o) => this.offerView(o)), this.audit]);
+    // an address is where the owner typed it and nowhere else: not in an offer's record, in the audit, or in the view of an offer that was not made to an address; and an offer to an address shows no account
+    const text = JSON.stringify([offers.map((o) => ({ ...o, address: undefined })), offers.filter((o) => o.address === null).map((o) => this.offerView(o)), this.audit]);
     for (const u of Object.values(this.users)) if (u.email && text.includes(u.email)) bad.push('an offer or the audit carries an account\'s address');
+    for (const o of offers) if (o.address !== null && (JSON.stringify(this.audit).includes(o.address) || 'account_id' in this.offerView(o) || this.offerView(o).offered_to !== o.address)) bad.push(`the audit carries the address of offer ${o.id}, or its view shows an account`);
     for (const e of this.audit) if ((e.offer_id !== undefined) !== OFFER_ACTIONS.includes(e.action) || (e.replaced_by_offer_id !== undefined && e.action !== 'offer_withdrawn')) bad.push(`audit entry ${e.id} names an offer without being an offer's, or is one's that names none`);
     return bad;
   }
@@ -2340,7 +2411,7 @@ export class Backend {
   }
   /** What must hold of every answer of the Console and the live log: none of the secrets, keys, message texts, packets or positions the Backend holds. */
   answerProblems(name, body) {
-    const text = JSON.stringify(body);
+    const text = withoutOfferAddresses(body);
     const bad = this.privateLiterals().filter((s) => text.includes(s)).map(() => `${name} carries a key, a secret, a location, a packet or a message text`);
     if (this.deviceTextOf(body).some((t) => this.leaksIn(t))) bad.push(`${name} carries a short secret in device text`);
     return bad;
@@ -2408,7 +2479,7 @@ export class Backend {
   /** What must hold after every step of every case, whatever the step was. `planted` are literals a device reported; none may be in the audit, an event, a preview or an error. */
   invariants(planted) {
     const bad = [];
-    const visible = JSON.stringify([this.audit, this.events, [...this.previews.values()]]);
+    const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events, [...this.previews.values()]]);
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const s of this.privateLiterals()) if (visible.includes(s)) bad.push('a key, a secret, a location or a message text of a device is in the audit, an event or a preview');
     const jobsText = JSON.stringify(this.jobs);

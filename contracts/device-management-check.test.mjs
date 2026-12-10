@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 242 cases', () => {
+test('the Device Management API contract validates, with 249 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 242);
+  assert.equal(r.cases, 249);
   assert.ok(r.cases >= 40);
 });
 
@@ -1277,7 +1277,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.12', 'version: 1.0.0-draft.13')), /version 1\.0\.0-draft\.13 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.13', 'version: 1.0.0-draft.14')), /version 1\.0\.0-draft\.14 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1384,12 +1384,12 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.equal(profile.decided.length, 47);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 12);
-  assert.equal(coder.length, 35);
+  assert.equal(owner.length, 13);
+  assert.equal(coder.length, 34);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
-  for (const d of owner) { assert.match(d.date, /^2026-12-0[368]$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
+  for (const d of owner) { assert.match(d.date, /^2026-(12-0[368]|11-19)$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
   assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-console-runs-when-sent', 'Runs when sent'], ['dd-config-location-narrow', 'Repeater only'], ['dd-revoked-key-new-only', 'New key only']]);
@@ -1412,7 +1412,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-offer-no-address']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1427,8 +1427,10 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   const reassign = owner.find((d) => d.date === '2026-12-08');
   assert.deepEqual([reassign.id, reassign.question, reassign.answer], ['dd-offer-unassign-first', 'how should reassigning a device that someone already holds work?', 'Unassign, then offer']);
   assert.ok(reassign.effect.startsWith('Decided by the owner, 2026-12-08 05:54:24Z,'));
-  assert.deepEqual(coder.filter((d) => d.date === '2026-12-08').map((d) => d.id), ['dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-offer-no-address']);
-  assert.match(readme, /## Deferred\n[\s\S]*\*\*An assignment offer to an address that has no account:\*\*[\s\S]*invitation flow[\s\S]*whether an account exists for an address[\s\S]*\n## Needs from other contracts/);
+  assert.deepEqual(coder.filter((d) => d.date === '2026-12-08').map((d) => d.id), ['dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
+  assert.ok(!/An assignment offer to an address that has no account/.test(readme));
+  const byAddress = owner.find((d) => d.id === 'dd-offer-by-address');
+  assert.deepEqual([byAddress.date, byAddress.answer], ['2026-11-19', 'An offer to an address that the person accepts']);
 });
 
 test('the planted literals: a case that reports one is replayed and an audit page that shows it is refused', () => {
@@ -1445,11 +1447,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and forty-two cases, in fifteen files', () => {
+test('the case files are what the README says: two hundred and forty-nine cases, in fifteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 15);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 242);
-  assert.equal(ctx.files['offers.json'].cases.length, 20);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 249);
+  assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);
   assert.equal(ctx.files['logtail.json'].cases.length, 13);
@@ -4234,7 +4236,7 @@ test('the validator refuses an offer whose states, lifetime, profile, schema or 
   refuses(yaml((t) => t.replace("expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800,", "expires_in_s: { type: integer, minimum: 60, maximum: 604800, default: 604800,")), /lifetime of an offer differs/, 'a shorter least lifetime');
   refuses(yaml((t) => t.replace("expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800,", "expires_in_s: { type: number, minimum: 300, maximum: 604800, default: 604800,")), /lifetime of an offer differs/, 'a lifetime that is not a whole number');
   refuses(yaml((t) => t.replace("expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800,", "expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 86400,")), /lifetime of an offer differs/, 'another default');
-  refuses(yaml((t) => t.replace("      description: 'An offer as the offering side reads it: ids and times only, never an address or a name.'", "      description: 'An offer.'\n      additionalProperties: true").replace("      required: [id, device_id, account_id, offered_by, state, created_at, expires_at]\n      additionalProperties: false\n", "      required: [id, device_id, account_id, offered_by, state, created_at, expires_at]\n")), /an offer may carry more than its ids/, 'an open offer schema');
+  refuses(yaml((t) => t.replace("      description: 'An offer as the offering side reads it: ids and times, and for an offer by address that address as `offered_to`; never a name, and never whether an address has an account.'", "      description: 'An offer.'\n      additionalProperties: true").replace("      required: [id, device_id, offered_by, state, created_at, expires_at]\n      additionalProperties: false\n", "      required: [id, device_id, offered_by, state, created_at, expires_at]\n")), /an offer may carry more than its ids/, 'an open offer schema');
   const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
   refuses(prof((p) => { p.offers.states.pop(); }), /profile\.json offers differ/, 'a state of the profile');
   refuses(prof((p) => { p.offers.accept_refusals.reverse(); }), /profile\.json offers differ/, 'the order of the refusals');
@@ -4322,7 +4324,7 @@ test('the replay checks what a removal from a fleet did, and the coverage asks f
   delete none.steps.find((s) => s.op === 'member-removed').expect;
   assert.ok(replayCase(none, buildContext()).some((m) => /a removal from a fleet that asserts nothing/.test(m)));
   for (const f of Object.values(ctx.files)) for (const k of f.cases) replayCase(k, ctx);
-  assert.deepEqual([...ctx.seen.triggers].sort(), ['account_disabled', 'member_removed']);
+  assert.deepEqual([...ctx.seen.triggers].sort(), ['account_disabled', 'invitation_activated', 'invitation_refused:account_exists', 'invitation_refused:invitation_expired', 'invitation_refused:not_found', 'member_removed']);
   const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
   const fresh = () => ({ seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] });
   assert.deepEqual(coverageGaps(fresh()), []);
@@ -4714,4 +4716,195 @@ test('a kept contest remembers the refused key for that device id, privately: th
   // nothing of the claimant is visible: no view, list item, answer or audit entry carries a key
   const key = [...m.refusedClaims][0].split('|')[1];
   for (const doc of [m.listContests('u-admin').body, m.getDevice('u-owner-b', 'dev-5').body, m.audit, m.resolveContest('u-admin', 'ctst-2', { outcome: 'keep' }, { idempotency_key: 'k5' }).body]) assert.equal(JSON.stringify(doc).includes(key), false);
+});
+
+// ---- draft.13: an offer to an address, the invitation it carries, and no account oracle
+import { INVITATION_TTL_S, normalizeAddress } from './device-management-reference.mjs';
+const ADDR_KNOWN = 'planted-address-outsider@example.invalid';
+const ADDR_NEW = 'someone.new@example.invalid';
+const offerByAddress = (w, dev, address, extra = {}, actor = 'u-owner-a') => {
+  const pv = w.previewOperation(actor, dev, { operation: 'device.offer', address, ...extra });
+  if (pv.error) return { pv };
+  const ap = w.applyPreview(actor, pv.body.preview_id, { idempotency_key: `k-${dev}-${address}`, confirm_token: pv.body.confirm_token });
+  return { pv, ap };
+};
+const mask = (v) => (Array.isArray(v) ? v.map(mask) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /(^|_)id$|^confirm_token$|^offered_to$|^offer_address$/.test(k) ? '#' : mask(x)])) : v);
+
+test('an address is normalised as the identity module does, and an offer names exactly one of an account and an address', () => {
+  assert.equal(INVITATION_TTL_S, 604800);
+  assert.deepEqual([' A@B.c ', 'a@b', 'x@y z', '', 'a@@b', 'plain', 5, null, `${'a'.repeat(251)}@b.c`].map(normalizeAddress), ['a@b.c', 'a@b', null, null, null, null, null, null, null]);
+  assert.equal(normalizeAddress(`${'a'.repeat(250)}@b.c`)?.length, 254);
+  const w = world();
+  for (const [body, code] of [[{ address: ADDR_NEW, account_id: 'u-user-1' }, 'invalid_value'], [{}, 'invalid_value'], [{ address: 'nope' }, 'invalid_value'], [{ address: ADDR_NEW, expires_in_s: 299 }, 'invalid_value'], [{ address: ADDR_NEW, expires_in_s: 604801 }, 'invalid_value'], [{ address: ADDR_NEW, expires_in_s: 1.5 }, 'invalid_value']]) {
+    assert.equal(w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.offer', ...body }).error.code, code, JSON.stringify(body));
+  }
+  const ok = w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.offer', address: `  ${ADDR_NEW.toUpperCase()} ` });
+  assert.equal(ok.body.change.offer_address, ADDR_NEW);
+  assert.equal('offer_account_id' in ok.body.change, false);
+  // a device with an assignee and a Repeater are refused as for any offer, whatever the address
+  assert.equal(w.previewOperation('u-owner-a', 'dev-1', { operation: 'device.offer', address: ADDR_NEW }).error.code, 'device_assigned');
+  assert.equal(w.previewOperation('u-owner-a', 'dev-6', { operation: 'device.offer', address: ADDR_NEW }).error.code, 'unsupported');
+});
+
+test('no answer, read or entry says whether an address has an account: both are the same but for ids and the address', () => {
+  const w = world();
+  const known = offerByAddress(w, 'dev-3', ADDR_KNOWN);
+  const fresh = offerByAddress(w, 'dev-7', ADDR_NEW);
+  assert.deepEqual(mask(known.pv.body), mask(fresh.pv.body));
+  assert.deepEqual(mask(known.ap.body), mask(fresh.ap.body));
+  assert.deepEqual(mask(w.listDeviceAssignmentOffers('u-owner-a', 'dev-3').body), mask(w.listDeviceAssignmentOffers('u-owner-a', 'dev-7').body));
+  for (const o of [w.offers.get('aoff-1'), w.offers.get('aoff-2')]) {
+    const view = w.offerView(o);
+    assert.equal('account_id' in view, false);
+    assert.equal(view.offered_to, o.address);
+  }
+  // the audit names the offer and never the address or an account, for both
+  const entries = w.audit.filter((e) => e.action === 'offer_made');
+  assert.equal(entries.length, 2);
+  for (const e of entries) assert.deepEqual(Object.keys(e).sort(), ['action', 'actor_id', 'at', 'device_id', 'fleet_id', 'id', 'offer_id', 'preview_id', 'request_id']);
+  assert.ok(!JSON.stringify(w.audit).includes('@'));
+  // only the invitation of the address with no account is recorded, and nothing the owner reads says so
+  assert.deepEqual(w.invitationLog.map((i) => [i.address, i.state]), [[ADDR_NEW, 'pending']]);
+  assert.equal(JSON.stringify([known, fresh, w.audit]).includes('inv-1'), false);
+  assert.deepEqual(w.offerProblems(), []);
+  // a withdrawal or a replacement of an address offer writes no account either
+  const again = offerByAddress(w, 'dev-3', ADDR_NEW);
+  assert.equal(again.ap.status, 202);
+  const w2 = w.audit.filter((e) => e.action === 'offer_withdrawn');
+  assert.deepEqual(w2.map((e) => [e.offer_id, e.replaced_by_offer_id, e.target_user_id]), [['aoff-1', 'aoff-3', undefined]]);
+  // the owners read it; nobody else does
+  for (const u of ['u-user-1', 'u-user-2', 'u-admin', 'u-outsider']) assert.ok(w.listDeviceAssignmentOffers(u, 'dev-3').error, u);
+  assert.equal(w.listDeviceAssignmentOffers('u-owner-b', 'dev-3').error.code, 'not_found');
+});
+
+test('an offer by address checks nothing about the account when it is made, and the account when it is accepted; membership starts at the accept', () => {
+  const w = world();
+  // the account that holds five devices and the disabled one are offered like any address
+  const five = world(devsFive());
+  assert.equal(offerByAddress(five, 'dev-3', 'planted-address-user-4@example.invalid').ap.status, 202);
+  assert.equal(five.answerOffer('aoff-1', 'u-user-4', 'accept').refused, 'assignment_limit');
+  assert.equal(offerByAddress(w, 'dev-3', 'planted-address-gone@example.invalid').ap.status, 202);
+  assert.deepEqual([w.answerOffer('aoff-1', 'u-gone', 'accept'), w.offers.get('aoff-1').state], [{ answered: false, refused: 'not_found' }, 'pending']);
+  const n = world();
+  offerByAddress(n, 'dev-3', ADDR_KNOWN);
+  assert.equal(n.isMember('u-outsider', 'fl-a'), false);
+  assert.equal(n.answerOffer('aoff-1', 'u-user-1', 'accept').refused, 'not_found');
+  assert.equal(n.answerOffer('aoff-1', 'u-outsider', 'accept').state, 'accepted');
+  assert.deepEqual([n.isMember('u-outsider', 'fl-a'), n.devices['dev-3'].assigned, n.fleets['fl-a'].members.filter((u) => u === 'u-outsider').length], [true, 'u-outsider', 1]);
+  // a member who accepts is not added twice, and the owner of the fleet is not made a member
+  const m = world();
+  offerByAddress(m, 'dev-3', 'planted-address-user-1@example.invalid');
+  m.answerOffer('aoff-1', 'u-user-1', 'accept');
+  assert.equal(m.fleets['fl-a'].members.filter((u) => u === 'u-user-1').length, 1);
+  const o = world();
+  o.devices['dev-3'].assigned = null;
+  offerByAddress(o, 'dev-3', 'planted-address-owner-a2@example.invalid', {}, 'u-owner-a');
+  o.fleets['fl-a'].owners.push('u-owner-a2');
+  o.answerOffer('aoff-1', 'u-owner-a2', 'accept');
+  assert.equal(o.fleets['fl-a'].members.includes('u-owner-a2'), false);
+  // an offer by account still needs the account in the fleet, at the offer and at the accept; an assignment keeps user_not_in_fleet
+  assert.equal(w.previewOperation('u-owner-a', 'dev-7', { operation: 'device.offer', account_id: 'u-outsider' }).error.code, 'user_not_in_fleet');
+  assert.equal(w.previewOperation('u-owner-a', 'dev-7', { operation: 'device.assign', user_id: 'u-outsider' }).error.code, 'user_not_in_fleet');
+});
+
+function devsFive() {
+  return { devices: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`dev-l${i + 1}`, { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: `fp-l-000${i + 1}`, firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }])) };
+}
+
+test('an offer to an address with no account is made with an invitation, and ends with it; the person opens it once, before it has run out', () => {
+  const w = world({ invitation_ttl_s: 3600 });
+  const a = offerByAddress(w, 'dev-3', ADDR_NEW);
+  const k = offerByAddress(w, 'dev-7', ADDR_KNOWN);
+  assert.deepEqual([w.invitationLog.length, w.invitationLog[0].expires_at - w.invitationLog[0].issued_at], [1, 3600]);
+  assert.deepEqual([a.pv.body.change.offer_expires_at, a.ap.body.offer.expires_at, k.ap.body.offer.expires_at], [w.now + 3600, w.now + 3600, w.now + 3600]);
+  assert.equal(w.offers.get('aoff-1').invitation, 'inv-1');
+  assert.equal(w.offers.get('aoff-2').invitation, null);
+  // an offer by account keeps its own lifetime, and a shorter one asked for is kept
+  assert.equal(w.previewOperation('u-owner-a', 'dev-8', { operation: 'device.offer', account_id: 'u-user-1' }).body.change.offer_expires_at, w.now + 604800);
+  assert.equal(w.previewOperation('u-owner-a', 'dev-8', { operation: 'device.offer', address: ADDR_NEW, expires_in_s: 300 }).body.change.offer_expires_at, w.now + 300);
+  // again for the same address replaces the pending invitation with a new one; the older offer keeps the older bound
+  w.now += 100;
+  offerByAddress(w, 'dev-8', ADDR_NEW);
+  assert.deepEqual(w.invitationLog.map((i) => i.state), ['superseded', 'pending']);
+  assert.deepEqual([w.offers.get('aoff-1').expires_at, w.offers.get('aoff-3').expires_at], [1003600, 1003700]);
+  assert.deepEqual(w.offerProblems(), []);
+  // opened in time: the account is made with the address and the offer is its own
+  assert.deepEqual(w.activateInvitation(` ${ADDR_NEW.toUpperCase()}`, 'u-new'), { activated: true, account_id: 'u-new' });
+  assert.deepEqual([w.users['u-new'].email, w.invitationLog[1].state, w.invitationLog[1].account_id], [ADDR_NEW, 'accepted', 'u-new']);
+  assert.deepEqual(w.activateInvitation(ADDR_NEW, 'u-new-2'), { activated: false, refused: 'not_found' });
+  assert.equal(w.answerOffer('aoff-1', 'u-new', 'accept').state, 'accepted');
+  assert.equal(w.isMember('u-new', 'fl-a'), true);
+  // refused: an account that exists, an address nobody was invited at, an invitation that ran out
+  const x = world({ invitation_ttl_s: 3600 });
+  offerByAddress(x, 'dev-3', ADDR_NEW);
+  assert.deepEqual(x.activateInvitation(ADDR_NEW, 'u-user-1'), { activated: false, refused: 'account_exists' });
+  assert.deepEqual(x.activateInvitation('nobody@example.invalid', 'u-x'), { activated: false, refused: 'not_found' });
+  assert.deepEqual(x.activateInvitation('not an address', 'u-x'), { activated: false, refused: 'not_found' });
+  x.now += 3600;
+  assert.deepEqual(x.activateInvitation(ADDR_NEW, 'u-new'), { activated: false, refused: 'invitation_expired' });
+  assert.equal(x.users['u-new'], undefined);
+  assert.equal(x.invitationLog[0].state, 'expired');
+  assert.equal(x.offerState(x.offers.get('aoff-1')), 'expired');
+  // a known address, even a disabled account's, is never invited
+  const y = world();
+  offerByAddress(y, 'dev-3', 'planted-address-gone@example.invalid');
+  assert.equal(y.invitationLog.length, 0);
+});
+
+test('an address is only where the owner typed it: the invariants refuse an audit entry or an offer view that says more', () => {
+  const w = world();
+  offerByAddress(w, 'dev-3', ADDR_KNOWN);
+  assert.deepEqual(w.offerProblems(), []);
+  assert.deepEqual(w.invariants([]), []);
+  const a = world();
+  offerByAddress(a, 'dev-3', ADDR_NEW);
+  a.audit[0].address = ADDR_NEW;
+  assert.ok(a.offerProblems().some((m) => /address/.test(m)));
+  assert.ok(a.invariants([]).length > 0);
+  const b = world();
+  offerByAddress(b, 'dev-3', ADDR_KNOWN);
+  b.offers.get('aoff-1').account_id = 'u-outsider';
+  assert.ok(b.offerProblems().some((m) => /names an account and an address/.test(m)));
+  const c = world();
+  offerByAddress(c, 'dev-3', ADDR_NEW);
+  c.offers.get('aoff-1').expires_at += 1;
+  assert.ok(c.offerProblems().some((m) => /outlives the invitation/.test(m)));
+  const v = world();
+  offerByAddress(v, 'dev-3', ADDR_KNOWN);
+  const view = v.offerView.bind(v);
+  v.offerView = (o) => ({ ...view(o), account_id: 'u-outsider' });
+  assert.ok(v.offerProblems().some((m) => /its view shows an account/.test(m)));
+  // an answer that carried the account of an address is a leak
+  const d = world();
+  offerByAddress(d, 'dev-3', ADDR_KNOWN);
+  assert.ok(!JSON.stringify(d.listDeviceAssignmentOffers('u-owner-a', 'dev-3').body).includes('u-outsider'));
+  assert.deepEqual(d.answerProblems('previewOperation', d.listDeviceAssignmentOffers('u-owner-a', 'dev-3').body), []);
+  assert.ok(d.answerProblems('x', { note: ADDR_KNOWN }).length > 0);
+});
+
+test('the replay compares two answers but for their ids and address, takes an invitation only as it happened, and asks every case set to show one', () => {
+  const ctx = buildContext();
+  const good = clone(findCase(doc('offers'), 'off-22'));
+  assert.deepEqual(replayCase(good, buildContext()), []);
+  const apart = clone(good);
+  apart.steps[1].expect.same_shape_as = 5;
+  assert.ok(replayCase(apart, buildContext()).some((m) => /is not the answer of step 5 but for its ids and its address/.test(m)));
+  // an answer that differs in more than an id or an address is refused: one that shows an account
+  const shows = clone(good);
+  shows.steps[3].expect.same_shape_as = 1;
+  assert.ok(replayCase(shows, buildContext()).some((m) => /but for its ids and its address/.test(m)));
+  const inv = clone(findCase(doc('offers'), 'off-23'));
+  assert.deepEqual(replayCase(inv, buildContext()), []);
+  const step = inv.steps.find((x) => x.op === 'invitation-activated' && x.expect.activated === true);
+  step.expect = { activated: false, refused: 'not_found' };
+  assert.ok(replayCase(inv, buildContext()).some((m) => /expected \{"activated":false,"refused":"not_found"\}/.test(m)));
+  delete step.expect;
+  assert.ok(replayCase(inv, buildContext()).some((m) => /an invitation activated that asserts nothing/.test(m)));
+  for (const f of Object.values(ctx.files)) for (const k of f.cases) replayCase(k, ctx);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  for (const t of ['invitation_activated', 'invitation_refused:invitation_expired']) {
+    const g = { seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] };
+    g.seen.triggers.delete(t);
+    assert.ok(coverageGaps(g).some((x) => x === `no case shows ${t.replace(/_/g, ' ')}`), t);
+  }
 });

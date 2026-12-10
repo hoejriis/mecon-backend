@@ -3201,6 +3201,118 @@ contestCases.cases.push(
   ]),
 );
 
+
+// ---- offers by address (draft.13): a person who is not in the fleet, or has no account, is given a device by an offer to their address
+const ADDRESS = (address, expires_in_s) => ({ operation: 'device.offer', address, ...(expires_in_s === undefined ? {} : { expires_in_s }) });
+/** An invitation opened: the person's account is made. */
+const activated = (address, user, expect) => world('invitation-activated', { address, user, expect });
+const OUTSIDER = 'planted-address-outsider@example.invalid';
+const NEWCOMER = 'someone.new@example.invalid';
+/** An offer to an address made by its preview and its apply; the preview is `a<n>`, its key `k-a<n>`. */
+const addressMade = (n, dev, address, ttl, actor = 'u-owner-a') => [preview(actor, dev, ADDRESS(address, ttl), e(200), `a${n}`), apply(actor, `$a${n}`, `k-a${n}`, e(202, null, { body: { job: null, offer: { state: 'pending' } } }), `$a${n}`)];
+offerCases.cases.push(
+  c('off-21', 'An offer to the address of an account outside the fleet is accepted by that account, which becomes a member of the fleet at the accept and holds the device; the address is normalised, shown to the owner as offered_to, and the audit names the offer and never the address', ['dm-offer-address', 'dm-offer', 'dm-members', 'dm-offer-answer', 'dm-offer-read', 'dm-offer-audit'], [
+    preview('u-owner-a', 'dev-3', ADDRESS('  Planted-Address-Outsider@Example.Invalid '), e(200, null, { body: { operation: 'device.offer', change: { offer_address: OUTSIDER, offer_expires_at: 1000000 + DAY7, withdraws_offer_id: null } } }), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: null, offer: { id: 'aoff-1', device_id: 'dev-3', offered_to: OUTSIDER, offered_by: 'u-owner-a', state: 'pending', expires_at: 1000000 + DAY7 } } }), '$p1'),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', offered_to: OUTSIDER, state: 'pending' }] } })),
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    answer('aoff-1', 'u-outsider', 'accept', { answered: true, state: 'accepted', job_id: 'job-1' }),
+    device('u-outsider', 'dev-3', e(200, null, { body: { assigned_user_id: 'u-outsider', identity_sync: 'pending' } })),
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }, { user_id: 'u-outsider' }] } })),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', offered_to: OUTSIDER, state: 'accepted', answered_at: 1000000 }] } })),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made', actor_id: 'u-owner-a', offer_id: 'aoff-1' }, { action: 'offer_accepted', actor_id: 'u-outsider', offer_id: 'aoff-1', job_id: 'job-1', target_user_id: 'u-outsider' }] } })),
+    peek('invitations', { count: 0 }),
+  ]),
+  c('off-22', 'An offer by address answers alike for an address that has an account and one that has none: the preview, the apply and the offers of the device are the same but for the ids and the address, and an invitation is issued for the one that has none and recorded nowhere the owner reads', ['dm-offer-address', 'dm-offer-invitation', 'dm-hide'], [
+    preview('u-owner-a', 'dev-3', ADDRESS(OUTSIDER), e(200, null, { body: { change: { offer_address: OUTSIDER, offer_expires_at: 1000000 + DAY7, withdraws_offer_id: null } } }), 'p1'),
+    preview('u-owner-a', 'dev-7', ADDRESS(NEWCOMER), e(200, null, { same_shape_as: 1, body: { change: { offer_address: NEWCOMER, offer_expires_at: 1000000 + DAY7, withdraws_offer_id: null } } }), 'p2'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: null, offer: { offered_to: OUTSIDER, state: 'pending', expires_at: 1000000 + DAY7 } } }), '$p1'),
+    apply('u-owner-a', '$p2', 'k-2', e(202, null, { same_shape_as: 3, body: { job: null, offer: { offered_to: NEWCOMER, state: 'pending', expires_at: 1000000 + DAY7 } } }), '$p2'),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ offered_to: OUTSIDER, state: 'pending' }] } })),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { same_shape_as: 5, body: { items: [{ offered_to: NEWCOMER, state: 'pending' }] } })),
+    peek('invitations', { count: 1, items: [{ address: NEWCOMER, issued_at: 1000000, expires_at: 1000000 + DAY7, state: 'pending' }] }),
+    peek('audit', { count: 2, items: [{ action: 'offer_made', offer_id: 'aoff-1' }, { action: 'offer_made', offer_id: 'aoff-2' }] }),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', address: 'not-an-address' }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', address: '' }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', address: 'two words@example.invalid' }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', address: 5 }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', address: OUTSIDER, account_id: 'u-user-1' }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer' }, e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-1', ADDRESS(NEWCOMER), e(409, 'device_assigned')),
+    preview('u-owner-a', 'dev-6', ADDRESS(NEWCOMER), e(501, 'unsupported')),
+    preview('u-user-1', 'dev-3', ADDRESS(NEWCOMER), e(403, 'forbidden')),
+    preview('u-owner-b', 'dev-3', ADDRESS(NEWCOMER), e(404, 'not_found')),
+    peek('invitations', { count: 1 }),
+  ]),
+  c('off-23', 'An offer to an address with no account is accepted after the person opens the invitation: the account is made, the offer is its own, and the accept makes it a member; a second use of the invitation makes nothing', ['dm-offer-invitation', 'dm-offer-address', 'dm-members'], [
+    ...addressMade(1, 'dev-3', NEWCOMER),
+    answer('aoff-1', 'u-new', 'accept', { answered: false, refused: 'not_found' }),
+    tick(1000),
+    activated(NEWCOMER, 'u-user-1', { activated: false, refused: 'account_exists' }),
+    activated(NEWCOMER, 'u-new', { activated: true, account_id: 'u-new' }),
+    activated(NEWCOMER, 'u-new-2', { activated: false, refused: 'not_found' }),
+    activated('nobody@example.invalid', 'u-new-3', { activated: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-new', 'accept', { answered: true, state: 'accepted', job_id: 'job-1' }),
+    device('u-new', 'dev-3', e(200, null, { body: { assigned_user_id: 'u-new' } })),
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }, { user_id: 'u-new' }] } })),
+    peek('invitations', { count: 1, items: [{ address: NEWCOMER, state: 'accepted' }] }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', offered_to: NEWCOMER, state: 'accepted' }] } })),
+  ]),
+  c('off-24', 'An offer to an address is never longer than the invitation lives, whether the address has an account or not: with a shorter invitation both offers end with it, an offer by account keeps its own lifetime, and an invitation that has run out makes no account', ['dm-offer-invitation', 'dm-offer-lifetime', 'dm-offer-address'], [
+    ...addressMade(1, 'dev-3', OUTSIDER),
+    ...addressMade(2, 'dev-7', NEWCOMER),
+    preview('u-owner-a', 'dev-8', ADDRESS('another.new@example.invalid', 300), e(200, null, { body: { change: { offer_expires_at: 1000300 } } })),
+    preview('u-owner-a', 'dev-8', OFFER('u-user-1'), e(200, null, { body: { change: { offer_expires_at: 1000000 + DAY7 } } })),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ offered_to: OUTSIDER, state: 'pending', created_at: 1000000, expires_at: 1003600 }] } })),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ offered_to: NEWCOMER, state: 'pending', created_at: 1000000, expires_at: 1003600 }] } })),
+    peek('invitations', { count: 1, items: [{ address: NEWCOMER, issued_at: 1000000, expires_at: 1003600, state: 'pending' }] }),
+    tick(3599),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ state: 'pending' }] } })),
+    tick(1),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ state: 'expired' }] } })),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ state: 'expired' }] } })),
+    activated(NEWCOMER, 'u-new', { activated: false, refused: 'invitation_expired' }),
+    answer('aoff-1', 'u-outsider', 'accept', { answered: false, refused: 'offer_expired' }),
+    answer('aoff-2', 'u-new', 'accept', { answered: false, refused: 'not_found' }),
+    peek('audit', { count: 2 }),
+  ], { invitation_ttl_s: 3600 }),
+  c('off-25', 'An offer by address is the account\'s own and is answered by that account only: a disabled account is refused and the offer stays pending, an account that holds five devices is refused at the accept and not at the offer, and another account is told not found', ['dm-offer-address', 'dm-offer-answer', 'dm-enrol-limit'], [
+    ...addressMade(1, 'dev-3', 'planted-address-gone@example.invalid'),
+    ...addressMade(2, 'dev-7', 'planted-address-user-4@example.invalid'),
+    answer('aoff-1', 'u-gone', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-gone', 'decline', { answered: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-outsider', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-2', 'u-user-1', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-2', 'u-user-4', 'accept', { answered: false, refused: 'assignment_limit' }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ id: 'aoff-2', state: 'pending' }] } })),
+    peek('audit', { count: 2 }),
+    answer('aoff-2', 'u-user-4', 'decline', { answered: true, state: 'declined' }),
+  ], devs(5)),
+  c('off-26', 'An offer by address needs no membership, but an assignment still does: the same outsider is refused user_not_in_fleet for device.assign and for an offer by account_id, and an offer by account_id still checks the account', ['dm-offer-address', 'dm-offer-refusals', 'dm-assign', 'dm-members'], [
+    preview('u-owner-a', 'dev-3', ASSIGN('u-outsider'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', OFFER('u-outsider'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', ADDRESS(OUTSIDER), e(200)),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(200, null, { body: { change: { offer_account_id: 'u-user-1' } } })),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-4'), e(409, 'assignment_limit')),
+    preview('u-owner-a', 'dev-3', ADDRESS('planted-address-user-4@example.invalid'), e(200)),
+  ], devs(5)),
+  c('off-27', 'Only the owners of the fleet see the address an offer was made to: a member, the device\'s user, an Instance Admin and another fleet\'s owner read none of its offers, and the audit page the owners read names the offer and the device and no address', ['dm-offer-address', 'dm-offer-read', 'dm-offer-audit', 'dm-no-widen'], [
+    ...addressMade(1, 'dev-3', OUTSIDER),
+    offersOf('u-user-1', 'dev-3', e(403, 'forbidden')),
+    offersOf('u-user-2', 'dev-3', e(403, 'forbidden')),
+    offersOf('u-admin', 'dev-3', e(403, 'forbidden')),
+    offersOf('u-owner-b', 'dev-3', e(404, 'not_found')),
+    offersOf(null, 'dev-3', e(401, 'unauthenticated')),
+    device('u-user-1', 'dev-3', e(403, 'forbidden')),
+    accounts('u-user-1', 'fl-a', e(403, 'forbidden')),
+    audit('u-user-1', { device: 'dev-3' }, e(403, 'forbidden')),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made', actor_id: 'u-owner-a', device_id: 'dev-3', fleet_id: 'fl-a', offer_id: 'aoff-1' }] } })),
+    offersOf('u-owner-a2', 'dev-3', e(200, null, { body: { items: [{ offered_to: OUTSIDER, state: 'pending' }] } })),
+  ], COOWNERS),
+);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
 for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, offers: offerCases, contests: contestCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

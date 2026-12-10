@@ -1388,12 +1388,12 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.equal(profile.decided.length, 48);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 14);
-  assert.equal(coder.length, 34);
+  assert.equal(owner.length, 13);
+  assert.equal(coder.length, 35);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
-  for (const d of owner) { assert.match(d.date, /^2026-(12-(0[368]|10)|11-19)$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
+  for (const d of owner) { assert.match(d.date, /^2026-(12-0[368]|11-19)$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
   assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-console-runs-when-sent', 'Runs when sent'], ['dd-config-location-narrow', 'Repeater only'], ['dd-revoked-key-new-only', 'New key only']]);
@@ -1416,7 +1416,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);

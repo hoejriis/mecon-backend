@@ -1800,12 +1800,12 @@
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Refusing the end would keep a stream open that its owner closed, which is the opposite of what the audit is for; a subscribe and a renewal, which widen access, are refused while it is down (`dm-logtail-audit`, `dm-audit-fail-closed`)."
   },
   {
-   "by": "owner",
+   "by": "coder",
    "id": "dd-hardware-display-name",
    "date": "2026-12-10",
    "question": "The hello's hardware is a display name with spaces that is not stable per board, so how is it typed?",
    "answer": "A display string; the firmware build name travels as the optional variant",
-   "effect": "Decided by the owner, 2026-12-10, and written into this contract as draft.14. `hardware` is 1 to 64 printable ASCII characters, never parsed and never an identifier; a value that is empty, over 64 characters or holds a control or non-ASCII character is `invalid_value`. The bind's device and the device views carry an optional `variant`, the firmware build name, typed as an id; the variants of published releases are the subset `[A-Za-z0-9_]` of at most 48 characters. A Backend matches a release on the variant, never on `hardware`."
+   "effect": "Decided by the coder, 2026-12-10, not asked of the owner, with the firmware's device interface, which states the same rules; written into this contract as draft.14. `hardware` is 1 to 64 printable ASCII characters, never parsed and never an identifier; a value that is empty, over 64 characters or holds a control or non-ASCII character is `invalid_value`. The bind's device and the device views carry an optional `variant`, the firmware build name, typed as an id; the variants of published releases are the subset `[A-Za-z0-9_]` of at most 48 characters. A Backend matches a release on the variant, never on `hardware`."
   },
   {
    "by": "owner",

@@ -253,12 +253,16 @@ export interface paths {
          *     On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
          *     that would act on it is `device_revoked`.
          *
-         *     An offer (`device.offer`, with `account_id` and an optional `expires_in_s`, 300 to 604800 seconds, 604800 when absent)
-         *     is refused where an assignment would be: a Repeater is `unsupported`, an account that is not an enabled owner or member
-         *     of the fleet is `user_not_in_fleet`, a device that has an assignee is `device_assigned` (it is unassigned first, then
-         *     offered), an account holding five devices is `assignment_limit`, and a lifetime out of bounds is `invalid_value`. The
-         *     preview names the account, the expiry the offer would have from now (`offer_expires_at`) and the pending offer it would
-         *     withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
+         *     An offer (`device.offer`, with exactly one of `account_id` and `address`, and an optional `expires_in_s`, 300 to 604800
+         *     seconds, 604800 when absent; both or neither is `invalid_value`) is refused where an assignment would be: a Repeater is
+         *     `unsupported`, a device that has an assignee is `device_assigned` (it is unassigned first, then offered), and a lifetime
+         *     out of bounds is `invalid_value`. An offer by `account_id` is for an enabled owner or member of the fleet (anyone else is
+         *     `user_not_in_fleet`) who holds fewer than five devices (`assignment_limit`). An offer by `address` (an email address,
+         *     normalised as the identity module does; one that is not an address is `invalid_value`) needs no account and no
+         *     membership: the answer is the same whether or not the address has an account, and nothing in the preview, the apply, the
+         *     offers of the device or the audit says which. For an address with no account the Backend issues the invitation the offer
+         *     is made with, and the offer expires with it. The preview names the account or the address, the expiry the offer would
+         *     have from now (`offer_expires_at`) and the pending offer it would withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
          *     this device: one of another device, or none, is `not_found`, and one that is no longer pending is `offer_expired`,
          *     `offer_answered` or `offer_withdrawn`. Any owner of the fleet may withdraw an offer, whoever made it.
          *
@@ -1082,10 +1086,20 @@ export interface components {
         } | {
             /** @constant */
             operation: "device.offer";
-            /** @description The account offered the device: an enabled owner or member of its fleet. */
+            /** @description The account offered the device: an enabled owner or member of its fleet. Not with `address`. */
             account_id: components["schemas"]["Id"];
             /**
              * @description How long the offer is pending, in seconds from the apply.
+             * @default 604800
+             */
+            expires_in_s: number;
+        } | {
+            /** @constant */
+            operation: "device.offer";
+            /** @description The email address offered the device, normalised as the identity module does (trimmed, lower-cased). It needs no account and no membership, and the answer never says whether it has an account. Not with `account_id`. */
+            address: string;
+            /**
+             * @description How long the offer is pending, in seconds from the apply; shortened to the life of the invitation when one is issued.
              * @default 604800
              */
             expires_in_s: number;
@@ -1138,8 +1152,10 @@ export interface components {
                  * @enum {string}
                  */
                 lifecycle_after?: "active" | "revoked" | "lost";
-                /** @description An offer or its withdrawal: the account offered the device. */
+                /** @description An offer by account: the account offered the device. */
                 offer_account_id?: components["schemas"]["Id"];
+                /** @description An offer by address: the normalised address, as the caller sent it, never anything about an account. */
+                offer_address?: string;
                 /** @description An offer: when it would expire if applied now. The offer's own expiry is computed from the apply's time. */
                 offer_expires_at?: number;
                 /** @description An offer: the pending offer of the device it withdraws, or null when there is none. */
@@ -1208,13 +1224,15 @@ export interface components {
          * @enum {string}
          */
         AssignmentOfferState: "pending" | "accepted" | "declined" | "withdrawn" | "expired";
-        /** @description An offer as the offering side reads it: ids and times only, never an address or a name. */
+        /** @description An offer as the offering side reads it: ids and times, and for an offer by address that address as `offered_to`; never a name, and never whether an address has an account. */
         DeviceAssignmentOffer: {
             /** @description The offer's id, the one the Reader API shows the account it was made to. */
             id: components["schemas"]["Id"];
             device_id: components["schemas"]["Id"];
-            /** @description The account offered the device. */
-            account_id: components["schemas"]["Id"];
+            /** @description The account offered the device. Present on an offer made by account, absent on an offer made by address, whether or not the address has an account. */
+            account_id?: components["schemas"]["Id"];
+            /** @description The normalised address an offer by address was made to, shown to the owners of the fleet and to nobody else; absent on an offer made by account. */
+            offered_to?: string;
             /** @description The account that made the offer. */
             offered_by: components["schemas"]["Id"];
             state: components["schemas"]["AssignmentOfferState"];

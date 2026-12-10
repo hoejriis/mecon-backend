@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.12",
+ "contract": "mecon-device-management/1.0.0-draft.13",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -36,18 +36,21 @@
     "name": "Gus User (synthetic)"
    },
    "u-user-3": {
-    "name": "Hana User (synthetic)"
+    "name": "Hana User (synthetic)",
+    "email": "planted-address-user-3@example.invalid"
    },
    "u-user-4": {
     "name": "Ida User (synthetic)",
     "email": "planted-address-user-4@example.invalid"
    },
    "u-outsider": {
-    "name": "Jo Outsider (synthetic)"
+    "name": "Jo Outsider (synthetic)",
+    "email": "planted-address-outsider@example.invalid"
    },
    "u-gone": {
     "disabled": true,
-    "name": "Kit Gone (synthetic)"
+    "name": "Kit Gone (synthetic)",
+    "email": "planted-address-gone@example.invalid"
    }
   },
   "fleets": {

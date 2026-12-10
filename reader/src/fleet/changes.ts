@@ -1,5 +1,5 @@
 import { AmbiguousSendError, ApiError } from '../api/client';
-import { DmNotServedError, type DmDevice, type DmJob, type DmPreview, type DmRelease, type DmReleaseList } from '../api/deviceManagement';
+import { DmNotServedError, normalizeAddress, type DmDevice, type DmJob, type DmPreview, type DmPreviewRequest, type DmRelease, type DmReleaseList } from '../api/deviceManagement';
 
 /**
  * The device page's changes, as pure functions: which releases are offered, what an account id
@@ -14,6 +14,19 @@ import { DmNotServedError, type DmDevice, type DmJob, type DmPreview, type DmRel
 /** The contract's `Id`, never `.` or `..`: an account id is checked before any request. */
 const ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 export const isAccountId = (s: string) => ID.test(s);
+export { normalizeAddress };
+
+/** What an offer is made to: an account of the fleet by its id, or an email address (dm-offer-address). */
+export type OfferTarget = 'account' | 'address';
+/** The offer's request for what was typed, or null while it is not valid: `address` when an address was typed, else `account_id`. */
+export function offerRequest(target: OfferTarget, typed: string, expiresInS: number): DmPreviewRequest | null {
+  if (target === 'address') {
+    const address = normalizeAddress(typed);
+    return address === null ? null : { operation: 'device.offer', address, expires_in_s: expiresInS };
+  }
+  const id = typed.trim();
+  return isAccountId(id) ? { operation: 'device.offer', account_id: id, expires_in_s: expiresInS } : null;
+}
 
 const VERSION = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
 

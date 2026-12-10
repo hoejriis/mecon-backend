@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.12
+  version: 1.0.0-draft.13
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -404,12 +404,16 @@ paths:
         On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
         that would act on it is `device_revoked`.
 
-        An offer (`device.offer`, with `account_id` and an optional `expires_in_s`, 300 to 604800 seconds, 604800 when absent)
-        is refused where an assignment would be: a Repeater is `unsupported`, an account that is not an enabled owner or member
-        of the fleet is `user_not_in_fleet`, a device that has an assignee is `device_assigned` (it is unassigned first, then
-        offered), an account holding five devices is `assignment_limit`, and a lifetime out of bounds is `invalid_value`. The
-        preview names the account, the expiry the offer would have from now (`offer_expires_at`) and the pending offer it would
-        withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
+        An offer (`device.offer`, with exactly one of `account_id` and `address`, and an optional `expires_in_s`, 300 to 604800
+        seconds, 604800 when absent; both or neither is `invalid_value`) is refused where an assignment would be: a Repeater is
+        `unsupported`, a device that has an assignee is `device_assigned` (it is unassigned first, then offered), and a lifetime
+        out of bounds is `invalid_value`. An offer by `account_id` is for an enabled owner or member of the fleet (anyone else is
+        `user_not_in_fleet`) who holds fewer than five devices (`assignment_limit`). An offer by `address` (an email address,
+        normalised as the identity module does; one that is not an address is `invalid_value`) needs no account and no
+        membership: the answer is the same whether or not the address has an account, and nothing in the preview, the apply, the
+        offers of the device or the audit says which. For an address with no account the Backend issues the invitation the offer
+        is made with, and the offer expires with it. The preview names the account or the address, the expiry the offer would
+        have from now (`offer_expires_at`) and the pending offer it would withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
         this device: one of another device, or none, is `not_found`, and one that is no longer pending is `offer_expired`,
         `offer_answered` or `offer_withdrawn`. Any owner of the fleet may withdraw an offer, whoever made it.
 
@@ -1611,8 +1615,15 @@ components:
           additionalProperties: false
           properties:
             operation: { const: device.offer }
-            account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device: an enabled owner or member of its fleet.' }
+            account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device: an enabled owner or member of its fleet. Not with `address`.' }
             expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800, description: 'How long the offer is pending, in seconds from the apply.' }
+        - type: object
+          required: [operation, address]
+          additionalProperties: false
+          properties:
+            operation: { const: device.offer }
+            address: { type: string, minLength: 3, maxLength: 254, pattern: '^\s*[^@\s]+@[^@\s]+\s*$', description: 'The email address offered the device, normalised as the identity module does (trimmed, lower-cased). It needs no account and no membership, and the answer never says whether it has an account. Not with `account_id`.' }
+            expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800, description: 'How long the offer is pending, in seconds from the apply; shortened to the life of the invitation when one is issued.' }
         - type: object
           required: [operation, offer_id]
           additionalProperties: false
@@ -1653,7 +1664,8 @@ components:
             fleet_after: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'A move: the fleet it joins. A removal: null, it is in no fleet afterwards.' }
             lifecycle_before: { type: string, enum: [active, revoked, lost] }
             lifecycle_after: { type: string, enum: [active, revoked, lost], description: 'A removal, a revocation or a report of loss: the state of its credentials afterwards; never `active`.' }
-            offer_account_id: { $ref: '#/components/schemas/Id', description: 'An offer or its withdrawal: the account offered the device.' }
+            offer_account_id: { $ref: '#/components/schemas/Id', description: 'An offer by account: the account offered the device.' }
+            offer_address: { type: string, description: 'An offer by address: the normalised address, as the caller sent it, never anything about an account.' }
             offer_expires_at: { type: integer, minimum: 0, description: 'An offer: when it would expire if applied now. The offer''s own expiry is computed from the apply''s time.' }
             withdraws_offer_id: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'An offer: the pending offer of the device it withdraws, or null when there is none.' }
             offer_id: { $ref: '#/components/schemas/Id', description: 'A withdrawal: the offer it withdraws.' }
@@ -1731,13 +1743,14 @@ components:
 
     DeviceAssignmentOffer:
       type: object
-      required: [id, device_id, account_id, offered_by, state, created_at, expires_at]
+      required: [id, device_id, offered_by, state, created_at, expires_at]
       additionalProperties: false
-      description: 'An offer as the offering side reads it: ids and times only, never an address or a name.'
+      description: 'An offer as the offering side reads it: ids and times, and for an offer by address that address as `offered_to`; never a name, and never whether an address has an account.'
       properties:
         id: { $ref: '#/components/schemas/Id', description: 'The offer''s id, the one the Reader API shows the account it was made to.' }
         device_id: { $ref: '#/components/schemas/Id' }
-        account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device.' }
+        account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device. Present on an offer made by account, absent on an offer made by address, whether or not the address has an account.' }
+        offered_to: { type: string, description: 'The normalised address an offer by address was made to, shown to the owners of the fleet and to nobody else; absent on an offer made by account.' }
         offered_by: { $ref: '#/components/schemas/Id', description: 'The account that made the offer.' }
         state: { $ref: '#/components/schemas/AssignmentOfferState' }
         created_at: { type: integer, minimum: 0 }

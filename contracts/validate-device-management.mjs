@@ -34,6 +34,9 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
+/** A body with every id, the confirmation token and the address asked about replaced, so that two answers can be compared for what they say. */
+const MASKED = /(^|_)id$|^confirm_token$|^offered_to$|^offer_address$/;
+const maskIds = (v) => (Array.isArray(v) ? v.map(maskIds) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, MASKED.test(k) ? '<masked>' : maskIds(x)])) : v);
 const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts', offers: 'listDeviceAssignmentOffers', contests: 'listContests', resolve: 'resolveContest' };
 const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList', listDeviceAssignmentOffers: 'DeviceAssignmentOfferList', listContests: 'ContestList', resolveContest: 'ResolveContestResult' };
 const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest', resolveContest: 'ResolveContestRequest' };
@@ -164,6 +167,12 @@ export function replayCase(c, ctx) {
           if (!st.expect) errors.push(`${where}: an answer to an offer that asserts nothing`);
           else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
           else { seen.answers.add(`${st.answer}:${got.refused ?? 'ok'}`); if (got.refused) seen.acceptRefusals.add(got.refused); }
+        } else if (st.op === 'invitation-activated') {
+          // the identity module's: the person opened the invitation an offer to an address was made with, and its account is made
+          const got = d.activateInvitation(st.address, st.user);
+          if (!st.expect) errors.push(`${where}: an invitation activated that asserts nothing`);
+          else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+          else seen.triggers.add(got.activated ? 'invitation_activated' : `invitation_refused:${got.refused}`);
         } else if (st.op === 'retire-pending' || st.op === 'assign-pending' || st.op === 'connect') {
           const got = st.op === 'connect' ? d.deviceConnected(st.device) : st.op === 'assign-pending' ? d.assignPending() : d.retirePending();
           if (!st.expect) errors.push(`${where}: a ${st.op} that asserts nothing`);
@@ -172,7 +181,7 @@ export function replayCase(c, ctx) {
         break;
       }
       case 'peek': {
-        const list = { events: d.events, jobs: d.jobs, audit: d.audit, previews: [...d.previews.values()] }[st.what];
+        const list = { events: d.events, jobs: d.jobs, audit: d.audit, previews: [...d.previews.values()], invitations: d.invitationLog }[st.what];
         if (!list) { errors.push(`${where}: unknown peek ${st.what}`); break; }
         const e = st.expect ?? {};
         if (e.count !== undefined && list.length !== e.count) errors.push(`${where}: ${list.length} ${st.what}, expected ${e.count}`);
@@ -219,6 +228,8 @@ export function replayCase(c, ctx) {
       }
       if (e.fixture) ctx.fixtures[e.fixture] = r.error ?? r.body;
       bodies[i] = r.body;
+      // the same answer but for the ids, the confirmation token and the address that were asked about: the answer for an address with an account and for one with none
+      if (e.same_shape_as !== undefined && JSON.stringify(maskIds(r.body)) !== JSON.stringify(maskIds(bodies[e.same_shape_as - 1]))) errors.push(`${where}: the answer is not the answer of step ${e.same_shape_as} but for its ids and its address`);
       if (e.same_body_as !== undefined && JSON.stringify(r.body) !== JSON.stringify(bodies[e.same_body_as - 1])) errors.push(`${where}: the answer is not byte for byte the answer of step ${e.same_body_as}`);
       // Every provisioning a bind hands out is the exact text of its object, names the node key the device presented, and fits the device.
       if (op === 'bindEnrolment' && r.status === 200) {
@@ -348,6 +359,7 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   if (!seen.logRedacted) gaps.push('no case shows a log line with something removed');
   for (const s of OFFER_STATES) if (!seen.offerStates.has(s)) gaps.push(`no case shows an offer ${s}`);
   for (const r of ACCEPT_REFUSALS) if (!seen.acceptRefusals.has(r)) gaps.push(`no case shows an answer to an offer refused with ${r}`);
+  for (const t of ['invitation_activated', 'invitation_refused:invitation_expired']) if (!seen.triggers.has(t)) gaps.push(`no case shows ${t.replace(/_/g, ' ')}`);
   for (const a of ['accept:ok', 'decline:ok']) if (!seen.answers.has(a)) gaps.push(`no case shows an offer answered ${a.split(':')[0]}`);
   for (const o of Object.values(SYSTEM_OPERATIONS)) if (!seen.triggers.has(o.trigger)) gaps.push(`no case shows the system operation triggered by ${o.trigger}`);
   if (new Set(planted).size < 1) gaps.push('no literal a device reported is planted');

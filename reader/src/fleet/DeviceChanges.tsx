@@ -15,6 +15,9 @@ import { Forbidden, Unavailable } from '../components/States';
 import {
   changeFailure,
   isAccountId,
+  normalizeAddress,
+  offerRequest,
+  type OfferTarget,
   needsRecovery,
   offeredReleases,
   phaseOf,
@@ -614,8 +617,9 @@ export function DeviceChanges({
   const assignmentOffers = useAssignmentOffers(dm, deviceId, listOffers.kind === 'available', offerTick);
   const pending = pendingOffer(assignmentOffers);
   const [offerAccount, setOfferAccount] = useState('');
+  const [offerTarget, setOfferTarget] = useState<OfferTarget>('account');
   const offerTyped = offerAccount.trim();
-  const offerValid = isAccountId(offerTyped);
+  const offerValid = offerTarget === 'address' ? normalizeAddress(offerTyped) !== null : isAccountId(offerTyped);
   const [lifetime, setLifetime] = useState<number>(OFFER_TTL_MAX);
   // Offers are shown only on a Backend that offers making or reading them for this device.
   const offersShown = makeOffer.kind === 'available' || listOffers.kind === 'available';
@@ -717,7 +721,7 @@ export function DeviceChanges({
             ) : (
               <ChangeFlow
                 spec={{ key: 'offer', noun: 'offer' }}
-                request={offerValid ? { operation: 'device.offer', account_id: offerTyped, expires_in_s: lifetime } : null}
+                request={offerRequest(offerTarget, offerAccount, lifetime)}
                 blocked={
                   assignee === undefined ? (
                     unknownAssignee
@@ -728,7 +732,14 @@ export function DeviceChanges({
                 form={
                   <>
                     <label className="fleet-field">
-                      Offer to account id
+                      Offer to
+                      <select value={offerTarget} onChange={(e) => setOfferTarget(e.target.value as OfferTarget)}>
+                        <option value="account">An account of this fleet</option>
+                        <option value="address">An email address</option>
+                      </select>
+                    </label>
+                    <label className="fleet-field">
+                      {offerTarget === 'address' ? 'Offer to email address' : 'Offer to account id'}
                       <input type="text" value={offerAccount} onChange={(e) => setOfferAccount(e.target.value)} autoComplete="off" spellCheck={false} />
                     </label>
                     <label className="fleet-field">
@@ -742,11 +753,16 @@ export function DeviceChanges({
                       </select>
                     </label>
                     <p className="state-body">
-                      The id of an owner or member of this fleet. A device has one pending offer at most: a new offer withdraws the pending one.
+                      {offerTarget === 'address'
+                        ? 'If this address has no account yet, an invitation is sent with the offer. The person does not need to be in this fleet: they join it when they accept.'
+                        : 'The id of an owner or member of this fleet.'}{' '}
+                      A device has one pending offer at most: a new offer withdraws the pending one.
                     </p>
                     {offerTyped !== '' && !offerValid && (
                       <p className="notice" role="alert">
-                        An account id is 1 to 64 letters, digits, dots, hyphens or underscores.
+                        {offerTarget === 'address'
+                          ? 'An email address is a name, an at sign and a domain, with no spaces, and at most 254 characters.'
+                          : 'An account id is 1 to 64 letters, digits, dots, hyphens or underscores.'}
                       </p>
                     )}
                   </>
@@ -776,7 +792,7 @@ export function DeviceChanges({
                     <p className="state-body">No withdrawal is offered while the device's offers are not known.</p>
                   )
                 }
-                form={<p className="state-body">Withdraws {pending ? `${pending.id}, to ${pending.account_id}` : 'the pending offer'}.</p>}
+                form={<p className="state-body">Withdraws {pending ? `${pending.id}, to ${pending.offered_to ?? pending.account_id}` : 'the pending offer'}.</p>}
                 previewDetails={withdrawPreview}
                 jobDetails={identityJob}
                 {...shared}

@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.12",
+ "version": "1.0.0-draft.13",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -737,7 +737,7 @@
   },
   {
    "id": "dm-members",
-   "text": "An owner of a fleet is an account the Backend records as one, and a member is an account the Backend records as one. A Backend that keeps no membership apart from assignment counts as a member exactly the accounts assigned a device of the fleet, and nobody else: membership is never inferred from anything wider (an account of the Deployment, a session, an Instance Admin). A Backend with one owner per fleet answers `owner_count: 1`."
+   "text": "An owner of a fleet is an account the Backend records as one, and a member is an account the Backend records as one. A Backend that keeps no membership apart from assignment counts as a member exactly the accounts assigned a device of the fleet, and nobody else: membership is never inferred from anything wider (an account of the Deployment, a session, an Instance Admin). A Backend with one owner per fleet answers `owner_count: 1`. An offer to an address needs no membership: the account becomes a member of the fleet at its accept and not before (`dm-offer-address`)."
   },
   {
    "id": "dm-version-reported",
@@ -857,15 +857,15 @@
   },
   {
    "id": "dm-offer",
-   "text": "A Fleet Owner of the device's fleet offers it to an account (`device.offer`, with `account_id` and an optional `expires_in_s`): a change, by `previewOperation` and `applyPreview`, under the same preview, confirmation, idempotency, order and stale rules as an assignment (`dm-preview`, `dm-apply`, `dm-confirm`, `dm-idempotent`, `dm-order`, `dm-stale`). The preview writes nothing and shows the account, the expiry the offer would have (`offer_expires_at`) and the id of the pending offer it would withdraw, or null (`withdraws_offer_id`). The apply makes the offer `pending` and answers 202 with `job: null` and the offer. An offer is not a change of the device: it makes no job and does not move the device's revision. The offer's id is the one the Reader API shows the account it was made to; the accept, the decline and the list of the account's own offers are that contract's."
+   "text": "A Fleet Owner of the device's fleet offers it to an account (`device.offer`, with `account_id`, or with `address` (`dm-offer-address`), and an optional `expires_in_s`): a change, by `previewOperation` and `applyPreview`, under the same preview, confirmation, idempotency, order and stale rules as an assignment (`dm-preview`, `dm-apply`, `dm-confirm`, `dm-idempotent`, `dm-order`, `dm-stale`). The preview writes nothing and shows the account or the address, the expiry the offer would have (`offer_expires_at`) and the id of the pending offer it would withdraw, or null (`withdraws_offer_id`). The apply makes the offer `pending` and answers 202 with `job: null` and the offer. An offer is not a change of the device: it makes no job and does not move the device's revision. The offer's id is the one the Reader API shows the account it was made to; the accept, the decline and the list of the account's own offers are that contract's."
   },
   {
    "id": "dm-offer-refusals",
-   "text": "An offer is refused as an assignment would be (`dm-assign`): the device must be a Companion (a Repeater is `unsupported`); an account that is not an enabled owner or member of the fleet (`dm-members`) is `user_not_in_fleet`; a device that has an assignee is `device_assigned` and is offered by unassigning it first (the owner decided on 2026-12-08 that a reassignment is an unassignment and then an offer); an account that holds five devices is `assignment_limit`. A device that is not found and a caller without the right are told as for any change (`dm-hide`). At the apply the account's place in the fleet and its count are checked again as they are now."
+   "text": "An offer is refused as an assignment would be (`dm-assign`): the device must be a Companion (a Repeater is `unsupported`); an offer by `account_id` to an account that is not an enabled owner or member of the fleet (`dm-members`) is `user_not_in_fleet` (an offer by `address` is not refused for it: `dm-offer-address`, and `device.assign` keeps `user_not_in_fleet`); a device that has an assignee is `device_assigned` and is offered by unassigning it first (the owner decided on 2026-12-08 that a reassignment is an unassignment and then an offer); an account that holds five devices is `assignment_limit` (an offer by `address` is not refused for it either, because that would say that the address has an account: it is checked at the accept). A device that is not found and a caller without the right are told as for any change (`dm-hide`). At the apply the place in the fleet and the count of an account named by `account_id` are checked again as they are now."
   },
   {
    "id": "dm-offer-lifetime",
-   "text": "An offer lives `expires_in_s` seconds from its apply, on the Backend's clock: 604800 (seven days) when absent, at least 300 and at most 604800; any other value, or one that is not a whole number, is `invalid_value`. A pending offer is `expired` once now >= `expires_at`: the clock decides, and nothing needs to run for it. The preview's `offer_expires_at` is computed from the preview's time; the offer's is from the apply's."
+   "text": "An offer lives `expires_in_s` seconds from its apply, on the Backend's clock: 604800 (seven days) when absent, at least 300 and at most 604800; any other value, or one that is not a whole number, is `invalid_value`. A pending offer is `expired` once now >= `expires_at`: the clock decides, and nothing needs to run for it. The preview's `offer_expires_at` is computed from the preview's time; the offer's is from the apply's. An offer to an address with no account is never longer than the invitation it was made with (`dm-offer-invitation`)."
   },
   {
    "id": "dm-offer-one-pending",
@@ -885,15 +885,23 @@
   },
   {
    "id": "dm-offer-read",
-   "text": "A Fleet Owner of the device's fleet reads its offers (`listDeviceAssignmentOffers`, `GET /devices/{device_id}/assignment-offers`, `offers.list`): every offer of the device in every state, newest first, each with its id, the device, the account offered it, the account that offered it, its state, `created_at` and `expires_at`, and `answered_at` or `withdrawn_at` where it has one. Ids and times only: no address, no name, no message content, no secret. It is a direct read: a member, a Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`; a device whose credentials are revoked keeps its offers readable."
+   "text": "A Fleet Owner of the device's fleet reads its offers (`listDeviceAssignmentOffers`, `GET /devices/{device_id}/assignment-offers`, `offers.list`): every offer of the device in every state, newest first, each with its id, the device, the account offered it (`account_id`, on an offer made by account) or the address it was offered to (`offered_to`, on an offer made by address, shown to these owners and to nobody else, and never with an account), the account that offered it, its state, `created_at` and `expires_at`, and `answered_at` or `withdrawn_at` where it has one. Ids and times, and the address the owner typed: no account of an address, no name, no message content, no secret. It is a direct read: a member, a Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`; a device whose credentials are revoked keeps its offers readable."
   },
   {
    "id": "dm-offer-answer",
-   "text": "The account an offer names answers it on the Reader API. An accept assigns the device with the effect of the offerer's own `device.assign` (`dm-assign-immediate`): the assignment is in force at once, one federated put, the identity job (the offerer's job, as theirs would have been) and `identity_sync` pending; the offer is `accepted`. A decline makes it `declined` and assigns nothing. An answer is refused, and changes nothing, in this order: not the offered account's offer, or none (`not_found`); `offer_expired`, `offer_answered`, `offer_withdrawn`; then, for an accept only, the offerer no longer holds `device.assign` (`offer_authority_lost`); the device has another assignee (`device_assigned`); the account is no longer in the fleet (`user_not_in_fleet`); it holds five devices (`assignment_limit`); an update is open on the device (`device_busy`); and, for both, the audit is down (`unavailable`). An accept of a device the account already holds is `accepted` and assigns nothing again."
+   "text": "The account an offer names, or the account that holds the address it was made to, answers it on the Reader API (an account that is disabled has no session and so answers nothing: `not_found`). An accept assigns the device with the effect of the offerer's own `device.assign` (`dm-assign-immediate`): the assignment is in force at once, one federated put, the identity job (the offerer's job, as theirs would have been) and `identity_sync` pending; the offer is `accepted`. A decline makes it `declined` and assigns nothing. An answer is refused, and changes nothing, in this order: not the offered account's offer, or none (`not_found`); `offer_expired`, `offer_answered`, `offer_withdrawn`; then, for an accept only, the offerer no longer holds `device.assign` (`offer_authority_lost`); the device has another assignee (`device_assigned`); for an offer made by account, the account is no longer in the fleet (`user_not_in_fleet`); an offer made by address does not need the account to be in the fleet, and an accept makes it a member (`dm-offer-address`); it holds five devices (`assignment_limit`); an update is open on the device (`device_busy`); and, for both, the audit is down (`unavailable`). An accept of a device the account already holds is `accepted` and assigns nothing again."
   },
   {
    "id": "dm-offer-audit",
-   "text": "Making an offer is `offer_made`, a withdrawal `offer_withdrawn` (by a Fleet Owner, by a newer offer, which the entry names as `replaced_by_offer_id`, by a move, a removal, a revocation or a report of loss, or by `system` when the account offered the device leaves the fleet, `dm-offer-member-removed`), an accept `offer_accepted` with its job, and a decline `offer_declined`, each by the account that did it. An entry names the offer, the device, the fleet and the account offered it by id, and never an address. An expiry writes no entry: it is the clock."
+   "text": "Making an offer is `offer_made`, a withdrawal `offer_withdrawn` (by a Fleet Owner, by a newer offer, which the entry names as `replaced_by_offer_id`, by a move, a removal, a revocation or a report of loss, or by `system` when the account offered the device leaves the fleet, `dm-offer-member-removed`), an accept `offer_accepted` with its job, and a decline `offer_declined`, each by the account that did it. An entry names the offer, the device, the fleet and the account offered it by id, and never an address: an offer made to an address names no account until its accept, and then the account that accepted. An expiry writes no entry: it is the clock."
+  },
+  {
+   "id": "dm-offer-address",
+   "text": "An offer names its target by exactly one of `account_id` (an account of the fleet, as before) and `address` (an email address, normalised as the identity module does: trimmed and lower-cased, `name@domain`, at most 254 characters); both, neither or an address that is not one is `invalid_value`. An offer by address needs no account and no membership, and the Backend never looks the address up for the caller: the preview, the apply, the offers of the device and the audit are the same, but for ids, whether the address has an account or not, so that no Fleet Owner can probe which addresses have accounts. The preview shows `offer_address`, the apply and the offers of the device show `offered_to` and never an `account_id`, even after the address has an account or the offer is accepted, and the audit entries of the offer name the offer and never the address. An offer by address is the account's that holds the address (it lists it among its own offers on the Reader API once it does); the account accepts it as it accepts any offer, and membership of the fleet starts at the accept: at the accept the account must be enabled, must not hold five devices (`assignment_limit`), and becomes a member of the fleet unless it is one already. `device.assign` is unchanged and keeps `user_not_in_fleet`."
+  },
+  {
+   "id": "dm-offer-invitation",
+   "text": "When the address of an offer has no account the Backend issues the invitation the offer is made with, at the apply and as the identity module does (a single-use link that makes the account active and signs nobody in; its life is 604800 seconds, seven days, from its issue, the identity module's own). The reference records that an invitation was issued and sends nothing. The offer expires with the invitation: its `expires_at` is the least of its own lifetime and the invitation's, and an offer never outlives it. An invitation issued again for an address (another offer to it) replaces the earlier one, as the identity module invites an address again. No answer, read or audit entry says that an invitation was issued, so the Fleet Owner sees the same thing for an address with an account. When the person opens the invitation before it has run out and the account is made, the offer is the account's own, pending until its own expiry; an invitation that has run out makes no account."
   }
  ],
  "decisions": [
@@ -1388,7 +1396,11 @@
   },
   {
    "contract": "reader-api/v1",
-   "need": "The accept of an offer is refused here, besides the Reader API's own refusals, when the account is no longer in the fleet (`user_not_in_fleet`), holds five devices (`assignment_limit`) or an update is open on the device (`device_busy`), and when the audit is down (`unavailable`): the Reader API's accept needs an answer for each, with the offer still `pending`. The offer ids and the five states are shared as they are."
+   "need": "The accept of an offer is refused here, besides the Reader API's own refusals, for an offer made by account when the account is no longer in the fleet (`user_not_in_fleet`), when it holds five devices (`assignment_limit`) or an update is open on the device (`device_busy`), and when the audit is down (`unavailable`): the Reader API's accept needs an answer for each, with the offer still `pending`. The offer ids and the five states are shared as they are. An offer made to an address is listed to the account that holds the address, among its own offers, with nothing of the Reader API's list changed: it is an offer made to that account, from the moment it has one."
+  },
+  {
+   "contract": "identity (the core's invitation, and the settings and fleet scopes contract's invitations)",
+   "need": "The invitation that an offer to an address with no account is made with is the identity module's: a single-use link that makes the account active and signs nobody in, valid for seven days. Here it is only recorded as issued and nothing is sent; sending it, and making the account when it is opened, are that module's."
   },
   {
    "contract": "federation/v1",
@@ -1430,7 +1442,7 @@
   "A signed console request is not encrypted: a line that sets a password crosses every link the request crosses. The firmware says to send one only over a link that may carry it; the Backend does not know which links a request will take.",
   "A subscription to the live log lasts up to its lease after a page vanishes without ending it: at most 900 seconds of lines go to a stream nobody reads, and the caller who made it can read them when they return.",
   "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data.",
-  "An offer is checked against the account when it is made and again when it is accepted. An account removed from the fleet loses its pending offers there when the peer that accepted the removal withdraws them (`dm-offer-member-removed`); offers are not federated, so an offer held by another peer is withdrawn only when that peer hears of the removal, and until then an accept of it is refused `user_not_in_fleet`.",
+  "An offer is checked against the account when it is made and again when it is accepted. An account removed from the fleet loses its pending offers there when the peer that accepted the removal withdraws them (`dm-offer-member-removed`); offers are not federated, so an offer held by another peer is withdrawn only when that peer hears of the removal, and until then an accept of it is refused `user_not_in_fleet`. An offer made by address is checked against the account only at its accept, where membership begins.",
   "An offer of up to seven days outlives a change of mind: an offerer who no longer wants the device given withdraws the offer, and an accept made before that assigns it."
  ],
  "not_established": [
@@ -1828,12 +1840,12 @@
    "effect": "Decided by the coder, 2026-12-08, not asked of the owner, on a review of this draft. An offer the account can no longer accept must not stay in its list for up to seven days. The removal withdraws each pending offer to the account of a device in that fleet, as `system`, with one `offer_withdrawn` entry each and no job (`dm-offer-member-removed`, `system.offer.withdraw`)."
   },
   {
-   "by": "coder",
-   "id": "dd-offer-no-address",
-   "date": "2026-12-08",
-   "question": "May an offer be made to an address that has no account?",
-   "answer": "Not in this version",
-   "effect": "Decided by the coder, 2026-12-08, not asked of the owner. An offer names an account of the fleet. An offer to an address needs the settings and fleet scopes contract's invitation flow, and its answer must never reveal whether an account exists for an address; it is deferred (see Deferred)."
+   "by": "owner",
+   "id": "dd-offer-by-address",
+   "date": "2026-11-19",
+   "question": "How is a device given to a person whose account is not in the fleet, or does not exist?",
+   "answer": "An offer to an address that the person accepts",
+   "effect": "Decided by the owner, 2026-11-19, for the reference Backend, and written into this contract as draft.13. Assigning by address is an offer the person accepts; the answer is the same whether or not the address has an account, so that nobody probes for accounts; an address with no account is sent an invitation that carries the offer, and the offer expires with it; the Fleet Owner sees the address the offer is made to until it is accepted or expires (`dm-offer-address`, `dm-offer-invitation`). The invitation lasts seven days, the identity module's own, a draft value chosen by the coder."
   }
  ],
  "open_choices": [],

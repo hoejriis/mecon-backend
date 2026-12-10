@@ -57,14 +57,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The device management set is the largest; it runs in six shards so the slowest shard stays near an hour. Its shards
+          # The device management set is the largest; it runs in ten shards so the slowest shard stays well under an hour and each
+          # mutant's run stays clear of the runner's 300 s limit (six shards of four workers on a hosted runner ran mutants into it). Its shards
           # come first: GitHub starts matrix jobs in order, so under the hosted concurrent-job limit the long ones never wait.
-          - { name: Device management 1/6, shard: 1/6, script: mutation-device-management.mjs }
-          - { name: Device management 2/6, shard: 2/6, script: mutation-device-management.mjs }
-          - { name: Device management 3/6, shard: 3/6, script: mutation-device-management.mjs }
-          - { name: Device management 4/6, shard: 4/6, script: mutation-device-management.mjs }
-          - { name: Device management 5/6, shard: 5/6, script: mutation-device-management.mjs }
-          - { name: Device management 6/6, shard: 6/6, script: mutation-device-management.mjs }
+          - { name: Device management 1/10, shard: 1/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 2/10, shard: 2/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 3/10, shard: 3/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 4/10, shard: 4/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 5/10, shard: 5/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 6/10, shard: 6/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 7/10, shard: 7/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 8/10, shard: 8/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 9/10, shard: 9/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 10/10, shard: 10/10, timeout_ms: '600000', script: mutation-device-management.mjs }
           - { name: Public map, script: mutation-public-map.mjs }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
@@ -125,6 +130,7 @@ jobs:
         env:
           # Only a script that reads it (device management) splits its set; the others run whole.
           MUTATION_SHARD: ${{ matrix.shard || '1/1' }}
+          MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '' }}
         run: node scripts/${{ matrix.script }}
 
   # One stable check name that passes only when every mutation job passed.

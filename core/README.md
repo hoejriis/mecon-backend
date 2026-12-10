@@ -4,9 +4,9 @@ The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) 
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
-`messaging` module holds only the event log's table. The capability resolver (`mecon_core.access`) decides what a
-caller may do; no route serves devices, events, messages, observations or federation yet. Of the reader-core
-contract it serves the login and logout operations only.
+`messaging` module holds the event log. The capability resolver (`mecon_core.access`) decides what a caller may do.
+Of the reader-core contract the core serves the login and logout operations, `listDevices` and `readEvents`; no route
+serves messages, sends, identities, observations or federation yet.
 
 **Status.** Implemented and tested in this repository's CI. It has not run in any deployment.
 
@@ -30,7 +30,8 @@ The core is one process with six modules, each a subpackage of `mecon_core`:
   [Identity](#identity)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
-- `messaging` holds the event log's table, `messaging_events`, which nothing serves yet.
+- `messaging` holds the event log, `messaging_events`, and serves it as reader-core `readEvents` (see
+  [The reader-core operations](#the-reader-core-operations)).
 - `observations` and `federation` are empty skeletons with no migration steps.
 
 ## Storage
@@ -231,8 +232,9 @@ tls = "starttls"                                  # starttls (default), implicit
   second key derived from the same file; neither key is in the database.
 - The lookup judges the session first (unknown, ended, account not active (an invited or disabled account reads
   `revoked`), expired), then a write's Origin, then its CSRF token, and answers the caller's fields. Its
-  `capabilities` come from the capability resolver (see [Devices and access](#devices-and-access)); today every area,
-  `fleet` and `admin` included, reads `unavailable`. `break_glass` is always `false`: nothing sets it.
+  `capabilities` come from the capability resolver (see [Devices and access](#devices-and-access)); today `devices` and
+  `events` read `available` for every live caller and every other area, `fleet` and `admin` included, `unavailable`.
+  `break_glass` is always `false`: nothing sets it.
 - Logout, recovery and every change of an account's Instance Admin flag or state end sessions: a trigger on the
   accounts table ends every live session of an account whose flag or state changes, whatever made the change. The
   sweep (every 60 s) ends expired ones. Each ended session, expired ones included, becomes a row on the revocation
@@ -305,9 +307,9 @@ mecon-core [--config PATH] disable ACCOUNT
 ## Devices and access
 
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
-operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller; no route serves a
-device or an event yet, so every capability is `unavailable` today. The device list, the event feed and the
-device-management API are not built yet.
+operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
+caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations));
+the device-management API is not built yet, so its capabilities are `unavailable`.
 
 - **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
   transaction, and the database refuses to remove or demote its last owner (`last_owner`). Co-owners are equal.
@@ -330,8 +332,9 @@ device-management API are not built yet.
   subject account, assignment and time. No label, address or name. Assignment entries are written by triggers, the
   others by the command, always in the same transaction: a change whose entry cannot be written does not happen.
 - **Events.** Each assignment start and end, and each role change or removal, writes an `authorization_changed` row
-  for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing
-  serves the events yet.
+  for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing in the
+  core writes a `device_status` event yet (that comes with enrolment); `devices.api.record_device_status` writes one,
+  and the tests use it.
 - **Views.** `devices_v_principals` (who is the `assigned_user`, `fleet_owner` or `fleet_member` of each device, for
   active accounts only; an owner is not a device's assigned user unless an assignment says so) and
   `devices_v_fleet_principals` are the module's public SQL, which the resolver reads.
@@ -346,7 +349,8 @@ imports only `identity.api`, and it reads the devices module only through its tw
   and whether the core serves it. The reader rows are `devices.list` and `events.device_status` (the device's
   `assigned_user` only) and `events.read` (the caller's own account). The device-management rows are its profile's
   allowlist, principal for principal; a test compares them. No row allows `fleet_member`, which is a relation and
-  never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. No row is served yet.
+  never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. The three reader rows
+  are served; no device-management row is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused
@@ -367,9 +371,10 @@ imports only `identity.api`, and it reads the devices module only through its tw
   Another list's cursor, another account's cursor, a changed one or one over 512 characters is 422 `invalid`, never
   the first page. A cursor works across the account's sessions.
 - **`/lookup`'s `capabilities`** come from `areas()`: an area is `available` only when the core serves its
-  capability and the resolver allows it for the account. `devices`, `events` and `fleet` have capabilities behind
-  them (`fleet` needs an owner role), and are `unavailable` until their operations are served; `messaging`, `send`,
-  `observations` and `admin` have none yet.
+  capability and the resolver allows it for the account. `devices` and `events` are `available` for every live
+  caller (one with no device gets an empty list). `fleet` has a capability behind it (it needs an owner role) and is
+  `unavailable` until the device-management API is served; `messaging`, `send`, `observations` and `admin` have none
+  yet.
 - **Routes.** A caller-scoped route is declared with `core_operation`, which checks, in order, the service token
   (401), the body and its `caller` (422), whether the core can answer (503), then calls `authorize` and passes the
   decision to the operation. reader-core's answers: `session_ended` is 403; `not_found`, `forbidden` and
@@ -377,6 +382,33 @@ imports only `identity.api`, and it reads the devices module only through its tw
   walks the app's routes: each is a `core_operation` or on the fixed list of routes that are not caller-scoped
   (health, `/lookup`, `/revocations`, sign-in and sign-out). Another test checks that only `access.py` makes an
   allow decision.
+
+### The reader-core operations
+
+Both are `core_operation`s, so the service token, the body, the core's availability and the caller's session are
+checked first, in that order, as reader-core says.
+
+- **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
+  The list joins `scope()` in its own query and is paged by device id: a page holds `limit` (1 to 200, default 50)
+  devices whenever that many remain in scope, and `next_cursor` is a signed cursor holding the last id shown, or null
+  on the last page. A cursor from another list or another account, or a changed one, is 422 `invalid`. A Fleet
+  Owner lists only the devices assigned to them, an Instance Admin none they are not assigned. A reassignment applies
+  from the next call; a cursor from before it is used only as a position inside the current scope, so it shows
+  nothing of a device the caller no longer holds. A device has no observations yet: `reachability` is `unknown`,
+  `capability_evidence` is empty, `battery_pct` is null and `observed_at` is when its record last changed.
+- **`readEvents`** (`POST /reader/events/read`, capability `events.read`): the event log after a cursor, filtered
+  when it is read, never when it is written. A row reaches the caller when its audience is the caller's account
+  (`authorization_changed`) or a device assigned to the caller at the time of the read (`device_status`,
+  capability `events.device_status`); a former assignee's older cursor replays nothing about the device. Cursors and
+  event ids are global positions, `evc_<n>`: a null cursor starts from now; one this core never issued, or one whose
+  rows have been pruned, is 410 `cursor_expired`. The read is a long poll of up to `wait_s` (at most 25 s): every
+  0.5 s a round re-checks the session (an ended session is 403 `session_ended`) and the caller's scope, and the
+  answer comes as soon as a round finds an event. A batch holds one envelope per kind and resource, the newest, and
+  its `cursor` is past everything the batch covers. Rows are kept 7 days (pruned once a minute; the newest row is
+  always kept, so positions never restart).
+- A reassignment (an unassignment, then an assignment) sends `authorization_changed` to the former and to the new
+  assignee, written by the assignment triggers, and to nobody else. The core ends no session for it: scope is read
+  from the tables on every call.
 
 ### Operator commands
 
@@ -466,8 +498,19 @@ python scripts/mutation.py   # every mutant must make a test fail
   error, a session that ends between two calls or after its lookup, an admin-flag change, a demotion and a
   reassignment between two calls, the list scopes, cursor tampering and cross-list and cross-account cursors,
   `/lookup`'s capabilities and `break_glass` for each role, and the route wrapper's order of checks.
-- `tests/interop_driver.py` drives this core for the facade's interop harness: the facade's `tests/test_core_interop.py`
-  runs the Reader API session cases through the facade against it over HTTP.
+- `tests/test_reader_ops.py` covers `listDevices` and `readEvents`: the order of the transport checks; each caller of
+  a two-fleet world (an assignee, a Fleet Owner with no device, an owner who is also an assignee, members, the other
+  fleet's owner and member, an Instance Admin) lists and reads only their own; with `limit` 1 every page is full while
+  devices in scope remain and every cursor holds only the last key shown; cursors from another list or account; a
+  reassignment on the next call and an old cursor; `device_status` to the assignee only; `authorization_changed` to
+  the former and the new assignee only; an older cursor after a reassignment; coalescing; never-issued, pruned and
+  aged-out cursors; the long poll answering early, waiting, re-reading the scope each round and ending on a session
+  that ends during it.
+- `tests/interop_driver.py` drives this core for the facade's tests: it seeds a case's world (accounts, an Instance
+  Admin, fleets with their owners and members, devices and their assignments) and maps the runner actions. The
+  facade's `tests/test_core_interop.py` runs the Reader API session cases through the facade against it over HTTP,
+  and replays the reader-core cases this core serves (`reads-01`, `reads-11`, `transport-04`, `transport-05`,
+  `transport-07`, `events-03`, `events-04`, `events-05`, `events-07`, `events-08` and `events-09`) raw against it.
 - The mutation check breaks these rules one at a time:
   - the migration guard (a changed step, a newer database);
   - the integrity refusal at start;
@@ -502,7 +545,15 @@ python scripts/mutation.py   # every mutant must make a test fail
     scope not bound to the account; an unserved area reported `available`; `/lookup` not asking the resolver;
     `break_glass` true for an Instance Admin;
   - cursors: the MAC not checked, not bound to the account or to the list, the key not derived, an over-long cursor
-    accepted.
+    accepted;
+  - `listDevices`: the scope moved from SQL to a Python filter after the page is read, or ignored; the route not
+    declared through the resolver; its cursors signed under a list name another list could share; a full last page
+    with a `next_cursor`; an undecodable cursor read as the first page; an Instance Admin's flag widening a list
+    scope; the caller's standing (its admin flag included) cached across calls instead of read from the tables;
+  - `readEvents`: `device_status` filtered when it is written instead of when it is read; the feed not filtered by
+    the caller's devices; the route not declared through the resolver; the session and scope read once per long poll
+    instead of each round; a never-issued, above-newest, pruned or non-canonical cursor accepted; pruning the newest
+    row; no coalescing, or coalescing that keeps the oldest change.
 
 CI (`.github/workflows/core.yml`) runs both commands. It then builds the image and checks that the image:
 

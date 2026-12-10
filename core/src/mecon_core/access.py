@@ -73,10 +73,10 @@ def _dm(name: str, resource: str, *allow: str) -> Capability:
 
 
 CAPABILITIES: dict[str, Capability] = _rows(
-    # reader-core: the caller's own devices and events. Not served until listDevices and readEvents are.
-    Capability("devices.list", "device", frozenset({"assigned_user"}), content=False, served=False, source="core"),
-    Capability("events.read", "account", frozenset({"self"}), content=False, served=False, source="core"),
-    Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=False,
+    # reader-core: the caller's own devices (listDevices) and events (readEvents, with the device rows of its feed).
+    Capability("devices.list", "device", frozenset({"assigned_user"}), content=False, served=True, source="core"),
+    Capability("events.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core"),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),

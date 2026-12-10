@@ -235,3 +235,19 @@ def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,
     elif device_id is not None:
         sql, args = sql + " WHERE device_id = ?", (device_id,)
     return [dict(zip(_AUDIT_COLS, r)) for r in conn.execute(sql + " ORDER BY seq", args)]
+
+
+# -- caller-scoped reads ---------------------------------------------------------------------------------------------
+
+def devices_page(conn: sqlite3.Connection, scope_sql: str, scope_params: tuple, after: str,
+                 n: int) -> list[tuple]:
+    """Up to ``n`` devices after the key ``after``, in key order, of those the scope subquery names: scoped in this
+    query, never filtered afterwards, so a page is full whenever more devices in scope exist."""
+    return conn.execute(
+        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "
+        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",
+        (*scope_params, after, n)).fetchall()
+
+
+def device_exists(conn: sqlite3.Connection, device_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone() is not None

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.13",
+ "contract": "mecon-reader-core/1.0.0-draft.14",
  "synthetic": true,
  "group": "reads",
  "cases": [
@@ -1008,6 +1008,256 @@
       "body": {
        "/code": "invalid",
        "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reads-11",
+   "title": "A reassigned device leaves its former assignee's list on the next call; a Fleet Owner and an Instance Admin list only devices assigned to them",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_uid"
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/label": "Alice companion (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "Carol companion (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     },
+     "capture": {
+      "a_dev": {
+       "at": "/items",
+       "where": {
+        "/label": "Alice companion (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "action": "reassign-device",
+     "args": {
+      "device": "alice_companion",
+      "to": "dora"
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${a_dev}",
+         "/label": "Alice companion (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/label": "Carol companion (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "body": {
+       "/items": []
       }
      }
     }

@@ -325,7 +325,7 @@ const MUTANTS = [
   m('o21', 'the document keeps the draft 15 version', API, ["version: 1.0.0-draft.19", "version: 1.0.0-draft.15"]),
   m('o22', 'the reader-core copy of a contact lacks the label', CORE, ["        label:\n          type: [string, 'null']\n          minLength: 1\n          maxLength: 64\n          description: |", "        label_removed:\n          type: [string, 'null']\n          minLength: 1\n          maxLength: 64\n          description: |"]),
   m('o23', 'the reader-core copy of a channel lacks can_share', CORE, ["        can_share:\n          type: boolean", "        can_share_removed:\n          type: boolean"]),
-  m('o24', 'the reader-core copy keeps the old version', CORE, ["  version: 1.0.0-draft.13", "  version: 1.0.0-draft.12"]),
+  m('o24', 'the reader-core copy keeps the old version', CORE, ["  version: 1.0.0-draft.14", "  version: 1.0.0-draft.13"]),
   m('o25', 'the error codes do not list the new refusals', API, ["invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected,", "invalid_link, push_endpoint_rejected,"]),
   m('o26', 'the leave query may omit the identity', API, ["        - name: channel_id\n          in: path\n          required: true\n          schema: { $ref: '#/components/schemas/OpaqueId' }\n        - name: identity_id\n          in: query\n          required: true", "        - name: channel_id\n          in: path\n          required: true\n          schema: { $ref: '#/components/schemas/OpaqueId' }\n        - name: identity_id\n          in: query\n          required: false"]),
   // the world

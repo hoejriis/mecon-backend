@@ -9,7 +9,9 @@
 The detail (instance id, versions) is behind the local operator command ``mecon-core status``, not on the routes.
 
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
-session lookup and its revocation feed, and the reader-core session operations, all behind the service token.
+session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
+the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), each
+declared through ``access.core_operation``. The event log is pruned to its retention once per sweep interval.
 
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
@@ -28,9 +30,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from . import access
 from .config import ConfigError
+from .devices import api as devices_api
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
+from .messaging import api as messaging_api
 from .service import Core, write_probe
 
 PROBE_TIMEOUT_S = 5.0
@@ -96,23 +101,35 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     async def on_unavailable(request: Request, exc: Exception) -> JSONResponse:
         return unavailable()
 
+    async def prune_events() -> None:
+        """Drop event-log rows past their retention, once per sweep interval (the identity sweeper's)."""
+        while True:
+            await asyncio.sleep(identity.sweep_s)
+            with contextlib.suppress(Exception):  # a missed round is retried at the next; the routes stay up
+                now = int(core.clock())
+                await identity.write(lambda c: messaging_api.prune(c, now))
+
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
-        sweeper = asyncio.create_task(identity.sweeper()) if identity is not None else None
+        tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
+            if identity is not None else []
         try:
             yield
         finally:
-            if sweeper is not None:
-                sweeper.cancel()
+            for t in tasks:
+                t.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await sweeper
+                    await t
             if close_on_shutdown:
                 await run_in_threadpool(core.close)
                 print("mecon-core stopped: writers drained, files closed", file=sys.stderr, flush=True)
 
     routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
     if identity is not None:
+        cursors = access.Cursors.from_file(identity.cfg.hmac_key_file)
         routes += identity_api.routes(identity)
+        routes += devices_api.routes(identity, cursors)
+        routes += messaging_api.routes(identity)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

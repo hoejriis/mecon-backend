@@ -18,7 +18,7 @@ CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
                  "unissued-request-id",
                  "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
-                 "age-out-events", "core-degraded", "core-recovered"),
+                 "age-out-events", "core-degraded", "core-recovered", "reassign-device", "device-status"),
                 lambda desc: (None, None, None, {}))
 
 

@@ -27,7 +27,7 @@ jobs:
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Reader API, observation, session-lookup, reader-core and public map cases, facade, adapter and feed rules, guards
         run: python -m pytest -q -ra -m "not interop" --junitxml=pytest.xml
-      - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters) and the public core (session cases)
+      - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters) and the public core (session cases, and the reader-core cases it serves)
         run: python -m pytest -q -ra -m interop
       - uses: actions/upload-artifact@v4
         if: always()

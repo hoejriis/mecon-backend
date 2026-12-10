@@ -7,7 +7,9 @@ and the service token), and the devices module's rules (one assignee per device,
 as history, the named preconditions, the audit and authorization_changed triggers, the system unassignment on disable,
 the last owner, members who hold devices, the views), its commands' transaction and the module dependencies, and
 the capability resolver (the route wrapper's call, the session re-check, deny by default, the same 404 for forbidden,
-the reader rows of the table, the list scope, /lookup's areas and break_glass) and its cursor codec.
+the reader rows of the table, the list scope, /lookup's areas and break_glass) and its cursor codec, and the two
+reader-core operations it serves: listDevices (scoped in SQL, full pages, signed cursors) and readEvents (filtered
+when read, the session and scope re-read on each poll round, never-issued and pruned cursors, coalescing).
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -407,6 +409,83 @@ MUTANTS = [
      [('    return hmac.new(master, b"mecon-core access cursor", hashlib.sha256).digest()\n', "    return master\n")]),
     ("w5", "an over-long cursor is accepted", "access.py",
      [("len(cursor) > CURSOR_MAX or ", "")]),
+    # ---- listDevices (devices/http.py, devices/store.py) ----
+    ("g1", "the list scope moved from SQL to a Python filter after the page is read", "devices/store.py",
+     [('    return conn.execute(\n'
+       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
+       '        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
+       '        (*scope_params, after, n)).fetchall()\n',
+       '    keep = {r[0] for r in conn.execute(scope_sql, scope_params)}\n'
+       '    return [r for r in conn.execute(\n'
+       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
+       '        "WHERE d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)) if r[0] in keep]\n')]),
+    ("g2", "the list ignores its scope", "devices/store.py",
+     [('f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ?', 'f"WHERE (1 OR d.device_id IN ({scope_sql})) AND d.device_id > ?')]),
+    ("g3", "listDevices does not go through the resolver (a plain route)", "devices/http.py",
+     [('    return [access.core_operation(identity, PATH, LIST, capability="devices.list", request=page_request,\n'
+       '                                  answer=answer)]\n',
+       '    async def plain(req):\n'
+       '        body = page_request(__import__("json").loads(await req.body()))\n'
+       '        a = access.Allowed(body["caller"]["user_id"], False, "devices.list", None, frozenset({"assigned_user"}))\n'
+       '        status, out = await answer(a, body)\n'
+       '        return access._json(status, out)\n'
+       '    return [Route(PATH, plain, methods=["POST"])]\n')]),
+    ("g4", "a cursor is accepted across lists: listDevices signs its cursors under a shared list name", "devices/http.py",
+     [('LIST = "listDevices"\n', 'LIST = "list"\n')]),
+    ("g5", "a full last page carries a next_cursor", "devices/http.py",
+     [("if len(rows) > limit else None", "if len(shown) == limit else None")]),
+    ("g6", "a cursor that does not decode reads the first page", "devices/http.py",
+     [("        except access.InvalidCursor:\n            return 422, access.INVALID_CURSOR\n",
+       "        except access.InvalidCursor:\n            after = \"\"\n")]),
+    ("g7", "an Instance Admin's flag alone widens a list scope to every device", "access.py",
+     [('    if "instance_admin" in allowed.principals and allowed.instance_admin:\n',
+       '    if allowed.instance_admin:\n')]),
+    ("g8", "the caller's standing (the admin flag included) is cached across calls, not read from the tables",
+     "access.py",
+     [("        who = identity_api.live_caller(conn, ref.user_id, ref.session_ref, now)\n",
+       "        who = authorize.__dict__.setdefault('cache', {}).get(ref) or authorize.__dict__['cache'].setdefault(\n"
+       "            ref, identity_api.live_caller(conn, ref.user_id, ref.session_ref, now))\n")]),
+    # ---- readEvents (messaging/http.py, messaging/store.py) and the device_status producer ----
+    ("e1", "events filtered when written instead of when read: device_status addressed to the assignee of the moment",
+     "devices/api.py",
+     [('    return messaging.append(conn, "device_status", device_id, "device", device_id, now)\n',
+       '    held = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? '
+       'AND principal = \'assigned_user\'", (device_id,)).fetchone()\n'
+       '    return messaging.append(conn, "device_status", device_id, "account", held[0] if held else "", now)\n')]),
+    ("e2", "the feed is not filtered by the caller's devices", "messaging/store.py",
+     [("AND audience_id IN ({device_scope_sql})", "AND (1 OR audience_id IN ({device_scope_sql}))")]),
+    ("e3", "readEvents does not go through the resolver (a plain route)", "messaging/http.py",
+     [('    return [access.core_operation(identity, PATH, "readEvents", capability="events.read", request=events_request,\n'
+       '                                  answer=answer)]\n',
+       '    async def plain(req):\n'
+       '        body = events_request(__import__("json").loads(await req.body()))\n'
+       '        a = access.Allowed(body["caller"]["user_id"], False, "events.read", None, frozenset({"self"}))\n'
+       '        status, out = await answer(a, body)\n'
+       '        return access._json(status, out)\n'
+       '    return [Route(PATH, plain, methods=["POST"])]\n')]),
+    ("e4", "the session and the device scope are read once per long poll, not on each round", "messaging/http.py",
+     [("        loop = asyncio.get_running_loop()\n",
+       "        once = await identity.read(lambda c: access.authorize(c, ref, \"events.device_status\", now=identity.now()))\n"
+       "        loop = asyncio.get_running_loop()\n"),
+      ('                mine = access.authorize(c, ref, "events.read", now=now)\n'
+       '                devices = access.scope(c, access.authorize(c, ref, "events.device_status", now=now))\n',
+       '                mine = allowed\n'
+       '                devices = access.scope(c, once)\n')]),
+    ("e5", "a cursor the core never issued is read from now", "messaging/http.py",
+     [("        if after is None:\n            return 410, CURSOR_EXPIRED\n",
+       "        if after is None:\n            after = await identity.read(store.newest)\n")]),
+    ("e6", "a cursor above the newest position is accepted", "messaging/store.py",
+     [("    if seq > hi or seq < lo - 1:\n", "    if seq < lo - 1:\n")]),
+    ("e7", "a cursor whose rows were pruned is accepted", "messaging/store.py",
+     [("    if seq > hi or seq < lo - 1:\n", "    if seq > hi:\n")]),
+    ("e8", "pruning deletes the newest row, so positions can restart", "messaging/store.py",
+     [('"AND seq < (SELECT max(seq) FROM messaging_events)", (now - retention_s,)', '"AND 1", (now - retention_s,)')]),
+    ("e9", "a batch is not coalesced", "messaging/http.py",
+     [('[envelope(e) for e in store.coalesce(rows)]', '[envelope(e) for e in rows]')]),
+    ("e10", "coalescing keeps the oldest change, not the newest", "messaging/store.py",
+     [("        last[(e.kind, e.resource_id)] = e.seq\n", "        last.setdefault((e.kind, e.resource_id), e.seq)\n")]),
+    ("e11", "an event cursor that is not canonical is accepted", "messaging/store.py",
+     [('_CURSOR = re.compile(r"evc_(0|[1-9][0-9]{0,18})")', '_CURSOR = re.compile(r"\\s*evc_([0-9]{1,19})\\s*")')]),
 ]
 
 

@@ -129,6 +129,10 @@ class CoreReplay:
             apply_push_action(self.core, w, name, args)
         elif name == "age-out-events":
             w.age_out()
+        elif name == "reassign-device":
+            w.reassign_device(args["device"], args["to"])
+        elif name == "device-status":
+            w.device_status(args["device"])
         elif name == "core-degraded":
             self.core.unavailable = True
         elif name == "core-recovered":
@@ -256,3 +260,84 @@ class CoreReplay:
                 for a in adapters:
                     await a.aclose()
                 await self.raw.aclose()
+
+
+class DriverReplay:
+    """The reader-core cases against a real core, through a driver on the core's side (for the public core,
+    core/tests/interop_driver.py). The driver seeds the case's world, serves the core on a loopback socket and acts
+    out the runner actions; every request is sent raw, as the case writes it, with the token from the driver's token
+    file (or a wrong one, or none), and the answer is checked as the `http` target checks the stub's. An action the
+    driver has no hook for makes the case not applicable, never passed."""
+
+    check = Replay.check
+    check_headers = Replay.check_headers
+    check_match = Replay.check_match
+    check_lease = Replay.check_lease
+    check_ids = Replay.check_ids
+    select = Replay.select
+    sub = CoreReplay.sub
+
+    # action -> (driver method, the argument it takes)
+    HOOKS = {"issue-session": ("issue_session", "user"), "user-id": ("user_id", "user"),
+             "end-session": ("end_session_ref", "session_ref"), "expire-session": ("expire_session", "session_ref"),
+             "age-out-events": ("age_out_events", None), "core-degraded": ("core_degraded", None),
+             "core-recovered": ("core_degraded", None), "reassign-device": ("reassign_device", None),
+             "device-status": ("device_status", "device")}
+
+    def __init__(self, case: dict, driver):
+        self.case, self.driver, self.contract = case, driver, CORE
+        self.captures: dict[str, Any] = {}
+        self.log: list[str] = []
+
+    def fail(self, step: int, msg: str) -> None:
+        raise CaseFailed(f"{self.case['id']} [core] step {step}: {msg}\n" + "\n".join(self.log[-6:]))
+
+    async def act(self, step: dict) -> None:
+        name, args = step["action"], self.sub(step.get("args", {}))
+        hook = self.HOOKS.get(name)
+        if hook is None or not callable(getattr(self.driver, hook[0], None)):
+            raise NotApplicable(f"action {name} is not mapped for the core's driver")
+        fn = getattr(self.driver, hook[0])
+        if name == "reassign-device":
+            captured = await fn(args["device"], args["to"])
+        elif name in ("core-degraded", "core-recovered"):
+            captured = await fn(name == "core-degraded")
+        elif hook[1] is None:
+            captured = await fn()
+        else:
+            captured = await fn(args[hook[1]])
+        if "capture" in step:
+            if captured is None:
+                raise CaseFailed(f"action {name} captures nothing")
+            self.captures[step["capture"]] = captured
+
+    async def request(self, i: int, step: dict) -> None:
+        req, expect = step["request"], step["expect"]
+        op = CORE.ops[req["operation"]]
+        token = req.get("service_token", "valid")
+        headers = {}
+        if token == "valid":
+            headers["Authorization"] = "Bearer " + self.token
+        elif token == "wrong":
+            headers["Authorization"] = "Bearer synthetic-wrong-token-" + secrets.token_hex(8)
+        content = None
+        if "body" in req:
+            content = json.dumps(self.sub(req["body"])).encode()
+            headers["Content-Type"] = "application/json"
+        r = await self.raw.request(op["method"], op["path"], headers=headers, content=content)
+        self.log.append(f"{op['method']} {op['path']} ({token} token) -> {r.status_code} {r.text[:300]}")
+        got = self.check(i, op, expect, r.status_code, r.headers, r.content)
+        for name, sel in (step.get("capture") or {}).items():
+            self.captures[name] = self.select(i, got, sel)
+
+    async def run(self) -> None:
+        desc = CORE.worlds["worlds"][self.case["world"]]
+        async with self.driver.case(self.case["world"], desc) as ep:
+            self.token = pathlib.Path(ep.token_file).read_text(encoding="utf-8").strip()
+            async with httpx.AsyncClient(base_url=ep.core_url, trust_env=False, follow_redirects=False,
+                                         timeout=30) as self.raw:
+                for i, step in enumerate(self.case["steps"], 1):
+                    if "action" in step:
+                        await self.act(step)
+                    else:
+                        await self.request(i, step)

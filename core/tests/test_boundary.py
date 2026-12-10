@@ -111,7 +111,9 @@ def test_each_kind_of_sql_violation_is_caught(tmp_path):
 def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
     app = rig.client.app
     assert route_violations(app) == []
-    assert {r.path for r in app.routes} <= UNSCOPED_ROUTES  # this slice serves no caller-scoped route yet
+    scoped = {r.path: r.endpoint.core_operation for r in app.routes if r.path not in UNSCOPED_ROUTES}
+    assert scoped == {"/reader/devices/list": ("listDevices", "devices.list"),
+                      "/reader/events/read": ("readEvents", "events.read")}
 
 
 def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811

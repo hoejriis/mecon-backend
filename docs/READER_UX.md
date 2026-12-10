@@ -38,6 +38,7 @@ The tabs:
   - User Settings: who is signed in, Sign out, the session's capabilities (useful for support) and the build.
   - App Settings for this browser: offline access, Notifications, and the Bluetooth and USB diagnostics.
   - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked (target, not yet built) and Device Management detail on the same entry where that API is served.
+    - Device offers, at the top of Device Settings: shown only when the session advertises the `assignment_offers` capability and at least one offer to the account is open. Each offer names the device, who offered it and when it expires, with Decline and Accept (Accept asks to confirm). A refusal is shown as a plain sentence; when the sender can no longer assign the device, or the device is held by another account, only Decline remains. After an accept the device list is read again.
   - Fleet Settings, shown only when the session's fleet capability is available: a link into the Fleet workspace, with no controls of its own.
   - User Admin and System Settings, shown only when the session's admin capability is available. Both say plainly that this Backend does not offer them yet; they have no controls. (An Instance Admin and a Fleet Owner will have distinct rights in User Admin.)
   - An ordinary Device User sees only the first three.

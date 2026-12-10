@@ -7,6 +7,8 @@ import type {
   ChannelInvite,
   ChannelInviteRequest,
   ChannelList,
+  AssignmentOffer,
+  AssignmentOfferList,
   ChannelWrite,
   Contact,
   ContactList,
@@ -268,6 +270,19 @@ export interface ApiClient {
   testPushSubscription(subscriptionId: string): Promise<void>;
   getPushPreferences(): Promise<PushPreferences>;
   updatePushPreferences(body: PushPreferencesUpdate): Promise<PushPreferences>;
+  /**
+   * M8 (draft) device assignment offers made to the caller. Each throws CapabilityError, with no
+   * request made, unless `capabilities.assignment_offers` is `available`. Lists only open offers.
+   */
+  listAssignmentOffers(): Promise<AssignmentOfferList>;
+  /**
+   * Accept or decline one offer. State-changing: carries the CSRF token and the caller's
+   * `idempotencyKey`, minted once per answer (the same key with the same request replays the first
+   * answer). A refusal is an ApiError whose `code` names why (`offer_expired`, `offer_answered`,
+   * `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, `conflict`, `not_found`).
+   */
+  acceptAssignmentOffer(offerId: string, idempotencyKey: string): Promise<AssignmentOffer>;
+  declineAssignmentOffer(offerId: string, idempotencyKey: string): Promise<AssignmentOffer>;
   /** The CSRF token of the current session, or null before one (shared by the other same-origin APIs). */
   csrfToken(): string | null;
   /** Forget the held CSRF token (signed out). */
@@ -412,6 +427,14 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       throw new AmbiguousSendError(new Error('Answer carries no device write'));
     }
     return { write: parsed, created: res.status === 201 };
+  }
+
+  async function answerOffer(offerId: string, answer: 'accept' | 'decline', key: string): Promise<AssignmentOffer> {
+    const res = await write(`/assignment-offers/${encodeURIComponent(offerId)}/${answer}`, {
+      headers: { Accept: 'application/json', 'Idempotency-Key': key },
+    });
+    if (!res.ok) throw await readError(res);
+    return (await res.json()) as AssignmentOffer;
   }
 
   return {
@@ -671,6 +694,18 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       });
       if (!res.ok) throw await readError(res);
       return (await res.json()) as PushPreferences;
+    },
+    async listAssignmentOffers() {
+      need('assignment_offers');
+      return json<AssignmentOfferList>('/assignment-offers', { cache: 'no-store' });
+    },
+    async acceptAssignmentOffer(offerId, key) {
+      need('assignment_offers');
+      return answerOffer(offerId, 'accept', key);
+    },
+    async declineAssignmentOffer(offerId, key) {
+      need('assignment_offers');
+      return answerOffer(offerId, 'decline', key);
     },
     async openEvents({ lastEventId, signal }) {
       need('messaging', 'events');

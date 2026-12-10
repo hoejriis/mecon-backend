@@ -623,8 +623,17 @@ MUTANTS = [
      [('        if not admin:\n            raise Refusal("forbidden")\n', '        if False:\n            raise Refusal("forbidden")\n')]),
     ("at18", "a device token names a fleet its device is not in", "tokens/store.py",
      [("        if device is not None and device[0] != fleet_id:\n", "        if False:\n")]),
-    ("at19", "a fleet owner's list shows a member every device token of the fleet", "tokens/store.py",
-     [("\"WHERE account_id = ? AND principal = 'fleet_owner'))\")", "\"WHERE account_id = ?))\")")]),
+    ("at19", "an Instance Admin lists every token", "tokens/store.py",
+     [('WHERE {_VISIBLE} ORDER BY seq", (actor,))]', 'WHERE ({_VISIBLE} OR ?) ORDER BY seq", (actor, int(admin)))]')]),
+    ("at62", "a fleet owner lists the device tokens of its fleet's devices", "tokens/store.py",
+     [('WHERE {_VISIBLE} ORDER BY seq", (actor,))]',
+       'WHERE ({_VISIBLE} OR device_id IN (SELECT device_id FROM devices_v_principals WHERE account_id = ? AND principal = \'fleet_owner\')) ORDER BY seq", (actor, actor))]')]),
+    ("at63", "an Instance Admin revokes anyone's token by id", "tokens/store.py",
+     [('WHERE seq = ? AND ({_VISIBLE})",\n                       (seq, actor)).fetchone()',
+       'WHERE seq = ? AND ({_VISIBLE} OR ?)",\n                       (seq, actor, int(admin))).fetchone()')]),
+    ("at64", "a fleet owner revokes a device token of its fleet by id", "tokens/store.py",
+     [('WHERE seq = ? AND ({_VISIBLE})",\n                       (seq, actor)).fetchone()',
+       'WHERE seq = ? AND ({_VISIBLE} OR device_id IN (SELECT device_id FROM devices_v_principals WHERE account_id = ? AND principal = \'fleet_owner\'))",\n                       (seq, actor, actor)).fetchone()')]),
     # ---- hash-only storage ----
     ("at20", "the secret is stored, not its hash", "tokens/store.py",
      [("(cls, label, digest(secret), json.dumps", "(cls, label, secret[4:], json.dumps")]),
@@ -723,6 +732,17 @@ MUTANTS = [
        "    return []\n")]),
     ("at61", "a fleet transfer leaves the bridge tokens of its devices", "tokens/store.py",
      [("FROM tokens_tokens WHERE class != 'agent' \"", "FROM tokens_tokens WHERE class = 'connector' \"")]),
+    # ---- the assignment cascade: an assignment's end revokes its former assignee's device tokens for the device ----
+    ("at65", "an assignment's end revokes nothing", "tokens/migrations.py",
+     [("WHEN NEW.action = 'device_unassigned'\n", "WHEN NEW.action = 'never'\n")]),
+    ("at66", "an assignment's end revokes the former assignee's tokens of every device", "tokens/migrations.py",
+     [('"AND device_id = NEW.device_id")', '"AND 1")')]),
+    ("at67", "an assignment's end revokes every minter's tokens of the device", "tokens/migrations.py",
+     [("_UNASSIGNED = (\"class != 'agent' AND minted_by = NEW.account_id AND", "_UNASSIGNED = (\"class != 'agent' AND 1 AND")]),
+    ("at68", "a disable's own unassignments revoke the tokens as minter_lost_role, not account_disabled",
+     "tokens/migrations.py",
+     [("WHERE assignment_id = NEW.assignment_id AND end_reason = 'account_disabled')",
+       "WHERE assignment_id = NEW.assignment_id AND 0)")]),
 ]
 
 

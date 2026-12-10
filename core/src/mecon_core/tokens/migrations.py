@@ -15,7 +15,10 @@ schema holds the rules no code path may skip:
     token the account minted, with that entry's actor and time;
   - ``minter_lost_role``: a role removal or change (``devices_audit``, ``fleet_role_removed`` or
     ``fleet_role_changed``) after which the account is no longer an owner of the fleet revokes every bridge and
-    connector token it minted for the fleet's devices, with that entry's actor and time.
+    connector token it minted for the fleet's devices; an assignment's end (``device_unassigned``, written when an
+    assignment ends, a reassignment's first half included) revokes every bridge and connector token the former
+    assignee minted for that device (except an end by a disable, whose own entry revokes them as
+    ``account_disabled``). Any minter; each with that entry's actor and time. Agent tokens are not touched.
 """
 from __future__ import annotations
 
@@ -37,6 +40,8 @@ def _revoke(where: str, reason: str, actor: str, at: str) -> str:
 
 
 _DISABLED = "minted_by = NEW.target AND revoked_at IS NULL"
+_UNASSIGNED = ("class != 'agent' AND minted_by = NEW.account_id AND revoked_at IS NULL "
+               "AND device_id = NEW.device_id")
 _LOST_ROLE = ("class != 'agent' AND minted_by = NEW.account_id AND revoked_at IS NULL "
               "AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)")
 
@@ -103,8 +108,15 @@ WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')
                   WHERE fleet_id = NEW.fleet_id AND account_id = NEW.account_id AND role = 'owner')
 BEGIN{_revoke(_LOST_ROLE, "minter_lost_role", "NEW.actor", "NEW.at")}
 END;
+CREATE TRIGGER tokens_end_assignment_ended AFTER INSERT ON devices_audit
+WHEN NEW.action = 'device_unassigned'
+ AND NOT EXISTS (SELECT 1 FROM devices_assignments
+                  WHERE assignment_id = NEW.assignment_id AND end_reason = 'account_disabled')
+BEGIN{_revoke(_UNASSIGNED, "minter_lost_role", "NEW.actor", "NEW.at")}
+END;
 """,
         down="""
+DROP TRIGGER tokens_end_assignment_ended;
 DROP TRIGGER tokens_end_minter_lost_role;
 DROP TRIGGER tokens_end_account_disabled;
 DROP TRIGGER tokens_revocation_is_final;

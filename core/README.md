@@ -457,9 +457,10 @@ or to no one for a device no one holds.
   cannot classify. A new operation is therefore walked from its first commit, and its author adds its class and its
   requests to the walker before it can pass. Today's routes and their classes: `/healthz` and `/readyz` (health),
   `/revocations` (the service feed), `/lookup` (session lookup), the four sign-in routes, `listDevices` (a list),
-  `readEvents` (events), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: the
-  walker mints an agent token as each caller, lists, and revokes what it minted; for mint and revoke, a success
-  answered to any caller meets the rule that some caller is answered 200).
+  `readEvents` (events), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: each
+  device holder has minted a bridge token for each device it holds before the walk; the walker mints an agent token
+  and a bridge token for each device the caller holds, lists, revokes its last mint and tries every other person's
+  token id; for mint and revoke, a success answered to any caller meets the rule that some caller is answered 200).
 - **No export route exists.** A future export is a `core_operation` like any other list, and the walker covers it.
 - No Admin API exists yet; when it comes its routes are `core_operation`s, walked the same way. The capability table
   test (no content row allows a Fleet Owner, a member or an Instance Admin) is also checked for every capability a
@@ -506,10 +507,14 @@ of token, each minted by a person at a browser session, never by a token.
   device is not in it), the rate limit, and the expiry. A lifetime under 60 seconds or over the class's cap is 422
   `invalid_expiry`, and a rate limit outside 1 to 600 a minute is 422 `invalid_value`: refused, never clamped.
 - **The secret** is `mtk_` and 256 random bits in hex, returned once by the mint. Only its sha256 is stored; the
-  database refuses any other value in that column. A list shows the token's record, never its secret or hash. A
-  caller lists its own tokens; an Instance Admin every token; a fleet owner also the bridge and connector tokens of
-  the fleet's devices. A token outside what the caller may see is `not_found` to its revoke, like one that does not
-  exist. A revocation is final: the database refuses to change it.
+  database refuses any other value in that column. A list shows the token's record, never its secret or hash.
+- **The list and the revoke by id are the minter's only**, whoever the caller is, an Instance Admin and a fleet owner
+  included. Anyone else's token id is 404 `not_found`, like one that does not exist, and the token is untouched. An
+  owner or an Instance Admin cuts off another person's device token through the device or the person (the
+  revocations below), never by its id. A revocation is final: the database refuses to change it. A revoked token
+  stays in its minter's list with its binding, so a former assignee still sees the device id of a token it minted
+  before the device moved to someone else: the contract's cases require it, and the route walk mints its tokens
+  after the world's reassignment for that reason.
 - **Every use is checked live**, against the tables on that call, with no cache: not revoked, before `expires_at`
   (not at it), and its binding holds now. An agent token's minter must be enabled and an Instance Admin. A device
   token's device must exist, be `active` (the core's stand-in for enrolled and not retired) and be in the token's
@@ -532,13 +537,16 @@ of token, each minted by a person at a browser session, never by a token.
 - **Revocations that follow a change**, each in the transaction of the change, one audit entry per token:
   - an account disabled (its `identity_audit` entry): every token it minted, `account_disabled`, with the disabler as
     the actor;
-  - a fleet owner removed or demoted (its `devices_audit` entry): the bridge and connector tokens it minted for that
-    fleet's devices, `minter_lost_role`;
+  - a fleet role removed, or an owner demoted (its `devices_audit` entry): the bridge and connector tokens the
+    person minted for that fleet's devices, `minter_lost_role`, whoever the minter is;
+  - an assignment ended, a reassignment's end included (its `devices_audit` entry): the bridge and connector tokens
+    the former assignee minted for that device only, `minter_lost_role` (an assignment ended by a disable is left to
+    the disable's own revocation, `account_disabled`);
   - an enrolment revoked or a device retired: every token of the device, `enrolment_revoked` or `device_retired`;
   - a fleet transferred: every bridge and connector token of the fleet's devices, whoever minted it,
     `fleet_transferred`.
 
-  The first two are triggers on the audit logs. The core has no enrolment, retirement or transfer yet, so the last
+  The first three are triggers on the audit logs. Agent tokens are touched only by the disable. The core has no enrolment, retirement or transfer yet, so the last
   two are `tokens.api.end_for_device` and `tokens.api.end_for_fleet_transfer`, for the code that will make those
   changes to call in its own transaction.
 - **The revocation feed.** A revoked agent token's id goes on the identity revocation feed as `revoked`; an expired
@@ -626,8 +634,9 @@ MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutati
   and a scoped route that answers no one.
 - `tests/test_tokens.py` covers the tokens module: each class's default and cap, refused never clamped, and the
   same bounds in the database; the secret stored as its hash only; the order of checks; who mints each class; the
-  list and revoke; the agent token's lookup, its areas, `out_of_scope`, its fleet bound and its re-check on later
-  operations; the rate limit by clock minute; `last_used_at`; the write audit; each cascade and its transaction; the
+  list and revoke by id (the minter's only); the agent token's lookup, its areas, `out_of_scope`, its fleet bound and its re-check on later
+  operations; the rate limit by clock minute; `last_used_at`; the write audit; each cascade and its transaction (an
+  assignment ended or moved included); the
   live checks of bridge and connector tokens (a connector whose minter lost the role without a cascade included);
   the revocation feed. `tests/test_tokens_cases.py` replays every case of `contracts/access-tokens/v1/cases` against
   the core, with the holds and frames the core does not serve yet emulated by the test.
@@ -689,13 +698,15 @@ MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutati
   - access tokens: each class's default and cap, the floor, the rate limit's default and cap, and a lifetime
     clamped instead of refused; the database's lifetime, rate and stored-hash checks; the bearer refusal dropped,
     the token-caller refusal dropped, or the bearer checked after the session; a non-admin minting an agent token; a
-    fleet mismatch accepted; members seeing a fleet's tokens; the secret stored instead of its hash; each live check
+    fleet mismatch accepted; an Instance Admin or a fleet owner listing or revoking by id another person's token; the
+    secret stored instead of its hash; each live check
     (the minter's admin flag, a bridge or connector minter's hold, the device active, the fleet, expiry at
     `expires_at`, revoked, a token id under another account, a device secret used as an agent token, a bridge token
     at the DFU fetch, another device's socket); the lookup not dispatching, allowing a read token to write, or
     answering areas outside the token; the narrowing by area, write access and fleet; the rate limit dropped or off
     by one; `last_used_at` moving on every use or never; the write audit dropped; the feed rows of a revoke, an
     expiry and a cascade dropped; revocations made changeable; each cascade dropped, widened or given another actor;
+    the assignment cascade dropped, widened to every device or every minter, or taking over a disable's revocations;
   - the walker itself (its helpers, killed by its self-tests): an unknown route or operation walked under a default
     class; the Instance Admin skipped; list cursors not followed; events read from now only; a scoped route that
     answers no one passing; base64url values not decoded; every owned canary allowed.

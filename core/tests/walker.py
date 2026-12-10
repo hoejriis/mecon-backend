@@ -20,9 +20,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.messaging import store as mstore
+from mecon_core.tokens import store as tstore
 
 # Each core_operation's class, by its operation name.
 OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "tokens", "listTokens": "tokens",
@@ -135,13 +137,19 @@ class Walker:
             return [{"caller": ref, "cursor": None, "wait_s": 0},
                     {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]
         if route.cls == "tokens":
-            # Agent tokens only: the walk mints none bound to a device (see the README's note on token lists).
+            # An agent token, then a bridge token for each device the caller holds now (its own device id is its
+            # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
+            # a list or a revoke answer that held another person's device id would be a leak.
             if route.operation == "mintToken":
-                return [{"caller": ref, "token": {"class": "agent", "label": "walk", "binding": {
-                    "areas": ["devices", "events"], "access": "read"}, "expires_in_s": 3600}}]
+                agent = {"class": "agent", "label": "walk", "binding": {"areas": ["devices", "events"],
+                                                                        "access": "read"}, "expires_in_s": 3600}
+                bridges = [{"class": "bridge", "label": "walk", "binding": {"device_id": self.w.dev[k]}}
+                           for k in sorted(self.w.dev) if self.w.holder(k) == who]
+                return [{"caller": ref, "token": t} for t in (agent, *bridges)]
             if route.operation == "revokeToken":
                 minted = self.state.get((who, "/tokens/mint"), {}).get("token", {}).get("id", "tok-1")
-                return [{"caller": ref, "token_id": minted}]
+                others = [t for owner, ids in self.w.tokens.items() if owner != who for t in ids]
+                return [{"caller": ref, "token_id": t} for t in (minted, *others)]
             return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]
@@ -218,11 +226,26 @@ class Walker:
 
 def prepare(w: World) -> None:
     """The world as the walk sees it: a device status of every device (spares included), then alice's dev_r moved to
-    dora and its status again, so the log holds rows of every device and an older holder."""
+    dora and its status again, so the log holds rows of every device and an older holder; then a bridge token minted
+    by each device's holder for it (``w.tokens``), so the token table holds device tokens of several people.
+
+    The tokens are minted after the move on purpose: the contract keeps a revoked token in its minter's list, binding
+    included, so a token alice minted for dev_r before the move would show her dev_r's id, which the canary model
+    counts as dora's now (see the core README, Access tokens)."""
+    w.tokens = {}
+
+    def bridge(key: str) -> None:
+        who = w.holder(key)
+        row, _ = tx(w.c, tstore.mint, w.id[who], {"class": "bridge", "label": "world", "binding": {
+            "device_id": w.dev[key]}}, int(w.rig.clock()))
+        w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
         w.status(key)
     w.reassign("r", "dora")
     w.status("r")
+    for key in w.dev:
+        if w.holder(key) is not None:
+            bridge(key)
 
 
 def describe(report: Report) -> str:

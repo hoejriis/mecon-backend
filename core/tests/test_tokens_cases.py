@@ -119,15 +119,20 @@ class Adapter:
             if d.get("assigned"):
                 tx(self.c, self._assign, did, d["assigned"])
 
-    def _assign(self, c, device_id: str, user: str) -> None:
-        """Assign through the devices store; the user joins the device's fleet as a member if it has no role."""
+    def _assign(self, c, device_id: str, user: str, actor: str = dstore.LOCAL_OPERATOR) -> None:
+        """Assign through the devices store, as a reassignment is made: the live assignment ended, then the new one.
+        Assigning the device to its holder changes nothing. The user joins the device's fleet as a member if it has
+        no role."""
         now = self.now()
-        if dstore.live_holder(c, device_id) is not None:
-            dstore.unassign(c, device_id, now)
+        holder = dstore.live_holder(c, device_id)
+        if holder == user:
+            return
+        if holder is not None:
+            dstore.unassign(c, device_id, now, actor)
         fleet_id = c.execute("SELECT fleet_id FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
         if dstore.role_of(c, fleet_id, user) is None:
-            dstore.grant_role(c, fleet_id, user, "member", now)
-        dstore.assign(c, device_id, user, now)
+            dstore.grant_role(c, fleet_id, user, "member", now, actor)
+        dstore.assign(c, device_id, user, now, actor)
 
     def _test_operations(self, monkeypatch) -> None:
         """Core operations with a capability of each area (a read, a write, and a read of one device), which the core
@@ -242,7 +247,9 @@ class Adapter:
             self.c.execute("UPDATE identity_accounts SET instance_admin = ?, updated_at = ? WHERE account_id = ?",
                            (int(op == "readmin"), now, st["user"]))
         elif op == "assign":
-            tx(self.c, self._assign, st["device"], st["user"])
+            tx(self.c, self._assign, st["device"], st["user"], actor)
+        elif op == "end_assignment":
+            tx(self.c, dstore.unassign, st["device"], now, actor)
         elif op == "move_device":
             self.c.execute("UPDATE devices_devices SET fleet_id = ? WHERE device_id = ?", (st["fleet"], st["device"]))
         elif op == "revoke_enrolment":
@@ -356,7 +363,7 @@ def test_the_contracts_case_against_the_core(rig, monkeypatch, group, case):  # 
 
 def test_every_case_file_is_replayed():
     assert {p.stem for p in FILES} == {"agent", "bridge", "connector", "shared", "lookup"}
-    assert len(ALL) == 45
+    assert len(ALL) == 48
 
 
 def test_the_adapter_fails_a_case_whose_expectation_is_not_met(rig, monkeypatch):  # noqa: F811

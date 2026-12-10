@@ -1,7 +1,7 @@
 """The tokens module's public interface: the only part of it another module, or the framework, may import.
 
 - ``MODULE``: its schema steps (the tokens and their audit log, and the triggers that revoke tokens when an account is
-  disabled or a minter loses its owner role). It depends on the identity and devices steps.
+  disabled, a person's fleet role is removed or changed, or an assignment ends). It depends on the identity and devices steps.
 - ``routes``: ``mintToken``, ``listTokens`` and ``revokeToken``, the core operations the facade calls for a browser
   session; a presented bearer, or a caller whose reference is a token, is refused before anything else.
 - ``agent_by_secret`` and ``live_agent``: an agent token, checked live, for the session lookup and for every later

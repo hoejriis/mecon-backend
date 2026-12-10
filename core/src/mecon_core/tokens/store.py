@@ -327,18 +327,18 @@ def mint(conn: sqlite3.Connection, actor: str, body: object, now: int) -> tuple[
 
 # -- list and revoke -----------------------------------------------------------------------------------------------
 
-_VISIBLE = ("minted_by = ? OR ? OR (device_id IN (SELECT device_id FROM devices_v_principals "
-            "WHERE account_id = ? AND principal = 'fleet_owner'))")
+# A caller sees, and revokes by id, only the tokens it minted: an Instance Admin and a fleet owner included. They cut
+# off another person's device token through the device or the person (the cascades), never by its id.
+_VISIBLE = "minted_by = ?"
 
 
 def listed(conn: sqlite3.Connection, actor: str) -> list[Row]:
-    """The tokens ``actor`` may see, oldest first: its own, every token for an Instance Admin, and for an owner of a
-    fleet the bridge and connector tokens of the fleet's devices. Read now."""
+    """The tokens ``actor`` minted, oldest first, whoever ``actor`` is. Read now."""
     admin = _admin(conn, actor)
     if admin is None:
         raise Refusal("unauthenticated")
     return [_row(r) for r in conn.execute(  # type: ignore[misc]
-        f"SELECT {_COLS} FROM tokens_tokens WHERE {_VISIBLE} ORDER BY seq", (actor, int(admin), actor))]
+        f"SELECT {_COLS} FROM tokens_tokens WHERE {_VISIBLE} ORDER BY seq", (actor,))]
 
 
 def end(conn: sqlite3.Connection, row: Row, reason: str, actor: str, now: int) -> bool:
@@ -355,9 +355,9 @@ def end(conn: sqlite3.Connection, row: Row, reason: str, actor: str, now: int) -
 
 
 def revoke(conn: sqlite3.Connection, actor: str, value: object, now: int) -> Row:
-    """``revokeToken``: by its minter, an Instance Admin or, for a device token, an owner of the device's fleet. A
-    token the caller may not see is ``not_found``, as one that does not exist. A revoked token answers its record and
-    writes nothing."""
+    """``revokeToken``: by its minter alone. Anyone else's token, an Instance Admin's or a fleet owner's call
+    included, is ``not_found``, as one that does not exist, and is left untouched. A revoked token answers its record
+    and writes nothing."""
     admin = _admin(conn, actor)
     if admin is None:
         raise Refusal("unauthenticated")
@@ -365,7 +365,7 @@ def revoke(conn: sqlite3.Connection, actor: str, value: object, now: int) -> Row
     if seq is None:
         raise Refusal("not_found")
     hit = conn.execute(f"SELECT {_COLS} FROM tokens_tokens WHERE seq = ? AND ({_VISIBLE})",
-                       (seq, actor, int(admin), actor)).fetchone()
+                       (seq, actor)).fetchone()
     row = _row(hit)
     if row is None:
         raise Refusal("not_found")

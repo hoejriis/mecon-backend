@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from devices_helpers import assign, device, member, tx, unassign
+from devices_helpers import assign, device, member, tx
 from identity_helpers import rig  # noqa: F401
 from mecon_core import access
 from mecon_core.devices import store as dstore
@@ -226,42 +226,50 @@ def test_the_checks_come_in_the_contracts_order(w):
 
 # -- list and revoke ----------------------------------------------------------------------------------------------
 
-def test_the_list_shows_what_the_caller_may_see_and_never_a_secret(w):
+def test_the_list_and_the_revoke_by_id_are_the_minters_only_and_never_show_a_secret(w):
     agent = w.agent()                                         # tok-1, root's
     bridge = w.device_token("alice", "bridge", "a")           # tok-2, alice's, north
     conn_c = w.device_token("sam", "connector", "c")          # tok-3, sam's, south
+    conn_a = w.device_token("root", "connector", "a")         # tok-4, root's, north
     ids = lambda who: [t["id"] for t in w.list(who).json()["tokens"]]  # noqa: E731
-    assert ids("root") == ids("rho") == ["tok-1", "tok-2", "tok-3"]
+    assert ids("root") == ["tok-1", "tok-4"]                  # an Instance Admin: its own only
+    assert ids("rho") == []
     assert ids("alice") == ["tok-2"]
-    assert ids("nora") == ids("olga") == ["tok-2"]            # the fleet's device tokens, whoever minted them
+    assert ids("nora") == ids("olga") == []                   # an owner: not the assignee's or the admin's
     assert ids("sam") == ["tok-3"] and ids("carol") == []
     assert ids("dora") == ids("stella") == []
-    text = w.list("root").text
-    for s in (agent["secret"], bridge["secret"], conn_c["secret"]):
+    text = w.list("root").text + w.list("alice").text + w.list("sam").text
+    for s in (agent["secret"], bridge["secret"], conn_c["secret"], conn_a["secret"]):
         assert s not in text and sha(s) not in text
-    # a token the caller may not see is the answer of one that does not exist
-    for who, tid in (("nora", "tok-1"), ("alice", "tok-3"), ("stella", "tok-2"), ("root", "tok-9"),
+    assert w.dev["a"] not in w.list("nora").text
+    # anyone else's token id is the answer of one that does not exist, an Instance Admin's and an owner's call
+    # included, and the token is untouched
+    for who, tid in (("rho", "tok-1"), ("root", "tok-2"), ("nora", "tok-2"), ("olga", "tok-4"), ("nora", "tok-1"),
+                     ("alice", "tok-3"), ("stella", "tok-2"), ("root", "tok-3"), ("root", "tok-9"),
                      ("root", "tok-01"), ("root", "tok-x")):
         assert code(w.revoke(who, tid)) == (404, "not_found"), (who, tid)
-    assert all(w.row(t)[0] is None for t in ("tok-1", "tok-2", "tok-3"))
+    assert all(w.row(t)[0] is None for t in ("tok-1", "tok-2", "tok-3", "tok-4"))
+    assert [a[1] for a in w.audit()] == ["token_minted"] * 4 and w.feed() == []
 
 
 def test_a_revoke_takes_effect_at_once_once_with_its_audit_and_its_feed_row(w):
     agent = w.agent()
     bridge = w.device_token("alice", "bridge", "a")
     assert w.lookup(agent["secret"]).status_code == 200
-    r = w.revoke("rho", "tok-1")                              # another Instance Admin
+    assert code(w.revoke("rho", "tok-1")) == (404, "not_found")   # another Instance Admin
+    r = w.revoke("root", "tok-1")
     assert r.status_code == 200 and r.json()["revoked_at"] == w.now and r.json()["revoked_reason"] == "revoked"
     assert w.lookup(agent["secret"]).json() == {"reason": "unknown", "retryable": False}
     assert w.feed() == [("tok-1", "revoked")]
     again = w.revoke("root", "tok-1")
     assert again.status_code == 200 and again.json() == r.json()
-    assert w.revoke("olga", "tok-2").json()["revoked_reason"] == "revoked"   # an owner of the device's fleet
+    assert code(w.revoke("olga", "tok-2")) == (404, "not_found")  # an owner of the device's fleet
+    assert w.revoke("alice", "tok-2").json()["revoked_reason"] == "revoked"
     with w.rig.core.read() as c:
         assert tokens_api.verify_device_token(c, bridge["secret"], "hold", w.dev["a"], w.now) is None
     assert w.feed() == [("tok-1", "revoked")]                 # a device token's signal is its socket's, not the feed
-    assert w.audit()[2:] == [(w.id["rho"], "token_revoked", "tok-1", "revoked", None),
-                             (w.id["olga"], "token_revoked", "tok-2", "revoked", None)]
+    assert w.audit()[2:] == [(w.id["root"], "token_revoked", "tok-1", "revoked", None),
+                             (w.id["alice"], "token_revoked", "tok-2", "revoked", None)]
 
 
 def test_a_revocation_is_final_in_the_database(w):
@@ -520,6 +528,48 @@ def test_an_owner_demoted_to_member_loses_them_too_and_a_promotion_revokes_nothi
     assert w.row(t1["token"]["id"])[1] == "minter_lost_role" and w.row(t2["token"]["id"])[1] is None
 
 
+def test_an_ended_assignment_revokes_the_device_tokens_its_assignee_minted_for_that_device(w):
+    member(w.c, w.north, w.id["alice"], "owner", now=w.now)             # alice is also an owner now
+    assign(w.c, w.dev["n"], w.id["alice"], w.now)
+    t1 = w.device_token("alice", "bridge", "a")                         # tok-1
+    t2 = w.device_token("alice", "connector", "a")                      # tok-2
+    t3 = w.device_token("alice", "bridge", "n")                         # tok-3, another device
+    t4 = w.device_token("nora", "connector", "a")                       # tok-4, another minter
+    t5 = w.agent(who="root")                                            # tok-5
+    tx(w.c, dstore.unassign, w.dev["a"], w.now, w.id["nora"])
+    assert [w.row(t["token"]["id"])[1] for t in (t1, t2, t3, t4, t5)] == ["minter_lost_role"] * 2 + [None] * 3
+    assert [a for a in w.audit() if a[1] == "token_revoked"] == [
+        (w.id["nora"], "token_revoked", f"tok-{i}", "minter_lost_role", None) for i in (1, 2)]
+    assert w.feed() == []                                               # device tokens: their sockets' signal
+    assert verify(w, t1["secret"], "hold", "a") is None and verify(w, t4["secret"], "hold", "a") is not None
+    # a reassignment (an end, then a new assignment) does the same to the former assignee, for that device only
+    t6 = w.device_token("alice", "bridge", "n")                         # tok-6
+    tx(w.c, dstore.unassign, w.dev["n"], w.now, w.id["nora"])
+    tx(w.c, dstore.assign, w.dev["n"], w.id["dora"], w.now, w.id["nora"])
+    assert w.row(t3["token"]["id"])[1] == w.row(t6["token"]["id"])[1] == "minter_lost_role"
+    t7 = w.device_token("dora", "bridge", "n")
+    tx(w.c, dstore.unassign, w.dev["n"], w.now, w.id["nora"])
+    assert w.row(t7["token"]["id"])[1] == "minter_lost_role" and w.row(t5["token"]["id"])[0] is None
+
+
+def test_an_assignment_and_its_revocations_are_one_transaction(w):
+    t = w.device_token("alice", "bridge", "a")
+    with pytest.raises(Exception):
+        def job(c):
+            dstore.unassign(c, w.dev["a"], w.now, w.id["nora"])
+            raise RuntimeError("the change fails after its revocations")
+        tx(w.c, job)
+    assert w.row(t["token"]["id"])[0] is None and verify(w, t["secret"], "hold", "a") is not None
+
+
+def test_a_disable_ends_its_assignments_and_revokes_their_tokens_as_account_disabled(w):
+    t = w.device_token("alice", "bridge", "a")
+    tx(w.c, istore.disable, w.id["alice"], w.now, w.id["root"])
+    assert w.row(t["token"]["id"])[1] == "account_disabled"
+    assert [a for a in w.audit() if a[1] == "token_revoked"] == [
+        (w.id["root"], "token_revoked", "tok-1", "account_disabled", None)]
+
+
 def test_the_live_check_alone_stops_a_connector_whose_minter_lost_the_role_without_a_cascade(w):
     t = w.device_token("olga", "connector", "a")
     w.c.execute("UPDATE devices_fleet_roles SET role = 'member' WHERE fleet_id = ? AND account_id = ?",
@@ -580,13 +630,13 @@ def test_each_class_opens_its_own_surface_only(w):
 
 def test_a_bridge_token_holds_while_its_minter_holds_the_device(w):
     t = w.device_token("alice", "bridge", "a")
-    unassign(w.c, w.dev["a"], w.now)
-    assert verify(w, t["secret"], "hold", "a") is None
-    assign(w.c, w.dev["a"], w.id["dora"], w.now)
-    assert verify(w, t["secret"], "hold", "a") is None
-    unassign(w.c, w.dev["a"], w.now)
-    assign(w.c, w.dev["a"], w.id["alice"], w.now)
+    a = w.device_token("root", "bridge", "a")
     assert verify(w, t["secret"], "hold", "a") is not None
+    # an Instance Admin's flag withdrawn without a revocation: the live check alone stops its token
+    w.c.execute("UPDATE identity_accounts SET instance_admin = 0 WHERE account_id = ?", (w.id["root"],))
+    assert verify(w, a["secret"], "hold", "a") is None
+    w.c.execute("UPDATE identity_accounts SET instance_admin = 1 WHERE account_id = ?", (w.id["root"],))
+    assert verify(w, a["secret"], "hold", "a") is not None
     w.rig.clock.advance(DAY - 1)
     assert verify(w, t["secret"], "hold", "a") is not None
     w.rig.clock.advance(1)

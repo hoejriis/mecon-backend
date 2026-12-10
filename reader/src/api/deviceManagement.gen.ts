@@ -169,10 +169,11 @@ export interface paths {
          *     key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes. A
          *     signature that does not verify, or a nonce that is not this enrolment's, is `binding_invalid`. The nonce is 128 bits
          *     that the Backend draws from a CSPRNG for this enrolment alone, so a signed `hello` cannot be obtained ahead of an
-         *     enrolment. A device is known by its node key, the one thing it proves by signing: the same node key again is
-         *     `already_enrolled`, which says nothing about where the device is. The device id is a signed label, not a key: any key
-         *     pair can sign any device id, so a different node key that presents a known device id is a different device, is not
-         *     refused because of the id, and is told nothing about the other. The hardware, role, firmware version and capabilities
+         *     enrolment. One device id is bound to one enrolled node key (the firmware's authority contract, section 3.5, rule 1):
+         *     the same node key again, and a different node key that presents a device id already bound to another, are each
+         *     `already_enrolled`, which says nothing about where the device is or whose it is, and the enrolment stays open. The
+         *     claim on the id that is already bound is marked contested in the audit of the fleet that holds it (`device_id_contested`),
+         *     and nothing of the claimant is in that entry. The hardware, role, firmware version and capabilities
          *     of the `hello` are outside the signature: the Backend stores them as reported and marks them so (`reported`), and
          *     authorizes nothing on them. The connection is not an
          *     authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
@@ -580,6 +581,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The open contests of device ids
+         * @description For an Instance Admin and nobody else: any other account is `forbidden`, so that a contest is learned from this list
+         *     alone. A contest is opened when a bind presents a device id that another node key already holds; the holder is then
+         *     contested until an Instance Admin resolves it (`resolveContest`). Each item is the opaque id of the contest, the fleet
+         *     that holds the id, the device (`device_id`) or the bound, unconfirmed enrolment (`enrolment_id`) that holds it, and when it
+         *     was opened, and nothing of the claimant: no id, fleet, account or key. Oldest first. Not paged: contests are rare.
+         */
+        get: operations["listContests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contests/{contest_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide whose a contested device id is
+         * @description An Instance Admin resolves one open contest, under an `Idempotency-Key`. `keep` clears it: the holder works again and the
+         *     claimant stays refused: the Backend remembers the refused key for that device id and never shows it, so that the same key
+         *     claiming the id again opens no contest, while another key opens a new one. `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its
+         *     assignment ended, its pending offer withdrawn, its live logs ended, and it is in no fleet), or, for a bound enrolment,
+         *     ends it `failed` with its job refused for `authority`. The request checks, in this order: the session and the key (400
+         *     without one); the account (`forbidden` for any account that is not an Instance Admin, whether or not the contest exists);
+         *     the request (`invalid_value`); a replay (the same key and request answers 200 with the first answer and writes nothing
+         *     again, the same key with another request is `idempotency_conflict`); the contest (`not_found` when it is unknown or
+         *     already resolved); and the audit (`unavailable`). Each resolution is audited in the fleet that held the id, as
+         *     `device_contest_kept` or `device_contest_retired`, with the contest's id.
+         */
+        post: operations["resolveContest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fleets": {
         parameters: {
             query?: never;
@@ -664,7 +718,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "subscription_limit" | "subscription_ended" | "offer_answered" | "offer_withdrawn" | "offer_expired" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "device_contested" | "subscription_limit" | "subscription_ended" | "offer_answered" | "offer_withdrawn" | "offer_expired" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
@@ -745,6 +799,11 @@ export interface components {
             identity_sync: "none" | "pending" | "done" | "failed";
             update: components["schemas"]["UpdateSummary"] | null;
             device_rev: number;
+            /**
+             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
+             * @constant
+             */
+            contested?: true;
         };
         ReleaseList: {
             device_id: components["schemas"]["Id"];
@@ -957,6 +1016,8 @@ export interface components {
             /** @description The exact text the signature covers. */
             authority_set: string;
             authority_set_sig: string;
+            /** @description Optional. The device's local unlock secret (the firmware's authority contract, sections 6.1 and 10): 32 random bytes as 64 lowercase hex characters, which is how the firmware reads it. It appears in the answer of the bind, and in a repeat of that answer, and in no other answer of this API: no read returns it, and no audit entry carries it. The device accepts it over the USB cable only. */
+            unlock_secret?: string;
             broker_roles: {
                 profile: number;
                 /** @enum {string} */
@@ -978,7 +1039,7 @@ export interface components {
         ConfirmRequest: {
             /** @constant */
             outcome: "provisioned";
-            /** @description The device's signed result, exactly as received: the read-back of `deployment.provision`, or the `deployment.get` that followed an unsigned one. */
+            /** @description The device's signed result, exactly as received: the read-back of `deployment.provision`, or the `deployment.get` that followed an unsigned one. It is the firmware's result envelope, `{"v":1,"id":...,"status":"ok","result":{...},"op":...,"usig_boot":...,"usig_seq":...,"usig":...}`, signed as a whole; only an envelope whose `status` is `ok` and whose `result` says `provisioned` for this enrolment proves anything. */
             read_back: string;
         } | {
             /** @constant */
@@ -1113,7 +1174,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested" | "device_contest_kept" | "device_contest_retired";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -1135,6 +1196,8 @@ export interface components {
             offer_id?: components["schemas"]["Id"];
             /** @description On an `offer_withdrawn` entry only: the newer offer of the device that withdrew this one. */
             replaced_by_offer_id?: components["schemas"]["Id"];
+            /** @description The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of a `device_removed` or `credentials_revoked` entry that the holder's Fleet Owner made to end it, and of no other: an opaque id, never anything of the claimant. */
+            contest_id?: string;
             request_id: string;
         };
         /**
@@ -1166,6 +1229,36 @@ export interface components {
         DeviceAssignmentOfferList: {
             device_id: components["schemas"]["Id"];
             items: components["schemas"]["DeviceAssignmentOffer"][];
+        };
+        /** @description One open contest of a device id: ids only. Exactly one of `device_id` and `enrolment_id` is set, the holder of the id. Nothing of the claimant is here. */
+        ContestView: {
+            contest_id: string;
+            fleet_id: components["schemas"]["Id"];
+            device_id: string | null;
+            enrolment_id: string | null;
+            opened_at: number;
+        } & ({
+            device_id?: string;
+            enrolment_id?: null;
+        } | {
+            device_id?: null;
+            enrolment_id?: string;
+        });
+        ContestList: {
+            items: components["schemas"]["ContestView"][];
+        };
+        ResolveContestRequest: {
+            /** @enum {string} */
+            outcome: "keep" | "retire";
+        };
+        ResolveContestResult: {
+            contest_id: string;
+            /** @enum {string} */
+            outcome: "keep" | "retire";
+            fleet_id: components["schemas"]["Id"];
+            device_id: string | null;
+            enrolment_id: string | null;
+            audit_id: string;
         };
         AuditPage: {
             entries: components["schemas"]["AuditEntry"][];
@@ -1230,6 +1323,11 @@ export interface components {
             identity_sync: "none" | "pending" | "done" | "failed";
             update: components["schemas"]["UpdateSummary"] | null;
             device_rev: number;
+            /**
+             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
+             * @constant
+             */
+            contested?: true;
             /** @description The name the device last reported, or null. */
             name: components["schemas"]["ReportedName"] | null;
             /** @description The last time any peer of the Deployment heard anything from the device, or null. It is never proof that the device is reachable now. */
@@ -1466,7 +1564,7 @@ export interface components {
         /**
          * @description The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
          *     `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
-         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, other than a removal, a revocation or a report of loss, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
          */
         Conflict: {
             headers: {
@@ -1537,6 +1635,7 @@ export interface components {
         IdempotencyKey: string;
         DeviceId: components["schemas"]["Id"];
         FleetId: components["schemas"]["Id"];
+        ContestId: string;
         EnrolmentId: string;
         PreviewId: string;
         SubscriptionId: string;
@@ -2227,6 +2326,66 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listContests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open contests; empty when there are none. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    resolveContest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                contest_id: components["parameters"]["ContestId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveContestRequest"];
+            };
+        };
+        responses: {
+            /** @description The contest is resolved, now or by the first request under this key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveContestResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listFleets: {

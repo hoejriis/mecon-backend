@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.11",
+ "contract": "mecon-device-management/1.0.0-draft.12",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -84,7 +84,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"305916073152b1f75c209f9cc06836d5\",\"node_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"2glQiWfJHVqhftYuAsL30fOQv8RJWRAykNUJ1q1/IybMe+0vuaV4gDa6eF/komReO3Z3jD6OGihNRJXTDgCbDg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"305916073152b1f75c209f9cc06836d5\",\"node_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"sY52dBAt0dYvHbZoYUxwsyUi4vGjNoCmlFiNE9YNOFoljLjvACgkaycLsC4cDDCYmVwvhSyVTPMa7RczEFtZCw==\"}"
      },
      "expect": {
       "status": 401,

@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.11';
+export const CONTRACT_VERSION = '1.0.0-draft.12';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -55,11 +55,11 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested', 'device_contest_kept', 'device_contest_retired'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
-  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, subscription_limit: 409, subscription_ended: 409,
+  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, device_contested: 409, subscription_limit: 409, subscription_ended: 409,
   offer_answered: 409, offer_withdrawn: 409, offer_expired: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
   invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
@@ -71,12 +71,19 @@ export const REASONS = {
   role: 'This operation does not apply to a device of this role.',
   console: 'USB console only: the device takes this setting over its cable console and offers no remote form of it.',
   no_version: 'The device has not reported the version it runs, so no release can be shown to be newer.',
+  contested: 'Another node key claimed this device\'s id, and an Instance Admin has not yet decided whose it is: nothing is sent to the device and nothing is done through it until then.',
   revoked: 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.',
   no_cli_run: 'The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run.',
   no_log_stream: 'The device does not list stream.logs: it has no live log to tail.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
+/** The Instance Admin's own operations on contested device ids (the firmware's authority contract, section 3.5, rule 1): the list of open contests and their resolution. They are no device operation and are not in the allowlist of `OPERATIONS`, which an Instance Admin who does not own the fleet is in none of. */
+export const CONTEST_OPERATIONS = { 'contests.list': { allow: ['instance_admin'] }, 'contest.resolve': { allow: ['instance_admin'] } };
+/** How an Instance Admin resolves a contest: `keep` clears it, the holder works again and the claimant stays refused; `retire` removes the holder as a Fleet Owner's removal would. */
+/** The operations that stay open to the Fleet Owner of a contested device: they cut a device off and never send to it as live. */
+export const OWNER_ESCAPES = ['device.remove', 'device.revoke', 'device.report_lost'];
+export const CONTEST_OUTCOMES = ['keep', 'retire'];
 /** What the system does by itself, each triggered by an event on the accepting peer and never asked for by any principal: `callable_by` is empty for every row. */
 export const SYSTEM_OPERATIONS = {
   'system.device.unassign': { actor: SYSTEM, trigger: 'account_disabled', job_operation: 'device.unassign', audit_action: 'device_unassigned', needs_preview: false, callable_by: [] },
@@ -306,15 +313,25 @@ export const PROVISION_MAX_BYTES = 4096;
 export const READ_BACK_MAX_BYTES = 4096;
 const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+/**
+ * The test keys and the device id of the firmware's public vectors (its authority contract, sections 3.4 and 3.5), under the labels
+ * `fw-device-node` and `fw-instance-a`. The firmware publishes these seeds as test keys, "never valid anywhere"; a case that uses
+ * them runs the vectors' identities through this reference. Every other label is derived and synthetic.
+ */
+export const FIRMWARE_VECTOR_SEEDS = {
+  'fw-device-node': 'dfcf5dd8bea5eb69a6c9f3b6aec86e0b28cb8b7af326d7384808cc32f9d30c58',
+  'fw-instance-a': '6c6d7282822217ba84348f7f2bfb32c03d51049ec02746c6fe5408a9b0c0e435',
+};
+const FIRMWARE_VECTOR_UID = '00112233445566778899aabbccddeeff';
 /** A synthetic Ed25519 key, derived from a label. Never a real device's key. */
 export function syntheticKey(label) {
-  const seed = createHash('sha256').update(`synthetic-ed25519|${label}`).digest();
+  const seed = FIRMWARE_VECTOR_SEEDS[label] ? Buffer.from(FIRMWARE_VECTOR_SEEDS[label], 'hex') : createHash('sha256').update(`synthetic-ed25519|${label}`).digest();
   const priv = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: 'der', type: 'pkcs8' });
   const pub = createPublicKey(priv).export({ format: 'der', type: 'spki' }).subarray(-32);
   return { priv, public_hex: pub.toString('hex') };
 }
 /** A synthetic 16-byte device id, hex, derived from a label. */
-export const syntheticUid = (label) => sha(`synthetic-uid|${label}`).slice(0, 32);
+export const syntheticUid = (label) => (label === 'fw-device-node' ? FIRMWARE_VECTOR_UID : sha(`synthetic-uid|${label}`).slice(0, 32));
 function edVerifyHex(nodeKey, message, sigB64) {
   try {
     const pub = createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(nodeKey, 'hex')]), format: 'der', type: 'spki' });
@@ -338,6 +355,16 @@ export function signResult(key, op, members, boot = 1, seq = 1) {
   const sig = edSign(null, resultMessage(text), key.priv).toString('base64');
   return `${text.slice(0, -1)},"usig":"${sig}"}`;
 }
+/**
+ * A (synthetic) device's signed result as the firmware sends it (its device interface, section 3, and the authority contract, section 3.4):
+ * the envelope `{"v":1,"id":...,"status":...,"result":{...}}`, then `op`, then `usig_boot` and `usig_seq`, and the signature as the very last
+ * member. A status other than `ok` may carry no `result`; `extra` adds members such as `error` before `op`, and `after` adds members such as `job_id` after it.
+ */
+export function signEnvelope(key, op, result, { v = 1, status = 'ok', id = 'r-1', boot = 1, seq = 1, extra = {}, after = {}, withResult = true } = {}) {
+  const text = JSON.stringify({ v, id, status, ...(withResult ? { result } : {}), ...extra, op, ...after, usig_boot: boot, usig_seq: seq });
+  const sig = edSign(null, resultMessage(text), key.priv).toString('base64');
+  return `${text.slice(0, -1)},"usig":"${sig}"}`;
+}
 /** The signed result's object if `raw` is one the node key signed, else null. Exactly the trailing `usig` member is stripped and the bytes are verified as received: no canonicalisation. */
 export function openSignedResult(raw, nodeKey) {
   const m = USIG_TAIL.exec(raw);
@@ -358,6 +385,12 @@ export function openSignedResult(raw, nodeKey) {
  * nonce lets someone with brief cable access get a signed `hello` for a future enrolment and bind later without the device.
  */
 export const nonceFor = (instance, enrolmentId) => sha(`binding-nonce|${instance}|${enrolmentId}`).slice(0, 32);
+/**
+ * The local unlock secret an enrolment's bind answer carries when the Deployment issues them: 32 bytes as 64 lowercase hex characters, which is how
+ * the firmware reads it. Synthetic: derived here so that cases are reproducible. A real Backend draws 32 bytes from a CSPRNG for each device, hands
+ * them over in the bind answer once and stores them as a secret.
+ */
+export const unlockSecretFor = (deployment, enrolmentId) => sha(`unlock-secret|${deployment}|${enrolmentId}`);
 /** The display fingerprint of a device identity: a hash of its node key. */
 export const fingerprintOf = (nodeKey) => `fp-${sha(`node-key|${nodeKey}`).slice(0, 16)}`;
 
@@ -473,12 +506,17 @@ export class Backend {
     this.jobs = [];
     this.audit = [];
     this.events = [];
-    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0, aoff: 0 };
+    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0, aoff: 0, cst: 0 };
     /** The device assignment offers made at this peer, by id, each with every state it has been in. */
     this.offers = new Map();
     /** Each accept that assigned a device: the offer, the account, and whether its offerer held `device.assign` then. */
     this.accepts = [];
     this.auditDown = false;
+    /** The contests of device ids: opened by a refused claim on a bound id, closed by an Instance Admin. */
+    this.contests = new Map();
+    this.refusedClaims = new Set();
+    /** Whether this Deployment hands each device it provisions a local unlock secret (the firmware's authority contract, sections 6.1 and 10). */
+    this.unlockSecrets = setup.unlock_secret === true;
     /** Whether the release catalogue cannot be read: the releases of a device are not listed and the release of an update is not resolved, each `unavailable`. */
     this.catalogueDown = false;
     /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
@@ -513,9 +551,14 @@ export class Backend {
   live(dev) { return this.lifecycleOf(dev) === 'active' && dev.removed !== true; }
   /** Whether an operation may still be asked of a device whose credentials are revoked: a read of the Backend's own records, its removal, and a report that a revoked device is lost. Anything that would send to it, or treat it as live, may not. */
   stillAllowed(operation, dev) {
+    // a device whose id is contested is read, and nothing is sent to it or done through it until an Instance Admin has decided
+    // (the owner of the fleet may still cut it off: removing, revoking and reporting it lost de-escalate, and are never blocked)
+    if (dev.contested === true && OPERATIONS[operation].kind !== 'direct' && !OWNER_ESCAPES.includes(operation)) return false;
     if (this.live(dev)) return true;
     return OPERATIONS[operation].kind === 'direct' || operation === 'device.remove' || (operation === 'device.report_lost' && this.lifecycleOf(dev) === 'revoked');
   }
+  /** The refusal of an operation that may not be asked of a device: `device_contested` while it is live and its id is contested, else `device_revoked`. */
+  denyCode(dev) { return dev.contested === true && this.live(dev) ? 'device_contested' : 'device_revoked'; }
   /** Whether an account may hold a device of this fleet: an enabled owner or member of it. */
   inFleet(u, fleetId) { return this.enabled(u) && (this.owns(u, fleetId) || this.isMember(u, fleetId)); }
   /** The destination of a move, looked up as any fleet is: no relation is `not_found`, a relation without owning it is `forbidden`. */
@@ -565,7 +608,7 @@ export class Backend {
     return held;
   }
   availability(operation, dev) {
-    if (!this.stillAllowed(operation, dev)) return { availability: 'unsupported', reason: REASONS.revoked };
+    if (!this.stillAllowed(operation, dev)) return { availability: 'unsupported', reason: this.live(dev) ? REASONS.contested : REASONS.revoked };
     if (READ_OPS[operation]) return dev.capabilities.includes(READ_OPS[operation]) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     if (operation === 'firmware.update') {
       // with no version reported, no release can be shown to be newer than the one it runs: no update is offered
@@ -1074,6 +1117,7 @@ export class Backend {
     return {
       device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true,
       needs_recovery: dev.needs_recovery === true, lifecycle: this.lifecycleOf(dev), identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
+      ...(dev.contested === true ? { contested: true } : {}),
     };
   }
   /** The version a device runs as it last reported it; null when it never reported one, never a placeholder. */
@@ -1241,6 +1285,7 @@ export class Backend {
   privateLiterals() {
     const out = [];
     for (const u of Object.values(this.users)) if (typeof u.email === 'string') out.push(u.email);
+    for (const en of this.enrolments.values()) if (this.unlockSecrets) out.push(unlockSecretFor(this.id, en.id));
     for (const d of Object.values(this.devices)) {
       for (const k of [d.node_key, d.secret, d.message?.text, d.packet?.raw]) if (typeof k === 'string' && k.length >= 8) out.push(k);
       if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
@@ -1378,7 +1423,7 @@ export class Backend {
   /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, as typed steps, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
   provisioningFor(en) {
     const r = this.deploymentRecord();
-    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] };
+    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }], ...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {}) };
     return {
       expires_at: en.provisioning_expires_at,
       before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }],
@@ -1476,6 +1521,109 @@ export class Backend {
       || [...this.enrolments.values()].some((x) => x.state === 'bound' && x.node_key === nodeKey);
   }
   /**
+   * The Backend binds one device id to one enrolled key (the firmware's authority contract, section 3.5, rule 1). The holder of a device
+   * id, if another node key already has it: the device that carries it (in any fleet, whatever its lifecycle), or else the enrolment that
+   * is bound to it and not yet confirmed. Null when the id is free, or held by this very key.
+   */
+  holderOfDeviceId(uid, nodeKey) {
+    const dev = Object.entries(this.devices).find(([, x]) => x.uid === uid && x.node_key !== nodeKey);
+    if (dev) return { fleet: dev[1].fleet, device_id: dev[0] };
+    const en = [...this.enrolments.values()].find((x) => x.state === 'bound' && x.uid === uid && x.node_key !== nodeKey);
+    return en ? { fleet: en.fleet, enrolment_id: en.id } : null;
+  }
+  /**
+   * The claim on a device id that is bound to another key puts the holder's binding in doubt: the holder could itself be the squatter. The
+   * holder is contested until an Instance Admin resolves it, once: a second claim on a holder that is already contested opens nothing
+   * more. A removed device is in no fleet and has nobody to tell, so it is refused and not contested. The audit being down changes no
+   * answer, because a refusal changes nothing: then nothing is opened, and the claim is refused all the same.
+   */
+  openContest(holder, nodeKey) {
+    if (this.auditDown || !holder.fleet) return null;
+    const target = holder.device_id ? this.devices[holder.device_id] : this.enrolments.get(holder.enrolment_id);
+    if (target.contested === true) {
+      // the open contest learns one more claimant: a decision is about every key that was refused while it was open
+      [...this.contests.values()].find((c) => c.state === 'open' && (c.device_id ?? null) === (holder.device_id ?? null) && (c.enrolment_id ?? null) === (holder.enrolment_id ?? null))?.claimants.add(nodeKey);
+      return null;
+    }
+    const id = `ctst-${++this.counters.cst}`;
+    target.contested = true;
+    this.contests.set(id, { id, fleet_id: holder.fleet, device_id: holder.device_id ?? null, enrolment_id: holder.enrolment_id ?? null, opened_at: this.now, state: 'open', claimants: new Set([nodeKey]), uid: target.uid });
+    if (holder.device_id) this.bump(holder.device_id);
+    this.writeAudit(SYSTEM, 'device_id_contested', { fleet_id: holder.fleet, device_id: holder.device_id, enrolment_id: holder.enrolment_id, contest_id: id });
+    return id;
+  }
+  /** What a decision leaves behind: the keys refused while a contest was open stay refused for that device id, and open no contest again. Backend-internal, never shown. */
+  rememberClaimants(c) { for (const k of c.claimants) this.refusedClaims.add(`${c.uid}|${k}`); }
+  /** The Fleet Owner's removal or revocation of a contested holder ends its contest: `resolved_by_owner`. Returns the contest's id, or undefined. */
+  closeContestByOwner(deviceId, dev) {
+    if (dev.contested !== true) return undefined;
+    const c = [...this.contests.values()].find((x) => x.state === 'open' && x.device_id === deviceId);
+    dev.contested = false;
+    if (!c) return undefined;
+    c.state = 'resolved_by_owner';
+    this.rememberClaimants(c);
+    return c.id;
+  }
+  contestView(c) { return { contest_id: c.id, fleet_id: c.fleet_id, device_id: c.device_id, enrolment_id: c.enrolment_id, opened_at: c.opened_at }; }
+  /** The open contests of device ids, oldest first, for an Instance Admin and nobody else: ids only, and nothing of the claimant beyond the opaque id of the contest. */
+  listContests(actor) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    if (!this.isAdmin(actor)) return this.fail('forbidden');
+    const n = (c) => Number(c.id.slice(5));
+    return this.ok(200, { items: [...this.contests.values()].filter((c) => c.state === 'open').sort((a, b) => n(a) - n(b)).map((c) => this.contestView(c)) });
+  }
+  /**
+   * An Instance Admin resolves a contest, under an `Idempotency-Key`. It checks, in this order: the session, the key (400 without one), the
+   * account (`forbidden` unless an Instance Admin, whether or not the contest exists), the request (`invalid_value`), a replay (the same
+   * key and request answers 200 with the first answer; the same key with another request is `idempotency_conflict`), the contest (an
+   * unknown or already resolved one is `not_found`) and the audit (`unavailable`). `keep` clears the contest: the holder works again
+   * and the claimant stays refused. `retire` removes the holder as a Fleet Owner's removal would, or, for a bound enrolment, ends it
+   * failed as the loss of its owner's authority does.
+   */
+  resolveContest(actor, contestId, body, { idempotency_key: idem } = {}) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');
+    if (!this.isAdmin(actor)) return this.fail('forbidden');
+    const outcome = body?.outcome;
+    if (!CONTEST_OUTCOMES.includes(outcome)) return this.fail('invalid_value');
+    const fingerprint = canon({ op: 'contest.resolve', contestId, outcome });
+    const seen = this.idem.get(`${actor}|${idem}`);
+    if (seen) return seen.fingerprint === fingerprint ? this.ok(200, seen.body) : this.fail('idempotency_conflict');
+    const c = this.contests.get(contestId);
+    if (!c || c.state !== 'open') return this.fail('not_found');
+    this.sweepJobs();
+    if (this.auditDown) return this.fail('unavailable');
+    const dev = c.device_id ? this.devices[c.device_id] : null;
+    const en = c.enrolment_id ? this.enrolments.get(c.enrolment_id) : null;
+    let cleared = null;
+    if (outcome === 'keep') {
+      (dev ?? en).contested = false;
+      this.rememberClaimants(c);
+      if (dev) this.bump(c.device_id);
+    } else if (dev) {
+      cleared = this.revokeDevice(c.device_id, dev, 'revoked');
+      dev.removed = true;
+      dev.fleet = null;
+      dev.contested = false;
+      const offer = this.pendingOffer(c.device_id);
+      if (offer) { this.closeOffer(offer, 'withdrawn'); this.writeAudit(actor, 'offer_withdrawn', { device_id: c.device_id, fleet_id: c.fleet_id, offer_id: offer.id, target_user_id: offer.account_id }); }
+      this.sweepTails();
+      this.bump(c.device_id);
+      this.writeAudit(actor, 'device_removed', { device_id: c.device_id, fleet_id: c.fleet_id, target_user_id: cleared ?? undefined });
+    } else {
+      const job = this.jobs.find((j) => j.id === en.job_id);
+      this.move(job, 'refused', 'authority');
+      en.state = 'failed';
+      en.contested = false;
+      this.writeAudit(this.instance, 'job_refused', { job_id: job.id, fleet_id: en.fleet, enrolment_id: en.id });
+    }
+    c.state = outcome === 'keep' ? 'kept' : 'retired';
+    const audit_id = this.writeAudit(actor, outcome === 'keep' ? 'device_contest_kept' : 'device_contest_retired', { fleet_id: c.fleet_id, device_id: c.device_id ?? undefined, enrolment_id: c.enrolment_id ?? undefined, contest_id: c.id });
+    const answer = { contest_id: c.id, outcome, fleet_id: c.fleet_id, device_id: c.device_id, enrolment_id: c.enrolment_id, audit_id };
+    this.idem.set(`${actor}|${idem}`, { fingerprint, body: answer });
+    return this.ok(200, answer);
+  }
+  /**
    * The Reader presents the device it holds over a direct connection and what the device said in its `hello`, signed for this
    * enrolment's nonce. The connection proves nothing about who may enrol: the enrolment does. The signature proves the node key is
    * held now and binds it to the device id. A first provisioning is accepted over the USB cable only, so a BLE bind is refused.
@@ -1500,6 +1648,14 @@ export class Backend {
     if (body.fleet_id !== en.fleet) return this.fail('wrong_fleet');
     if (body.binding_nonce !== en.nonce || !verifyDeviceId(d.device_uid, d.node_key, en.nonce, d.device_id_sig_nonce)) return this.fail('binding_invalid');
     if (d.deployment_state === 'provisioned' || this.knownIdentity(d.node_key)) return this.fail('already_enrolled');
+    // a device id that another node key already holds is refused, and the claim it makes is contested: the holder's own audit says so, and
+    // the answer is the one of a known device, which names no fleet. It changes nothing else, so the audit being down does not change it, and a removed device, which is in no fleet, has no audit to tell
+    const holder = this.holderOfDeviceId(d.device_uid, d.node_key);
+    if (holder) {
+      // a key an Instance Admin already refused for this id, or that the holder's owner already cut off, opens nothing again
+      if (!this.refusedClaims.has(`${d.device_uid}|${d.node_key}`)) this.openContest(holder, d.node_key);
+      return this.fail('already_enrolled');
+    }
     if (d.deployment_state === 'corrupt') return this.fail('invalid_value');
     if (body.connection.transport !== 'usb') return this.fail('cable_required');
     if (d.role !== en.role) return this.fail('role_mismatch');
@@ -1538,6 +1694,8 @@ export class Backend {
     if (en.state !== 'bound') return this.fail('enrolment_state');
     const lost = this.creatorLost(en);
     if (lost) return lost;
+    // an enrolment whose bound device id is contested is not confirmed until an Instance Admin has decided
+    if (en.contested === true) return this.fail('device_contested');
     const outcome = body?.outcome;
     const shaped = (outcome === 'provisioned' && typeof body.read_back === 'string' && Buffer.byteLength(body.read_back, 'utf8') <= READ_BACK_MAX_BYTES)
       || (outcome === 'refused' && typeof body.code === 'string' && DEVICE_REFUSAL.test(body.code))
@@ -1546,10 +1704,12 @@ export class Backend {
     const job = this.jobs.find((j) => j.id === en.job_id);
     let rb = null;
     if (outcome === 'provisioned') {
-      rb = openSignedResult(body.read_back, en.node_key);
-      const fresh = rb && Number.isInteger(rb.usig_boot) && rb.usig_boot >= 0 && Number.isInteger(rb.usig_seq) && rb.usig_seq >= 0;
+      // the firmware's envelope: signed as a whole, it must say `ok`, and what it proves is its `result`
+      const env = openSignedResult(body.read_back, en.node_key);
+      const fresh = env && Number.isInteger(env.usig_boot) && env.usig_boot >= 0 && Number.isInteger(env.usig_seq) && env.usig_seq >= 0;
+      rb = env && env.v === 1 && env.status === 'ok' && env.result && typeof env.result === 'object' ? { ...env.result, op: env.op, usig_boot: env.usig_boot, usig_seq: env.usig_seq } : null;
       const names = rb && (rb.op === 'deployment.get' || (rb.op === 'deployment.provision' && rb.device_id === en.uid && rb.node_key === en.node_key));
-      if (!fresh || !names || rb.state !== 'provisioned' || rb.deployment_id !== this.id || rb.provision_revision !== en.revision) return this.fail('proof_invalid');
+      if (!fresh || !rb || !names || rb.state !== 'provisioned' || rb.deployment_id !== this.id || rb.provision_revision !== en.revision) return this.fail('proof_invalid');
       // the limit is checked once more: another device may have been assigned to the account since the bind
       if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     }
@@ -1611,7 +1771,7 @@ export class Backend {
     if (!PREVIEW_OPERATIONS.includes(op)) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
     const dev = o.dev;
-    if (!this.stillAllowed(op, dev)) return this.fail('device_revoked');
+    if (!this.stillAllowed(op, dev)) return this.fail(this.denyCode(dev));
     const av = this.availability(op, dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     let args;
@@ -1706,7 +1866,7 @@ export class Backend {
     const o = this.open(actor, p.device);
     if (o.err) return o.err;
     if (!this.allowed(p.operation, o.s.held)) return this.fail('forbidden');
-    if (!this.stillAllowed(p.operation, o.dev)) return this.fail('device_revoked');
+    if (!this.stillAllowed(p.operation, o.dev)) return this.fail(this.denyCode(o.dev));
     const av = this.availability(p.operation, o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     const seen = this.idem.get(`${actor}|${idem}`);
@@ -1751,6 +1911,7 @@ export class Backend {
     let job = null;
     let action;
     let cleared;
+    let contestClosed;
     let offer = null;
     /** Pending offers this apply withdraws besides the one it names: an older offer of the device, or every pending one when its place or its credentials end. */
     const withdrawn = [];
@@ -1813,6 +1974,7 @@ export class Backend {
       action = 'device_moved';
     } else {
       cleared = this.revokeDevice(p.device, dev, p.operation === 'device.report_lost' ? 'lost' : 'revoked');
+      if (p.operation !== 'device.report_lost') contestClosed = this.closeContestByOwner(p.device, dev);
       if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }
       action = LIFECYCLE_ACTIONS[p.operation];
     }
@@ -1824,6 +1986,7 @@ export class Backend {
     if (offer) { ids.offer_id = offer.id; ids.target_user_id = offer.account_id; }
     if (p.operation === 'device.move') ids.from_fleet_id = fleetBefore;
     if (cleared) ids.target_user_id = cleared;
+    if (contestClosed) ids.contest_id = contestClosed;
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
@@ -1980,7 +2143,7 @@ export class Backend {
     const op = body?.operation;
     if (!READ_OPS[op]) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
-    if (!this.stillAllowed(op, o.dev)) return this.fail('device_revoked');
+    if (!this.stillAllowed(op, o.dev)) return this.fail(this.denyCode(o.dev));
     const av = this.availability(op, o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     if (body.lines !== undefined && (op !== 'logs.read' || !Number.isInteger(body.lines) || body.lines < 1 || body.lines > LOG_LINES_MAX)) return this.fail('invalid_value');
@@ -2013,7 +2176,7 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     if (!this.allowed('console.run', o.s.held)) return this.fail('forbidden');
-    if (!this.stillAllowed('console.run', o.dev)) return this.fail('device_revoked');
+    if (!this.stillAllowed('console.run', o.dev)) return this.fail(this.denyCode(o.dev));
     const av = this.availability('console.run', o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     const line = body?.line;
@@ -2077,7 +2240,7 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     if (!this.allowed('logtail.subscribe', o.s.held)) return this.fail('forbidden');
-    if (!this.stillAllowed('logtail.subscribe', o.dev)) return this.fail('device_revoked');
+    if (!this.stillAllowed('logtail.subscribe', o.dev)) return this.fail(this.denyCode(o.dev));
     const av = this.availability('logtail.subscribe', o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     if (!this.holds(o.dev) || o.dev.online !== true) return this.fail('not_reachable');
@@ -2260,7 +2423,7 @@ export class Backend {
     if (new Set(keys).size !== keys.length) bad.push('two devices share a node key');
     for (const en of this.enrolments.values()) if (en.state === 'completed' && this.devices[en.device_id]?.node_key !== en.node_key) bad.push(`the device of ${en.id} is not the node key that signed its bind`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
-    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested', 'offer_withdrawn'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment, the request of its job or the withdrawal of an offer, or names a revocation without being its unassignment`);
+    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested', 'offer_withdrawn', 'device_id_contested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment, the request of its job or the withdrawal of an offer, or names a revocation without being its unassignment`);
     for (const e of this.audit) if (e.actor_id === SYSTEM && e.action === 'offer_withdrawn' && (e.preview_id !== undefined || e.replaced_by_offer_id !== undefined || e.job_id !== undefined)) bad.push(`audit entry ${e.id} is the system's withdrawal of an offer and names a preview, a newer offer or a job`);
     for (const j of this.jobs) {
       if (j.caller === SYSTEM && (!['device.assign', 'device.unassign'].includes(j.operation) || j.assignment_stamp === undefined || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not the identity job of an assignment put`);

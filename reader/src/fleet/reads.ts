@@ -255,6 +255,9 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   offer_withdrawn: 'Offer withdrawn',
   offer_accepted: 'Offer accepted',
   offer_declined: 'Offer declined',
+  device_id_contested: 'Device id claimed by another device: contested',
+  device_contest_kept: 'Contest resolved: device kept',
+  device_contest_retired: 'Contest resolved: device retired',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */
@@ -270,5 +273,6 @@ export function auditIds(e: DmAuditEntry): Array<[string, string]> {
   add('user', e.target_user_id);
   add('revocation', e.revocation_id);
   add('request', e.request_id);
+  add('contest', e.contest_id);
   return out;
 }

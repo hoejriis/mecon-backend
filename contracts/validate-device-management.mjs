@@ -24,7 +24,7 @@ import {
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, PREVIEW_OPERATIONS,
   CONSOLE_CAPABILITY, CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_CLASSES, CONSOLE_STATUSES, CONSOLE_OUTCOMES,
   LOGTAIL_CAPABILITY, LOGTAIL_LEASE_S, LOGTAIL_MAX_PER_DEVICE, LOGTAIL_MAX_PER_CALLER, LOGTAIL_BUFFER, LOG_EVENTS, LOG_CALLERS, LOGTAIL_END_REASONS,
-  OFFER_OPERATIONS, OFFER_STATES, OFFER_TTL_DEFAULT_S, OFFER_TTL_MIN_S, OFFER_TTL_MAX_S, OFFER_ACTIONS, OFFER_CLOSED, ACCEPT_REFUSALS,
+  CONTEST_OPERATIONS, CONTEST_OUTCOMES, OFFER_OPERATIONS, OFFER_STATES, OFFER_TTL_DEFAULT_S, OFFER_TTL_MIN_S, OFFER_TTL_MAX_S, OFFER_ACTIONS, OFFER_CLOSED, ACCEPT_REFUSALS,
 } from './device-management-reference.mjs';
 
 const DIR = 'device-management/v1';
@@ -34,9 +34,9 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts', offers: 'listDeviceAssignmentOffers' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList', listDeviceAssignmentOffers: 'DeviceAssignmentOfferList' };
-const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts', offers: 'listDeviceAssignmentOffers', contests: 'listContests', resolve: 'resolveContest' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList', listDeviceAssignmentOffers: 'DeviceAssignmentOfferList', listContests: 'ContestList', resolveContest: 'ResolveContestResult' };
+const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest', resolveContest: 'ResolveContestRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
@@ -89,6 +89,8 @@ export function replayCase(c, ctx) {
       case 'enrol': op = 'createEnrolment'; r = d.createEnrolment(st.actor, st.fleet, st.body, { idempotency_key: st.idem }); break;
       case 'enrolment': op = 'getEnrolment'; r = d.getEnrolment(st.actor, st.enrolment); break;
       case 'accounts': op = 'listFleetAccounts'; r = d.listFleetAccounts(st.actor, st.fleet); break;
+      case 'contests': op = 'listContests'; r = d.listContests(st.actor); break;
+      case 'resolve': op = 'resolveContest'; r = d.resolveContest(st.actor, st.contest, st.body, { idempotency_key: st.idem }); break;
       case 'offers': op = 'listDeviceAssignmentOffers'; r = d.listDeviceAssignmentOffers(st.actor, st.device); break;
       case 'bind': op = 'bindEnrolment'; r = d.bindEnrolment(st.actor, st.enrolment, st.body); break;
       case 'confirm': op = 'confirmEnrolment'; r = d.confirmEnrolment(st.actor, st.enrolment, st.body); break;
@@ -241,10 +243,10 @@ export function replayCase(c, ctx) {
       // No configuration answer carries a secret or a Companion's position, a key of another role or one twice.
       if (op === 'getConfiguration' && r.status === 200) for (const m of d.configurationProblems(st.device, r.body)) errors.push(`${where}: ${m}`);
       // No job, apply, console answer or live log carries a secret, a key, a message text, a packet or a position the Backend holds.
-      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail', 'listDeviceAssignmentOffers'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
+      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail', 'listDeviceAssignmentOffers', 'getEnrolment', 'confirmEnrolment'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
-      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, console: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
+      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, console: st.body, resolve: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
       if (bodyOf !== undefined && REQUEST_SCHEMA[op]) {
         const valid = check[REQUEST_SCHEMA[op]](bodyOf);
         if (st.schema_invalid && valid) errors.push(`${where}: marked schema_invalid, and the schema accepts it`);
@@ -414,6 +416,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.UpdateMethod.enum, UPDATE_METHODS)) fail('openapi.yaml update methods differ from the reference');
   if (!same(S.UpdateView.properties.phase.enum, [...UPDATE_PHASES, ...UPDATE_FINAL_PHASES])) fail('openapi.yaml update phases differ from the reference');
   if (!sameSet(S.Outcome.properties.reason.enum, [...new Set(Object.values(OUTCOME_REASONS).flat())])) fail('openapi.yaml outcome reasons differ from the reference');
+  if (!same(S.ResolveContestRequest?.properties?.outcome?.enum, CONTEST_OUTCOMES)) fail('openapi.yaml: the outcomes of a contest differ from the reference');
   if (!same(S.EnrolmentView.properties.state.enum, ENROLMENT_STATES)) fail('openapi.yaml enrolment states differ from the reference');
   if (S.CreateEnrolmentRequest.properties.ttl_s.maximum !== ENROLMENT_TTL_S) fail('openapi.yaml: an enrolment may live longer than its default lifetime');
   if (S.StartReadRequest.properties.lines.maximum !== LOG_LINES_MAX) fail('openapi.yaml: the log bound differs from the reference');
@@ -421,7 +424,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (lim.minimum !== 1 || lim.maximum !== INVENTORY_LIMIT_MAX || lim.default !== INVENTORY_LIMIT_DEFAULT) fail('openapi.yaml: the page bounds of an inventory differ from the reference');
   // an inventory item is the device view, member for member, and the facts the device reported
   const item = S.InventoryItem ?? { properties: {}, required: [] };
-  for (const [k, v] of Object.entries(S.DeviceView.properties)) if (!same(item.properties[k], v) || !item.required.includes(k)) fail(`openapi.yaml: an inventory item's ${k} is not the device view's`);
+  for (const [k, v] of Object.entries(S.DeviceView.properties)) if (!same(item.properties[k], v) || (S.DeviceView.required.includes(k) && !item.required.includes(k))) fail(`openapi.yaml: an inventory item's ${k} is not the device view's`);
   // the key catalogue, the bound on the changes of one preview and the kinds that write them
   if (!same(S.ConfigKey?.enum, Object.keys(CONFIG_KEYS))) fail('openapi.yaml configuration keys differ from the reference');
   if (S.ConfigChanges?.minItems !== 1 || S.ConfigChanges?.maxItems !== CONFIG_CHANGES_MAX) fail('openapi.yaml: the bounds on the changes of a preview differ from the reference');
@@ -465,6 +468,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
   if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER, offer_ttl_default_s: OFFER_TTL_DEFAULT_S, offer_ttl_min_s: OFFER_TTL_MIN_S, offer_ttl_max_s: OFFER_TTL_MAX_S })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.contests, { operations: Object.keys(CONTEST_OPERATIONS), allow: Object.fromEntries(Object.entries(CONTEST_OPERATIONS).map(([k, v]) => [k, v.allow])), outcomes: CONTEST_OUTCOMES })) fail('profile.json contests differ from the reference');
   if (!same(profile.offers, { states: OFFER_STATES, operations: OFFER_OPERATIONS, audit_actions: OFFER_ACTIONS, closed: OFFER_CLOSED, accept_refusals: ACCEPT_REFUSALS })) fail('profile.json offers differ from the reference');
   if (!same(profile.steps, { kinds: STEP_KINDS, issued: ISSUED_STEP_KINDS, members: STEP_MEMBERS, broker_profile_keys: BROKER_PROFILE_KEYS, secret_fields: SECRET_STEP_FIELDS, ca_max_chars: CA_MAX_CHARS })) fail('profile.json steps differ from the reference');
   if (!same(profile.console, { capability: CONSOLE_CAPABILITY, classes: CONSOLE_CLASSES, statuses: CONSOLE_STATUSES, outcomes: CONSOLE_OUTCOMES })) fail('profile.json console differs from the reference');

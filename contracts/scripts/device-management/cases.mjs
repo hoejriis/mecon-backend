@@ -1,7 +1,8 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the Device Management API contract. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor, syntheticCa } from '../../device-management-reference.mjs';
+import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, signEnvelope, nonceFor, syntheticCa, unlockSecretFor } from '../../device-management-reference.mjs';
+import { UPLINK_RESULT } from './firmware-vectors.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, group, cases });
@@ -80,10 +81,10 @@ const readBackOf = (label, o = {}) => ({
   deployment_id: DEP, deployment_name: 'Sample deployment', authority_epoch: 1, authority_revision: 1, provision_revision: 1, fallback: false, marks_fallback: false,
   authority_set_len: 300, members: [{ instance_id: 'mgr-1', admitted_revision: 1, mark: 0 }], broker_roles: [{ profile: 1, role: 'primary' }], ...o,
 });
-/** The confirmation of the device `label`: its read-back of `deployment.provision`, signed by its node key (or by `signer`'s). */
-const confirmBody = (label, o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signResult(syntheticKey(signer), op, readBackOf(label, o)) });
+/** The confirmation of the device `label`: its read-back of `deployment.provision` as the firmware's result envelope (`status`, `result`, `op`), signed by its node key (or by `signer`'s). */
+const confirmBody = (label, o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signEnvelope(syntheticKey(signer), op, readBackOf(label, o)) });
 /** The signed `deployment.get` that follows a read-back that came unsigned: the same members without the device id and the node key. */
-const getBody = (label, o = {}) => { const { device_id: _u, node_key: _k, ...rest } = readBackOf(label, o); return { outcome: 'provisioned', read_back: signResult(syntheticKey(label), 'deployment.get', rest, 1, 2) }; };
+const getBody = (label, o = {}) => { const { device_id: _u, node_key: _k, ...rest } = readBackOf(label, o); return { outcome: 'provisioned', read_back: signEnvelope(syntheticKey(label), 'deployment.get', rest, { boot: 1, seq: 2 }) }; };
 const refused = (code) => ({ outcome: 'refused', code });
 const BAD_TOKEN = 'ct_00000000000000000000000000000000';
 /** Two setup patches as one, merged as a case's setup is. */
@@ -270,7 +271,7 @@ const enrolment = file('enrol', [
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { deployment_id: 'dep-other' }), e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { device_id: syntheticUid('new-0006') }), e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { state: 'none' }, 'deployment.get'), e(422, 'proof_invalid')),
-    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: JSON.stringify({ op: 'deployment.provision', ...readBackOf('new-0005'), unsigned: 'epoch_unsaved' }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: JSON.stringify({ v: 1, id: 'r-1', status: 'ok', result: readBackOf('new-0005'), op: 'deployment.provision', unsigned: 'epoch_unsaved' }) }, e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', {}, 'deployment.reset'), e(422, 'proof_invalid')),
     device('u-owner-a', 'dev-101', e(404, 'not_found')),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'dispatched' } })),
@@ -420,14 +421,17 @@ const enrolment = file('enrol', [
     confirm('u-owner-a', 'enr-1', getBody('new-0046'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
     device('u-owner-a', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-owner-a' } })),
   ]),
-  c('enr-21', 'A device is keyed on its node key and its device id is a signed label: a new node key that presents the device id of a device in another fleet is another device, bound and enrolled with no word about the first, and its hello\'s unsigned claims are marked as reported; the same node key presented again is already_enrolled', ['dm-enrol-refusals', 'dm-enrol-binding'], [
+  c('enr-21', 'One device id, one enrolled key: a bind whose device id another node key already holds is already_enrolled, whichever fleet holds it, and the enrolment stays open, with no word of whose id it is; the holder is contested (its fleet sees it, and one audit entry in its fleet says so), a second claim opens nothing more, and the claimant\'s own fleet is told nothing', ['dm-enrol-refusals', 'dm-enrol-binding', 'dm-enrol-contested'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
-    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047', {}, 'usb', { uidOf: 'dev-5' }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
-    confirm('u-owner-a', 'enr-1', confirmBody('new-0047', { device_id: syntheticUid('dev-5') }), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
-    device('u-owner-a', 'dev-101', e(200, null, { body: { fleet_id: 'fl-a', hardware: 'hw-a', firmware_version: '0.3.18', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
-    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
-    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0047'), e(409, 'already_enrolled')),
-    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(200, null, { body: { state: 'bound' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047', {}, 'usb', { uidOf: 'dev-5' }), e(409, 'already_enrolled')),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'open', device_id: null } })),
+    device('u-owner-b', 'dev-5', e(200, null, { body: { fleet_id: 'fl-b', assigned_user_id: 'u-owner-b', contested: true } })),
+    audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested', actor_id: 'system', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] } })),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ id: 'aud-1', action: 'enrolment_created' }] } })),
+    peek('audit', { count: 2 }),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'dev-5' }), e(409, 'already_enrolled')),
+    peek('audit', { count: 2 }),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047'), e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
   ]),
   c('enr-22', 'The opening of an enrolment needs an Idempotency-Key: the same key and request answer 200 with the first enrolment, its nonce and nothing opened or audited again; another request under the key is idempotency_conflict, and no key is 400', ['dm-enrol-replay', 'dm-idempotent'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-1', state: 'open', binding_nonce: nonceFor('peer-a', 'enr-1'), job: { id: 'job-1' }, audit_id: 'aud-1' } }), 'k-open'),
@@ -532,6 +536,46 @@ const enrolment = file('enrol', [
     enrol('u-owner-b', 'fl-b', { role: 'repeater' }, e(200, null, { body: { enrolment_id: 'enr-1', fleet_id: 'fl-b' } }), 'k-fleet'),
     peek('jobs', { count: 1 }),
   ]),
+  c('enr-30', 'The read-back is the firmware\'s result envelope: it proves the provisioning only when its status is ok and its result says provisioned, so a validly signed envelope of another status, one with no result, one of another version, one whose result is not an object and the flat form of an earlier draft each change nothing, and the right envelope enrols the device', ['dm-enrol-proof'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0049'), e(200)),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { status: 'failed', extra: { error: 'storage' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { status: 'busy', extra: { error: 'no-memory' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', null, { status: 'refused', withResult: false, extra: { error: 'unauthenticated' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', null) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', [readBackOf('new-0049')]) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { v: 2 }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signResult(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049')) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', { state: 'none' }) }, e(422, 'proof_invalid')),
+    device('u-owner-a', 'dev-101', e(404, 'not_found')),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0049'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+  ]),
+  c('enr-31', 'The firmware\'s vector device_id_binding_foreign: a key that is not the device\'s signs the device\'s id, and the Backend, which bound that id to the device\'s own key, refuses the bind as already_enrolled, leaves the enrolment open and marks the id contested on the device that holds it', ['dm-enrol-refusals', 'dm-enrol-contested'], [
+    world('device', { device: 'dev-3', set: { uid: syntheticUid('fw-device-node'), node_key: syntheticKey('fw-device-node').public_hex } }),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-instance-a', {}, 'usb', { uidOf: 'fw-device-node' }), e(409, 'already_enrolled')),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'open' } })),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested', actor_id: 'system', fleet_id: 'fl-a', device_id: 'dev-3', contest_id: 'ctst-1' }] } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-device-node'), e(409, 'already_enrolled')),
+    peek('audit', { count: 2 }),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-instance-a'), e(200, null, { body: { state: 'bound' } })),
+  ]),
+  c('enr-32', 'The firmware\'s vector uplink_result: a result the device node really signed, of another operation, is verified but proves no provisioning and changes nothing, and the device\'s own read-back, signed by the same key, enrols it', ['dm-enrol-proof'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-device-node'), e(200)),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: UPLINK_RESULT.wire }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', confirmBody('fw-device-node', {}, 'deployment.provision', 'fw-instance-a'), e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', confirmBody('fw-device-node'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+  ]),
+  c('enr-33', 'The local unlock secret is part of the provisioning only: a Deployment that issues one hands it to the device in the bind answer (32 bytes as 64 lowercase hex characters, in the deployment object), and no read of the enrolment, no confirmation and no audit entry carries it', ['dm-enrol-provisioning', 'dm-enrol-unlock-secret'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0050'), e(200, null, { body: { state: 'bound', provisioning: { deployment: { unlock_secret: unlockSecretFor(DEP, 'enr-1') } } } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'bound' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0050'), e(200, null, { body: { state: 'bound', provisioning: { deployment: { unlock_secret: unlockSecretFor(DEP, 'enr-1') } } } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0050'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'completed' } })),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ action: 'enrolment_created' }, { action: 'enrolment_bound' }, { action: 'enrolment_completed' }] } })),
+  ], { unlock_secret: true }),
 ]);
 
 const assign = file('assign', [
@@ -3002,6 +3046,161 @@ const offerCases = file('offers', [
   ], COOWNERS),
 ]);
 
+
+// ---- contested device ids (draft.12): the firmware's one device id, one enrolled key, and what an Instance Admin decides
+const contests = (actor, expect) => ({ do: 'contests', actor, expect });
+const resolve = (actor, contest, body, idem, expect) => ({ do: 'resolve', actor, contest, body, ...(idem === null ? {} : { idem }), expect });
+/** An owner of fl-a opens an enrolment and a device of another key claims the id of `holder` on it: the claim is refused and `holder` is contested. */
+const claim = (enr, label, holder) => bind('u-owner-a', enr, bindBody('fl-a', label, {}, 'usb', { uidOf: holder }), e(409, 'already_enrolled'));
+const KEEP = { outcome: 'keep' };
+const RETIRE = { outcome: 'retire' };
+const CONTESTED = e(409, 'device_contested', { retryable: false });
+const contestCases = file('contests', [
+  c('cst-01', 'A contested device refuses everything that would send to it or act through it with device_contested, except that its Fleet Owner may still remove it, revoke it and report it lost: its fleet reads it, its configuration, its offers and its audit, and sees it marked contested in the device and the inventory', ['dm-contest-effects', 'dm-enrol-contested'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    device('u-owner-b', 'dev-5', e(200, null, { body: { device_id: 'dev-5', contested: true } })),
+    inventory('u-owner-b', 'fl-b', e(200, null, { body: { items: [{ device_id: 'dev-5', contested: true }] } })),
+    preview('u-owner-b', 'dev-5', UPDATE('rel-3'), CONTESTED),
+    preview('u-owner-b', 'dev-5', UNASSIGN, CONTESTED),
+    preview('u-owner-b', 'dev-5', OFFER('u-user-3'), CONTESTED),
+    preview('u-owner-b', 'dev-5', MOVE('fl-d'), CONTESTED),
+    preview('u-owner-b', 'dev-5', REMOVE, e(200, null, { body: { operation: 'device.remove' } })),
+    preview('u-owner-b', 'dev-5', REVOKE, e(200, null, { body: { operation: 'device.revoke' } })),
+    preview('u-owner-b', 'dev-5', LOST, e(200, null, { body: { operation: 'device.report_lost' } })),
+    read('u-owner-b', 'dev-5', HEALTH, 'k-1', CONTESTED),
+    send('u-owner-b', 'dev-5', 'ver', 'k-2', CONTESTED),
+    subscribe('u-owner-b', 'dev-5', CONTESTED),
+    configuration('u-owner-b', 'dev-5', e(200)),
+    offersOf('u-owner-b', 'dev-5', e(200, null, { body: { device_id: 'dev-5', items: [] } })),
+    audit('u-owner-b', { device: 'dev-5' }, e(200, null, { body: { entries: [{ action: 'device_id_contested', contest_id: 'ctst-1' }] } })),
+    device('u-owner-b', 'dev-5', e(200, null, { body: { assigned_user_id: 'u-owner-b' } })),
+    peek('jobs', { count: 1 }),
+  ]),
+  c('cst-02', 'An Instance Admin reads the open contests, oldest first, as ids and a time and nothing of the claimant; every other account is forbidden and a request with no session is unauthenticated', ['dm-contest-admin', 'dm-no-widen'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    claim('enr-1', 'new-0048', 'dev-1'),
+    contests('u-admin', e(200, null, { body: { items: [
+      { contest_id: 'ctst-1', fleet_id: 'fl-b', device_id: 'dev-5', enrolment_id: null, opened_at: 1000000 },
+      { contest_id: 'ctst-2', fleet_id: 'fl-a', device_id: 'dev-1', enrolment_id: null, opened_at: 1000000 },
+    ] } })),
+    contests('u-both', e(200, null, { body: { items: [{ contest_id: 'ctst-1' }, { contest_id: 'ctst-2' }] } })),
+    contests('u-owner-b', e(403, 'forbidden')),
+    contests('u-owner-a', e(403, 'forbidden')),
+    contests('u-user-1', e(403, 'forbidden')),
+    contests('u-outsider', e(403, 'forbidden')),
+    contests(null, e(401, 'unauthenticated')),
+  ]),
+  c('cst-03', 'Keeping a contest clears it: the holder works again, the claimant stays refused, the same key replays the first answer, and the request is checked in order: the key, the outcome, the key\'s earlier request, the contest and the audit', ['dm-contest-admin', 'dm-enrol-contested'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    resolve('u-admin', 'ctst-1', KEEP, null, e(400, 'bad_request')),
+    bad(resolve('u-admin', 'ctst-1', { outcome: 'drop' }, 'k-r0', e(422, 'invalid_value'))),
+    resolve('u-admin', 'ctst-9', KEEP, 'k-r0', e(404, 'not_found')),
+    world('audit', { down: true }),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(503, 'unavailable')),
+    world('audit', { down: false }),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(200, null, { body: { contest_id: 'ctst-1', outcome: 'keep', fleet_id: 'fl-b', device_id: 'dev-5', enrolment_id: null, audit_id: 'aud-3' } })),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(200, null, { same_body_as: 9, body: { audit_id: 'aud-3' } })),
+    resolve('u-admin', 'ctst-1', RETIRE, 'k-r1', e(409, 'idempotency_conflict')),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r2', e(404, 'not_found')),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    preview('u-owner-b', 'dev-5', UPDATE('rel-3'), e(200, null, { body: { operation: 'firmware.update' } })),
+    audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested' }, { id: 'aud-3', action: 'device_contest_kept', actor_id: 'u-admin', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] } })),
+    // the claimant the Instance Admin refused is remembered for this id: the same key claiming again opens nothing and writes nothing
+    peek('audit', { count: 3 }),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    peek('audit', { count: 3 }),
+    preview('u-owner-b', 'dev-5', UPDATE('rel-3'), e(200, null, { body: { operation: 'firmware.update' } })),
+    // another key is not remembered: it opens a new contest
+    claim('enr-1', 'new-0048', 'dev-5'),
+    contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-2', device_id: 'dev-5' }] } })),
+    preview('u-owner-b', 'dev-5', UPDATE('rel-3'), CONTESTED),
+  ]),
+  c('cst-04', 'Retiring a contest removes the holder as a removal does: its assignee loses it, it is in no fleet and no caller is told of it, its id stays held and contests nothing again, and both the removal and the retirement are audited in its fleet', ['dm-contest-admin', 'dm-remove'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    resolve('u-admin', 'ctst-1', RETIRE, 'k-r1', e(200, null, { body: { contest_id: 'ctst-1', outcome: 'retire', fleet_id: 'fl-b', device_id: 'dev-5', enrolment_id: null, audit_id: 'aud-4' } })),
+    device('u-owner-b', 'dev-5', e(404, 'not_found')),
+    device('u-admin', 'dev-5', e(404, 'not_found')),
+    inventory('u-owner-b', 'fl-b', e(200, null, { body: { items: [] } })),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    peek('events', { count: 1, items: [{ kind: 'assignment', entity: 'dev-5', data: { device_id: 'dev-5', fleet_id: 'fl-b', user_id: null } }] }),
+    peek('audit', { count: 4, items: [{ action: 'enrolment_created' }, { action: 'device_id_contested', contest_id: 'ctst-1' }, { action: 'device_removed', actor_id: 'u-admin', fleet_id: 'fl-b', device_id: 'dev-5', target_user_id: 'u-owner-b' }, { action: 'device_contest_retired', actor_id: 'u-admin', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] }),
+    claim('enr-1', 'new-0048', 'dev-5'),
+    peek('audit', { count: 4 }),
+  ]),
+  c('cst-05', 'Only an Instance Admin resolves a contest: a Fleet Owner, a member, an outsider and a request with no session are refused whatever the contest, and the refusal is the same for one that exists and one that does not', ['dm-contest-admin', 'dm-no-widen'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    resolve('u-owner-b', 'ctst-1', KEEP, 'k-r1', e(403, 'forbidden')),
+    resolve('u-owner-b', 'ctst-9', KEEP, 'k-r1', e(403, 'forbidden')),
+    resolve('u-owner-a', 'ctst-1', RETIRE, 'k-r2', e(403, 'forbidden')),
+    resolve('u-user-1', 'ctst-1', KEEP, 'k-r3', e(403, 'forbidden')),
+    resolve('u-outsider', 'ctst-1', KEEP, 'k-r4', e(403, 'forbidden')),
+    resolve(null, 'ctst-1', KEEP, 'k-r5', e(401, 'unauthenticated')),
+    bad(resolve('u-owner-b', 'ctst-1', { outcome: 'drop' }, 'k-r6', e(403, 'forbidden'))),
+    device('u-owner-b', 'dev-5', e(200, null, { body: { contested: true } })),
+    resolve('u-both', 'ctst-9', KEEP, 'k-r7', e(404, 'not_found')),
+    contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-1' }] } })),
+  ]),
+  c('cst-06', 'A bound enrolment whose device id another key claims is contested too: it is refused at its confirmation with device_contested and stays bound; kept, it is confirmed; retired, it ends failed with its job refused for authority, and the claimant may then bind the id', ['dm-contest-effects', 'dm-contest-admin', 'dm-enrol-contested'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047'), e(200, null, { body: { state: 'bound', device_id: 'dev-101' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-2', 'new-0048', 'new-0047'),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0047'), CONTESTED),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'bound' } })),
+    contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-1', fleet_id: 'fl-a', device_id: null, enrolment_id: 'enr-1', opened_at: 1000000 }] } })),
+    peek('audit', { count: 4, items: [{}, {}, {}, { action: 'device_id_contested', fleet_id: 'fl-a', enrolment_id: 'enr-1', contest_id: 'ctst-1' }] }),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(200, null, { body: { fleet_id: 'fl-a', device_id: null, enrolment_id: 'enr-1', audit_id: 'aud-5' } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0047'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-3', bindBody('fl-a', 'new-0049'), e(200, null, { body: { state: 'bound', device_id: 'dev-102' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-4', 'new-0050', 'new-0049'),
+    resolve('u-admin', 'ctst-2', RETIRE, 'k-r2', e(200, null, { body: { contest_id: 'ctst-2', outcome: 'retire', enrolment_id: 'enr-3', device_id: null } })),
+    getEnrol('u-owner-a', 'enr-3', e(200, null, { body: { state: 'failed' } })),
+    job('u-owner-a', 'job-3', e(200, null, { body: { state: 'refused', outcome: { reason: 'authority' } } })),
+    confirm('u-owner-a', 'enr-3', confirmBody('new-0049'), e(409, 'enrolment_state')),
+    bind('u-owner-a', 'enr-4', bindBody('fl-a', 'new-0050', {}, 'usb', { uidOf: 'new-0049' }), e(200, null, { body: { state: 'bound' } })),
+  ]),
+]);
+
+contestCases.cases.push(
+  c('cst-07', 'The Fleet Owner of a contested device may cut it off: removing it or revoking it ends its contest, audited as the removal or revocation with the contest\'s id, and the claimant stays refused and opens nothing again; reporting it lost leaves the contest to the Instance Admin', ['dm-contest-effects', 'dm-contest-admin', 'dm-lifecycle-owners'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    ...lifecycle(1, 'dev-5', REMOVE, 'u-owner-b'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(404, 'not_found')),
+    audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ action: 'device_id_contested', contest_id: 'ctst-1' }, { action: 'device_removed', actor_id: 'u-owner-b', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] } })),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    claim('enr-1', 'new-0048', 'dev-5'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    peek('audit', { count: 3 }),
+    claim('enr-1', 'new-0049', 'dev-1'),
+    ...lifecycle(2, 'dev-1', REVOKE, 'u-owner-a'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    audit('u-owner-a', { device: 'dev-1' }, e(200, null, { body: { entries: [{ action: 'device_id_contested', contest_id: 'ctst-2' }, { action: 'credentials_revoked', actor_id: 'u-owner-a', device_id: 'dev-1', contest_id: 'ctst-2' }] } })),
+    device('u-owner-a', 'dev-1', e(200, null, { body: { device_id: 'dev-1', lifecycle: 'revoked' } })),
+    claim('enr-1', 'new-0049', 'dev-1'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+  ]),
+  c('cst-08', 'Reporting a contested device lost is allowed to its Fleet Owner and leaves its contest open for the Instance Admin, who can still decide it; the device is then told as lost and a contested device that is not lost is told device_contested', ['dm-contest-effects', 'dm-contest-admin', 'dm-lifecycle-owners'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    ...lifecycle(1, 'dev-5', LOST, 'u-owner-b'),
+    contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-1', device_id: 'dev-5' }] } })),
+    resolve('u-admin', 'ctst-1', RETIRE, 'k-r1', e(200, null, { body: { outcome: 'retire', device_id: 'dev-5' } })),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+  ]),
+);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, offers: offerCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, offers: offerCases, contests: contestCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

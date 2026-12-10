@@ -581,6 +581,120 @@
      }
     }
    ]
+  },
+  {
+   "id": "shared-06",
+   "title": "A device token revoked for any other reason keeps its device id in its minter's list: a plain revoke, an enrolment revoked, a device retired",
+   "rules": [
+    "at-list",
+    "at-revoke",
+    "at-cascade"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "binding": {
+        "device_id": "dev-1"
+       },
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "revoke_enrolment",
+     "device": "dev-2",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "world",
+     "op": "retire_device",
+     "device": "dev-1",
+     "actor": "u-admin"
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "binding": {
+          "device_id": "dev-1"
+         },
+         "revoked_reason": "revoked"
+        },
+        {
+         "id": "tok-2",
+         "binding": {
+          "device_id": "dev-2"
+         },
+         "revoked_reason": "enrolment_revoked"
+        },
+        {
+         "id": "tok-3",
+         "binding": {
+          "device_id": "dev-1"
+         },
+         "revoked_reason": "device_retired"
+        }
+       ]
+      }
+     }
+    }
+   ]
   }
  ]
 }

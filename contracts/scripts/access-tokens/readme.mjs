@@ -59,7 +59,7 @@ An agent token's areas are ${list(P.areas)}, the capabilities of a session looku
 
 ## The secret
 
-256 random bits, written \`mtk_\` and 64 lowercase hexadecimal digits (\`${P.secret_pattern}\`). It is returned once, in the answer of the mint, and never again; only its SHA-256 is stored (\`at-secret-once\`). A list shows ${list(['id', 'class', 'label', 'binding', 'fleet_id', 'minted_by', 'created_at', 'expires_at', 'last_used_at', 'revoked_at', 'revoked_reason'])} and, for an agent token, \`rate_limit_per_min\`; never the secret or its hash (\`at-list\`). The validator fails a case when a secret it saw minted, or its hash, is in any other answer, an audit entry, the revocation feed or a frame.
+256 random bits, written \`mtk_\` and 64 lowercase hexadecimal digits (\`${P.secret_pattern}\`). It is returned once, in the answer of the mint, and never again; only its SHA-256 is stored (\`at-secret-once\`). A list shows ${list(['id', 'class', 'label', 'binding', 'fleet_id', 'minted_by', 'created_at', 'expires_at', 'last_used_at', 'revoked_at', 'revoked_reason'])} and, for an agent token, \`rate_limit_per_min\`; never the secret or its hash (\`at-list\`). A bridge or connector token revoked because its minter lost access (\`minter_lost_role\`, \`fleet_transferred\`) is still listed, with \`device_id\` null: the device now answers to someone else. The validator fails a case when a secret it saw minted, or its hash, is in any other answer, an audit entry, the revocation feed or a frame.
 
 ## Minting is a person's act
 

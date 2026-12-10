@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { validateAccessTokens, replayCase, buildContext, subset, scan } from './validate-access-tokens.mjs';
 import {
   TokenService, mergeWorld, sha256, expiryProblem, bindingProblem, isoOf, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, RATE_DEFAULT_PER_MIN,
-  RATE_CAP_PER_MIN, LAST_USED_GRANULARITY_S, ERRORS, REVOKE_REASONS, AUDIT_ACTIONS, SECRET_PATTERN, HOLD_ACCEPTED, HOLD_REFUSED, DFU_REFUSED,
+  RATE_CAP_PER_MIN, LAST_USED_GRANULARITY_S, ERRORS, REVOKE_REASONS, REDACTED_REASONS, AUDIT_ACTIONS, SECRET_PATTERN, HOLD_ACCEPTED, HOLD_REFUSED, DFU_REFUSED,
 } from './access-tokens-reference.mjs';
 import { WORLD } from './scripts/access-tokens/world.mjs';
 
@@ -52,10 +52,10 @@ const devBody = (cls, device, more = {}) => ({ class: cls, label: cls, binding: 
 const minted = (d, actor, body) => { const r = d.mint(actor, body); assert.equal(r.status, 201, JSON.stringify(r)); return r.body; };
 const T0 = WORLD.now;
 
-test('the access tokens contract validates, with 48 cases', () => {
+test('the access tokens contract validates, with 50 cases', () => {
   const r = quiet(() => validateAccessTokens());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 48);
+  assert.equal(r.cases, 50);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -579,6 +579,59 @@ test('the invariants see a secret or a hash where it must not be, a lifetime out
   assert.ok(d.invariants().some((x) => /hold socket stays open/.test(x)));
 });
 
+test('a device token revoked because its minter lost access lists with device_id null, and only that one; the stored row and the audit keep the id', () => {
+  const d = world({ fleets: { 'fl-b': { owners: ['u-owner-b', 'u-owner-a'] } } });
+  const lost = minted(d, 'u-owner-a', devBody('connector', 'dev-3'));
+  const moved = minted(d, 'u-owner-a', devBody('bridge', 'dev-1'));
+  const plain = minted(d, 'u-owner-a', devBody('bridge', 'dev-2'));
+  const enrol = minted(d, 'u-owner-a', devBody('connector', 'dev-2'));
+  const ag = minted(d, 'u-admin', agentBody(['devices'], 'read'));
+  const live = minted(d, 'u-owner-a', devBody('connector', 'dev-1'));
+  d.revoke('u-owner-a', plain.token.id);
+  d.removeOwner('fl-b', 'u-owner-a', 'u-admin');
+  d.revokeEnrolment('dev-2', 'u-admin');
+  d.transferFleet('fl-a', 'u-owner-a2', 'u-outsider', 'u-admin');
+  d.revoke('u-admin', ag.token.id);
+  const shown = Object.fromEntries(d.list('u-owner-a').body.tokens.map((x) => [x.id, [x.binding.device_id, x.revoked_reason]]));
+  assert.deepEqual(shown, {
+    [lost.token.id]: [null, 'minter_lost_role'], [moved.token.id]: [null, 'fleet_transferred'], [plain.token.id]: ['dev-2', 'revoked'],
+    [enrol.token.id]: ['dev-2', 'enrolment_revoked'], [live.token.id]: [null, 'fleet_transferred'],
+  });
+  assert.deepEqual(d.list('u-admin').body.tokens[0].binding, { areas: ['devices'], access: 'read' });
+  assert.equal(d.tokens.get(lost.token.id).binding.device_id, 'dev-3', 'the stored row keeps the id');
+  assert.ok(d.audit.filter((x) => x.action === 'token_revoked').every((x) => x.class === 'agent' || typeof x.binding.device_id === 'string'), 'the audit keeps the id');
+  for (const x of d.list('u-owner-a').body.tokens) assert.ok(REDACTED_REASONS.includes(x.revoked_reason) === (x.binding.device_id === null), x.id);
+  assert.deepEqual(REDACTED_REASONS, ['minter_lost_role', 'fleet_transferred']);
+});
+
+test('the record schemas allow device_id null only on a token revoked with minter_lost_role or fleet_transferred; a mint and an audit entry never', () => {
+  const { check } = buildContext();
+  const rec = (device_id, revoked_reason) => ({ id: 'tok-1', class: 'bridge', label: 'bridge', binding: { device_id }, fleet_id: null, minted_by: 'u-owner-a', created_at: 1, expires_at: 2, last_used_at: null, revoked_at: revoked_reason ? 1 : null, revoked_reason });
+  for (const [r, ok] of [[rec(null, 'minter_lost_role'), true], [rec(null, 'fleet_transferred'), true], [rec('dev-1', 'minter_lost_role'), true], [rec('dev-1', 'revoked'), true], [rec('dev-1', null), true],
+    [rec(null, 'revoked'), false], [rec(null, 'enrolment_revoked'), false], [rec(null, 'device_retired'), false], [rec(null, 'account_disabled'), false], [rec(null, null), false]]) {
+    assert.equal(check.Token(r), ok, `Token ${JSON.stringify([r.binding, r.revoked_reason])}`);
+    assert.equal(check.TokenStandalone(r), ok, `token.schema.json ${JSON.stringify([r.binding, r.revoked_reason])}`);
+  }
+  assert.equal(check.MintRequest({ class: 'bridge', label: 'b', binding: { device_id: null } }), false);
+  const ex = JSON.parse(readFileSync('access-tokens/v1/fixtures/examples.json', 'utf8'));
+  assert.equal(check.AuditStandalone(ex.audit_entry), true);
+  const nulled = { ...ex.audit_entry, class: 'bridge', binding: { device_id: null } };
+  assert.equal(check.AuditStandalone(nulled), false);
+  assert.equal(check.AuditEntry(nulled), false);
+});
+
+test('the validator refuses a record that hides its device id for another reason, or shows it after its minter lost access', () => {
+  const ctx = buildContext();
+  const c12 = ctx.files['bridge.json'].cases.find((x) => x.id === 'bridge-12');
+  const c06 = ctx.files['shared.json'].cases.find((x) => x.id === 'shared-06');
+  const view = TokenService.prototype.view;
+  TokenService.prototype.view = function (row) { const v = view.call(this, row); if (row.class !== 'agent' && row.revoked_reason) v.binding = { device_id: this.tokens.get(row.id).binding.device_id }; return v; };
+  try { assert.ok(replayCase(c12, ctx).some((m) => /revoked with minter_lost_role, still shows its device id/.test(m))); } finally { TokenService.prototype.view = view; }
+  TokenService.prototype.view = function (row) { const v = view.call(this, row); if (row.class !== 'agent' && row.revoked_reason) v.binding = { device_id: null }; return v; };
+  try { assert.ok(replayCase(c06, ctx).some((m) => /hides its device id, and it is not revoked because its minter lost access/.test(m))); } finally { TokenService.prototype.view = view; }
+  refuses((r, w) => { const f = r('cases/connector.json'); f.cases = f.cases.filter((x) => x.id !== 'connector-13'); w('cases/connector.json', f); }, /no case lists a device token revoked with fleet_transferred, its device id hidden/, 'no redacted transfer');
+});
+
 test('the merge of a world and subset', () => {
   const base = { a: { b: 1, c: [1, 2] }, d: 1 };
   assert.deepEqual(mergeWorld(base, { a: { c: [3] }, e: 2 }), { a: { b: 1, c: [3] }, d: 1, e: 2 });
@@ -606,7 +659,7 @@ test('the validator refuses a case that proves nothing, a rule nobody exercises 
   refuses((r, w) => { const f = r('cases/lookup.json'); f.cases[1].rules = ['at-lookup-agent']; w('cases/lookup.json', f); }, /no case exercises the rule at-lookup-scope/, 'an uncited rule');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[0].rules.push('at-nothing'); w('cases/agent.json', f); }, /cites a rule that does not exist: at-nothing/, 'a rule that does not exist');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[1].id = f.cases[0].id; w('cases/agent.json', f); }, /id repeats/, 'a repeated id');
-  refuses((r, w) => { const f = r('cases/connector.json'); f.cases = f.cases.filter((c) => c.id !== 'connector-11' && c.id !== 'connector-12'); w('cases/connector.json', f); }, /no case revokes a token with the reason fleet_transferred|no case makes the change transfer/, 'a reason no case reaches');
+  refuses((r, w) => { const f = r('cases/connector.json'); f.cases = f.cases.filter((c) => !['connector-11', 'connector-12', 'connector-13'].includes(c.id)); w('cases/connector.json', f); }, /no case revokes a token with the reason fleet_transferred|no case makes the change transfer/, 'a reason no case reaches');
   refuses((r, w) => { const f = r('cases/bridge.json'); f.cases = f.cases.filter((c) => c.id !== 'bridge-12'); w('cases/bridge.json', f); }, /no case makes the change end_assignment/, 'a change no case makes');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases = f.cases.filter((c) => c.id !== 'agent-13'); w('cases/agent.json', f); }, /no case asserts the error code rate_limited/, 'an error code no case asserts');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[1].steps[0].expect.status = 201; w('cases/agent.json', f); }, /status 422, expected 201/, 'a wrong expectation');

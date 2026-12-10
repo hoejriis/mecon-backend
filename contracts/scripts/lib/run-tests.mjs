@@ -17,7 +17,11 @@ const PASSED = /^✔ (.+?) \(([\d.]+)ms\)/gm;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const named = (out) => [...new Set([...out.matchAll(FAILED)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
 
-const run = (cwd, file, { only = [], skip = [], stopAtFirstFailure = false, timeoutMs = 300000 } = {}) => new Promise((done) => {
+// A test run longer than this is stopped and its mutant counts as inconclusive. MUTATION_TIMEOUT_MS raises it where a
+// large check file runs on a busy runner (the device management shards set it in CI); it never lowers below 300 s.
+const RUN_TIMEOUT_MS = Math.max(300000, Number(process.env.MUTATION_TIMEOUT_MS) || 0);
+
+const run = (cwd, file, { only = [], skip = [], stopAtFirstFailure = false, timeoutMs = RUN_TIMEOUT_MS } = {}) => new Promise((done) => {
   // The file is run directly (not through `node --test`, which reports a file only when it ends), so that a failing test is seen as it fails.
   const args = ['--test-reporter=spec'];
   for (const n of only) args.push('--test-name-pattern', `^${escape(n)}$`);
@@ -54,7 +58,7 @@ const runViaTestRunner = (cwd, file) => new Promise((done) => {
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } }, 300000);
+  const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } }, RUN_TIMEOUT_MS);
   child.on('close', (status, signal) => { clearTimeout(timer); done({ status, signal, named: named(out), out }); });
 });
 

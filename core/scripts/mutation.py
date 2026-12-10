@@ -5,7 +5,9 @@ and backup directories, and the identity module's authentication guards (session
 invitations used once, `approved` answered once, the bootstrap, no account oracle, the rate limits, hashed credentials
 and the service token), and the devices module's rules (one assignee per device, five per account, assignments kept
 as history, the named preconditions, the audit and authorization_changed triggers, the system unassignment on disable,
-the last owner, members who hold devices, the views), its commands' transaction and the module dependencies.
+the last owner, members who hold devices, the views), its commands' transaction and the module dependencies, and
+the capability resolver (the route wrapper's call, the session re-check, deny by default, the same 404 for forbidden,
+the reader rows of the table, the list scope, /lookup's areas and break_glass) and its cursor codec.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -332,6 +334,79 @@ MUTANTS = [
     ("v33", "check does not report a fleet with no owner", "service.py",
      [("                        if spec.check is not None and M.current(conn, spec.name) > 0:\n",
        "                        if False:\n")]),
+    # ---- the capability resolver (access.py) ----
+    ("z1", "the route wrapper does not call the resolver", "access.py",
+     [("            allowed = await identity.read(lambda c: authorize(c, ref, capability, resource_id, now=now))\n",
+       "            allowed = Allowed(ref.user_id, False, capability, resource_id, frozenset({'assigned_user'}))\n")]),
+    ("z2", "the route wrapper skips the service token", "access.py",
+     [("        if not identity.service_token_ok(req.headers.get(\"authorization\")):\n",
+       "        if False:\n")]),
+    ("z3", "the resolver does not re-check the session (only the account)", "access.py",
+     [("        if who is None:\n            raise Refused(\"session_ended\")\n",
+       "        if who is None:\n            who = identity_api.active_account(conn, ref.user_id)\n"
+       "        if who is None:\n            raise Refused(\"session_ended\")\n")]),
+    ("z4", "an unknown capability is allowed", "access.py",
+     [("        if row is None or not row.served:\n            raise Refused(\"unavailable\")\n",
+       "        if row is None:\n            return Allowed(who.account_id, who.instance_admin, capability, resource_id, "
+       "frozenset(PRINCIPALS))\n        if not row.served:\n            raise Refused(\"unavailable\")\n")]),
+    ("z5", "a capability that is not served is allowed", "access.py",
+     [("        if row is None or not row.served:\n", "        if row is None:\n")]),
+    ("z6", "a row that allows no one is read as allowed", "access.py",
+     [("    if not row.allow:\n        raise Refused(\"not_found\")\n", "")]),
+    ("z7", "a relation without permission is allowed", "access.py",
+     [("    if granted:\n", "    if granted or held:\n")]),
+    ("z8", "forbidden is answered 403 on reader-core instead of the same 404", "access.py",
+     [("    if r.reason == \"session_ended\":\n", "    if r.reason in (\"session_ended\", \"forbidden\"):\n")]),
+    ("z9", "instance_admin is added to devices.list", "access.py",
+     [('Capability("devices.list", "device", frozenset({"assigned_user"})',
+       'Capability("devices.list", "device", frozenset({"assigned_user", "instance_admin"})')]),
+    ("z10", "fleet_owner is added to devices.list", "access.py",
+     [('Capability("devices.list", "device", frozenset({"assigned_user"})',
+       'Capability("devices.list", "device", frozenset({"assigned_user", "fleet_owner"})')]),
+    ("z11", "instance_admin is added to events.device_status", "access.py",
+     [('Capability("events.device_status", "device", frozenset({"assigned_user"})',
+       'Capability("events.device_status", "device", frozenset({"assigned_user", "instance_admin"})')]),
+    ("z12", "fleet_owner is added to events.device_status", "access.py",
+     [('Capability("events.device_status", "device", frozenset({"assigned_user"})',
+       'Capability("events.device_status", "device", frozenset({"assigned_user", "fleet_owner"})')]),
+    ("z13", "every caller holds instance_admin, whatever the account's flag", "access.py",
+     [("    if who.instance_admin and (exists is None", "    if (exists is None")]),
+    ("z14", "a read error is read as an allow", "access.py",
+     [("        return _decide(conn, who, row, resource_id)\n    except sqlite3.Error as e:\n"
+       "        raise CoreUnavailable(f\"the access tables cannot be read ({type(e).__name__})\") from None\n",
+       "        return _decide(conn, who, row, resource_id)\n    except sqlite3.Error as e:\n"
+       "        return Allowed(ref.user_id, False, capability, resource_id, frozenset())\n")]),
+    ("z15", "the list scope does not bind the caller's account", "access.py",
+     [("WHERE account_id = ? AND principal IN ({marks})", "WHERE ? IS NOT NULL AND principal IN ({marks})")]),
+    ("z16", "areas reports a capability that is not served as available", "access.py",
+     [("if who is not None and row is not None and row.served:", "if who is not None and row is not None:")]),
+    ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
+     [("access.areas(c, v.account_id) if v is not None else None",
+       "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),
+    ("z18", "break_glass is true for an Instance Admin", "identity/service.py",
+     [('            "break_glass": False,\n', '            "break_glass": view.instance_admin,\n')]),
+    ("z19", "the caller check accepts an ended session", "identity/store.py",
+     [("AND s.account_id = ? AND s.ended_at IS NULL AND s.expires_at > ? ",
+       "AND s.account_id = ? AND s.expires_at > ? ")]),
+    ("z20", "the caller check accepts an expired session", "identity/store.py",
+     [("AND s.ended_at IS NULL AND s.expires_at > ? ", "AND s.ended_at IS NULL AND ? > 0 ")]),
+    ("z21", "the caller check does not bind the session to user_id", "identity/store.py",
+     [("\"WHERE s.session_ref = ? AND s.account_id = ? AND s.ended_at IS NULL",
+       "\"WHERE s.session_ref = ? AND ? IS NOT NULL AND s.ended_at IS NULL")]),
+    ("z22", "the caller check accepts a disabled account", "identity/store.py",
+     [("        \"AND a.state = 'active'\", (session_ref, user_id, now)", "        \"AND 1\", (session_ref, user_id, now)")]),
+    # ---- the cursor codec ----
+    ("w1", "a cursor's MAC is not checked", "access.py",
+     [("        if not hmac.compare_digest(self._mac(list_name, allowed.account_id, payload), presented):\n",
+       "        if False:\n")]),
+    ("w2", "a cursor is not bound to the account", "access.py",
+     [('list_name.encode("utf-8"), account_id.encode("utf-8"), payload', 'list_name.encode("utf-8"), payload')]),
+    ("w3", "a cursor is not bound to the list", "access.py",
+     [('(b"cursor", list_name.encode("utf-8"), account_id', '(b"cursor", account_id')]),
+    ("w4", "the cursor key is the identity key itself, not derived", "access.py",
+     [('    return hmac.new(master, b"mecon-core access cursor", hashlib.sha256).digest()\n', "    return master\n")]),
+    ("w5", "an over-long cursor is accepted", "access.py",
+     [("len(cursor) > CURSOR_MAX or ", "")]),
 ]
 
 

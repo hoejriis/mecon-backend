@@ -28,7 +28,6 @@ SERVICE_TOKEN_MIN_BYTES = 32
 HMAC_KEY_MIN_BYTES = 32
 log = logging.getLogger("mecon_core.identity")
 POLL_AFTER_MS = 2000
-CAPABILITY_AREAS = ("devices", "messaging", "send", "events", "observations")
 
 
 def iso(ts: int) -> str:
@@ -142,7 +141,13 @@ class Identity:
 
     async def lookup(self, body: dict) -> tuple[int, dict]:
         key = self.csrf_key
-        view = await self.read(lambda c: store.lookup(c, body["credential"]))
+        from .. import access  # the framework's resolver; imported here, since it imports this module's api
+
+        def read(c):
+            v = store.lookup(c, body["credential"])
+            # The areas come from the resolver, in the same read; they are returned only for a live session.
+            return v, (access.areas(c, v.account_id) if v is not None else None)
+        view, capabilities = await self.read(read)
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}
@@ -163,8 +168,7 @@ class Identity:
             "role": "instance_admin" if view.instance_admin else "user",
             "break_glass": False,
             "display_name": view.display_name,
-            # This core serves no device, messaging, send, event or observation route yet: each reads unavailable.
-            "capabilities": {area: "unavailable" for area in CAPABILITY_AREAS},
+            "capabilities": capabilities,
             "expires_at": iso(view.expires_at),
         }
         if body["purpose"] == "session":

@@ -316,6 +316,30 @@ def lookup(conn: sqlite3.Connection, credential: str) -> SessionView | None:
     return SessionView(row[0], row[1], row[2], row[3], row[4], row[5], row[6], bool(row[7]), row[8])
 
 
+@dataclass(frozen=True)
+class Standing:
+    """An active account as the tables say it is now: its id and its Instance Admin flag."""
+    account_id: str
+    instance_admin: bool
+
+
+def live_caller(conn: sqlite3.Connection, user_id: str, session_ref: str, now: int) -> Standing | None:
+    """The caller a reader-core ``caller`` reference names, or None: the session must exist, belong to ``user_id``,
+    be neither ended nor expired, and its account must be ``active``. Read from the tables on every call."""
+    row = conn.execute(
+        "SELECT a.account_id, a.instance_admin FROM identity_sessions s JOIN identity_accounts a USING (account_id) "
+        "WHERE s.session_ref = ? AND s.account_id = ? AND s.ended_at IS NULL AND s.expires_at > ? "
+        "AND a.state = 'active'", (session_ref, user_id, now)).fetchone()
+    return None if row is None else Standing(row[0], bool(row[1]))
+
+
+def active_account(conn: sqlite3.Connection, account_id: str) -> Standing | None:
+    """The account if it is ``active``, with its Instance Admin flag as the table holds it now; else None."""
+    row = conn.execute("SELECT account_id, instance_admin FROM identity_accounts WHERE account_id = ? "
+                       "AND state = 'active'", (account_id,)).fetchone()
+    return None if row is None else Standing(row[0], bool(row[1]))
+
+
 def end_session(conn: sqlite3.Connection, session_id: str, reason: str, now: int) -> bool:
     """End a live session and put its ``session_ref`` on the revocation feed. False when it had ended already."""
     row = conn.execute("SELECT session_ref FROM identity_sessions WHERE session_id = ? AND ended_at IS NULL",

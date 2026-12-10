@@ -29,7 +29,7 @@ def test_a_live_session_gives_exactly_the_callers_fields(rig):
         assert c["user_id"].startswith("acc_") and c["session_ref"].startswith("sref_")
         assert c["session_ref"] != cred and cred not in json.dumps(c)
         assert c["capabilities"] == {a: "unavailable" for a in ("devices", "messaging", "send", "events",
-                                                                 "observations")}
+                                                                 "observations", "fleet", "admin")}
     s = rig.lookup(cred, "session").json()
     assert set(s) == CALLER_KEYS | {"csrf_token"} and len(s["csrf_token"]) >= 16
 

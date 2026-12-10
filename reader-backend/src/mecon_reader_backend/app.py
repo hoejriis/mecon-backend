@@ -6,6 +6,7 @@ import html
 import ipaddress
 import json
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from starlette.routing import Route
 
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup)
+                    SessionLookup, TokenCore)
 from .sessions import SessionResolver
 from .sse import event_stream
 
@@ -214,6 +215,26 @@ def _clear_cookie(resp: Response) -> None:
     resp.set_cookie(COOKIE, "", max_age=0, expires=0, path="/", secure=True, httponly=True, samesite="strict")
 
 
+# An agent token (access-tokens v1) is presented as `Authorization: Bearer <token>` (RFC 6750's b64token). A header
+# whose scheme is Bearer but which is not exactly that, or more than one Authorization header, is a malformed bearer.
+BEARER = re.compile(r"[Bb][Ee][Aa][Rr][Ee][Rr] +([A-Za-z0-9._~+/-]+=*)")
+
+
+def presented_bearer(request: Request) -> tuple[bool, str | None]:
+    """(whether the request presents a bearer, its token when it is well formed). A header of another scheme is not a
+    bearer and is ignored, as before."""
+    values = request.headers.getlist("authorization")
+    if not any(v.strip().lower().partition(" ")[0] == "bearer" for v in values):
+        return False, None
+    m = BEARER.fullmatch(values[0].strip()) if len(values) == 1 else None
+    return True, (m[1] if m else None)
+
+
+def is_bearer(request: Request) -> bool:
+    """The request presented a bearer: no cookie is ever set or cleared on its answer."""
+    return getattr(request.state, "bearer", False) is True
+
+
 def login_origin_allowed(origin: str | None, sec_fetch_site: str | None, allow: tuple[str, ...]) -> bool:
     """The core's login Origin rule, mirrored so the pre-check never refuses what the core accepts:
     the Origin (any trailing "/" stripped) is on the allow-list, OR Sec-Fetch-Site is "same-origin"."""
@@ -255,8 +276,10 @@ def _page(p: Page) -> dict[str, Any]:
 
 def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | None = None, *,
                observation_scope: ObservationScope | None = None,
-               reception_store: ReceptionStore | None = None) -> Starlette:
-    """The Reader API app. Given both observation ports it also serves contracts/observations/v1."""
+               reception_store: ReceptionStore | None = None,
+               token_core: TokenCore | None = None) -> Starlette:
+    """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
+    the access-token routes of contracts/access-tokens/v1."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -279,14 +302,28 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return Refusal(503, "unavailable", "session lookup unavailable", retryable=True)
 
     async def authenticate(request: Request, purpose: str) -> Caller:
-        credential = request.cookies.get(COOKIE)
-        if not credential:
-            raise Refusal(401, "unauthenticated", "no session")
-        # Every lookup carries the request's Origin and Sec-Fetch-Site; a write also carries its CSRF token.
+        presented, bearer = presented_bearer(request)
+        cookie = request.cookies.get(COOKIE)
+        if presented:
+            request.state.bearer = True  # from here on no answer to this request sets or clears a cookie
+            if cookie:
+                # Both a cookie and a bearer: refused, so the credential a request acts with is never ambiguous.
+                raise Refusal(401, "unauthenticated", "present one credential: a session cookie or a bearer token")
+            if bearer is None:
+                raise Refusal(401, "unauthenticated", "malformed bearer token")
+            credential, kind = bearer, "agent_token"
+        else:
+            if not cookie:
+                raise Refusal(401, "unauthenticated", "no session")
+            credential, kind = cookie, "cookie"
+        request.state.credential = (credential, kind)  # an observation stream resolves it again on every read
+        # Every lookup carries the request's Origin and Sec-Fetch-Site; a write with a cookie also carries its CSRF
+        # token. A bearer's lookup checks neither (the resolver sends it no CSRF token).
         answer = await sessions.resolve(credential, purpose,
                                         csrf_token=request.headers.get("x-csrf-token") if purpose == "write" else None,
                                         origin=request.headers.get("origin"),
-                                        sec_fetch_site=request.headers.get("sec-fetch-site"))
+                                        sec_fetch_site=request.headers.get("sec-fetch-site"),
+                                        credential_kind=kind)
         if isinstance(answer, Denied):
             raise refuse_denial(answer)
         return answer
@@ -307,6 +344,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 raise Refusal(401, "unauthenticated", "no valid session", clear_cookie=True) from None
             if e.code == "core_unavailable":
                 raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
+            if e.code == "rate_limited":
+                # access-tokens v1: an agent token over its per-minute limit, whatever the operation declares.
+                raise Refusal(429, "rate_limited", "too many requests", retryable=True,
+                              headers={"Retry-After": str(e.retry_after_s or 60)}) from None
             if e.kind == "not_found" and 404 not in DECLARED[op] and 403 in DECLARED[op]:
                 # A send to an identity or target the caller cannot use: refused, never an existence oracle.
                 raise Refusal(403, "forbidden", "not permitted") from None
@@ -329,6 +370,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             try:
                 resp = await fn(request)
             except Refusal as r:
+                if is_bearer(request):
+                    r.clear_cookie = False  # a bearer has no cookie: nothing is cleared for it
                 return error_response(rid, r)
             except v.Invalid as e:
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
@@ -536,12 +579,18 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     async def get_session(request: Request) -> Response:
         c = await authenticate(request, "session")
-        return ok({"user": {"id": c.user_id, "display_name": c.display_name},
-                   "capabilities": dict(c.capabilities), "contract_version": cfg.contract_version,
-                   "csrf_token": c.csrf_token, "expires_at": iso(c.expires_at)})
+        body = {"user": {"id": c.user_id, "display_name": c.display_name},
+                "capabilities": dict(c.capabilities), "contract_version": cfg.contract_version,
+                "csrf_token": c.csrf_token, "expires_at": iso(c.expires_at)}
+        if c.csrf_token is None:
+            del body["csrf_token"]  # an agent token: its lookup returns none, and it needs none (no CSRF check)
+        return ok(body)
 
     async def logout(request: Request) -> Response:
         c = await authenticate(request, "write")
+        if c.credential == "agent_token":
+            # A token ends by its minter's revoke (POST /api/tokens/v1/tokens/{id}/revoke), never by a sign-out.
+            raise Refusal(403, "forbidden", "a token is not signed out; its minter revokes it")
         await call_core("logout", core.logout(c))
         sessions.revoke_local(c.session_ref)
         resp = Response(status_code=204)
@@ -855,8 +904,12 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
         routes += obs.observation_routes(authenticate, sessions, observation_scope, reception_store,
                                          heartbeat_s=cfg.heartbeat_s, poll_s=cfg.observation_poll_s,
-                                         core_timeout_s=cfg.core_timeout_s, feed_down_close_s=cfg.feed_down_close_s,
-                                         cookie_name=COOKIE)
+                                         core_timeout_s=cfg.core_timeout_s, feed_down_close_s=cfg.feed_down_close_s)
+    observation_count = len(routes) - len(table)
+    if token_core is not None:
+        from . import tokens
+
+        routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
 
     async def not_found(request: Request, exc: Exception) -> Response:
         status = getattr(exc, "status_code", 404)
@@ -868,5 +921,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     app.state.config = cfg
     app.state.operations = operations
     if observation_scope is not None:
-        app.state.observation_operations = {r.name: ("GET", r.path) for r in routes[len(table):]}
+        app.state.observation_operations = {r.name: ("GET", r.path)
+                                            for r in routes[len(table):len(table) + observation_count]}
+    if token_core is not None:
+        app.state.token_operations = {r.name: (next(iter(r.methods - {"HEAD"})), r.path)
+                                      for r in routes[len(table) + observation_count:]}
     return app

@@ -89,6 +89,13 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
 }
 
 
+# access-tokens v1: an agent token over its per-minute limit is answered 429 `rate_limited` (`retryable` true,
+# `retry_after_s`) by the core on any operation that carries a caller, whether or not reader-core declares a 429 there.
+# The login operations and health carry no caller; their own 429s are above.
+AGENT_RATE_OPS = frozenset(OPERATIONS) - {"getHealth", "startLogin", "pollLogin", "approveLogin", "confirmLogin"}
+RATE_LIMITED_MEMBERS = frozenset({"code", "retryable", "retry_after_s"})
+
+
 def refusal_codes(op: str, status: int) -> set[str]:
     return OPERATION_CODES.get((op, status), STATUS_CODES.get(status, set()))
 
@@ -197,6 +204,16 @@ class HttpReaderCore:
         if status == 401:
             self._set_refused(True)  # our own token was refused: a configuration fault, never the caller's
             raise _unavailable()
+        if status == 429 and op in AGENT_RATE_OPS:
+            limited = _json(raw)
+            if isinstance(limited, dict) and limited.get("code") == "rate_limited" \
+                    and limited.get("retryable") is True and set(limited) <= RATE_LIMITED_MEMBERS:
+                wait = limited.get("retry_after_s", int(retry_after) if retry_after is not None
+                                   and retry_after.isascii() and retry_after.isdigit() else None)
+                self._set_refused(False)
+                raise CoreError("throttled", "rate_limited", retryable=True,
+                                retry_after_s=wait if isinstance(wait, int) and not isinstance(wait, bool)
+                                and wait >= 1 else None)
         if status not in responses:
             log.warning("reader core %s answered %s, which the operation does not declare", op, status)
             raise _unavailable()

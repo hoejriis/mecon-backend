@@ -50,6 +50,7 @@ class FakeReaderCore(WritesMixin, PushMixin):
         self.login_origins = login_origins  # None: the Reader's own origin(s), as the world records them
         self.unavailable = False  # tests flip this to model a core that cannot answer (contracts/reader-core/v1)
         self.login_limited: set[str] = set()  # client addresses over the login limit (exhaust_login_limit)
+        self.token_limited: dict[str, int] = {}  # agent token id -> retry_after_s: over its per-minute limit
         self._request_id_key = secrets.token_bytes(16)
 
     def _request_tag(self, started: int, rand: str) -> str:
@@ -105,6 +106,15 @@ class FakeReaderCore(WritesMixin, PushMixin):
         self._available()
         u = self.world.user_by_id(caller.user_id)
         s = self.world.session_by_ref(caller.session_ref)
+        if s is None and u is not None:
+            # An agent token's id as the session_ref (session lookup draft 9): checked live, then its rate limit.
+            t = self.world.agent_token_by_id(caller.session_ref)
+            if t is None or t.user != u.name or t.revoked or t.expires_at <= now():
+                raise CoreError("forbidden", "session_ended", "the token no longer holds", retryable=False)
+            if t.id in self.token_limited:
+                raise CoreError("throttled", "rate_limited", "over the token's per-minute limit",
+                                retry_after_s=self.token_limited[t.id])
+            return u
         if u is None or s is None or s.user != u.name or s.revoked or s.expires_at <= now():
             raise CoreError("forbidden", "session_ended", "the session has ended", retryable=False)
         return u

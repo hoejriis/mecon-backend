@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from . import validation as v
-from .app import Refusal, error_response
+from .app import Refusal, error_response, is_bearer
 from .ports import Caller, CoreError, Denied, EventBatch, ObservationScope, ReceptionStore
 from .sessions import SessionResolver
 from .sse import event_stream, frame
@@ -94,8 +94,7 @@ def cursor_param(raw: str | None) -> str | None:
 
 def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], sessions: SessionResolver,
                        scope: ObservationScope, store: ReceptionStore, *, heartbeat_s: float, poll_s: float,
-                       core_timeout_s: float, feed_down_close_s: float,
-                       cookie_name: str = "__Host-mecon_session") -> list[Route]:
+                       core_timeout_s: float, feed_down_close_s: float) -> list[Route]:
     async def guard(aw: Awaitable[Any]) -> Any:
         try:
             return await asyncio.wait_for(aw, core_timeout_s)
@@ -118,6 +117,8 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
             try:
                 return await fn(request)
             except Refusal as r:
+                if is_bearer(request):
+                    r.clear_cookie = False  # a bearer has no cookie: nothing is cleared for it
                 return error_response(rid, r)
             except v.Invalid as e:
                 # The operations declare no 422 or 400; a malformed scope or limit is refused with the Reader
@@ -161,13 +162,14 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
         visible = await guard(scope.visible_observers(caller))
         first: EventBatch = await guard(store.events_after(caller, visible, cursor, 0.0))
 
-        credential = request.cookies.get(cookie_name)
+        # The credential the request resolved with (`authenticate` keeps it): a cookie, or an agent token's bearer.
+        credential, kind = request.state.credential
 
         async def read(c: Caller, cur: str | None, wait_s: float) -> EventBatch:
             # The session and the scope are asked again on every read, so rights withdrawn mid-stream end it with
             # access_revoked, and a rule that narrows the scope stops what is sent. The session read goes through
             # the resolver (purpose read: its short cache), never a stored Caller.
-            now = await sessions.resolve(credential, "read") if credential else Denied("unknown")
+            now = await sessions.resolve(credential, "read", credential_kind=kind)
             if isinstance(now, Denied):
                 if now.reason in ("revoked", "expired"):
                     # The session ended, seen here before the revocation feed's event: said once, as a revocation.

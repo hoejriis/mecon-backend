@@ -1,4 +1,4 @@
-"""The two ports the facade calls: session lookup and the Reader core.
+"""The ports the facade calls: session lookup, the Reader core and the core's access-token operations.
 
 The facade owns HTTP: cookies, Origin and CSRF plumbing, request validation, status mapping,
 error bodies, caching headers and the event stream framing. Everything about who a caller is and
@@ -367,4 +367,30 @@ class ReceptionStore(Protocol):
                            wait_s: float) -> EventBatch:
         """ObservationEvent dicts (kind `reception`) after `cursor` (None: from now), oldest first; waits up to
         `wait_s` for one when none is held. `EventBatch.cursor` is where the next read continues."""
+        ...
+
+
+# ---- access tokens (contracts/access-tokens/v1) ----
+
+@runtime_checkable
+class TokenCore(Protocol):
+    """The core's three access-token operations, which the facade calls for a browser session only.
+
+    The facade never calls them for a request that presents a bearer: it refuses that itself (403
+    `token_cannot_mint`). A refusal raises CoreError with the contract's code: `session_ended` (the session or its
+    account no longer holds; the facade answers 401 `unauthenticated`), `token_cannot_mint` and `forbidden` (403),
+    `not_found` (404), `invalid_value`, `invalid_expiry` and `fleet_mismatch` (422), `rate_limited` (429, with
+    `retry_after_s`), or `core_unavailable` (503). The mint's answer is the only one that carries a secret.
+    """
+
+    async def mint_token(self, caller: Caller, request: dict[str, Any]) -> dict[str, Any]:
+        """`MintResult` (`{token, secret}`): the request is passed on as the client sent it; the core judges it."""
+        ...
+
+    async def list_tokens(self, caller: Caller) -> dict[str, Any]:
+        """`TokenList` (`{tokens}`): the tokens the caller minted, and no others."""
+        ...
+
+    async def revoke_token(self, caller: Caller, token_id: str) -> dict[str, Any]:
+        """The revoked `Token`; another person's token id is `not_found`, as one that does not exist."""
         ...

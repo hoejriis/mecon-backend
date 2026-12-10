@@ -1,5 +1,5 @@
 {
-  "description": "The app test endpoint's world: the Reader API cases' two-fleets world (contracts/reader-api/v1/cases/worlds.json), with example.org addresses and a few more synthetic messages. Every name, key prefix, address and message is made up. Alice is in fleet north, Carol in fleet south, and Dora (north) has no devices: her one identity is carried by no Companion, so she reads but cannot send. Each account has an unread conversation, a channel conversation and a direct conversation. The message marked only_reader is readable by Alice alone.",
+  "description": "The app test endpoint's world: the Reader API cases' two-fleets world (contracts/reader-api/v1/cases/worlds.json), with example.org addresses and a few more synthetic messages. Every name, key prefix, address and message is made up. Alice is in fleet north, Carol in fleet south, and Dora (north) has a Companion that carries her channels but none of her identities, so she reads but cannot send. Each account has an unread conversation, a channel conversation and a direct conversation. The message marked only_reader is readable by Alice alone. It also serves the contact and channel writes (the contract's contact-channel-writes world: invite limits, device capacities and slots, channel secrets and sharers); the secrets are random-looking made-up values. Social (north) and Club (south) are in a catalogue and carried by nobody, so a join has something to join.",
   "fleets": [
     "north",
     "south"
@@ -31,7 +31,9 @@
       "email": "dora@example.org",
       "display_name": "Dora (synthetic)",
       "fleet": "north",
-      "devices": [],
+      "devices": [
+        "dora_companion"
+      ],
       "identities": [
         "dora_id"
       ]
@@ -41,12 +43,35 @@
     "alice_companion": {
       "role": "companion",
       "label": "Alice companion (synthetic)",
-      "reachable": true
+      "reachable": true,
+      "contact_capacity": 8,
+      "channel_capacity": 8,
+      "slots": [
+        "public",
+        "north_ops"
+      ]
     },
     "carol_companion": {
       "role": "companion",
       "label": "Carol companion (synthetic)",
-      "reachable": true
+      "reachable": true,
+      "contact_capacity": 8,
+      "channel_capacity": 8,
+      "slots": [
+        "public",
+        "south_ops"
+      ]
+    },
+    "dora_companion": {
+      "role": "companion",
+      "label": "Dora companion (synthetic)",
+      "reachable": true,
+      "contact_capacity": 8,
+      "channel_capacity": 8,
+      "slots": [
+        "public",
+        "north_ops"
+      ]
     }
   },
   "identities": {
@@ -78,18 +103,24 @@
       "display_name": "Bob (synthetic)",
       "public_key_prefix": "b0b0b0b0",
       "kind": "companion",
-      "held_by": "alice_companion"
+      "held_by": "alice_companion",
+      "public_key": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
     },
     "erin": {
       "display_name": "Erin (synthetic)",
       "public_key_prefix": "e5e5e5e5",
       "kind": "companion",
-      "held_by": "carol_companion"
+      "held_by": "carol_companion",
+      "public_key": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
     },
     "fay": {
       "display_name": "Fay (synthetic)",
       "public_key_prefix": "f6f6f6f6",
-      "kind": "companion"
+      "kind": "companion",
+      "public_key": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "heard_by_fleets": [
+        "north"
+      ]
     }
   },
   "channels": {
@@ -99,13 +130,19 @@
       "fleets": [
         "north",
         "south"
-      ]
+      ],
+      "secret": null,
+      "sharers": []
     },
     "north_ops": {
       "name": "Ops (synthetic)",
       "visibility": "private",
       "fleets": [
         "north"
+      ],
+      "secret": "5a6b7c8d9e0f1a2b3c4d5e6f708192a3",
+      "sharers": [
+        "alice"
       ]
     },
     "south_ops": {
@@ -113,6 +150,30 @@
       "visibility": "private",
       "fleets": [
         "south"
+      ],
+      "secret": "9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a49",
+      "sharers": [
+        "carol"
+      ]
+    },
+    "north_social": {
+      "name": "Social (synthetic)",
+      "visibility": "private",
+      "fleets": [
+        "north"
+      ],
+      "secret": "5f9395321cbdad12ad45d9c90d39e103",
+      "sharers": []
+    },
+    "south_club": {
+      "name": "Club (synthetic)",
+      "visibility": "private",
+      "fleets": [
+        "south"
+      ],
+      "secret": "f98c5a007909c9fce9a3f278856146f5",
+      "sharers": [
+        "carol"
       ]
     }
   },
@@ -196,7 +257,10 @@
   ],
   "switches": {
     "sending": "on",
-    "lease_signing": "on"
+    "lease_signing": "on",
+    "transmission": "on",
+    "contact_channel_writes": "on",
+    "invite_throttle": "off"
   },
   "radio": {
     "native_payload_bytes": 160,
@@ -246,5 +310,14 @@
       "address": "delivered@example.org",
       "account": "alice"
     }
-  }
+  },
+  "device_limits": {
+    "note": "Per Companion: `contact_capacity` contacts and `channel_capacity` channel slots, slot 0 included."
+  },
+  "invite_limits": {
+    "max_lifetime_s": 86400,
+    "max_uses": 1,
+    "note": "What this Backend allows an invite: it lives at most 86400 seconds (the contract allows up to 7 days) and may be redeemed once. A request may ask for less, never more; the `invite_max_uses` switch sets the number of uses this Backend allows."
+  },
+  "default_scope_rule": "The fleet's configured default scope for the target kind (`fleet_default_scopes`) when it is offered for the target; the narrowest scope offered when the fleet has none. The north fleet's default for channels is the wide scope; the south fleet has none."
 }

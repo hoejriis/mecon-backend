@@ -80,7 +80,7 @@ export interface paths {
         };
         /**
          * The published releases that this device could be updated to
-         * @description Only published releases built for the device's hardware and role are listed. A draft or a withdrawn release is not
+         * @description Only published releases built for the device's role and for its `variant`, when the device's variant is known, are listed. A draft or a withdrawn release is not
          *     listed and cannot be named in a preview. A release catalogue that cannot be read is 503 `unavailable`, retryable,
          *     checked after the caller's right; this is the only 503 of the read (an audit that is down does not refuse it).
          */
@@ -729,6 +729,10 @@ export interface components {
         };
         /** @description An id is never `.` or `..`, which a URL would resolve away as a path segment. */
         Id: string;
+        /** @description The board's display name, as the device reports it: 1 to 64 printable ASCII characters. It is never parsed and never an identifier, and it is not stable per board (one board model may report different names depending on the parts it detects). A release is never chosen by it; the `variant` is. */
+        HardwareName: string;
+        /** @description The firmware build name from the device's `hello`, spelled as in the release index; optional, because an older firmware does not report it. A Backend matches a release's variants on it, never on `hardware`. The variants of published releases are a subset of this pattern: `[A-Za-z0-9_]`, at most 48 characters. */
+        VariantName: components["schemas"]["Id"];
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
@@ -783,7 +787,8 @@ export interface components {
             device_id: components["schemas"]["Id"];
             fleet_id: components["schemas"]["Id"];
             role: components["schemas"]["Role"];
-            hardware: components["schemas"]["Id"];
+            hardware: components["schemas"]["HardwareName"];
+            variant?: components["schemas"]["VariantName"];
             /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
             reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;
@@ -948,7 +953,8 @@ export interface components {
                 node_key: string;
                 /** @description The node key's Ed25519 signature binding `device_uid` and `node_key` for the nonce, standard base64 with padding. */
                 device_id_sig_nonce: string;
-                hardware: components["schemas"]["Id"];
+                hardware: components["schemas"]["HardwareName"];
+                variant?: components["schemas"]["VariantName"];
                 role: components["schemas"]["Role"];
                 /** @enum {string} */
                 deployment_state: "none" | "provisioned" | "corrupt";
@@ -1321,7 +1327,8 @@ export interface components {
             device_id: components["schemas"]["Id"];
             fleet_id: components["schemas"]["Id"];
             role: components["schemas"]["Role"];
-            hardware: components["schemas"]["Id"];
+            hardware: components["schemas"]["HardwareName"];
+            variant?: components["schemas"]["VariantName"];
             /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
             reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;

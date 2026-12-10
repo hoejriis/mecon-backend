@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.13",
+ "version": "1.0.0-draft.14",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -533,7 +533,7 @@
   },
   {
    "id": "dm-enrol-binding",
-   "text": "Every enrolment carries its own nonce (`binding_nonce`), issued when it is opened: 128 bits that the Backend draws from a CSPRNG for that enrolment only, as 32 lowercase hex characters, never derived from anything a caller can learn or predict (the reference derives it, so that the cases can sign it). The Reader sends the device `hello` with it, and the device answers with its device id, its node key and its Ed25519 signature by that node key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes, as the firmware's authority contract (section 3.5) defines it. The Backend verifies that signature with the node key presented, for this enrolment's nonce. A signature that does not verify, one over another nonce, by another key or for another device id, and a nonce that is not this enrolment's, are each `binding_invalid`, and the enrolment stays open. The bind records the device id and the node key together; the confirmation is verified against that node key. The hardware, role, firmware version and capabilities of the `hello` are outside the signature: the device is stored with them as reported and marked so (`reported`), and nothing is authorized on them. The nonce is returned by the create and, to the caller who made the key, by its replay while the enrolment is `open`; it is returned by no read (`dm-enrol-read`)."
+   "text": "Every enrolment carries its own nonce (`binding_nonce`), issued when it is opened: 128 bits that the Backend draws from a CSPRNG for that enrolment only, as 32 lowercase hex characters, never derived from anything a caller can learn or predict (the reference derives it, so that the cases can sign it). The Reader sends the device `hello` with it, and the device answers with its device id, its node key and its Ed25519 signature by that node key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes, as the firmware's authority contract (section 3.5) defines it. The Backend verifies that signature with the node key presented, for this enrolment's nonce. A signature that does not verify, one over another nonce, by another key or for another device id, and a nonce that is not this enrolment's, are each `binding_invalid`, and the enrolment stays open. The bind records the device id and the node key together; the confirmation is verified against that node key. The hardware (a display name of 1 to 64 printable ASCII characters, never parsed, never an identifier and not stable per board), the optional `variant` (the firmware build name), the role, firmware version and capabilities of the `hello` are outside the signature: the device is stored with them as reported and marked so (`reported`), and nothing is authorized on them. The nonce is returned by the create and, to the caller who made the key, by its replay while the enrolment is `open`; it is returned by no read (`dm-enrol-read`)."
   },
   {
    "id": "dm-enrol-cable",
@@ -621,7 +621,7 @@
   },
   {
    "id": "dm-release-published",
-   "text": "Only a published release can be the target of an update. A release that is a draft, one that was withdrawn and one that does not exist are all answered `release_not_published`, so that nothing is told of an unpublished one. The releases offered are the published ones built for the device's hardware and role, and a release withdrawn after its preview is refused at the apply."
+   "text": "Only a published release can be the target of an update. A release that is a draft, one that was withdrawn and one that does not exist are all answered `release_not_published`, so that nothing is told of an unpublished one. The releases offered are the published ones built for the device's role and, when the device's `variant` is known, for that variant (never matched on the display `hardware`), and a release withdrawn after its preview is refused at the apply."
   },
   {
    "id": "dm-release-catalogue-unavailable",
@@ -1798,6 +1798,14 @@
    "question": "Is the end of a live log subscription refused while the audit is down?",
    "answer": "No: it ends at once and its entry is written when the audit is back",
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Refusing the end would keep a stream open that its owner closed, which is the opposite of what the audit is for; a subscribe and a renewal, which widen access, are refused while it is down (`dm-logtail-audit`, `dm-audit-fail-closed`)."
+  },
+  {
+   "by": "owner",
+   "id": "dd-hardware-display-name",
+   "date": "2026-12-10",
+   "question": "The hello's hardware is a display name with spaces that is not stable per board, so how is it typed?",
+   "answer": "A display string; the firmware build name travels as the optional variant",
+   "effect": "Decided by the owner, 2026-12-10, and written into this contract as draft.14. `hardware` is 1 to 64 printable ASCII characters, never parsed and never an identifier; a value that is empty, over 64 characters or holds a control or non-ASCII character is `invalid_value`. The bind's device and the device views carry an optional `variant`, the firmware build name, typed as an id; the variants of published releases are the subset `[A-Za-z0-9_]` of at most 48 characters. A Backend matches a release on the variant, never on `hardware`."
   },
   {
    "by": "owner",

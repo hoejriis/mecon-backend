@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.13
+  version: 1.0.0-draft.14
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -182,7 +182,7 @@ paths:
       operationId: listReleases
       summary: The published releases that this device could be updated to
       description: |
-        Only published releases built for the device's hardware and role are listed. A draft or a withdrawn release is not
+        Only published releases built for the device's role and for its `variant`, when the device's variant is known, are listed. A draft or a withdrawn release is not
         listed and cannot be named in a preview. A release catalogue that cannot be read is 503 `unavailable`, retryable,
         checked after the caller's right; this is the only 503 of the read (an audit that is down does not refuse it).
       security:
@@ -1149,6 +1149,14 @@ components:
       type: string
       pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$'
       description: 'An id is never `.` or `..`, which a URL would resolve away as a path segment.'
+    HardwareName:
+      type: string
+      pattern: '^[\x20-\x7e]{1,64}$'
+      description: 'The board''s display name, as the device reports it: 1 to 64 printable ASCII characters. It is never parsed and never an identifier, and it is not stable per board (one board model may report different names depending on the parts it detects). A release is never chosen by it; the `variant` is.'
+    VariantName:
+      allOf:
+        - $ref: '#/components/schemas/Id'
+      description: 'The firmware build name from the device''s `hello`, spelled as in the release index; optional, because an older firmware does not report it. A Backend matches a release''s variants on it, never on `hardware`. The variants of published releases are a subset of this pattern: `[A-Za-z0-9_]`, at most 48 characters.'
     Principal:
       type: string
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
@@ -1236,7 +1244,8 @@ components:
         device_id: { $ref: '#/components/schemas/Id' }
         fleet_id: { $ref: '#/components/schemas/Id' }
         role: { $ref: '#/components/schemas/Role' }
-        hardware: { $ref: '#/components/schemas/Id' }
+        hardware: { $ref: '#/components/schemas/HardwareName' }
+        variant: { $ref: '#/components/schemas/VariantName' }
         reported:
           type: array
           uniqueItems: true
@@ -1432,7 +1441,8 @@ components:
             device_uid: { type: string, pattern: '^[0-9a-f]{32}$', description: 'The device''s own `device_id` (16 bytes, lowercase hex). Not the Backend''s device id.' }
             node_key: { type: string, pattern: '^[0-9a-f]{64}$', description: 'The device''s Ed25519 node key (32 bytes, lowercase hex).' }
             device_id_sig_nonce: { type: string, pattern: '^[A-Za-z0-9+/]{86}==$', description: 'The node key''s Ed25519 signature binding `device_uid` and `node_key` for the nonce, standard base64 with padding.' }
-            hardware: { $ref: '#/components/schemas/Id' }
+            hardware: { $ref: '#/components/schemas/HardwareName' }
+            variant: { $ref: '#/components/schemas/VariantName' }
             role: { $ref: '#/components/schemas/Role' }
             deployment_state: { type: string, enum: [none, provisioned, corrupt] }
             firmware_version: { $ref: '#/components/schemas/Version' }
@@ -1875,7 +1885,8 @@ components:
         device_id: { $ref: '#/components/schemas/Id' }
         fleet_id: { $ref: '#/components/schemas/Id' }
         role: { $ref: '#/components/schemas/Role' }
-        hardware: { $ref: '#/components/schemas/Id' }
+        hardware: { $ref: '#/components/schemas/HardwareName' }
+        variant: { $ref: '#/components/schemas/VariantName' }
         reported:
           type: array
           uniqueItems: true

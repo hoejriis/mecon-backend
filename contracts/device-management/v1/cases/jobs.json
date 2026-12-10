@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.13",
+ "contract": "mecon-device-management/1.0.0-draft.14",
  "synthetic": true,
  "group": "jobs",
  "cases": [
@@ -722,7 +722,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e53",
+     "idem": "k-e55",
      "expect": {
       "status": 201
      }
@@ -762,7 +762,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e54",
+     "idem": "k-e56",
      "expect": {
       "status": 201
      }
@@ -805,7 +805,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e55",
+     "idem": "k-e57",
      "expect": {
       "status": 503,
       "code": "unavailable"
@@ -958,7 +958,7 @@
       "role": "companion",
       "ttl_s": 901
      },
-     "idem": "k-e56",
+     "idem": "k-e58",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -973,7 +973,7 @@
       "role": "companion",
       "ttl_s": 900
      },
-     "idem": "k-e57",
+     "idem": "k-e59",
      "expect": {
       "status": 201,
       "body": {

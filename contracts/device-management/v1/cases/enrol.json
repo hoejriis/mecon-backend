@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.13",
+ "contract": "mecon-device-management/1.0.0-draft.14",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -5577,6 +5577,384 @@
          "action": "enrolment_completed"
         }
        ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-34",
+   "title": "The hardware of a bind is a display name, and the firmware build name travels beside it as the optional variant: a name with spaces is accepted and a variant is echoed by the device view; an empty name, one over 64 characters, one with a control character or a non-ASCII one, and a variant that is not an id are each invalid_value and the enrolment stays open; a bind with no variant still works",
+   "rules": [
+    "dm-enrol-binding",
+    "dm-enrol-refusals"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e50",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "Board\u0007 OLED",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "Board æ OLED",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ],
+       "variant": "has space"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ],
+       "variant": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ],
+       "variant": ".."
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "3be8ab059755822cc4b82d9e3cf53d68",
+       "node_key": "25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9",
+       "device_id_sig_nonce": "hiTHt9EMpIBGP+9v0T23FIzsjtW76nzfLhYp8H85VUp8yTgWkkU53hR9LBcKLEKHrdSbpU/7lFUVsQ6ir20QCQ==",
+       "hardware": "Heltec V4.3 OLED",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ],
+       "variant": "heltec_v4_companion"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"3be8ab059755822cc4b82d9e3cf53d68\",\"node_key\":\"25f6d11ea70274ece3072f3abe33e19c4ca3cfb24657da16d3ee3ba5e1112ae9\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"ogxRyu32ofjdlIuLaksa5zneqq5ZB6hNo9HsaMoXxqXm+P7An5O0qHG8WyLhouNCztMiJRsiydlXcxGyopUNCA==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-101",
+       "hardware": "Heltec V4.3 OLED",
+       "variant": "heltec_v4_companion"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e51",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "8db13e8a3646c58a66af06d2ee9321b2",
+       "node_key": "75dc8a0297c6fc7baf043ed8a5625b80f555238b3bbec008449d645bff0759c8",
+       "device_id_sig_nonce": "vv5y/ss9zLJDCph9U2aKSRR7Z0qPtw6fVJ/NccHQ66ysVSm+xERawPewP/U+N13+l1iZg0XBsg7IGy21TDqqAg==",
+       "hardware": "Heltec V4 OLED",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"8db13e8a3646c58a66af06d2ee9321b2\",\"node_key\":\"75dc8a0297c6fc7baf043ed8a5625b80f555238b3bbec008449d645bff0759c8\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"aHCtu9VkvonBA3wK/eDee79nLDvwE7SNMbCJwaOgi63n5GJhfaJYr7K2rf6I5gTuxWY4PQZeMnR7jimjW1vBDw==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-102"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-102",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-102",
+       "hardware": "Heltec V4 OLED"
       }
      }
     }

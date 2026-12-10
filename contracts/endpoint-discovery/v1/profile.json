@@ -658,7 +658,7 @@
   },
   {
    "id": "dc-enrol-link",
-   "by": "owner, 2026-12-10: \"the native app enrols from a universal link or a QR code carrying the Deployment id and the bootstrap origin, with a typed URL kept as a self-hosted single-endpoint mode.\"",
+   "by": "owner, 2026-12-10 (as reported by the native app's coder, not quoted)",
    "decision": "The native app enrols from a universal link or a QR code that carries the Deployment id and the bootstrap origin; a typed URL stays as a self-hosted single-endpoint mode.",
    "rules": [
     "inv-format",

@@ -4,6 +4,7 @@ import type { DmBindRequest, DmConfirmRequest } from '../api/deviceManagement';
 import type { EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiFields, EnrolWifiStep } from '../fleet/enrol';
 import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_NONCE, ENROL_SCHEMA_CURSOR_MAX, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
 import { MECON_LINE_PREFIX, MeconReassembler, type Envelope } from './meconIface';
+import { verifyDeviceIdBinding } from './deviceIdBinding';
 import type { ByteTransport } from './serialBytes';
 import { WebSerialTransport } from './webSerialTransport';
 
@@ -53,13 +54,15 @@ export interface UsbEnrolOptions {
   replyMs?: number;
   /** Quiet before a request is sent again after `invalid`/`incomplete` (about 800 ms). */
   retryQuietMs?: number;
+  /** A monotonic clock in milliseconds for the bound window; `performance.now` otherwise. For tests. */
+  now?: () => number;
 }
 
 /** A failure of the device step whose text names no secret. */
 export class EnrolDeviceError extends Error {
   constructor(
     message: string,
-    readonly kind: 'no_answer' | 'refused' | 'shape' | 'not_documented' | 'link' | 'closed' | 'size',
+    readonly kind: 'no_answer' | 'refused' | 'shape' | 'not_documented' | 'link' | 'closed' | 'size' | 'binding',
   ) {
     super(message);
     this.name = 'EnrolDeviceError';
@@ -435,6 +438,12 @@ class UsbEnrolSession implements EnrolDeviceSession {
   async hello(nonce: string, role?: EnrolRole): Promise<DmBindRequest['device']> {
     this.assertOpen();
     if (!ENROL_NONCE.test(nonce)) throw new EnrolDeviceError('The enrolment code is not in the form the device takes.', 'shape');
+    // This session serves one enrolment: a hello for another one is refused before anything is written.
+    try {
+      this.cap.scope(nonce);
+    } catch {
+      throw new EnrolDeviceError('This connection is for another enrolment. Nothing was written.', 'closed');
+    }
     const build = (id: string) => JSON.stringify({ v: 1, id, op: 'hello', args: { nonce } });
     // A Companion's cable reads only frames and ignores a console line, so it is asked in frames at once.
     let carriage: EnrolCarriage = role === 'companion' ? 'companion-frames' : 'console-line';
@@ -455,6 +464,15 @@ class UsbEnrolSession implements EnrolDeviceSession {
     if (!got) throw new EnrolDeviceError('The device did not say whether it holds a Deployment record. Nothing was bound.', 'no_answer');
     if (got.env.status !== 'ok') throw refusal(got.env, 'to say whether it holds a Deployment record');
     const answer = readHelloAnswer(a.env, nonce, readState(got.env));
+    // The device must prove it holds the node key it presented, for this enrolment's nonce, before it is bound.
+    let proven: boolean;
+    try {
+      proven = await verifyDeviceIdBinding(answer.device_uid, answer.node_key, nonce, answer.device_id_sig_nonce);
+    } catch {
+      throw new EnrolDeviceError("This browser cannot check the device's signature, so the device is not bound.", 'binding');
+    }
+    if (!proven) throw new EnrolDeviceError("The device's signature over its id, its key and the enrolment's code does not verify. Nothing was bound.", 'binding');
+    this.cap.verified(answer.node_key);
     this.nodeKey = answer.node_key;
     return answer;
   }
@@ -498,6 +516,12 @@ class UsbEnrolSession implements EnrolDeviceSession {
     }
     if (!dep || typeof dep !== 'object' || Array.isArray(dep) || (dep as { node_public_key?: unknown }).node_public_key !== this.nodeKey)
       throw new EnrolDeviceError('The provisioning is not for the device on this cable. Nothing was written.', 'shape');
+    // The Backend's bind answer is in hand: the writes open for this device, for the bound window only.
+    try {
+      this.cap.bind(this.nodeKey);
+    } catch {
+      throw new EnrolDeviceError("This connection may not write to the device any more: the enrolment's time to write has passed, or the device is already provisioned. Nothing was written.", 'closed');
+    }
     // Every step is checked before the first is written; then each goes in order and the first refusal ends it.
     const setup = await planSetup(p.before, wifi);
     this.assertOpen();
@@ -514,6 +538,8 @@ class UsbEnrolSession implements EnrolDeviceSession {
     if (a.env.status !== 'ok') return { outcome: 'refused', code: codeOf(a.env) };
     const state = readState(a.env);
     if (state !== 'provisioned') return { outcome: 'not_provisioned', deployment_state: state };
+    // Provisioned: nothing more is written over this connection.
+    this.cap.finish();
     if (USIG_TAIL.test(a.raw)) return this.readBack(a.raw);
     // An unsigned read-back (a duplicate): the signed answer to deployment.get is what the Backend verifies.
     const got = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'deployment.get' }), carriage, this.o.replyMs);
@@ -551,7 +577,7 @@ export function createUsbEnrolDriver(o: UsbEnrolOptions = {}): EnrolDriver {
     async open(transport: EnrolTransport): Promise<EnrolDeviceSession> {
       if (transport !== 'usb') throw new EnrolDeviceError('Only the USB cable can carry a first provisioning.', 'not_documented');
       const raw = o.makeTransport ? o.makeTransport() : new WebSerialTransport(o.nav);
-      const cap = new EnrolCapability();
+      const cap = new EnrolCapability(o.now);
       const bytes = guardEnrolBytes(raw, cap);
       // The chooser needs the user's gesture: nothing is awaited before it.
       const picking = bytes.requestDevice();

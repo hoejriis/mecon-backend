@@ -1,0 +1,34 @@
+{
+  "source": "hoejriis/mecon-firmware test/fixtures/deployment_authority_public_v1.json @ 7eaa7a281ff4260cddb0da79fe2939d5ca3956e6 (MIT): the three device id binding vectors and the public keys they name, copied unchanged",
+  "keys": {
+    "device node": {
+      "public_key": "c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe"
+    },
+    "instance a": {
+      "public_key": "0a4fd2193efbe65b1de067cfe0f653f1c7172d897dd9741de055779963397ea6"
+    }
+  },
+  "device_id_binding": {
+    "status": "stable",
+    "device_id": "00112233445566778899aabbccddeeff",
+    "sig": "hN4eFwJ7cydkeovXkHWB9wo9nu7bYNbDAd67ugTgz9HqoBUDqTQaNe/98am/dGBheZvqLyqmqmUBWQGWHZlKBw==",
+    "signed_bytes_hex": "4d45434f4e2d44455649442d76310000112233445566778899aabbccddeeffc78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe",
+    "signer": "device node"
+  },
+  "device_id_binding_nonce": {
+    "status": "stable",
+    "device_id": "00112233445566778899aabbccddeeff",
+    "nonce": "r-7.nonce_A",
+    "sig": "6wfM1vPbP0d986+f+WnvrYDUaoBl69qpJKZm9DLTTREC8vz9AilKH4Ox3T1NSU1Nj8GHNiDx/zVo/2+99FNRDw==",
+    "signed_bytes_hex": "4d45434f4e2d44455649442d76310000112233445566778899aabbccddeeffc78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe722d372e6e6f6e63655f41",
+    "signer": "device node"
+  },
+  "device_id_binding_foreign": {
+    "status": "stable",
+    "device_id": "00112233445566778899aabbccddeeff",
+    "sig": "hm1lYTpb990NmpETs6fu/zTUC0HkmbI5Efpv9+yfMEmoqcShH1veuII1VUwcvb51PBxHJDwCeMXJtwwEVdK1Bg==",
+    "signed_bytes_hex": "4d45434f4e2d44455649442d76310000112233445566778899aabbccddeeff0a4fd2193efbe65b1de067cfe0f653f1c7172d897dd9741de055779963397ea6",
+    "signer": "instance a",
+    "note": "a valid signature by another key over this device_id: a Backend that has bound device_id to 'device node' must refuse it"
+  }
+}

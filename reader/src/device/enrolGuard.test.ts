@@ -14,7 +14,9 @@ const apply = (set: Record<string, unknown>, extra: Record<string, unknown> = {}
 const anchor = (args: Record<string, unknown>) => JSON.stringify({ v: 1, id: 'e5', op: 'mqtt.profile.anchor', args: { profile: 0, ...args } });
 const BROKER = { 'mqtt.profile.0.type': 'mecon', 'mqtt.profile.0.host': 'broker.example.org', 'mqtt.profile.0.port': 8883, 'mqtt.profile.0.tls': true, 'mqtt.profile.0.transport': 'wss', 'mqtt.profile.0.path': '/mqtt', 'mqtt.profile.0.site': 'x', 'mqtt.profile.0.user': 'u', 'mqtt.profile.0.pwd': 'p', 'mqtt.profile.0.priority': 1 };
 const HEX = 'ab'.repeat(32);
-const prov = (dep: unknown = { contract_version: 1, node_public_key: 'k' }) => JSON.stringify({ v: 1, id: 'e3', op: 'deployment.provision', args: { deployment: dep } });
+/** The node key whose binding the Reader verified for this enrolment (synthetic). */
+const KEY = 'cd'.repeat(32);
+const prov = (dep: unknown = { contract_version: 1, node_public_key: KEY }) => JSON.stringify({ v: 1, id: 'e3', op: 'deployment.provision', args: { deployment: dep } });
 
 function stub(): ByteTransport & { wrote: Uint8Array[] } {
   const wrote: Uint8Array[] = [];
@@ -31,6 +33,14 @@ function stub(): ByteTransport & { wrote: Uint8Array[] } {
     onBytes: () => () => {},
     onDisconnect: () => () => {},
   };
+}
+/** A capability for this test's enrolment, bound to the verified key: what the driver holds after the Backend's bind. */
+function bound(now?: () => number): EnrolCapability {
+  const cap = new EnrolCapability(now);
+  cap.scope(NONCE);
+  cap.verified(KEY);
+  cap.bind(KEY);
+  return cap;
 }
 const rejects = async (p: Promise<unknown>) => {
   try {
@@ -108,7 +118,7 @@ describe('config.schema: an open read of which settings the build has', () => {
 
   it('is permitted through the capability, once', async () => {
     const inner = stub();
-    const cap = new EnrolCapability();
+    const cap = bound();
     const guarded = guardEnrolBytes(inner, cap);
     const units = cap.permit(schema({ cursor: 24 }), 'companion-frames', { xid: 3 });
     for (const u of units) await guarded.writeBytes(u);
@@ -228,7 +238,7 @@ describe('duplicate member names', () => {
 describe('the enrolment write guard', () => {
   it('lets through exactly the units permitted for a request, over frames and over the console', async () => {
     for (const carriage of ['companion-frames', 'console-line'] as const) {
-      const cap = new EnrolCapability();
+      const cap = bound();
       const t = stub();
       const log: string[] = [];
       const g = guardEnrolBytes(t, cap, log);
@@ -240,10 +250,10 @@ describe('the enrolment write guard', () => {
   });
 
   it('carries a long provisioning in several permitted units', async () => {
-    const cap = new EnrolCapability();
+    const cap = bound();
     const t = stub();
     const g = guardEnrolBytes(t, cap);
-    const big = prov({ pad: 'x'.repeat(1500) });
+    const big = prov({ node_public_key: KEY, pad: 'x'.repeat(1500) });
     const units = cap.permit(big, 'companion-frames', { xid: 2 });
     expect(units.length).toBeGreaterThan(5);
     for (const u of units) await g.writeBytes(u);
@@ -254,7 +264,7 @@ describe('the enrolment write guard', () => {
   });
 
   it('refuses a write nobody permitted, and every other write, even with a live capability', async () => {
-    const cap = new EnrolCapability();
+    const cap = bound();
     const t = stub();
     const g = guardEnrolBytes(t, cap);
     cap.permit(hello(), 'companion-frames', { xid: 1 });
@@ -278,7 +288,7 @@ describe('the enrolment write guard', () => {
   });
 
   it('refuses a permitted unit that was changed, cut or joined to another', async () => {
-    const cap = new EnrolCapability();
+    const cap = bound();
     const t = stub();
     const g = guardEnrolBytes(t, cap);
     const [u] = cap.permit(hello(), 'companion-frames', { xid: 1 });
@@ -289,10 +299,10 @@ describe('the enrolment write guard', () => {
   });
 
   it('lets each permitted unit through once and only in its turn', async () => {
-    const cap = new EnrolCapability();
+    const cap = bound();
     const t = stub();
     const g = guardEnrolBytes(t, cap);
-    const big = prov({ blob: 'x'.repeat(3000) });
+    const big = prov({ node_public_key: KEY, blob: 'x'.repeat(3000) });
     const units = cap.permit(big, 'companion-frames', { xid: 2 });
     expect(units.length).toBeGreaterThan(1);
     // Out of order: the second unit before the first is refused.
@@ -312,8 +322,8 @@ describe('the enrolment write guard', () => {
 
   it('permits nothing after clear or revoke, and nothing permitted by another capability', async () => {
     const t = stub();
-    const a = new EnrolCapability();
-    const b = new EnrolCapability();
+    const a = bound();
+    const b = bound();
     const ga = guardEnrolBytes(t, a);
     const gb = guardEnrolBytes(t, b);
     const [u] = a.permit(hello(), 'companion-frames', { xid: 1 });
@@ -346,6 +356,161 @@ describe('the enrolment write guard', () => {
       expect(throws(() => classifyProbeWrite(u))).toBe(true);
       expect(await rejects(g.writeBytes(u))).toBe(true);
     }
+    expect(t.wrote.length).toBe(0);
+  });
+});
+
+/*
+ * The widening is the security-critical part of an enrolment: the guard lets the setup writes and the
+ * provisioning through only for one enrolment, on the USB cable, while that enrolment is bound. Each case
+ * below fails if the widening leaks to Bluetooth, to another operation, to another enrolment or outside
+ * the bound window.
+ */
+describe('the widening: one enrolment, on the cable, only while it is bound', () => {
+  const OTHER_NONCE = 'b'.repeat(32);
+  const helloFor = (nonce: string) => JSON.stringify({ v: 1, id: 'e1', op: 'hello', args: { nonce } });
+  const writes = () => [apply(BROKER), anchor({ ca: 'QUJD' }), prov()];
+  const reads = () => [hello(), get(), JSON.stringify({ v: 1, id: 'e6', op: 'config.schema', args: { cursor: 0 } })];
+  const clock = () => {
+    let t = 1000;
+    return { now: () => t, advance: (ms: number) => void (t += ms) };
+  };
+  const writeAll = async (g: ByteTransport, units: Uint8Array[]) => {
+    for (const u of units) await g.writeBytes(u);
+  };
+
+  it('a capability that names no enrolment permits nothing, not even a hello', () => {
+    const cap = new EnrolCapability();
+    for (const r of [...reads(), ...writes()]) expect(throws(() => cap.permit(r, 'companion-frames', { xid: 1 })), r).toBe(true);
+  });
+
+  it('before the bind: the reads of its own enrolment pass, every write is refused', async () => {
+    const cap = new EnrolCapability();
+    cap.scope(NONCE);
+    cap.verified(KEY);
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    for (const r of reads()) await writeAll(g, cap.permit(r, 'companion-frames', { xid: 1 }));
+    const n = t.wrote.length;
+    expect(n).toBeGreaterThan(0);
+    expect(cap.writable).toBe(false);
+    for (const w of writes()) expect(throws(() => cap.permit(w, 'companion-frames', { xid: 2 })), w).toBe(true);
+    expect(t.wrote.length).toBe(n);
+  });
+
+  it('another enrolment: its hello is refused, and the capability cannot be moved to it', () => {
+    const cap = bound();
+    expect(throws(() => cap.permit(helloFor(OTHER_NONCE), 'companion-frames', { xid: 1 }))).toBe(true);
+    expect(throws(() => cap.scope(OTHER_NONCE))).toBe(true);
+    // Still the first enrolment's, and still bound.
+    expect(cap.permit(hello(), 'companion-frames', { xid: 1 }).length).toBeGreaterThan(0);
+    expect(cap.writable).toBe(true);
+    // A fresh capability for the other enrolment is not bound by the first one's bind.
+    const other = new EnrolCapability();
+    other.scope(OTHER_NONCE);
+    other.verified(KEY);
+    for (const w of writes()) expect(throws(() => other.permit(w, 'companion-frames', { xid: 1 })), w).toBe(true);
+  });
+
+  it('another device: the bind must name the verified key, and the provisioning must be for it', () => {
+    const unverified = new EnrolCapability();
+    unverified.scope(NONCE);
+    expect(throws(() => unverified.bind(KEY))).toBe(true);
+    expect(unverified.writable).toBe(false);
+    const cap = new EnrolCapability();
+    cap.scope(NONCE);
+    cap.verified(KEY);
+    expect(throws(() => cap.verified(HEX))).toBe(true);
+    expect(throws(() => cap.bind(HEX))).toBe(true);
+    expect(cap.writable).toBe(false);
+    cap.bind(KEY);
+    expect(throws(() => cap.permit(prov({ contract_version: 1, node_public_key: HEX }), 'companion-frames', { xid: 1 }))).toBe(true);
+    expect(throws(() => cap.permit(prov({ contract_version: 1 }), 'companion-frames', { xid: 1 }))).toBe(true);
+    expect(cap.permit(prov(), 'companion-frames', { xid: 1 }).length).toBeGreaterThan(0);
+  });
+
+  it('another operation: binding opens only the setup writes and the provisioning, nothing else', () => {
+    const cap = bound();
+    for (const other of [
+      JSON.stringify({ v: 1, id: 'x', op: 'device.reboot' }),
+      JSON.stringify({ v: 1, id: 'x', op: 'deployment.reset' }),
+      JSON.stringify({ v: 1, id: 'x', op: 'identity.rotate', args: {} }),
+      JSON.stringify({ v: 1, id: 'x', op: 'channel.put', args: {} }),
+      JSON.stringify({ v: 1, id: 'x', op: 'contact.put', args: {} }),
+      apply({ 'radio.freq': 869.525 }),
+      apply({ 'mqtt.profile.0.manage': true }),
+      anchor({ clear: true }),
+    ])
+      expect(throws(() => cap.permit(other, 'companion-frames', { xid: 1 })), other).toBe(true);
+  });
+
+  it('outside the window: the writes close 900 seconds after the bind, and a later bind does not reopen them', async () => {
+    const c = clock();
+    const cap = bound(c.now);
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    c.advance(899_999);
+    expect(cap.writable).toBe(true);
+    await writeAll(g, cap.permit(apply(BROKER), 'companion-frames', { xid: 1 }));
+    c.advance(1);
+    expect(cap.writable).toBe(false);
+    for (const w of writes()) expect(throws(() => cap.permit(w, 'companion-frames', { xid: 2 })), w).toBe(true);
+    expect(throws(() => cap.bind(KEY))).toBe(true);
+    expect(cap.writable).toBe(false);
+    for (const w of writes()) expect(throws(() => cap.permit(w, 'companion-frames', { xid: 3 })), w).toBe(true);
+    // The reads of the enrolment still pass: the window closes the writes only.
+    await writeAll(g, cap.permit(get(), 'companion-frames', { xid: 4 }));
+  });
+
+  it('outside the window: a write permitted just before it closes is refused once it has closed', async () => {
+    const c = clock();
+    const cap = bound(c.now);
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    c.advance(899_999);
+    const units = cap.permit(prov({ node_public_key: KEY, pad: 'x'.repeat(1500) }), 'companion-frames', { xid: 1 });
+    expect(units.length).toBeGreaterThan(1);
+    await g.writeBytes(units[0]!);
+    c.advance(1);
+    expect(await rejects(g.writeBytes(units[1]!))).toBe(true);
+    expect(t.wrote.length).toBe(1);
+  });
+
+  it('after the device is provisioned: no write again, the reads still pass', async () => {
+    const cap = bound();
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    const pending = cap.permit(apply(BROKER), 'companion-frames', { xid: 1 });
+    cap.finish();
+    expect(cap.writable).toBe(false);
+    expect(await rejects(g.writeBytes(pending[0]!))).toBe(true);
+    for (const w of writes()) expect(throws(() => cap.permit(w, 'companion-frames', { xid: 2 })), w).toBe(true);
+    expect(throws(() => cap.bind(KEY))).toBe(true);
+    expect(t.wrote.length).toBe(0);
+    await writeAll(g, cap.permit(get(), 'companion-frames', { xid: 3 }));
+    expect(t.wrote.length).toBeGreaterThan(0);
+  });
+
+  it('after revoke: nothing is permitted and nothing can bind it again', () => {
+    const cap = bound();
+    cap.revoke();
+    expect(cap.writable).toBe(false);
+    expect(throws(() => cap.scope(NONCE))).toBe(true);
+    expect(throws(() => cap.verified(KEY))).toBe(true);
+    expect(throws(() => cap.bind(KEY))).toBe(true);
+    for (const r of [...reads(), ...writes()]) expect(throws(() => cap.permit(r, 'companion-frames', { xid: 1 })), r).toBe(true);
+  });
+
+  it('Bluetooth: the guard wraps the USB cable only, and refuses every write over another link', async () => {
+    const cap = bound();
+    const ble = { ...stub(), kind: 'ble' } as unknown as ByteTransport;
+    expect(throws(() => guardEnrolBytes(ble, cap))).toBe(true);
+    // A link that stops being the cable after it was wrapped is refused at the write as well.
+    const t = stub() as ByteTransport & { wrote: Uint8Array[]; kind: string };
+    const g = guardEnrolBytes(t, cap);
+    const units = cap.permit(apply(BROKER), 'companion-frames', { xid: 1 });
+    (t as { kind: string }).kind = 'ble';
+    expect(await rejects(g.writeBytes(units[0]!))).toBe(true);
     expect(t.wrote.length).toBe(0);
   });
 });

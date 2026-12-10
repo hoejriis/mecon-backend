@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.19`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.21`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -325,11 +325,13 @@ A `DeviceWrite` has `kind` (`contact_add`, `contact_remove`, `channel_add`, `cha
 
 | `status` | Meaning |
 |---|---|
-| `queued` | The Companion is offline: the write waits and is applied, in the order made, when it is reached. The contact or channel is listed as if it were applied, so the Reader shows what the user asked for |
+| `queued` | The Companion is offline, or the Backend has not read its contacts and channel slots yet: the write waits and is applied, in the order made, once the Companion is reached and read. The contact or channel is listed as if it were applied, so the Reader shows what the user asked for |
 | `applied` | The Companion has it |
 | `failed` | The Companion could not. The contact or channel is as it was. `detail` starts with the reason and a colon: `device_full: <contact name>` (no room for another contact), `no_free_slot: <channel name>` (no free channel slot), `queue_expired: <name>` (the write waited past its lifetime; how long that is, is the Backend's own) |
 
 `GET /device-writes/{write_id}` reads one (the caller's own; another user's, and an id that never existed, are 404). **Channel slots:** a write to a Companion goes through its slots; slot 0 is the public channel of every Companion and is never added, replaced or left, so joining the public channel is 409 `already_member`; the first free slot of 1 or more is used, and one freed by a leave is used again. A Companion with no free slot refuses at dispatch, which is the accepted-then-failed `no_free_slot`, never a 4xx (design choice: the Backend cannot know a Companion's slots before it asks). A write to a contact or channel reaches only the Companion of the identity it names, never another Companion of the user.
+
+**A Companion is never written before it is read** (draft 21). Until the Backend has read a Companion's contacts and channel slots (a fresh Companion, for example), every contact or channel write to it is accepted and stays `queued`; once the inventory has been read, and the Companion is reachable, the waiting writes are applied in the order made and a channel write's slot is chosen then. So the Backend never overwrites a contact or a channel slot it has not seen, such as a channel the owner keeps on a real device. A waiting write still ends `queue_expired` when its lifetime ends. The cases read Dora's fresh Companion (the `read-inventory` action) before they join it to a channel, and `channels-34` pins the wait.
 
 Direct writes over Bluetooth or USB are the Reader's own, made on its connected device; this contract adds no report of them: a contact or channel changed directly reaches the Backend only the way the Companion's inventory does today. Not established below.
 
@@ -402,7 +404,7 @@ Every addition is new or optional, and nothing is renamed, removed or made requi
 
 ### Subscriptions: one per browser, bound to the session
 
-- **Registering.** The Reader asks `GET /push/key` for the application server key, subscribes in the browser, and sends the subscription's `endpoint` and `keys` to `POST /push/subscriptions`. The answer is 201, or 200 for an endpoint the same user already registered (the keys are replaced and it is bound to the asking session). A subscription made with a VAPID key that is no longer current (`key_id`) is 422, and the Reader subscribes again.
+- **Registering.** The Reader asks `GET /push/key` for the application server key, subscribes in the browser, and sends the subscription's `endpoint` and `keys` to `POST /push/subscriptions`. `keys.p256dh` must be a key a push service can encrypt to (RFC 8291): an uncompressed P-256 point, 87 base64url characters that decode to 65 bytes with the prefix 0x04, both coordinates below the field prime, on the curve (draft 21). The schema's pattern checks only the length; any other key is 422 `invalid` and nothing is recorded, as is an `auth` secret that is not 16 bytes. A browser's own `PushSubscription` always gives such a key. The answer is 201, or 200 for an endpoint the same user already registered (the keys are replaced and it is bound to the asking session). A subscription made with a VAPID key that is no longer current (`key_id`) is 422, and the Reader subscribes again.
 - **Bound to the session.** A subscription lives while the session that registered it lives. It follows the session when the Backend renews or rotates it (the same sign-in under a new session id). It is deleted when the session ends: by logout, by revocation, or by expiry without renewal. So signing out stops pushes to that browser even when the Reader's own unsubscribe never arrives. The Reader also calls `DELETE /push/subscriptions/{subscription_id}` before it logs out.
 - **One endpoint, one owner.** An endpoint another user holds moves to the caller, and the other user's subscription is deleted, so a browser that changed hands never receives the previous user's pushes.
 - **Listing.** `GET /push/subscriptions` lists the caller's own subscriptions, each with the origin of its endpoint, `current` for the one bound to the asking session, and when a push was last accepted for it. It never shows the keys or the full endpoint.
@@ -443,7 +445,7 @@ The Reader's service worker shows a notification for a `message` push, unless a 
 |---|---|---|---|
 | `push_endpoint_rejected` | 422 | register a subscription | The endpoint is not one the Backend may send to (scheme, host, port, user information, fragment or length) |
 
-The operations also use `invalid` (422: bad keys, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
+The operations also use `invalid` (422: bad keys, including a `p256dh` that is not an uncompressed P-256 point, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
 
 ### Decided 2026-12-05
 
@@ -567,7 +569,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.19`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.21`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

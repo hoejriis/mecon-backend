@@ -286,6 +286,16 @@
           },
           "description": "JSON pointer to exact value."
         },
+        "prefix_of": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(/[^/]*)+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "JSON pointer to a non-empty string that must be a prefix of the given value (a key prefix whose length the schema bounds, never pinned)."
+        },
         "match": {
           "type": "array",
           "items": {

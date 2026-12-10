@@ -27,7 +27,7 @@ describe('api client: Web Push', () => {
     b.on('GET /push/key', json(pushKey));
     b.on('POST /push/subscriptions', json(pushSubscription, 201));
     expect((await c.getPushKey()).key_id).toBe(pushKey.key_id);
-    const body = { endpoint: 'https://push.example.test/send/1', keys: { p256dh: `B${'Q'.repeat(86)}`, auth: 'S'.repeat(22) }, expiration_time: null, key_id: pushKey.key_id };
+    const body = { endpoint: 'https://push.example.test/send/1', keys: { p256dh: 'BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk', auth: 'S'.repeat(22) }, expiration_time: null, key_id: pushKey.key_id };
     expect((await c.createPushSubscription(body)).id).toBe(pushSubscription.id);
     const [post] = b.callsTo('POST /push/subscriptions');
     expect(post!.headers.get('X-CSRF-Token')).toBeTruthy();

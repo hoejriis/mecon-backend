@@ -437,10 +437,15 @@ export interface paths {
          *     **Accepted, then maybe failed.** Everything the Backend can judge
          *     before a write exists is a 4xx with nothing recorded. Otherwise the
          *     answer is 201 with a `device_write`, whatever happens on the
-         *     Companion afterwards: `queued` (the Companion is offline), `applied`,
-         *     or `failed` with a reason (`device_full: <name>`,
-         *     `queue_expired: <name>`). A failed write leaves the contact where it
-         *     was. A client reads the outcome with `GET /device-writes/{write_id}`.
+         *     Companion afterwards: `queued` (the Companion is offline, or its
+         *     inventory has not been read), `applied`, or `failed` with a reason
+         *     (`device_full: <name>`, `queue_expired: <name>`). A failed write
+         *     leaves the contact where it was. **A Companion is never written
+         *     before it is read (draft 21).** Until the Backend has read a
+         *     Companion's contacts and channel slots, every contact or channel write
+         *     to it stays `queued`; it is applied (or fails) only once the
+         *     inventory has been read and the Companion is reachable, so the Backend
+         *     never overwrites a contact or a slot it has not seen. A client reads the outcome with `GET /device-writes/{write_id}`.
          *     A 5xx is ambiguous: the same `Idempotency-Key` repeated is safe.
          */
         post: operations["addContact"];
@@ -540,7 +545,9 @@ export interface paths {
          *     Companion with no free slot refuses at dispatch, so the write is
          *     accepted and ends `failed` with detail `no_free_slot: <channel name>`
          *     (decided by the coder: the Backend cannot know a Companion's slots
-         *     before it asks). Same identity, authorization, idempotency and
+         *     before it asks). For the same reason a channel write to a Companion
+         *     whose slots have never been read stays `queued` until they are read
+         *     (draft 21), and the slot is chosen then. Same identity, authorization, idempotency and
          *     accepted-then-failed rules as `POST /contacts`.
          */
         post: operations["addChannel"];
@@ -756,6 +763,14 @@ export interface paths {
          *     information, a port other than 443 or a fragment, or is longer than
          *     2048 characters is 422 `push_endpoint_rejected` and nothing is
          *     recorded.
+         *
+         *     **The keys must be usable (draft 21).** `keys.p256dh` is the browser's
+         *     ECDH public key that every push is encrypted to (RFC 8291), so it MUST
+         *     be an uncompressed P-256 point: 87 base64url characters that decode to
+         *     65 bytes, the prefix 0x04, both coordinates below the field prime and
+         *     the point on the curve. The schema's pattern checks only the length; a
+         *     key that matches it and is not such a point is 422 `invalid` and
+         *     nothing is recorded, as is an `auth` that is not 16 bytes.
          */
         post: operations["createPushSubscription"];
         delete?: never;
@@ -1823,8 +1838,9 @@ export interface components {
          * @description What a contact or channel write did on the identity's Companion. A
          *     write is accepted before it reaches the Companion (the Backend cannot
          *     know the Companion's state beforehand), so its outcome is read here:
-         *     `queued` (the Companion is offline; the write waits and is never lost
-         *     silently), `applied`, or `failed`. A `failed` write has left the
+         *     `queued` (the Companion is offline, or its contacts and channel slots
+         *     have not been read yet; the write waits and is never lost silently),
+         *     `applied`, or `failed`. A `failed` write has left the
          *     contact or channel as it was. `detail` starts with the reason code
          *     and a colon (`device_full: <contact name>`, `no_free_slot: <channel
          *     name>`, `queue_expired: <name>`), and never carries a key. `slot` is
@@ -1923,7 +1939,7 @@ export interface components {
             /** @description The browser's `PushSubscription.endpoint`, an `https` URL of a push service the Backend allows. */
             endpoint: string;
             keys: {
-                /** @description The browser's P-256 public key, unpadded base64url (RFC 8291). */
+                /** @description The browser's P-256 public key, unpadded base64url (RFC 8291): an uncompressed point, 65 bytes with the prefix 0x04, on the curve. Any other key is 422 `invalid` (Reader API draft 21). */
                 p256dh: string;
                 /** @description The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only. */
                 auth: string;

@@ -1,4 +1,5 @@
 """The hand-written request validators agree with the OpenAPI schemas on a battery of bodies."""
+import base64
 import copy
 
 import pytest
@@ -92,14 +93,16 @@ INVITE_EXTRA = [{}, {"expires_in_s": 0}, {"expires_in_s": 1}, {"expires_in_s": 6
                 {"expires_in_s": 1.5}, {"expires_in_s": True}, {"max_uses": 0}, {"max_uses": 1}, {"max_uses": 10 ** 6},
                 {"max_uses": "2"}, {"max_uses": 2.0}]
 
-P256DH = "B" + "Q" * 86
+# A real P-256 point, public and test-only: the private scalar is SHA-256("mecon-backend public test key: push
+# subscription a") mod n, the key of contracts/reader-api/v1/cases/push.json.
+P256DH = "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk"
 AUTH = "S" * 22
 PUSH_CREATE = {"endpoint": "https://push.example.test/send/a-1", "keys": {"p256dh": P256DH, "auth": AUTH},
                "expiration_time": 1893456000000, "key_id": "vapid_1"}
 PUSH_CREATE_EXTRA = [dict(PUSH_CREATE, endpoint=e) for e in ("x" * 8, "x" * 9, "x" * 2048, "x" * 2049, "https://a", 5)] \
     + [dict(PUSH_CREATE, keys=k) for k in (
         {"p256dh": P256DH[:-1], "auth": AUTH}, {"p256dh": P256DH + "A", "auth": AUTH}, {"p256dh": P256DH, "auth": AUTH[:-1]},
-        {"p256dh": P256DH, "auth": AUTH + "A"}, {"p256dh": P256DH.replace("Q", "+", 1), "auth": AUTH},
+        {"p256dh": P256DH, "auth": AUTH + "A"}, {"p256dh": P256DH[:5] + "+" + P256DH[6:], "auth": AUTH},
         {"p256dh": P256DH, "auth": AUTH.replace("S", "=", 1)}, {"p256dh": P256DH, "auth": AUTH, "x": "y"}, {"p256dh": P256DH})] \
     + [dict(PUSH_CREATE, expiration_time=t) for t in (None, 0, -1, 1.5, 2.0, True, "1")] \
     + [{k: v for k, v in PUSH_CREATE.items() if k not in ("expiration_time", "key_id")}]
@@ -167,3 +170,33 @@ def test_a_subscription_key_with_a_trailing_newline_is_refused_though_python_jso
     for keys in ({"p256dh": P256DH + "\n", "auth": AUTH}, {"p256dh": P256DH, "auth": AUTH + "\n"}):
         with pytest.raises(v.Invalid):
             v.push_subscription_create(dict(PUSH_CREATE, keys=keys))
+
+
+
+def _b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+_P256 = base64.urlsafe_b64decode(P256DH + "=")
+_FIELD = 2**256 - 2**224 + 2**192 + 2**96 - 1
+# (0, y0) is on P-256. Its x written as 0 + p names the same point reduced, an encoding a push service refuses.
+_Y0 = pow(0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B, (_FIELD + 1) // 4, _FIELD)
+X0_POINT = _b64u(b"\x04" + bytes(32) + _Y0.to_bytes(32, "big"))
+NOT_A_POINT = {
+    "the prefix 0x05": _b64u(b"\x05" + _P256[1:]),
+    "the compressed prefix 0x02 on 65 bytes": _b64u(b"\x02" + _P256[1:]),
+    "a point off the curve": _b64u(_P256[:-1] + bytes([_P256[-1] ^ 1])),
+    "an x coordinate not below the field prime": _b64u(b"\x04" + _FIELD.to_bytes(32, "big") + _Y0.to_bytes(32, "big")),
+}
+
+
+def test_a_p256dh_must_be_an_uncompressed_p256_point_which_the_document_pattern_cannot_say():
+    val = schema_validator("PushSubscriptionCreate")
+    assert v.is_p256_point(P256DH) and v.is_p256_point(X0_POINT)
+    for why, key in NOT_A_POINT.items():
+        body = dict(PUSH_CREATE, keys={"p256dh": key, "auth": AUTH})
+        assert len(key) == 87 and val.is_valid(body), why  # the schema's pattern lets it through ...
+        assert not v.is_p256_point(key), why
+        with pytest.raises(v.Invalid) as e:  # ... and the facade refuses it, naming the field and never the key
+            v.push_subscription_create(body)
+        assert e.value.where == "body.keys.p256dh" and key not in str(e.value), why

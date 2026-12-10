@@ -111,7 +111,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                    "contacts", "channels", "push", "offers"), PREFIX,
                   ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
-                   "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites",
+                   "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
                    "rotate-push-key"),
                   lambda desc: (*build(desc), {}))
@@ -147,6 +147,8 @@ def apply_write_action(core, w, name: str, args: dict) -> None:
         raise NotApplicable(f"action {name} is not mapped for a world that does not serve the contact and channel writes")
     if name == "set-reachability":
         core.set_reachability(args["device"], args["value"] == "online")
+    elif name == "read-inventory":
+        core.read_inventory(args["device"])
     elif name == "expire-device-writes":
         core.expire_device_writes()
     else:
@@ -258,7 +260,7 @@ class Replay:
             self.captures[step["capture"]] = self.core.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             set_switch(w, args["switch"], args["value"])
-        elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
+        elif name in ("set-reachability", "read-inventory", "expire-device-writes", "expire-invites"):
             apply_write_action(self.core, w, name, args)
         elif name in ("receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
                       "rotate-push-key"):
@@ -447,6 +449,10 @@ class Replay:
             got = pointer(body, ptr)
             if got is _MISSING or got != self.sub(want):
                 self.fail(i, f"body {ptr} is {got if got is not _MISSING else '(missing)'!r}, expected {self.sub(want)!r}")
+        for ptr, whole in (expect.get("prefix_of") or {}).items():  # a string that starts the given value
+            got = pointer(body, ptr)
+            if not isinstance(got, str) or not got or not self.sub(whole).startswith(got):
+                self.fail(i, f"body {ptr} is {got if got is not _MISSING else '(missing)'!r}, expected a prefix of {self.sub(whole)!r}")
         for m in expect.get("match") or []:
             self.check_match(i, pointer(body, m["at"]), m)
         for c in expect.get("ids") or []:

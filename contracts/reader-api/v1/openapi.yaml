@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.19
+  version: 1.0.0-draft.21
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -30,15 +30,18 @@ info:
       optional members of `Contact` and `Channel`, and
       `capabilities.contact_channel_writes`. A client that knows none of it
       keeps working; a client uses none of it unless the session advertises
-      it. See the "Contact and channel writes" section of
-      docs/READER_API_CONTRACT.md.
+      it. Since draft 21 a write to a Companion whose inventory the Backend
+      has not read stays `queued` until it is read. See the "Contact and
+      channel writes" section of docs/READER_API_CONTRACT.md.
     * **M6** (Web Push) is a draft and additive: `GET /push/key`, `GET` and
       `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`,
       `POST /push/subscriptions/{subscription_id}/test`, `GET` and `PATCH
       /push/preferences`, the `PushPayload` schema and
       `capabilities.web_push`. A client that knows none of it keeps working;
-      a client uses none of it unless the session advertises it. See the
-      "Web Push" section of docs/READER_API_CONTRACT.md.
+      a client uses none of it unless the session advertises it. Since
+      draft 21 a subscription's `keys.p256dh` must be an uncompressed P-256
+      point (65 bytes, prefix 0x04, on the curve); any other key is 422
+      `invalid`. See the "Web Push" section of docs/READER_API_CONTRACT.md.
     * **M7** (session roles) is a draft and additive: the optional members
       `capabilities.fleet` and `capabilities.admin` of `Session`. They say
       whether to show the Fleet workspace and the administration sections, and
@@ -693,10 +696,15 @@ paths:
         **Accepted, then maybe failed.** Everything the Backend can judge
         before a write exists is a 4xx with nothing recorded. Otherwise the
         answer is 201 with a `device_write`, whatever happens on the
-        Companion afterwards: `queued` (the Companion is offline), `applied`,
-        or `failed` with a reason (`device_full: <name>`,
-        `queue_expired: <name>`). A failed write leaves the contact where it
-        was. A client reads the outcome with `GET /device-writes/{write_id}`.
+        Companion afterwards: `queued` (the Companion is offline, or its
+        inventory has not been read), `applied`, or `failed` with a reason
+        (`device_full: <name>`, `queue_expired: <name>`). A failed write
+        leaves the contact where it was. **A Companion is never written
+        before it is read (draft 21).** Until the Backend has read a
+        Companion's contacts and channel slots, every contact or channel write
+        to it stays `queued`; it is applied (or fails) only once the
+        inventory has been read and the Companion is reachable, so the Backend
+        never overwrites a contact or a slot it has not seen. A client reads the outcome with `GET /device-writes/{write_id}`.
         A 5xx is ambiguous: the same `Idempotency-Key` repeated is safe.
       parameters:
         - $ref: '#/components/parameters/Csrf'
@@ -873,7 +881,9 @@ paths:
         Companion with no free slot refuses at dispatch, so the write is
         accepted and ends `failed` with detail `no_free_slot: <channel name>`
         (decided by the coder: the Backend cannot know a Companion's slots
-        before it asks). Same identity, authorization, idempotency and
+        before it asks). For the same reason a channel write to a Companion
+        whose slots have never been read stays `queued` until they are read
+        (draft 21), and the slot is chosen then. Same identity, authorization, idempotency and
         accepted-then-failed rules as `POST /contacts`.
       parameters:
         - $ref: '#/components/parameters/Csrf'
@@ -1152,6 +1162,14 @@ paths:
         information, a port other than 443 or a fragment, or is longer than
         2048 characters is 422 `push_endpoint_rejected` and nothing is
         recorded.
+
+        **The keys must be usable (draft 21).** `keys.p256dh` is the browser's
+        ECDH public key that every push is encrypted to (RFC 8291), so it MUST
+        be an uncompressed P-256 point: 87 base64url characters that decode to
+        65 bytes, the prefix 0x04, both coordinates below the field prime and
+        the point on the curve. The schema's pattern checks only the length; a
+        key that matches it and is not such a point is 422 `invalid` and
+        nothing is recorded, as is an `auth` that is not 16 bytes.
       parameters:
         - $ref: '#/components/parameters/Csrf'
       requestBody:
@@ -2559,8 +2577,9 @@ components:
         What a contact or channel write did on the identity's Companion. A
         write is accepted before it reaches the Companion (the Backend cannot
         know the Companion's state beforehand), so its outcome is read here:
-        `queued` (the Companion is offline; the write waits and is never lost
-        silently), `applied`, or `failed`. A `failed` write has left the
+        `queued` (the Companion is offline, or its contacts and channel slots
+        have not been read yet; the write waits and is never lost silently),
+        `applied`, or `failed`. A `failed` write has left the
         contact or channel as it was. `detail` starts with the reason code
         and a colon (`device_full: <contact name>`, `no_free_slot: <channel
         name>`, `queue_expired: <name>`), and never carries a key. `slot` is
@@ -2722,7 +2741,7 @@ components:
           required: [p256dh, auth]
           additionalProperties: false
           properties:
-            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291)." }
+            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291): an uncompressed point, 65 bytes with the prefix 0x04, on the curve. Any other key is 422 `invalid` (Reader API draft 21)." }
             auth: { type: string, pattern: '^[A-Za-z0-9_-]{22}$', description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }
         expiration_time:
           type: [integer, 'null']

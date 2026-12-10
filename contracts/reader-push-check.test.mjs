@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { PushBackend, allowedEndpoint, fitText, CONTRACT_VERSION, PAYLOAD_MAX, MUTE_MAX, TOPIC_LENGTH, PUSH_OPERATIONS, PUSH_FIELDS } from './reader-push-reference.mjs';
+import { PushBackend, allowedEndpoint, isP256Point, fitText, CONTRACT_VERSION, PAYLOAD_MAX, MUTE_MAX, TOPIC_LENGTH, PUSH_OPERATIONS, PUSH_FIELDS } from './reader-push-reference.mjs';
 import { validateReaderPush, MIN_CASES } from './validate-reader-push.mjs';
 import { replayCase } from './validate-reader-chat-send.mjs';
 import { validateReaderCases } from './validate-reader-cases.mjs';
@@ -31,8 +31,10 @@ const schemaValidator = (name) => ajv.compile({ $ref: `openapi#/components/schem
 const valid = (name, body) => { const v = schemaValidator(name); return v(body) || v.errors; };
 const EP = 'https://push.example.test/send/a';
 const EP2 = 'https://updates.example.test/send/b';
-const KEYS = { p256dh: `B${'Q'.repeat(86)}`, auth: 'S'.repeat(22) };
-const KEYS2 = { p256dh: `B${'R'.repeat(86)}`, auth: 'T'.repeat(22) };
+// Real P-256 points, public and test-only, the keys of cases/push.json: each private scalar is SHA-256 of the label
+// "mecon-backend public test key: push subscription a" (and "... b") mod n. Anyone can derive them; they guard nothing.
+const KEYS = { p256dh: 'BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk', auth: 'S'.repeat(22) };
+const KEYS2 = { p256dh: 'BKB6tuTh-DtgJq9ILu_ildvHJvNIobYU25IltCsKAKQm34LdxKKcHHK4CRA34RYVG6-xxYU57411Gm8hdbHXjqI', auth: 'T'.repeat(22) };
 
 /** A backend with alice (twice) and dora signed in, and the calls a test needs. */
 const world = (opts) => {
@@ -213,6 +215,32 @@ test('a refused registration records nothing, and a key that is not current is r
   assert.equal(w.subscribe(EP, KEYS, 'a', { key_id: kid }).body.code, 'invalid');
   assert.equal(w.b.subs.size, 0);
   assert.equal(w.subscribe(EP, KEYS, 'a', { key_id: w.call('getPushKey').body.key_id }).status, 201);
+});
+
+test('a p256dh must be an uncompressed P-256 point: the prefix 0x04, coordinates below the prime, on the curve', () => {
+  const raw = Buffer.from(KEYS.p256dh, 'base64url');
+  const P = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n;
+  const hex32 = (n) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex');
+  // (0, y0) is on the curve: y0 is the square root of b (P is 3 mod 4). Written with x = 0 + P it is not canonical.
+  const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+  const pow = (b, e, m) => { let r = 1n; b %= m; for (; e > 0n; e >>= 1n, b = (b * b) % m) if (e & 1n) r = (r * b) % m; return r; };
+  const y0 = pow(B, (P + 1n) / 4n, P);
+  const enc = (...parts) => Buffer.concat(parts).toString('base64url');
+  assert.ok(isP256Point(KEYS.p256dh) && isP256Point(KEYS2.p256dh) && isP256Point(enc(Buffer.from([4]), hex32(0n), hex32(y0))));
+  const refused = {
+    'the prefix 0x05': enc(Buffer.from([5]), raw.subarray(1)),
+    'the compressed prefix 0x02 on 65 bytes': enc(Buffer.from([2]), raw.subarray(1)),
+    'a point off the curve': enc(raw.subarray(0, 64), Buffer.from([raw[64] ^ 1])),
+    'an x coordinate not below the prime': enc(Buffer.from([4]), hex32(P), hex32(y0)),
+  };
+  for (const [why, p256dh] of Object.entries(refused)) {
+    assert.equal(p256dh.length, 87, why);
+    assert.equal(valid('PushSubscriptionCreate', { endpoint: EP, keys: { p256dh, auth: KEYS.auth } }), true, `${why}: the pattern lets it through`);
+    assert.equal(isP256Point(p256dh), false, why);
+    const w = world();
+    assert.equal(w.subscribe(EP, { p256dh, auth: KEYS.auth }).body.code, 'invalid', why);
+    assert.equal(w.b.subs.size, 0, why);
+  }
 });
 
 test('answers carry no subscription key; another user\'s subscription is 404; the push service\'s 410 deletes it', () => {

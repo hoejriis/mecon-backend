@@ -102,6 +102,7 @@ class Driver(Protocol):
     async def end_session(self, credential: str) -> None: ...
     async def session_authority(self, up: bool) -> None: ...
     async def set_reachability(self, device: str, online: bool) -> None: ...
+    async def read_inventory(self, device: str) -> None: ...
     async def expire_device_writes(self) -> None: ...
     async def expire_invites(self) -> None: ...
 
@@ -114,7 +115,7 @@ DRIVER_METHODS = {
     "events-checkpoint": "events_checkpoint", "age-out-events": "age_out_events",
     "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
-    "set-reachability": "set_reachability", "expire-device-writes": "expire_device_writes",
+    "set-reachability": "set_reachability", "read-inventory": "read_inventory", "expire-device-writes": "expire_device_writes",
     "expire-invites": "expire_invites",
 }
 
@@ -165,6 +166,9 @@ class StubDriver:
     async def set_reachability(self, device: str, online: bool) -> None:
         apply_write_action(self.core_stub.core, self.world, "set-reachability",
                            {"device": device, "value": "online" if online else "offline"})
+
+    async def read_inventory(self, device: str) -> None:
+        apply_write_action(self.core_stub.core, self.world, "read-inventory", {"device": device})
 
     async def expire_device_writes(self) -> None:
         apply_write_action(self.core_stub.core, self.world, "expire-device-writes", {})
@@ -320,6 +324,8 @@ class InteropReplay(Replay):
             await d.session_authority(True)
         elif name == "set-reachability":
             await d.set_reachability(args["device"], args["value"] == "online")
+        elif name == "read-inventory":
+            await d.read_inventory(args["device"])
         elif name == "expire-device-writes":
             await d.expire_device_writes()
         elif name == "expire-invites":

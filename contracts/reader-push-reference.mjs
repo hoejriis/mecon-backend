@@ -10,7 +10,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.19';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.21';
 export const PAYLOAD_MAX = 3000; // UTF-8 bytes of the JSON payload
 export const MUTE_MAX = 500;
 export const ENDPOINT_MAX = 2048;
@@ -25,6 +25,21 @@ export const PUSH_FIELDS = ['/endpoint', '/kind', '/conversation_id', '/conversa
 const NOW = '2030-01-01T00:00:00Z';
 const B64_87 = /^[A-Za-z0-9_-]{87}$/;
 const B64_22 = /^[A-Za-z0-9_-]{22}$/;
+// P-256 (SEC 2): the field prime and the curve's b; a is -3.
+const P256_P = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+/**
+ * Whether a `p256dh` (87 base64url characters) is a key a push service can encrypt to (RFC 8291): an uncompressed P-256
+ * point, 65 bytes with the prefix 0x04, both coordinates below the field prime, on the curve y^2 = x^3 - 3x + b.
+ */
+export function isP256Point(p256dh) {
+  const raw = Buffer.from(p256dh, 'base64url');
+  if (raw.length !== 65 || raw[0] !== 0x04) return false;
+  const x = BigInt(`0x${raw.subarray(1, 33).toString('hex')}`);
+  const y = BigInt(`0x${raw.subarray(33).toString('hex')}`);
+  if (x >= P256_P || y >= P256_P) return false;
+  return (y * y - (x * x * x - 3n * x + P256_B)) % P256_P === 0n;
+}
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sameKeys = (o, allowed) => isObj(o) && Object.keys(o).every((k) => allowed.includes(k));
 const id128 = (v) => typeof v === 'string' && v.length >= 1 && v.length <= 128;
@@ -180,6 +195,7 @@ export class PushBackend extends ChatBackend {
     const b = req.body;
     if (!sameKeys(b, ['endpoint', 'keys', 'expiration_time', 'key_id']) || typeof b.endpoint !== 'string' || b.endpoint.length < 9) return err(422, 'invalid');
     if (!sameKeys(b.keys, ['p256dh', 'auth']) || !B64_87.test(b.keys.p256dh ?? '') || !B64_22.test(b.keys.auth ?? '')) return err(422, 'invalid');
+    if (!isP256Point(b.keys.p256dh)) return err(422, 'invalid');
     if (b.expiration_time !== undefined && b.expiration_time !== null && !(Number.isInteger(b.expiration_time) && b.expiration_time >= 0)) return err(422, 'invalid');
     if (b.key_id !== undefined && b.key_id !== this.keyId()) return err(422, 'invalid');
     const origin = allowedEndpoint(b.endpoint, this.hosts);

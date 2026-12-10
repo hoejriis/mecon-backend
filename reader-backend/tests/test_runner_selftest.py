@@ -36,3 +36,15 @@ def test_runner_fails_a_lease_signed_by_an_unserved_key():
     case["steps"][3]["expect"]["match"] = []
     with pytest.raises(CaseFailed, match="not in the served keys"):
         asyncio.run(Replay(case).run())
+
+
+def _prefix_step(case):
+    return next(s for s in case["steps"] if s.get("expect", {}).get("prefix_of"))
+
+
+@pytest.mark.parametrize("whole", ["cd" * 32, "a"], ids=["another-key", "shorter-than-the-prefix"])
+def test_runner_fails_a_key_prefix_that_does_not_start_the_key(whole):
+    case = copy.deepcopy(BY_ID["contacts-04"])
+    _prefix_step(case)["expect"]["prefix_of"]["/contact/public_key_prefix"] = whole
+    with pytest.raises(CaseFailed, match="expected a prefix of"):
+        asyncio.run(Replay(case).run())

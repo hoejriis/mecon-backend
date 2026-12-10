@@ -82,8 +82,8 @@ test('the Reader API cases and the shared schemas of reader-core validate static
 
 test('every write case file names the document version, ids are unique and carry their group, and every case runs in the writes world', () => {
   assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
-  assert.equal(doc.info.version, '1.0.0-draft.19');
-  assert.equal(core.info.version, '1.0.0-draft.14');
+  assert.equal(doc.info.version, '1.0.0-draft.21');
+  assert.equal(core.info.version, '1.0.0-draft.16');
   const ids = new Set();
   for (const g of GROUPS) {
     const f = caseFile(g);
@@ -195,6 +195,39 @@ test('a device write is queued while the Companion is offline, applied in the or
   w.up();
   assert.equal(w.call('getDeviceWrite', { path: { write_id: e.body.device_write.id } }).body.status, 'failed');
   assert.equal(w.call('listContacts').body.items.some((c) => c.display_name === 'Doomed'), false);
+});
+
+test('a Companion whose inventory was never read is never written: its writes wait queued until it is read, then apply in order', () => {
+  const w = world();
+  const did = w.idn('dora_id', 'd');
+  const inv = w.share(w.channel('north_ops')).body.invite;
+  const r = w.join(did, { kind: 'invite', invite: inv }, { client: 'd' });
+  assert.deepEqual([r.status, r.body.device_write.status, r.body.device_write.slot], [201, 'queued', null]);
+  const c = w.add(did, { kind: 'public_key', public_key: 'cd'.repeat(32), name: 'Later' }, { client: 'd' });
+  assert.equal(c.body.device_write.status, 'queued');
+  assert.equal(w.b.queue.length, 2);
+  w.b.action('set-reachability', { device: 'dora_companion', value: 'online' }); // online is not read
+  assert.equal(w.b.queue.length, 2);
+  assert.equal(w.call('getDeviceWrite', { path: { write_id: r.body.device_write.id } }, 'd').body.status, 'queued');
+  w.b.action('read-inventory', { device: 'dora_companion' });
+  assert.equal(w.b.queue.length, 0);
+  const a = w.call('getDeviceWrite', { path: { write_id: r.body.device_write.id } }, 'd').body;
+  assert.deepEqual([a.status, a.slot], ['applied', 1]);
+  assert.equal(w.call('getDeviceWrite', { path: { write_id: c.body.device_write.id } }, 'd').body.status, 'applied');
+  // read while offline: the writes wait for it to come online
+  const x = world();
+  x.b.action('set-reachability', { device: 'dora_companion', value: 'offline' });
+  const q = x.join(x.idn('dora_id', 'd'), { kind: 'invite', invite: x.share(x.channel('north_ops')).body.invite }, { client: 'd' });
+  x.b.action('read-inventory', { device: 'dora_companion' });
+  assert.equal(x.call('getDeviceWrite', { path: { write_id: q.body.device_write.id } }, 'd').body.status, 'queued');
+  x.b.action('set-reachability', { device: 'dora_companion', value: 'online' });
+  assert.equal(x.call('getDeviceWrite', { path: { write_id: q.body.device_write.id } }, 'd').body.status, 'applied');
+  // a waiting write to an unread Companion still expires
+  const y = world();
+  const e = y.join(y.idn('dora_id', 'd'), { kind: 'invite', invite: y.share(y.channel('north_ops')).body.invite }, { client: 'd' });
+  y.b.action('expire-device-writes', {});
+  assert.equal(y.call('getDeviceWrite', { path: { write_id: e.body.device_write.id } }, 'd').body.status, 'failed');
+  assert.deepEqual([w.b, x.b, y.b].flatMap((b) => b.invariantErrors()), []);
 });
 
 test('a contact waiting to be added is held for the next add, and one Companion\'s waiting writes are not applied by another\'s return', () => {
@@ -421,6 +454,7 @@ test('an invite carries no key and a token of 128 bits, is redeemed by anyone wh
   assert.equal(second.body.invite === inv.body.invite, false);
   assert.equal(second.body.invite.slice(24, 30) === inv.body.invite.slice(24, 30), false);
   const did = w.idn('dora_id', 'd');
+  w.b.action('read-inventory', { device: 'dora_companion' }); // a Companion never read is never written (draft 21)
   const r = w.join(did, { kind: 'invite', invite: inv.body.invite }, { client: 'd' });
   assert.deepEqual([r.status, r.body.channel.name, r.body.channel.can_share, r.body.device_write.slot], [201, 'Ops (synthetic)', false, 1]);
   assert.equal(w.call('listChannels', {}, 'd').body.items.length, 2);
@@ -683,7 +717,7 @@ test('the existing schemas keep their required members and only gain optional on
   assert.equal(Object.keys(byOp).length, 42); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18 and the confirm step and link script of draft 19
   // the reader-core copies of the shared schemas carry the same additions
   for (const n of ['Contact', 'Channel']) assert.deepEqual(core.components.schemas[n], s[n]);
-  assert.equal(core.info.version, '1.0.0-draft.14');
+  assert.equal(core.info.version, '1.0.0-draft.16');
 });
 
 test('every new write operation takes the CSRF token, an idempotency key where it creates a device write, and declares the refusals it answers', () => {
@@ -791,6 +825,13 @@ const withCopy = (edit) => {
 };
 const without = (pred) => (rd, wr) => { for (const g of GROUPS) { const f = rd(`cases/${g}.json`); f.cases = f.cases.filter((c) => !pred(JSON.stringify(c))); wr(`cases/${g}.json`, f); } };
 
+test('a key prefix is checked as a prefix of the key, never pinned to a length: a prefix of another key fails', () => {
+  const other = withCopy((rd, wr) => { const f = rd('cases/contacts.json'); const s = f.cases.find((c) => c.id === 'contacts-04').steps.find((x) => x.expect?.prefix_of); s.expect.prefix_of['/contact/public_key_prefix'] = 'cd'.repeat(32); wr('cases/contacts.json', f); });
+  assert.ok(other.failures > 0 && other.messages.some((m) => m.includes('expected a prefix of')), other.messages.join('\n'));
+  for (const id of ['contacts-04', 'contacts-05', 'contacts-07']) assert.ok(caseFile('contacts').cases.find((c) => c.id === id).steps.some((x) => x.expect?.prefix_of?.['/contact/public_key_prefix']), id);
+  assert.ok(!caseFile('contacts').cases.some((c) => c.steps.some((x) => x.expect?.body && '/contact/public_key_prefix' in x.expect.body)), 'no contact case pins a key prefix');
+});
+
 test('the validator passes the untouched copy', () => {
   const r = withCopy(() => {});
   assert.equal(r.failures, 0, r.messages.join('\n'));
@@ -814,7 +855,7 @@ test('the validator fails when an operation, a source, a status, a mode, a membe
   for (const k of ['contact_add', 'contact_remove', 'channel_add', 'channel_leave']) { const r = withCopy(without((t) => t.includes(`"${k}"`))); assert.ok(r.messages.some((m) => m.includes(`kind ${k}`)), k); }
   for (const m of ['label', 'revision', 'favourite', 'can_share', 'hash', 'joined', 'slot', 'expected_revision']) { const r = withCopy(without((t) => t.includes(`"${m}"`) || t.includes(`/${m}"`) || t.includes(`/${m}/`))); assert.ok(r.messages.some((x) => x.includes(m)), m); }
   for (const [text, mode] of [['"csrf":"wrong"', 'csrf:wrong'], ['"csrf":"absent"', 'csrf:absent'], ['"origin":"foreign"', 'origin:foreign']]) { const r = withCopy(without((t) => t.includes(text))); assert.ok(r.messages.some((m) => m.includes(`no case uses ${mode}`)), mode); }
-  for (const a of ['set-reachability', 'expire-device-writes', 'expire-invites', 'set-switch']) { const r = withCopy(without((t) => t.includes(`"${a}"`))); assert.ok(r.messages.some((m) => m.includes(a)), a); }
+  for (const a of ['set-reachability', 'read-inventory', 'expire-device-writes', 'expire-invites', 'set-switch']) { const r = withCopy(without((t) => t.includes(`"${a}"`))); assert.ok(r.messages.some((m) => m.includes(a)), a); }
   const one = withCopy(without((t) => t.includes('"operation":"removeContact"') && t.includes('"csrf":"wrong"')));
   assert.ok(one.messages.some((m) => m.includes('removeContact')));
   const origin = withCopy(without((t) => t.includes('"operation":"createChannelInvite"') && t.includes('"origin":"foreign"')));
@@ -841,7 +882,7 @@ test('the validator fails below the minimum number of cases, for a wrong version
   assert.ok(few.messages.some((m) => m.includes('at least')));
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/contacts.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/contacts.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.21', 'version: 1.0.0-draft.22')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/channels.json'); const s = f.cases.find((c) => c.id === 'channels-04').steps.find((x) => x.expect?.body?.['/device_write/slot']); s.expect.body['/device_write/slot'] = 5; wr('cases/channels.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('/device_write/slot')), tampered.messages.slice(0, 3).join('|'));
@@ -886,6 +927,6 @@ test('the world is the one the cases describe', () => {
   for (const c of Object.values(WORLD.contacts)) assert.equal(c.public_key.slice(0, 8), c.public_key_prefix);
   for (const c of Object.values(WORLD.channels)) assert.ok(c.secret === null || /^[0-9a-f]{32}$/.test(c.secret));
   assert.equal(WORLD.switches.contact_channel_writes, 'on');
-  for (const a of ['expire-device-writes', 'expire-invites']) assert.ok(worlds.actions[a]);
+  for (const a of ['read-inventory', 'expire-device-writes', 'expire-invites']) assert.ok(worlds.actions[a]);
   assert.ok(readdirSync(`${DIR}/cases`).includes('contacts.json'));
 });

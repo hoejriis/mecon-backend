@@ -1372,7 +1372,9 @@ def test_no_answer_the_facade_composes_carries_a_channel_key(exc):
 PUSH_OPS = ["get_push_key", "list_push_subscriptions", "create_push_subscription", "delete_push_subscription",
             "test_push_subscription", "get_push_preferences", "update_push_preferences"]
 ENDPOINT = "https://push.example.test/send/secret-path-0f3a9b"  # a made-up endpoint: its path is the secret
-P256DH = "B" + "Q" * 86
+# A real P-256 point, public and test-only: the private scalar is SHA-256("mecon-backend public test key: push
+# subscription a") mod n, the key of contracts/reader-api/v1/cases/push.json.
+P256DH = "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk"
 AUTH = "S" * 21 + "Z"
 SUB = {"endpoint": ENDPOINT, "keys": {"p256dh": P256DH, "auth": AUTH}}
 SECRETS = (ENDPOINT, "secret-path-0f3a9b", P256DH, AUTH)
@@ -1513,6 +1515,8 @@ def test_the_push_requests_are_validated_before_the_core_is_called():
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, endpoint="x" * 8)),
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, endpoint="https://p.example.test/" + "a" * 2048)),
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, p256dh="short"))),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, p256dh="BX" + P256DH[2:]))),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, p256dh=P256DH[:-1] + "g"))),
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, auth=AUTH + "A"))),
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, extra="x"))),
                 c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, expiration_time=-1)),

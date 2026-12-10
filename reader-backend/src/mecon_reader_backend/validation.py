@@ -6,8 +6,11 @@ so the two cannot drift apart unnoticed.
 """
 from __future__ import annotations
 
+import base64
 import re
 from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from .http_lookup import parse_date_time
 
@@ -17,6 +20,7 @@ _CHANNEL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 _PUSH_P256DH = re.compile(r"[A-Za-z0-9_-]{87}\Z")
 _PUSH_AUTH = re.compile(r"[A-Za-z0-9_-]{22}\Z")
 _LINK_TOKEN = re.compile(r"[A-Za-z0-9_-]{16,128}\Z")
+_P256_FIELD = 2**256 - 2**224 + 2**192 + 2**96 - 1  # the prime of P-256's field (SEC 2)
 
 
 class Invalid(Exception):
@@ -232,7 +236,7 @@ def push_subscription_create(body: Any) -> dict:
     _require_object(body, "body", ("endpoint", "keys"), ("endpoint", "keys", "expiration_time", "key_id"))
     _text(body["endpoint"], "body.endpoint", 9, 2048)
     keys = _require_object(body["keys"], "body.keys", ("p256dh", "auth"), ("p256dh", "auth"))
-    if not _is_str(keys["p256dh"]) or not _PUSH_P256DH.match(keys["p256dh"]):
+    if not _is_str(keys["p256dh"]) or not _PUSH_P256DH.match(keys["p256dh"]) or not is_p256_point(keys["p256dh"]):
         raise Invalid("body.keys.p256dh")
     if not _is_str(keys["auth"]) or not _PUSH_AUTH.match(keys["auth"]):
         raise Invalid("body.keys.auth")
@@ -242,6 +246,23 @@ def push_subscription_create(body: Any) -> dict:
     if "key_id" in body:
         opaque_id(body["key_id"], "body.key_id")
     return out
+
+
+def is_p256_point(p256dh: str) -> bool:
+    """True when `p256dh`, 87 base64url characters, is a key a push service can encrypt to (RFC 8291): an uncompressed
+    P-256 point, 65 bytes with the prefix 0x04, both coordinates below the field prime, on the curve. Three checks, each
+    on its own, so none hides behind another: the prefix, the coordinates' range, then the curve equation."""
+    raw = base64.urlsafe_b64decode(p256dh + "=")
+    if len(raw) != 65 or raw[0] != 0x04:
+        return False
+    x, y = int.from_bytes(raw[1:33], "big"), int.from_bytes(raw[33:], "big")
+    if x >= _P256_FIELD or y >= _P256_FIELD:
+        return False
+    try:
+        ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()
+    except ValueError:
+        return False
+    return True
 
 
 def push_preferences_update(body: Any) -> dict:

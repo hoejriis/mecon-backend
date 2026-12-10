@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..ports import Caller, CoreError, Page, PushSubscriptionResult
+from ..validation import is_p256_point
 from .world import Conversation, Message, Session, User, World, b64u, iso, now
 
 PUSH_CLOCK = "2030-01-01T00:00:00Z"  # when the stand-in push service accepts a push (the cases' synthetic time)
@@ -172,6 +173,8 @@ class PushMixin:
     async def create_push_subscription(self, caller: Caller, request: dict[str, Any]):
         u, s = self._push(caller)
         w = self.world
+        if not is_p256_point(request["keys"]["p256dh"]):  # reader-core draft 16: a key no push service can encrypt to
+            raise CoreError("invalid", "invalid", "keys.p256dh is not an uncompressed P-256 point")
         if request.get("key_id", w.push_key_id) != w.push_key_id:
             raise CoreError("invalid", "invalid", "subscribe again with the current key")
         if not endpoint_allowed(request["endpoint"], w.push_hosts):

@@ -94,7 +94,7 @@ const MUTANTS = [
   m('w8', 'the validator ignores the version of the case file', V, ['if (data.contract !== CONTRACT_VERSION) fail(', 'if (false) fail(']),
   m('w9', 'the validator accepts a world offer to nobody', V, ['if (!world.users[o.to] || !world.users[o.by] || !world.devices[o.device]) fail(', 'if (false) fail(']),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.19', 'version: 1.0.0-draft.20']),
+  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.21', 'version: 1.0.0-draft.22']),
   m('d2', 'the offerer may carry more than a display name', API, ['        offered_by:\n          type: object\n          required: [display_name]\n          additionalProperties: false\n', '        offered_by:\n          type: object\n          required: [display_name]\n']),
   m('d3', 'an offer may carry any member', API, ['      required: [id, device, offered_by, created_at, expires_at, state]\n      additionalProperties: false\n', '      required: [id, device, offered_by, created_at, expires_at, state]\n']),
   m('d4', 'an offer may be in an unknown state', API, ['      enum: [pending, accepted, declined, withdrawn, expired]', '      enum: [pending, accepted, declined, withdrawn, expired, unknown]']),

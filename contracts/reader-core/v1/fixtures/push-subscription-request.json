@@ -3,7 +3,7 @@
   "request": {
     "endpoint": "https://push.example.test/send/demo-1",
     "keys": {
-      "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+      "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
       "auth": "SSSSSSSSSSSSSSSSSSSSSS"
     },
     "key_id": "vapid_synthetic_1"

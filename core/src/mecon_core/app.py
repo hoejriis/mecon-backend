@@ -10,8 +10,10 @@ The detail (instance id, versions) is behind the local operator command ``mecon-
 
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
-the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), each
-declared through ``access.core_operation``. The event log is pruned to its retention once per sweep interval.
+the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
+access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), each declared through
+``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
+revocation feed, once per sweep interval.
 
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
@@ -37,6 +39,7 @@ from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .messaging import api as messaging_api
 from .service import Core, write_probe
+from .tokens import api as tokens_api
 
 PROBE_TIMEOUT_S = 5.0
 RETRY_AFTER_S = 1
@@ -102,12 +105,16 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         return unavailable()
 
     async def prune_events() -> None:
-        """Drop event-log rows past their retention, once per sweep interval (the identity sweeper's)."""
+        """Drop event-log rows past their retention, and put agent tokens whose time has passed on the revocation
+        feed, once per sweep interval (the identity sweeper's)."""
         while True:
             await asyncio.sleep(identity.sweep_s)
             with contextlib.suppress(Exception):  # a missed round is retried at the next; the routes stay up
                 now = int(core.clock())
                 await identity.write(lambda c: messaging_api.prune(c, now))
+            with contextlib.suppress(Exception):
+                now = int(core.clock())
+                await identity.write(lambda c: tokens_api.sweep(c, now))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
@@ -130,6 +137,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
         routes += messaging_api.routes(identity)
+        routes += tokens_api.routes(identity)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

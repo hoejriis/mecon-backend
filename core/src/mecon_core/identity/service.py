@@ -20,7 +20,7 @@ from ..config import IdentityConfig, read_secret_file
 from ..errors import CoreUnavailable
 from ..migrations import current
 from . import store, tokens
-from .limits import RateLimit, client_key
+from .limits import MinuteLimit, RateLimit, client_key
 from .mailer import MailQueue, SmtpMailer, link_mail
 
 MODULE_NAME = "identity"
@@ -92,6 +92,7 @@ class Identity:
         self.mail_client_limit = RateLimit(*limits.mail_client, **lim)
         self.feed_poll_s, self.heartbeat_s, self.sweep_s = feed_poll_s, heartbeat_s, sweep_s
         self.mail_global_tripped = 0  # starts whose mail the instance-wide cap held back
+        self.agent_rates = MinuteLimit(max_keys=limits.max_keys)  # agent tokens' per-minute limits, by token id
 
     # -- plumbing ------------------------------------------------------------------------------------------------------
 
@@ -140,6 +141,8 @@ class Identity:
     # -- session lookup --------------------------------------------------------------------------------------------------
 
     async def lookup(self, body: dict) -> tuple[int, dict]:
+        if body.get("credential_kind") == "agent_token":
+            return await self.lookup_agent_token(body)
         key = self.csrf_key
         from .. import access  # the framework's resolver; imported here, since it imports this module's api
 
@@ -174,6 +177,37 @@ class Identity:
         if body["purpose"] == "session":
             caller["csrf_token"] = tokens.csrf_for(key, view.session_id)
         return 200, caller
+
+    async def lookup_agent_token(self, body: dict) -> tuple[int, dict]:
+        """Session lookup draft 9: ``credential_kind: agent_token``. The token is checked live, with no cache (an
+        unknown, expired, revoked or unbound token, or one of another class, is ``unknown``); then a ``write`` with a
+        ``read`` token is ``out_of_scope``. No Origin and no CSRF check: a bearer is not an ambient credential, and
+        no CSRF token is ever returned. The Caller is the minting account, with the token id as ``session_ref`` and
+        every area outside the token ``forbidden``."""
+        from .. import access  # the framework's resolver; imported here, since it imports this module's api
+        now = self.now()
+
+        def read(c):
+            found = access.agent_caller(c, body["credential"], now)
+            return found, (store.account_by_id(c, found[0].account_id) if found is not None else None)
+        found, acct = await self.read(read)
+        if found is None or acct is None:
+            return 403, {"reason": "unknown", "retryable": False}
+        grant, capabilities = found
+        if body["purpose"] == "write" and grant.access != "write":
+            return 403, {"reason": "out_of_scope", "retryable": False}
+        if grant.stale:
+            await self.write(lambda c: access.token_used(c, grant, now))
+        return 200, {
+            "user_id": grant.account_id,
+            "session_ref": grant.token_id,
+            "role": "instance_admin" if acct.instance_admin else "user",
+            "break_glass": False,
+            "display_name": acct.display_name,
+            "capabilities": capabilities,
+            "expires_at": iso(grant.expires_at),
+            "credential": "agent_token",
+        }
 
     async def revocations(self, is_disconnected: Callable[[], object]) -> AsyncIterator[bytes]:
         """The feed: ``subscribed`` first, then one ``revocation`` per session that ends after it, with a heartbeat

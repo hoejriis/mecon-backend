@@ -4,16 +4,18 @@ The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) 
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
-`messaging` module holds the event log. The capability resolver (`mecon_core.access`) decides what a caller may do.
-Of the reader-core contract the core serves the login and logout operations, `listDevices` and `readEvents`; no route
-serves messages, sends, identities, observations or federation yet.
+`messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens)).
+The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
+serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
+`mintToken`, `listTokens` and `revokeToken`; no route serves messages, sends, identities, observations or federation
+yet.
 
 **Status.** Implemented and tested in this repository's CI. It has not run in any deployment.
 
 ## Modules
 
-The core is one process with six modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation` and `operations`.
+The core is one process with seven modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations` and `tokens`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -33,6 +35,9 @@ The core is one process with six modules, each a subpackage of `mecon_core`:
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)).
+- `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
+  steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
+  change.
 - `observations` and `federation` are empty skeletons with no migration steps.
 
 ## Storage
@@ -236,6 +241,8 @@ tls = "starttls"                                  # starttls (default), implicit
   `capabilities` come from the capability resolver (see [Devices and access](#devices-and-access)); today `devices` and
   `events` read `available` for every live caller and every other area, `fleet` and `admin` included, `unavailable`.
   `break_glass` is always `false`: nothing sets it.
+- A lookup with `credential_kind: agent_token` (session lookup draft 9) judges an agent token instead of a session:
+  see [Access tokens](#access-tokens). Without `credential_kind`, or with `cookie`, the lookup is the session's.
 - Logout, recovery and every change of an account's Instance Admin flag or state end sessions: a trigger on the
   accounts table ends every live session of an account whose flag or state changes, whatever made the change. The
   sweep (every 60 s) ends expired ones. Each ended session, expired ones included, becomes a row on the revocation
@@ -343,19 +350,24 @@ the device-management API is not built yet, so its capabilities are `unavailable
 ### The capability resolver
 
 `mecon_core.access` is the one place the core decides what a caller may do. It is framework code: of the modules it
-imports only `identity.api`, and it reads the devices module only through its two views.
+imports only `identity.api` and `tokens.api`, and it reads the devices module only through its two views.
 
 - **The table.** `CAPABILITIES` gives each capability its resource kind (device, fleet, account, enrolment), the
   principals allowed to use it, whether it can return content (message text, keys or another person's private data)
   and whether the core serves it. The reader rows are `devices.list` and `events.device_status` (the device's
   `assigned_user` only) and `events.read` (the caller's own account). The device-management rows are its profile's
   allowlist, principal for principal; a test compares them. No row allows `fleet_member`, which is a relation and
-  never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. The three reader rows
-  are served; no device-management row is.
+  never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. Each row also names
+  the session-lookup area an agent token must hold to use it (none for `tokens.manage`: no token reaches it) and
+  whether it writes. The three reader rows and `tokens.manage` (the caller's own account) are served; no
+  device-management row is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused
-     (`session_ended`);
+     (`session_ended`). A `session_ref` that is a token id (`tok-<n>`) names an agent token instead: it must be live
+     now and minted by `user_id` (see [Access tokens](#access-tokens)); the caller is then its minter, narrowed to
+     the token's areas (`forbidden` outside them), to writes only with `write` access, and to its fleet when it names
+     one (`not_found` outside it, and every list scope bound to that fleet);
   2. the capability: an unknown name, or one the core does not serve, is `unavailable`;
   3. the caller's principals toward the resource, read from the views: the assignee (a live assignment of an active
      account), a fleet's owners and members, and `instance_admin` from the account's flag, read now. A principal the
@@ -377,8 +389,10 @@ imports only `identity.api`, and it reads the devices module only through its tw
   `unavailable` until the device-management API is served; `messaging`, `send`, `observations` and `admin` have none
   yet.
 - **Routes.** A caller-scoped route is declared with `core_operation`, which checks, in order, the service token
-  (401), the body and its `caller` (422), whether the core can answer (503), then calls `authorize` and passes the
-  decision to the operation. reader-core's answers: `session_ended` is 403; `not_found`, `forbidden` and
+  (401), the body and its `caller` (422), the operation's own first check if it has one (the tokens routes' refusal
+  of a bearer), whether the core can answer (503), then calls `authorize`; for an agent token it then counts the
+  token's per-minute limit (429 `rate_limited` with `Retry-After`) and records the use (`last_used_at`, and for a
+  write capability the audit entry, before the operation runs), and passes the decision to the operation. reader-core's answers: `session_ended` is 403; `not_found`, `forbidden` and
   `unavailable` are the same 404 `{"code":"not_found","retryable":false}`, so no call is an existence oracle. A test
   walks the app's routes: each is a `core_operation` or on the fixed list of routes that are not caller-scoped
   (health, `/lookup`, `/revocations`, sign-in and sign-out). Another test checks that only `access.py` makes an
@@ -443,7 +457,9 @@ or to no one for a device no one holds.
   cannot classify. A new operation is therefore walked from its first commit, and its author adds its class and its
   requests to the walker before it can pass. Today's routes and their classes: `/healthz` and `/readyz` (health),
   `/revocations` (the service feed), `/lookup` (session lookup), the four sign-in routes, `listDevices` (a list),
-  `readEvents` (events) and `/reader/logout` (sign-out).
+  `readEvents` (events), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: the
+  walker mints an agent token as each caller, lists, and revokes what it minted; for mint and revoke, a success
+  answered to any caller meets the rule that some caller is answered 200).
 - **No export route exists.** A future export is a `core_operation` like any other list, and the walker covers it.
 - No Admin API exists yet; when it comes its routes are `core_operation`s, walked the same way. The capability table
   test (no content row allows a Fleet Owner, a member or an Instance Admin) is also checked for every capability a
@@ -469,6 +485,64 @@ mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
   1 to 64 characters.
 - `access audit` prints the entries as JSON lines: ids and times only.
 - They are local commands, not routes: they do not go through any authorization of a caller.
+
+## Access tokens
+
+The `tokens` module implements the access-tokens contract (`contracts/access-tokens/v1`) in the core: three classes
+of token, each minted by a person at a browser session, never by a token.
+
+| Class | Bound to | Who mints it | Default lifetime | Cap |
+|---|---|---|---|---|
+| `agent` | areas and an access (`read` or `write`), optionally a fleet | an Instance Admin | 30 days | 365 days |
+| `bridge` | one device | its assigned user, an owner of its fleet, an Instance Admin | 24 hours | 7 days |
+| `connector` | one device | an owner of its fleet, an Instance Admin | 90 days | 365 days |
+
+- **Mint, list, revoke** are core operations (`POST /tokens/mint`, `/tokens/list`, `/tokens/revoke`, capability
+  `tokens.manage`) the facade calls for a browser session. Checks come in the contract's order: a presented bearer
+  (`bearer_presented`) or a caller that is itself a token is 403 `token_cannot_mint` before anything else; then the
+  session (401 `unauthenticated` when it ended or its account is not enabled); then the class, who may mint it, the
+  binding and label (422 `invalid_value`; a device the caller may not know is 404 `not_found`, one it knows but may
+  not hold as the class needs is 403 `forbidden`), the fleet (404 `not_found`, or 422 `fleet_mismatch` when the
+  device is not in it), the rate limit, and the expiry. A lifetime under 60 seconds or over the class's cap is 422
+  `invalid_expiry`, and a rate limit outside 1 to 600 a minute is 422 `invalid_value`: refused, never clamped.
+- **The secret** is `mtk_` and 256 random bits in hex, returned once by the mint. Only its sha256 is stored; the
+  database refuses any other value in that column. A list shows the token's record, never its secret or hash. A
+  caller lists its own tokens; an Instance Admin every token; a fleet owner also the bridge and connector tokens of
+  the fleet's devices. A token outside what the caller may see is `not_found` to its revoke, like one that does not
+  exist. A revocation is final: the database refuses to change it.
+- **Every use is checked live**, against the tables on that call, with no cache: not revoked, before `expires_at`
+  (not at it), and its binding holds now. An agent token's minter must be enabled and an Instance Admin. A device
+  token's device must exist, be `active` (the core's stand-in for enrolled and not retired) and be in the token's
+  fleet when it names one, and its minter must still hold it as the class needs.
+- **Session lookup** with `credential_kind: agent_token` (draft 9): a token that is not a live agent token (unknown,
+  expired, revoked, unbound, or a bridge or connector secret) is 403 `unknown`; a `write` lookup with a `read` token
+  is 403 `out_of_scope`. There is no Origin or CSRF check, and no CSRF token is answered. The Caller is the minting
+  account with `credential: agent_token`, the token id as its `session_ref` and every area outside the token
+  `forbidden`. Each later core operation carrying that `session_ref` re-checks the token (see
+  [The capability resolver](#the-capability-resolver)).
+- **Bridge and connector tokens** are verified by `tokens.api.verify_device_token(secret, purpose, device_id)`:
+  `hold` takes a bridge or connector token of that device, `dfu` a connector token of the job's device. The hold
+  socket and the DFU package fetch that call it are not built yet.
+- **Rate and last use.** An agent token has a limit of 120 calls a minute unless its mint names one (at most 600),
+  counted by clock minute on each core operation it calls; over it is 429 `rate_limited` with the seconds to the next
+  minute. `last_used_at` moves at most once a minute.
+- **Audit.** Every mint and revoke writes a `tokens_audit` entry in the same transaction: the actor, the token id,
+  class, binding, fleet, expiry, and for a revoke the reason; never the secret or its hash. A write made with an agent
+  token records the token id beside its account, and the area, before the write runs.
+- **Revocations that follow a change**, each in the transaction of the change, one audit entry per token:
+  - an account disabled (its `identity_audit` entry): every token it minted, `account_disabled`, with the disabler as
+    the actor;
+  - a fleet owner removed or demoted (its `devices_audit` entry): the bridge and connector tokens it minted for that
+    fleet's devices, `minter_lost_role`;
+  - an enrolment revoked or a device retired: every token of the device, `enrolment_revoked` or `device_retired`;
+  - a fleet transferred: every bridge and connector token of the fleet's devices, whoever minted it,
+    `fleet_transferred`.
+
+  The first two are triggers on the audit logs. The core has no enrolment, retirement or transfer yet, so the last
+  two are `tokens.api.end_for_device` and `tokens.api.end_for_fleet_transfer`, for the code that will make those
+  changes to call in its own transaction.
+- **The revocation feed.** A revoked agent token's id goes on the identity revocation feed as `revoked`; an expired
+  one goes on it once as `expired`, put there by the minute's sweep.
 
 ## Commands
 
@@ -504,6 +578,7 @@ Its health check calls `/healthz` on port 8080. Publish the port with `-p <priva
 pip install --require-hashes --no-deps -r requirements-dev.lock
 python -m pytest -q          # unit tests, migrations, backup, the module boundary, the real process
 python scripts/mutation.py   # every mutant must make a test fail
+MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 ```
 
 - `tests/test_process.py` runs the real process:
@@ -549,6 +624,13 @@ python scripts/mutation.py   # every mutant must make a test fail
   [Isolation and the route walker](#isolation-and-the-route-walker)); the walker's self-tests show it fails on a route
   it cannot classify, a route that leaks a label, an event route that leaks a device, a device id hidden in a cursor,
   and a scoped route that answers no one.
+- `tests/test_tokens.py` covers the tokens module: each class's default and cap, refused never clamped, and the
+  same bounds in the database; the secret stored as its hash only; the order of checks; who mints each class; the
+  list and revoke; the agent token's lookup, its areas, `out_of_scope`, its fleet bound and its re-check on later
+  operations; the rate limit by clock minute; `last_used_at`; the write audit; each cascade and its transaction; the
+  live checks of bridge and connector tokens (a connector whose minter lost the role without a cascade included);
+  the revocation feed. `tests/test_tokens_cases.py` replays every case of `contracts/access-tokens/v1/cases` against
+  the core, with the holds and frames the core does not serve yet emulated by the test.
 - `tests/interop_driver.py` drives this core for the facade's tests: it seeds a case's world (accounts, an Instance
   Admin, fleets with their owners and members, devices and their assignments) and maps the runner actions. The
   facade's `tests/test_core_interop.py` runs the Reader API session cases through the facade against it over HTTP,
@@ -604,6 +686,16 @@ python scripts/mutation.py   # every mutant must make a test fail
     `authorization_changed` reaching every account; the list scope counting ended assignments; `forbidden` a 404 with
     a different body; an Instance Admin's relation read as a permission; the unassignment's `authorization_changed`
     naming the device;
+  - access tokens: each class's default and cap, the floor, the rate limit's default and cap, and a lifetime
+    clamped instead of refused; the database's lifetime, rate and stored-hash checks; the bearer refusal dropped,
+    the token-caller refusal dropped, or the bearer checked after the session; a non-admin minting an agent token; a
+    fleet mismatch accepted; members seeing a fleet's tokens; the secret stored instead of its hash; each live check
+    (the minter's admin flag, a bridge or connector minter's hold, the device active, the fleet, expiry at
+    `expires_at`, revoked, a token id under another account, a device secret used as an agent token, a bridge token
+    at the DFU fetch, another device's socket); the lookup not dispatching, allowing a read token to write, or
+    answering areas outside the token; the narrowing by area, write access and fleet; the rate limit dropped or off
+    by one; `last_used_at` moving on every use or never; the write audit dropped; the feed rows of a revoke, an
+    expiry and a cascade dropped; revocations made changeable; each cascade dropped, widened or given another actor;
   - the walker itself (its helpers, killed by its self-tests): an unknown route or operation walked under a default
     class; the Instance Admin skipped; list cursors not followed; events read from now only; a scoped route that
     answers no one passing; base64url values not decoded; every owned canary allowed.

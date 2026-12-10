@@ -9,6 +9,8 @@
 - ``record_device_status``: a ``device_status`` event for a device, for its assignee at the time it is read. Nothing in
   the core produces one yet (that is enrolment's, Issue #16); the tests use it.
 - ``DevicesRefused``: what a command raises when the rules refuse it; ``code`` is the reason.
+- ``device_record``, ``fleet_exists`` and ``fleet_devices``: a device's fleet and lifecycle, whether a fleet exists,
+  and a fleet's devices, read now, for the tokens module's mint, live checks and cascades.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from . import commands
 from .http import routes
 from .migrations import STEPS
 from .store import DEVICE_ROLES, FLEET_ROLES, DevicesRefused, device_exists, fleets_without_owner, live_holder
+from .store import fleet_exists as _fleet_exists
 
 
 def check(conn: sqlite3.Connection) -> list[str]:
@@ -37,7 +40,23 @@ def record_device_status(conn: sqlite3.Connection, device_id: str, now: int) -> 
     return messaging.append(conn, "device_status", device_id, "device", device_id, now, holder_id=held)
 
 
+def device_record(conn: sqlite3.Connection, device_id: str) -> tuple[str, str] | None:
+    """(fleet id, lifecycle) of the device as the table holds it now, or None when there is no such device."""
+    row = conn.execute("SELECT fleet_id, lifecycle FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+    return None if row is None else (row[0], row[1])
+
+
+def fleet_exists(conn: sqlite3.Connection, fleet_id: str) -> bool:
+    return _fleet_exists(conn, fleet_id)
+
+
+def fleet_devices(conn: sqlite3.Connection, fleet_id: str) -> list[str]:
+    """The ids of the fleet's devices now, every lifecycle included."""
+    return [r[0] for r in conn.execute("SELECT device_id FROM devices_devices WHERE fleet_id = ? ORDER BY device_id",
+                                       (fleet_id,))]
+
+
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
-           "record_device_status"]
+           "record_device_status", "device_record", "fleet_exists", "fleet_devices"]

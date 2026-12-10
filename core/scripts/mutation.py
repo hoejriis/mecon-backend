@@ -12,13 +12,16 @@ reader-core operations it serves: listDevices (scoped in SQL, full pages, signed
 when read, the session and scope re-read on each poll round, never-issued and pruned cursors, coalescing), and the
 isolation suite and the route walker (lists and the event feed scoped to the assignee, the same 404, a reassignment
 ending the former holder's view, an admin route that leaks, a route the walker cannot classify, and the walker's own
-rules: its classification, its callers, its paging and event reads, and its canary check). The walker's mutants edit
-the test helpers (``../../tests/...``); its self-tests kill them.
+rules: its classification, its callers, its paging and event reads, and its canary check), and the tokens module
+(each class's default and cap, refused never clamped, the bearer-first refusal, hash-only storage, each live check,
+the agent token's lookup, areas, fleet bound, rate limit, last use and write audit, the revocation feed and each
+cascade). The walker's mutants edit the test helpers (``../../tests/...``); its self-tests kill them.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run).
 """
 import filecmp
 import os
@@ -378,9 +381,9 @@ MUTANTS = [
     ("z13", "every caller holds instance_admin, whatever the account's flag", "access.py",
      [("    if who.instance_admin and (exists is None", "    if (exists is None")]),
     ("z14", "a read error is read as an allow", "access.py",
-     [("        return _decide(conn, who, row, resource_id)\n    except sqlite3.Error as e:\n"
+     [("        return dataclasses.replace(allowed, token=grant) if grant is not None else allowed\n    except sqlite3.Error as e:\n"
        "        raise CoreUnavailable(f\"the access tables cannot be read ({type(e).__name__})\") from None\n",
-       "        return _decide(conn, who, row, resource_id)\n    except sqlite3.Error as e:\n"
+       "        return dataclasses.replace(allowed, token=grant) if grant is not None else allowed\n    except sqlite3.Error as e:\n"
        "        return Allowed(ref.user_id, False, capability, resource_id, frozenset())\n")]),
     ("z15", "the list scope does not bind the caller's account", "access.py",
      [("WHERE account_id = ? AND principal IN ({marks})", "WHERE ? IS NOT NULL AND principal IN ({marks})")]),
@@ -390,7 +393,8 @@ MUTANTS = [
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),
     ("z18", "break_glass is true for an Instance Admin", "identity/service.py",
-     [('            "break_glass": False,\n', '            "break_glass": view.instance_admin,\n')]),
+     [('            "break_glass": False,\n            "display_name": view.display_name,',
+       '            "break_glass": view.instance_admin,\n            "display_name": view.display_name,')]),
     ("z19", "the caller check accepts an ended session", "identity/store.py",
      [("AND s.account_id = ? AND s.ended_at IS NULL AND s.expires_at > ? ",
        "AND s.account_id = ? AND s.expires_at > ? ")]),
@@ -496,8 +500,8 @@ MUTANTS = [
     # ---- isolation (test_isolation.py) and the route walker (walker.py, test_walker.py) ----
     ("y1", "the list scope also reaches the devices of the caller's fleets, so an owner or a member lists them",
      "access.py",
-     [('WHERE account_id = ? AND principal IN ({marks})"', 'WHERE account_id = ? AND (principal IN ({marks}) '
-       'OR principal LIKE \'fleet_%\')"')]),
+     [('WHERE account_id = ? AND principal IN ({marks}){within}"', 'WHERE account_id = ? AND (principal IN ({marks}) '
+       'OR principal LIKE \'fleet_%\'){within}"')]),
     ("y2", "an admin route leaks a label: a device list for an Instance Admin, declared as listDevices, answers every "
            "device's label", "app.py",
      [("        routes += messaging_api.routes(identity)\n",
@@ -573,13 +577,161 @@ MUTANTS = [
     ("y18", "the canary check allows every canary that belongs to someone (only spare devices are forbidden)",
      "../../tests/isolation_world.py",
      [("if owner is None or owner != who}", "if owner is None}")]),
+    # ---- the tokens module (contracts/access-tokens/v1): defaults and caps, refused never clamped ----
+    ("at1", "an agent token's default lifetime is not 30 days", "tokens/store.py",
+     [('"agent": (30 * DAY_S, 365 * DAY_S)', '"agent": (31 * DAY_S, 365 * DAY_S)')]),
+    ("at2", "an agent token's cap is above 365 days", "tokens/store.py",
+     [('"agent": (30 * DAY_S, 365 * DAY_S)', '"agent": (30 * DAY_S, 366 * DAY_S)')]),
+    ("at3", "a bridge token's default lifetime is not 24 hours", "tokens/store.py",
+     [('"bridge": (DAY_S, 7 * DAY_S)', '"bridge": (2 * DAY_S, 7 * DAY_S)')]),
+    ("at4", "a bridge token's cap is above 7 days", "tokens/store.py",
+     [('"bridge": (DAY_S, 7 * DAY_S)', '"bridge": (DAY_S, 8 * DAY_S)')]),
+    ("at5", "a connector token's default lifetime is not 90 days", "tokens/store.py",
+     [('"connector": (90 * DAY_S, 365 * DAY_S)', '"connector": (91 * DAY_S, 365 * DAY_S)')]),
+    ("at6", "a connector token's cap is above 365 days", "tokens/store.py",
+     [('"connector": (90 * DAY_S, 365 * DAY_S)', '"connector": (90 * DAY_S, 366 * DAY_S)')]),
+    ("at7", "a lifetime outside the bounds is clamped, not refused", "tokens/store.py",
+     [('            raise Refusal("invalid_expiry")\n',
+       '            life = min(max(life, EXPIRY_FLOOR_S), cap_s) if _integer(life) else default_s\n')]),
+    ("at8", "the lifetime floor is not 60 seconds", "tokens/store.py",
+     [("EXPIRY_FLOOR_S = 60\n", "EXPIRY_FLOOR_S = 61\n")]),
+    ("at9", "an agent token's rate limit defaults to something other than 120 a minute", "tokens/store.py",
+     [("RATE_DEFAULT_PER_MIN = 120\n", "RATE_DEFAULT_PER_MIN = 121\n")]),
+    ("at10", "an agent token's rate limit is capped above 600 a minute", "tokens/store.py",
+     [("RATE_CAP_PER_MIN = 600\n", "RATE_CAP_PER_MIN = 601\n")]),
+    ("at11", "a device token accepts a rate limit", "tokens/store.py",
+     [('    elif "rate_limit_per_min" in body:\n        raise', '    elif False:\n        raise')]),
+    ("at12", "the database accepts an agent token's rate limit above 600", "tokens/migrations.py",
+     [("AND rate_limit_per_min BETWEEN 1 AND 600", "AND rate_limit_per_min BETWEEN 1 AND 100000")]),
+    ("at13", "the database accepts any lifetime", "tokens/migrations.py",
+     [("CHECK (expires_at - created_at BETWEEN 60 AND CASE class WHEN 'bridge' THEN 604800 ELSE 31536000 END)",
+       "CHECK (1)")]),
+    # ---- who mints, and the order of checks ----
+    ("at14", "a presented bearer is not refused", "tokens/http.py",
+     [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
+       '    if store.is_token_ref(ref.session_ref):\n')]),
+    ("at15", "a caller that is an agent token may mint, list and revoke", "tokens/http.py",
+     [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
+       '    if body.get("bearer_presented") is True:\n')]),
+    ("at16", "the bearer refusal comes after the session check, not first", "access.py",
+     [("        if before is not None:\n            early = before(body, ref)\n            if early is not None:\n"
+       "                return _json(*early)\n", ""),
+      ("            grant = allowed.token\n",
+       "            if before is not None and before(body, ref) is not None:\n"
+       "                return _json(*before(body, ref))\n            grant = allowed.token\n")]),
+    ("at17", "an account that is not an Instance Admin mints an agent token", "tokens/store.py",
+     [('        if not admin:\n            raise Refusal("forbidden")\n', '        if False:\n            raise Refusal("forbidden")\n')]),
+    ("at18", "a device token names a fleet its device is not in", "tokens/store.py",
+     [("        if device is not None and device[0] != fleet_id:\n", "        if False:\n")]),
+    ("at19", "a fleet owner's list shows a member every device token of the fleet", "tokens/store.py",
+     [("\"WHERE account_id = ? AND principal = 'fleet_owner'))\")", "\"WHERE account_id = ?))\")")]),
+    # ---- hash-only storage ----
+    ("at20", "the secret is stored, not its hash", "tokens/store.py",
+     [("(cls, label, digest(secret), json.dumps", "(cls, label, secret[4:], json.dumps")]),
+    ("at21", "the database accepts a stored value that is not a sha256", "tokens/migrations.py",
+     [("CHECK (length(secret_hash) = 64 AND secret_hash NOT GLOB '*[^0-9a-f]*')", "CHECK (1)")]),
+    # ---- the live checks ----
+    ("at22", "an agent token outlives its minter's Instance Admin flag", "tokens/store.py",
+     [("        return _admin(conn, row.minted_by) is True\n", "        return _admin(conn, row.minted_by) is not None\n")]),
+    ("at23", "a bridge token outlives its minter's hold of the device", "tokens/store.py",
+     [('        return admin or bool(held & {"assigned_user", "fleet_owner"})\n', "        return True\n")]),
+    ("at24", "a connector token outlives its minter's owner role", "tokens/store.py",
+     [('        return admin or "fleet_owner" in held\n', "        return True\n")]),
+    ("at25", "a device token's use does not re-check its minter", "tokens/store.py",
+     [("    return holds_device(conn, row.minted_by, row.cls, row.device_id)  # type: ignore[arg-type]\n",
+       "    return True\n")]),
+    ("at26", "a token is still good at its expires_at", "tokens/store.py",
+     [("    if now >= row.expires_at:\n", "    if now > row.expires_at:\n")]),
+    ("at27", "a revoked token is still good", "tokens/store.py",
+     [("    if row is None or row.revoked_at is not None:\n        return False\n",
+       "    if row is None:\n        return False\n")]),
+    ("at28", "a device that is not active keeps its tokens", "tokens/store.py",
+     [('rec if rec is not None and rec[1] == "active" else None', 'rec if rec is not None else None')]),
+    ("at29", "a device token keeps working after its device leaves the token's fleet", "tokens/store.py",
+     [("    if row.fleet_id is not None and rec[0] != row.fleet_id:\n", "    if False:\n")]),
+    ("at30", "an agent token is not re-checked on a later core operation", "tokens/api.py",
+     [('    if row is None or row.cls != "agent" or not store.alive(conn, row, now):\n',
+       '    if row is None or row.cls != "agent":\n')]),
+    ("at31", "a bridge or connector secret is accepted as an agent token", "tokens/api.py",
+     [('    if row is None or row.cls != "agent" or not store.alive(conn, row, now):\n',
+       '    if row is None or not store.alive(conn, row, now):\n')]),
+    ("at32", "a token id is accepted with another account as its caller", "tokens/api.py",
+     [("    if row is None or row.minted_by != user_id:\n", "    if row is None:\n")]),
+    ("at33", "a bridge token opens the DFU package fetch", "tokens/api.py",
+     [('(purpose == "dfu" and row.cls != "connector")', '(False)')]),
+    ("at34", "a device token opens another device's socket", "tokens/api.py",
+     [("    if row.device_id != device_id or not store.alive(conn, row, now):\n",
+       "    if not store.alive(conn, row, now):\n")]),
+    # ---- session lookup draft 9 and the narrowing of a token caller ----
+    ("at35", "an agent token is looked up as a cookie", "identity/service.py",
+     [('        if body.get("credential_kind") == "agent_token":\n', '        if False:\n')]),
+    ("at36", "a write lookup with a read token is allowed", "identity/service.py",
+     [('        if body["purpose"] == "write" and grant.access != "write":\n', '        if False:\n')]),
+    ("at37", "the lookup answers the account's areas outside the token", "access.py",
+     [('{a: (v if a in grant.areas else "forbidden") for a, v in caps.items()}', '{a: v for a, v in caps.items()}')]),
+    ("at38", "a token caller reaches a capability outside its areas", "access.py",
+     [("    if row.area is None or row.area not in grant.areas:\n", "    if row.area is None:\n")]),
+    ("at39", "a read token reaches a write capability", "access.py",
+     [('    if row.write and grant.access != "write":\n', "    if False:\n")]),
+    ("at40", "a fleet-bound token reaches a device of another fleet", "access.py",
+     [('    if row.resource == "device" and not tokens_api.device_in_fleet(',
+       '    if False and not tokens_api.device_in_fleet(')]),
+    ("at41", "a fleet-bound token lists every fleet's devices", "access.py",
+     [('(" AND fleet_id = ?", (fleet,)) if fleet is not None else ("", ())', '("", ())')]),
+    # ---- the rate limit, last_used_at, the write audit ----
+    ("at42", "an agent token's rate limit is not enforced", "access.py",
+     [("                if wait:\n", "                if False:\n")]),
+    ("at43", "the limit lets one more use through each minute", "identity/limits.py",
+     [("            if entry[1] >= limit:\n", "            if entry[1] > limit:\n")]),
+    ("at44", "last_used_at moves on every use", "tokens/store.py",
+     [("LAST_USED_GRANULARITY_S = 60\n", "LAST_USED_GRANULARITY_S = 1\n")]),
+    ("at45", "a use never moves last_used_at", "access.py",
+     [("    if grant.stale:\n        tokens_api.touch(", "    if False:\n        tokens_api.touch(")]),
+    ("at46", "a write with an agent token is not audited", "access.py",
+     [("    if write_area is not None:\n        tokens_api.audit_write(", "    if False:\n        tokens_api.audit_write(")]),
+    # ---- revocations: the feed, finality, the cascades ----
+    ("at47", "a revoked agent token is not put on the revocation feed", "tokens/store.py",
+     [('    if row.cls == "agent":\n        identity_api.announce_revocation(conn, row.id, "revoked", now)\n',
+       '    if False:\n        identity_api.announce_revocation(conn, row.id, "revoked", now)\n')]),
+    ("at48", "an expired agent token is not put on the revocation feed", "tokens/store.py",
+     [('        identity_api.announce_revocation(conn, token_id(seq), "expired", now)\n', "        pass\n")]),
+    ("at49", "a revocation can be changed afterwards", "tokens/migrations.py",
+     [("WHEN OLD.revoked_at IS NOT NULL\n", "WHEN 0\n")]),
+    ("at50", "disabling an account leaves its tokens", "tokens/migrations.py",
+     [("WHEN NEW.action = 'disable'\n", "WHEN NEW.action = 'never'\n")]),
+    ("at51", "the disable cascade is not audited as the disabler", "tokens/migrations.py",
+     [('BEGIN{_revoke(_DISABLED, "account_disabled", "NEW.actor", "NEW.at")}',
+       'BEGIN{_revoke(_DISABLED, "account_disabled", "\'system\'", "NEW.at")}')]),
+    ("at52", "the disable's audit entry does not name its actor", "identity/store.py",
+     [('f"{mask(acct.address)}, {ended} session(s) ended", actor)', 'f"{mask(acct.address)}, {ended} session(s) ended")')]),
+    ("at53", "an owner removed keeps the device tokens it minted", "tokens/migrations.py",
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_changed')")]),
+    ("at54", "an owner demoted to member keeps the device tokens it minted", "tokens/migrations.py",
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_removed')")]),
+    ("at55", "a minter losing one fleet's owner role loses its tokens of every fleet", "tokens/migrations.py",
+     [('"AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)"', '"AND 1"')]),
+    ("at56", "a cascade writes no audit entry", "tokens/migrations.py",
+     [("          FROM tokens_tokens WHERE {where} ORDER BY seq;\n", "          FROM tokens_tokens WHERE 0;\n")]),
+    ("at57", "a cascade puts no agent token on the revocation feed", "tokens/migrations.py",
+     [("WHERE {where} AND class = 'agent' ORDER BY seq;", "WHERE 0;")]),
+    ("at58", "an enrolment revoked or a device retired leaves the device's tokens", "tokens/store.py",
+     [('    return _end_all(conn, rows, reason, actor, now)  # type: ignore[arg-type]\n', "    return []\n")]),
+    ("at59", "a device's revocation takes any reason", "tokens/store.py",
+     [('    if reason not in ("enrolment_revoked", "device_retired"):\n', "    if False:\n")]),
+    ("at60", "a fleet transfer leaves the fleet's device tokens", "tokens/store.py",
+     [('    return _end_all(conn, rows, "fleet_transferred", actor, now)  # type: ignore[arg-type]\n',
+       "    return []\n")]),
+    ("at61", "a fleet transfer leaves the bridge tokens of its devices", "tokens/store.py",
+     [("FROM tokens_tokens WHERE class != 'agent' \"", "FROM tokens_tokens WHERE class = 'connector' \"")]),
 ]
 
 
 def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+        # MUTATION_TESTS: test files to run instead of the whole suite (space-separated), for a targeted run
+        targets = os.environ.get("MUTATION_TESTS", "").split()
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *targets],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "FAILED (timeout: the suite hung under this mutant)"

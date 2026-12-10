@@ -13,13 +13,18 @@
 - ``core_operation``: how a caller-scoped route is declared. It checks the service token, the body, that the core
   can answer, then calls ``authorize`` and hands the ``Allowed`` to the operation.
 
-It is framework code: of the modules it imports only ``identity.api``, and it reads the ``devices`` module only
-through that module's views (``devices_v_principals``, ``devices_v_fleet_principals``).
+An agent token (contracts/access-tokens/v1) is a second kind of caller: the session lookup answers its id as the
+``session_ref``, and ``authorize`` re-checks the token live (``tokens.api.live_agent``) on every call that carries it,
+then narrows the caller to the token's areas and access, and to its fleet when it names one.
+
+It is framework code: of the modules it imports only ``identity.api`` and ``tokens.api``, and it reads the ``devices``
+module only through that module's views (``devices_v_principals``, ``devices_v_fleet_principals``).
 """
 from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -36,6 +41,7 @@ from starlette.routing import Route
 from .config import read_secret_file
 from .errors import CoreUnavailable
 from .identity import api as identity_api
+from .tokens import api as tokens_api
 
 # -- the capability table -------------------------------------------------------------------------------------------
 
@@ -53,6 +59,8 @@ class Capability:
     content: bool             # can return message text, keys or another person's private data
     served: bool              # this core serves an operation behind it
     source: str               # where the row comes from: "core" or "device-management" (its profile.json)
+    area: str | None = None   # the session-lookup area an agent token must hold to use it; None: no token may
+    write: bool = False       # it changes something: an agent token needs ``write`` access, and the use is audited
 
 
 def _rows(*rows: Capability) -> dict[str, Capability]:
@@ -66,18 +74,31 @@ def _rows(*rows: Capability) -> dict[str, Capability]:
     return table
 
 
+# The device-management operations that change something; the others read.
+_DM_WRITES = frozenset({
+    "enrolment.create", "enrolment.complete", "firmware.update", "device.assign", "device.unassign", "config.apply",
+    "region.set", "power.saving", "device.reboot", "device.move", "device.remove", "device.revoke",
+    "device.report_lost", "console.run", "device.offer", "device.offer_withdraw", "fleet.health_policy",
+})
+
+
 def _dm(name: str, resource: str, *allow: str) -> Capability:
     """A device-management row (contracts/device-management/v1/profile.json, ``operations``). None is served until
-    the device-management API is."""
-    return Capability(name, resource, frozenset(allow), content=False, served=False, source="device-management")
+    the device-management API is. Its area is ``fleet``."""
+    return Capability(name, resource, frozenset(allow), content=False, served=False, source="device-management",
+                      area="fleet", write=name in _DM_WRITES)
 
 
 CAPABILITIES: dict[str, Capability] = _rows(
     # reader-core: the caller's own devices (listDevices) and events (readEvents, with the device rows of its feed).
-    Capability("devices.list", "device", frozenset({"assigned_user"}), content=False, served=True, source="core"),
-    Capability("events.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("devices.list", "device", frozenset({"assigned_user"}), content=False, served=True, source="core",
+               area="devices"),
+    Capability("events.read", "account", frozenset({"self"}), content=False, served=True, source="core",
+               area="events"),
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
-               source="core"),
+               source="core", area="events"),
+    # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
+    Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),
@@ -108,6 +129,7 @@ CAPABILITIES: dict[str, Capability] = _rows(
     _dm("device.offer", "device", "fleet_owner"),
     _dm("device.offer_withdraw", "device", "fleet_owner"),
     _dm("offers.list", "device", "fleet_owner"),
+    _dm("fleet.health_policy", "fleet", "fleet_owner"),
 )
 
 # The areas of session-lookup's ``capabilities`` and the capability behind each. An area with no capability is not
@@ -140,6 +162,7 @@ class Allowed:
     capability: str
     resource_id: str | None
     principals: frozenset[str]
+    token: tokens_api.AgentGrant | None = None  # the agent token the caller presented, checked live on this call
 
 
 Reason = Literal["session_ended", "not_found", "forbidden", "unavailable"]
@@ -198,6 +221,21 @@ def _decide(conn: sqlite3.Connection, who: identity_api.Standing, row: Capabilit
     raise Refused("not_found")
 
 
+def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capability, resource_id: str | None) -> None:
+    """An agent token reaches only its areas (``forbidden`` outside them), writes only with ``write`` access, and,
+    when it names a fleet, no resource outside that fleet (``not_found``)."""
+    if row.area is None or row.area not in grant.areas:
+        raise Refused("forbidden")
+    if row.write and grant.access != "write":
+        raise Refused("forbidden")
+    if grant.fleet_id is None or resource_id is None:
+        return
+    if row.resource == "device" and not tokens_api.device_in_fleet(conn, resource_id, grant.fleet_id):
+        raise Refused("not_found")
+    if row.resource == "fleet" and resource_id != grant.fleet_id:
+        raise Refused("not_found")
+
+
 def authorize(conn: sqlite3.Connection, ref: CallerRef, capability: str, resource_id: str | None = None, *,
               now: int | None = None) -> Allowed:
     """Allow ``ref`` to use ``capability`` on ``resource_id`` (None for a list), or raise ``Refused``.
@@ -208,12 +246,20 @@ def authorize(conn: sqlite3.Connection, ref: CallerRef, capability: str, resourc
     now = int(time.time()) if now is None else now
     try:
         who = identity_api.live_caller(conn, ref.user_id, ref.session_ref, now)
+        grant = None
+        if who is None and tokens_api.is_token_ref(ref.session_ref):
+            grant = tokens_api.live_agent(conn, ref.user_id, ref.session_ref, now)
+            if grant is not None:
+                who = identity_api.active_account(conn, grant.account_id)
         if who is None:
             raise Refused("session_ended")
         row = CAPABILITIES.get(capability)
         if row is None or not row.served:
             raise Refused("unavailable")
-        return _decide(conn, who, row, resource_id)
+        if grant is not None:
+            _narrow(conn, grant, row, resource_id)
+        allowed = _decide(conn, who, row, resource_id)
+        return dataclasses.replace(allowed, token=grant) if grant is not None else allowed
     except sqlite3.Error as e:
         raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
 
@@ -239,14 +285,17 @@ def scope(conn: sqlite3.Connection, allowed: Allowed) -> Scope:
         view, key = "devices_v_fleet_principals", "fleet_id"
     else:
         return _NOTHING
+    # An agent token that names a fleet narrows every list to that fleet.
+    fleet = allowed.token.fleet_id if allowed.token is not None else None
+    within, within_params = (" AND fleet_id = ?", (fleet,)) if fleet is not None else ("", ())
     if "instance_admin" in allowed.principals and allowed.instance_admin:
-        return Scope(f"SELECT {key} FROM {view}", ())
+        return Scope(f"SELECT {key} FROM {view} WHERE 1{within}", within_params)
     names = sorted(allowed.principals - {"instance_admin", "self"})
     if not names:
         return _NOTHING
     marks = ", ".join("?" * len(names))
-    return Scope(f"SELECT {key} FROM {view} WHERE account_id = ? AND principal IN ({marks})",
-                 (allowed.account_id, *names))
+    return Scope(f"SELECT {key} FROM {view} WHERE account_id = ? AND principal IN ({marks}){within}",
+                 (allowed.account_id, *names, *within_params))
 
 
 def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
@@ -268,6 +317,31 @@ def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
         return out
     except sqlite3.Error as e:
         raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
+
+
+def agent_caller(conn: sqlite3.Connection, secret: str,
+                 now: int) -> tuple[tokens_api.AgentGrant, dict[str, str]] | None:
+    """``/lookup`` of an agent token (session-lookup draft 9): the live token and its account's areas, every area
+    outside the token's ``forbidden``; None when the token is not live (one answer: ``unknown``). Read now, with no
+    cache."""
+    try:
+        grant = tokens_api.agent_by_secret(conn, secret, now)
+        if grant is None:
+            return None
+        caps = areas(conn, grant.account_id)
+        return grant, {a: (v if a in grant.areas else "forbidden") for a, v in caps.items()}
+    except sqlite3.Error as e:
+        raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
+
+
+def token_used(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, now: int, *,
+               write_area: str | None = None) -> None:
+    """Record an accepted use of an agent token, in a write job: ``last_used_at`` (at most once a minute) and, for a
+    write, its audit entry with the token id beside the account and the area."""
+    if write_area is not None:
+        tokens_api.audit_write(conn, grant.token_id, write_area, now)
+    if grant.stale:
+        tokens_api.touch(conn, grant.token_id, now)
 
 
 # -- cursors --------------------------------------------------------------------------------------------------------
@@ -357,6 +431,9 @@ def _json(status: int, body: dict, headers: dict | None = None) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={**NO_STORE, **(headers or {})})
 
 
+json_answer = _json
+
+
 def _caller(body: dict) -> CallerRef:
     c = body.get("caller")
     if not isinstance(c, dict) or set(c) != {"user_id", "session_ref"}:
@@ -378,11 +455,21 @@ def refusal(r: Refused) -> JSONResponse:
 Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict]]]
 
 
+Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
+
+
 def core_operation(identity, path: str, operation: str, *, capability: str, request: Callable[[object], dict],
-                   answer: Answer, resource: Callable[[dict], str | None] | None = None) -> Route:
-    """A caller-scoped reader-core route. In order: the service token (401), the body against ``request`` and the
-    ``caller`` member (422), whether the core can answer (503), then ``authorize`` (403 ``session_ended`` or the
-    same 404), and only then ``answer(allowed, body)``. The route is marked, so a test can tell it from any other."""
+                   answer: Answer, resource: Callable[[dict], str | None] | None = None, before: Before | None = None,
+                   refuse: Callable[[Refused], JSONResponse] = refusal) -> Route:
+    """A caller-scoped route. In order: the service token (401), the body against ``request`` and the ``caller``
+    member (422), ``before`` (an operation's own first check, e.g. the tokens routes' refusal of a presented bearer),
+    whether the core can answer (503), then ``authorize`` (``refuse``: reader-core's 403 ``session_ended`` or the
+    same 404), then, for a caller that is an agent token, its per-minute limit (429 ``rate_limited``) and the record
+    of its use (``last_used_at``, and for a write capability the audit entry, before the operation runs, so no write
+    is unaudited), and only then ``answer(allowed, body)``. The route is marked, so a test can tell it from any
+    other."""
+    write_area = CAPABILITIES[capability].area if capability in CAPABILITIES and CAPABILITIES[capability].write \
+        else None
 
     async def endpoint(req: Request) -> JSONResponse:
         if not identity.service_token_ok(req.headers.get("authorization")):
@@ -393,12 +480,24 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
             resource_id = resource(body) if resource is not None else None
         except (Malformed, ValueError, UnicodeDecodeError, KeyError, TypeError):
             return _json(422, MALFORMED)
+        if before is not None:
+            early = before(body, ref)
+            if early is not None:
+                return _json(*early)
         try:
             now = identity.now()
             allowed = await identity.read(lambda c: authorize(c, ref, capability, resource_id, now=now))
+            grant = allowed.token
+            if grant is not None:
+                wait = identity.agent_rates.hit(grant.token_id, grant.rate_limit_per_min, now)
+                if wait:
+                    return _json(429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait},
+                                 {"Retry-After": str(wait)})
+                if grant.stale or write_area is not None:
+                    await identity.write(lambda c: token_used(c, grant, now, write_area=write_area))
             status, out = await answer(allowed, body)
         except Refused as r:
-            return refusal(r)
+            return refuse(r)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
         return _json(status, out)

@@ -1,7 +1,7 @@
 """The module boundary rule (core/README.md, "Modules"), checked from the source by ``test_boundary.py``.
 
 Inside ``mecon_core``, a module (``messaging``, ``identity``, ``devices``, ``observations``, ``federation``,
-``operations``) may import anything of its own, but of another module only ``mecon_core.<other>.api`` (and names in
+``operations``, ``tokens``) may import anything of its own, but of another module only ``mecon_core.<other>.api`` (and names in
 it). The framework outside the modules is held to the same rule. Importing a module's bare package (``from mecon_core
 import messaging``) is a violation too: it would open its internals. Imports are read statically (``import`` and
 ``from ... import``, absolute or relative); a dynamic import (``importlib``) is not seen and is not used.
@@ -15,7 +15,7 @@ import ast
 import re
 from pathlib import Path
 
-MODULE_NAMES = ("messaging", "identity", "devices", "observations", "federation", "operations")
+MODULE_NAMES = ("messaging", "identity", "devices", "observations", "federation", "operations", "tokens")
 
 
 def _resolve(module: str | None, level: int, package: tuple[str, ...]) -> str:

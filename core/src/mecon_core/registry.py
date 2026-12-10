@@ -1,4 +1,4 @@
-"""The six modules, in a fixed order (core/README.md, "Modules"). The framework reaches each only through its ``api``."""
+"""The seven modules, in a fixed order (core/README.md, "Modules"). The framework reaches each only through its ``api``."""
 from __future__ import annotations
 
 from .devices import api as devices
@@ -8,11 +8,13 @@ from .messaging import api as messaging
 from .migrations import ModuleSpec
 from .observations import api as observations
 from .operations import api as operations
+from .tokens import api as tokens
 
-MODULE_NAMES = ("messaging", "identity", "devices", "observations", "federation", "operations")
+MODULE_NAMES = ("messaging", "identity", "devices", "observations", "federation", "operations", "tokens")
 
 MODULES: tuple[ModuleSpec, ...] = (
     messaging.MODULE, identity.MODULE, devices.MODULE, observations.MODULE, federation.MODULE, operations.MODULE,
+    tokens.MODULE,
 )
 
 assert tuple(m.name for m in MODULES) == MODULE_NAMES

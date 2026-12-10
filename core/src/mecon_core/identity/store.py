@@ -385,6 +385,12 @@ def sweep(conn: sqlite3.Connection, now: int) -> int:
     return ended
 
 
+def announce(conn: sqlite3.Connection, session_ref: str, reason: str, now: int) -> None:
+    """Put ``session_ref`` on the revocation feed (``revoked`` or ``expired``), in the caller's transaction."""
+    conn.execute("INSERT INTO identity_revocations (session_ref, reason, at) VALUES (?, ?, ?)",
+                 (session_ref, reason, now))
+
+
 def revocations_after(conn: sqlite3.Connection, seq: int, limit: int = 500) -> list[tuple[int, str, str]]:
     return conn.execute("SELECT seq, session_ref, reason FROM identity_revocations WHERE seq > ? ORDER BY seq "
                         "LIMIT ?", (seq, limit)).fetchall()
@@ -472,10 +478,11 @@ def expire_links_of(conn: sqlite3.Connection, account_id: str, now: int) -> None
                  (now, account_id, now))
 
 
-def disable(conn: sqlite3.Connection, ref: str, now: int) -> tuple[Account, int]:
+def disable(conn: sqlite3.Connection, ref: str, now: int, actor: str = "local operator") -> tuple[Account, int]:
     """Disable the account: every session ends at once (announced ``revoked``), every link stops working, and
     ``disabled_at`` and ``delete_after`` (``RETAIN_DISABLED_S`` on) are recorded. The last active Instance Admin
-    cannot be disabled."""
+    cannot be disabled. The audit entry names ``actor``; the tokens module's trigger on it revokes every token the
+    account minted, in this transaction."""
     acct = resolve_account(conn, ref)
     if acct.state == "disabled":
         raise IdentityRefused("the account is disabled already")
@@ -489,5 +496,5 @@ def disable(conn: sqlite3.Connection, ref: str, now: int) -> tuple[Account, int]
     # The state change ends every live session (the identity_accounts_end_sessions trigger).
     conn.execute("UPDATE identity_accounts SET state = 'disabled', updated_at = ?, disabled_at = ?, delete_after = ? "
                  "WHERE account_id = ?", (now, now, now + RETAIN_DISABLED_S, acct.account_id))
-    audit(conn, now, "disable", acct.account_id, f"{mask(acct.address)}, {ended} session(s) ended")
+    audit(conn, now, "disable", acct.account_id, f"{mask(acct.address)}, {ended} session(s) ended", actor)
     return account_by_id(conn, acct.account_id), ended  # type: ignore[return-value]

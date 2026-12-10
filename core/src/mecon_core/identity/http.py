@@ -75,7 +75,9 @@ def _ip_literal(v: object) -> None:
 
 
 def lookup_request(b: object) -> dict:
-    b = _object(b, ("credential", "purpose", "origin", "sec_fetch_site"), ("csrf_token",))
+    b = _object(b, ("credential", "purpose", "origin", "sec_fetch_site"), ("csrf_token", "credential_kind"))
+    if b.get("credential_kind", "cookie") not in ("cookie", "agent_token"):
+        raise Malformed()
     _string(b["credential"], 1, 4096)
     if b["purpose"] not in ("read", "write", "stream", "session"):
         raise Malformed()

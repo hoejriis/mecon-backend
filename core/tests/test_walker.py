@@ -30,6 +30,7 @@ ROUTES = {
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
+    ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
 }
 
 
@@ -48,6 +49,17 @@ def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_calle
         assert {c.status for c in by[("/reader/devices/list", who)]} == {200}, who
         assert {c.status for c in by[("/reader/events/read", who)]} == {200}, who
         assert [c.status for c in by[("/reader/logout", who)]] == [204], who
+        # tokens: every caller lists; only the Instance Admin mints an agent token, each device holder a bridge
+        # token for each device it holds; each revokes its last mint, and anyone else's token id is 404
+        held = sum(w.holder(k) == who for k in w.dev)
+        minted = who == "root" or held > 0
+        assert [c.status for c in by[("/tokens/list", who)]] == [200], who
+        assert [c.status for c in by[("/tokens/mint", who)]] == [201 if who == "root" else 403] + [201] * held, who
+        others = sum(len(ids) for owner, ids in w.tokens.items() if owner != who)
+        assert [c.status for c in by[("/tokens/revoke", who)]] == [200 if minted else 404] + [404] * others, who
+    # Each holder's list shows its own device tokens; no one else's list shows them.
+    assert w.dev["a"] in "".join(c.text for c in by[("/tokens/list", "alice")])
+    assert w.dev["r"] in "".join(c.text for c in by[("/tokens/list", "dora")])
     # The detector sees what a caller may see: their own device's label in the list and its id in the events.
     text = {(path, who): "".join(c.text for c in calls) for (path, who), calls in by.items()}
     assert w.label["a"] in text[("/reader/devices/list", "alice")]
@@ -181,7 +193,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         op = getattr(getattr(r, "endpoint", None), "core_operation", None)
         if op is not None:
             caps.add(op[1])
-    assert caps == {"devices.list", "events.read"}
+    assert caps == {"devices.list", "events.read", "tokens.manage"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

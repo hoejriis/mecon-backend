@@ -7,7 +7,7 @@ const web = (at = 'ep-cloud', extra = {}) => ({ client: 'web', enrolled: { via: 
 const bare = (extra = {}) => ({ client: 'native', ...extra });
 const files = {};
 const add = (group, prefix, list) => {
-  files[group] = { contract: 'mecon-endpoint-discovery/1.0.0-draft.1', synthetic: true, group, cases: list.map((c, i) => ({ id: `${prefix}-${String(i + 1).padStart(2, '0')}`, ...c })) };
+  files[group] = { contract: 'mecon-endpoint-discovery/1.0.0-draft.2', synthetic: true, group, cases: list.map((c, i) => ({ id: `${prefix}-${String(i + 1).padStart(2, '0')}`, ...c })) };
 };
 const adv = (s, expect) => ({ do: 'advance', s, ...(expect ? { expect } : {}) });
 const chk = (expect, extra = {}) => ({ do: 'check', expect, ...extra });

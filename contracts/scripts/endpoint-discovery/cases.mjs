@@ -293,6 +293,131 @@ add('commands', 'cmd', [
   ]),
 ]);
 
+// ---------------------------------------------------------------- invitation (pure parsing: no world is touched)
+const DEP = 'dep_0123456789abcdef0123456789abcdef';
+const TOKEN = 'AbCdEfGhIjKlMnOpQrSt_-';
+const LINK = 'https://link.example.org/join';
+const inv = (fragment, base = LINK) => `${base}#${fragment}`;
+const good = `v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`;
+const parsed = (origin, token = null, d = DEP) => ({ accepted: true, deployment_id: d, bootstrap_origin: origin, invite_token: token });
+const parse = (url, expect, extra = {}) => ({ do: 'parse_invitation', url, expect, ...extra });
+const refused = (url, reason, extra = {}) => parse(url, { accepted: false, reason }, extra);
+const okLink = ctl(parse(inv(good), parsed('https://cloud.example.org')));
+const typed = (url, expect, extra = {}) => ({ do: 'typed_url', url, expect, ...extra });
+
+add('invitation', 'inv', [
+  T('An invitation with the version, the Deployment id and the bootstrap origin in its fragment is read, and an invite token of null when it has none', ['inv-format', 'inv-fragment', 'inv-fields', 'inv-result'], bare(), [
+    parse(inv(good), parsed('https://cloud.example.org')),
+    parse(inv(`v=1&o=https%3A%2F%2Fcloud.example.org&d=${DEP}`, 'https://other.example.org/any/path?q=1'), parsed('https://cloud.example.org')),
+  ]),
+  T('An invite token of 22 to 86 base64url characters is carried through as it is; the client presents it only on the bootstrap catalogue fetch', ['inv-token', 'inv-result', 'cat-forms'], bare({ default_catalogue: 'cat-v2' }), [
+    parse(inv(`${good}&i=${TOKEN}`), parsed('https://cloud.example.org', TOKEN)),
+    parse(inv(`${good}&i=${'A'.repeat(22)}`), parsed('https://cloud.example.org', 'A'.repeat(22))),
+    parse(inv(`${good}&i=${'A'.repeat(86)}`), parsed('https://cloud.example.org', 'A'.repeat(86))),
+    { do: 'fetch_catalogue', endpoint: 'ep-local', expect: { form: 'public' } },
+    { do: 'fetch_catalogue', endpoint: 'ep-local', invitation: true, expect: { form: 'full' } },
+  ]),
+  T('The bootstrap origin is validated on its own and need not be the origin of the link', ['inv-origin', 'inv-result'], bare(), [
+    parse(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fself.example.org%3A8443`), parsed('https://self.example.org:8443')),
+    parse(inv(good, 'https://link.example.org:444/another/path'), parsed('https://cloud.example.org')),
+  ]),
+  T('Percent-encoding is decoded once: encoded and plain forms, upper and lower case hex digits, give the same fields, and a percent-encoded name is not a known name', ['inv-fragment', 'inv-origin', 'inv-token'], bare(), [
+    parse(inv(`v=1&d=${DEP}&o=https%3a%2f%2fcloud.example.org%3a8443&i=${TOKEN}`), parsed('https://cloud.example.org:8443', TOKEN)),
+    parse(inv(`%76=2&v=%31&d=%64ep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=%41bCdEfGhIjKlMnOpQrSt_-`), parsed('https://cloud.example.org', 'AbCdEfGhIjKlMnOpQrSt_-')),
+    parse(inv(`v=1&d=${DEP}&o=https://cloud.example.org`), parsed('https://cloud.example.org')),
+  ]),
+  T('A link that is not https is refused', ['inv-format', 'inv-result'], bare(), [
+    refused(inv(good, 'http://link.example.org/join'), 'not_https'),
+    refused(inv(good, 'link.example.org/join'), 'not_https'),
+    refused(`#${good}`, 'not_https'),
+    okLink,
+  ]),
+  T('A bootstrap origin that is http, has a path, a query, user information or an upper case host is refused', ['inv-origin', 'inv-result'], bare(), [
+    refused(inv(`v=1&d=${DEP}&o=http%3A%2F%2Fcloud.example.org`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%2Fapi`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%3Fx%3D1`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fuser%40cloud.example.org`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2FCloud.example.org`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%2F`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%3A123456`), 'bad_origin'),
+    okLink,
+  ]),
+  T('A missing version, Deployment id or bootstrap origin is refused', ['inv-fields', 'inv-result'], bare(), [
+    refused(inv('v=1&o=https%3A%2F%2Fcloud.example.org'), 'missing_field'),
+    refused(inv(`v=1&d=${DEP}`), 'missing_field'),
+    refused(inv(`d=${DEP}&o=https%3A%2F%2Fcloud.example.org`), 'missing_field'),
+    refused(LINK, 'missing_field'),
+    okLink,
+  ]),
+  T('A Deployment id that does not match its pattern, a malformed token and a broken percent-encoding are refused as a bad field', ['inv-fields', 'inv-token', 'inv-result'], bare(), [
+    refused(inv(`v=1&d=dep_0123456789ABCDEF0123456789abcdef&o=https%3A%2F%2Fcloud.example.org`), 'bad_field'),
+    refused(inv(`v=1&d=dep_0123456789abcdef&o=https%3A%2F%2Fcloud.example.org`), 'bad_field'),
+    refused(inv(`v=1&d=${DEP}0&o=https%3A%2F%2Fcloud.example.org`), 'bad_field'),
+    refused(inv(`v=1&d=&o=https%3A%2F%2Fcloud.example.org`), 'bad_field'),
+    refused(inv(`${good}&i=${TOKEN.slice(1)}`), 'bad_field'),
+    refused(inv(`${good}&i=${'A'.repeat(87)}`), 'bad_field'),
+    refused(inv(`${good}&i=${TOKEN}==`), 'bad_field'),
+    refused(inv(`${good}&i=${TOKEN.slice(0, 20)}%2B/`), 'bad_field'),
+    refused(inv(`${good}&i=`), 'bad_field'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org%`), 'bad_field'),
+    ctl(parse(inv(`${good}&i=${TOKEN}`), parsed('https://cloud.example.org', TOKEN))),
+  ]),
+  T('A field that appears twice is refused, even with the same value', ['inv-fragment', 'inv-result'], bare(), [
+    refused(inv(`${good}&o=https%3A%2F%2Fother.example.org`), 'repeated_field'),
+    refused(inv(`${good}&o=https%3A%2F%2Fcloud.example.org`), 'repeated_field'),
+    refused(inv(`${good}&d=${DEP}`), 'repeated_field'),
+    refused(inv(`${good}&i=${TOKEN}&i=${TOKEN}`), 'repeated_field'),
+    refused(inv(`v=1&${good}`), 'repeated_field'),
+    okLink,
+  ]),
+  T('Another version is refused as unsupported, whatever else it carries', ['inv-fields', 'inv-result'], bare(), [
+    refused(inv(`v=2&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`), 'unsupported_version'),
+    refused(inv(`v=2&future=1`), 'unsupported_version'),
+    refused(inv(`v=1.0&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`), 'unsupported_version'),
+    refused(inv(`v=&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`), 'unsupported_version'),
+    okLink,
+  ]),
+  T('An invitation of more than 2048 characters is refused; one of exactly 2048 is read', ['inv-format', 'inv-result'], bare(), [
+    refused(inv(good), 'too_long', { pad_to: 2049 }),
+    ctl(parse(inv(good), parsed('https://cloud.example.org'), { pad_to: 2048 })),
+  ]),
+  T('A name that is not known is ignored, repeated or not, and the known fields are read as usual', ['inv-fragment', 'inv-result'], bare(), [
+    parse(inv(`${good}&x=1&future=%7B%7D&x=2&flag&&`), parsed('https://cloud.example.org')),
+    parse(inv(`V=1&D=x&${good}`), parsed('https://cloud.example.org')),
+  ]),
+  T('Fields in the query are not read: only the fragment is', ['inv-fragment', 'inv-format'], bare(), [
+    refused(`${LINK}?v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`, 'missing_field'),
+    refused(`${LINK}?${good}#v=1`, 'missing_field'),
+    parse(`${LINK}?v=9&d=bad&o=http%3A%2F%2Fx#${good}`, parsed('https://cloud.example.org')),
+    ctl(parse(inv(good), parsed('https://cloud.example.org'))),
+  ]),
+  T('The payload of a QR code is the invitation URL itself, and a scanned code is read the same wherever its link points', ['inv-qr', 'inv-fragment'], bare(), [
+    { do: 'qr_payload', url: inv(`${good}&i=${TOKEN}`), expect: { payload: inv(`${good}&i=${TOKEN}`) } },
+    { do: 'scan_qr', url: inv(`${good}&i=${TOKEN}`), expect: parsed('https://cloud.example.org', TOKEN) },
+    { do: 'scan_qr', url: inv(`${good}&i=${TOKEN}`, 'https://scan.example.org/any/path'), expect: parsed('https://cloud.example.org', TOKEN) },
+    { do: 'scan_qr', url: inv(`${good}&i=${TOKEN}`, 'http://scan.example.org/any/path'), expect: { accepted: false, reason: 'not_https' } },
+    ctl({ do: 'scan_qr', url: inv(`${good}&i=${TOKEN}`, 'https://scan.example.org'), expect: parsed('https://cloud.example.org', TOKEN) }),
+  ]),
+  T('A typed https URL with no Deployment id is a single self-hosted endpoint, outside the signed catalogue flow', ['inv-typed'], bare(), [
+    typed('https://self.example.org', { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' }),
+    typed('https://self.example.org:8443/app/login?next=1#top', { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org:8443' }),
+    typed('https://Self.Example.org/', { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' }),
+    typed(`https://self.example.org/#v=1&o=https%3A%2F%2Fcloud.example.org`, { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' }),
+  ]),
+  T('A typed URL that is http, or carries user information, is refused', ['inv-typed', 'inv-result'], bare(), [
+    typed('http://self.example.org', { accepted: false, reason: 'not_https' }),
+    typed('self.example.org', { accepted: false, reason: 'not_https' }),
+    typed('https://user@self.example.org', { accepted: false, reason: 'bad_origin' }),
+    typed('https://self.example.org', { accepted: false, reason: 'too_long' }, { pad_to: 2049 }),
+    ctl(typed('https://self.example.org', { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' })),
+  ]),
+  T('A typed URL that carries a Deployment id is read as an invitation, and is refused as one when it is malformed', ['inv-typed', 'inv-result'], bare(), [
+    typed(inv(good), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: null }),
+    typed(inv(`d=${DEP}`), { accepted: false, reason: 'missing_field' }),
+    ctl(typed(inv(`${good}&i=${TOKEN}`), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: TOKEN })),
+  ]),
+]);
+
 add('negative', 'neg', [
   T('A web client never probes or selects a Local Backend endpoint, even one that is up and one it could sign in at; it uses the Cloud and the Proxy', ['web-no-local'], web('ep-cloud', { default_catalogue: 'cat-v2', login: ['ep-cloud', 'ep-proxy'] }), [
     adv(200, { active: 'ep-cloud', status: { 'ep-local': 'unsupported', 'ep-lan': 'unsupported', 'ep-cloud': 'up', 'ep-proxy': 'up' }, requests: { 'ep-local': 0, 'ep-lan': 0 }, probes: { 'ep-local': 0, 'ep-lan': 0 } }),

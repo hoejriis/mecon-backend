@@ -24,6 +24,7 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | \`schemas/identity.schema.json\` | The signed identity answer to a challenge. |
 | \`schemas/grant.schema.json\` | The session exchange grant and the two bodies that carry it. |
 | \`schemas/handoff.schema.json\` | What a web Reader hands to the next origin. |
+| \`schemas/invitation.schema.json\` | What a client holds after parsing an invitation. |
 | \`fixtures/world.json\` | The made-up world: two Deployments, three instances, five endpoints and the signed catalogues they can serve, including forged and damaged ones. |
 | \`fixtures/examples.json\` | A golden example of each document, and documents each schema must refuse. |
 | \`cases/cases.schema.json\` | JSON Schema for the case files. |
@@ -34,6 +35,7 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | \`cases/switching.json\` | ${counts['switching.json']} cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
 | \`cases/reconcile.json\` | ${counts['reconcile.json']} cases: event cursors and snapshots across origins and instances. |
 | \`cases/commands.json\` | ${counts['commands.json']} cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
+| \`cases/invitation.json\` | ${counts['invitation.json']} cases: the invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
 | \`cases/negative.json\` | ${counts['negative.json']} cases: internal routes never requested; nothing of another Deployment used. |
 
 ${total} cases in all.
@@ -64,7 +66,26 @@ The preference is the owner's: direct trusted local, then cloud, then local thro
 
 ## Bootstrap and enrolment
 
-A client starts with an invitation that carries the Deployment id and one bootstrap origin (a link or a code; its format is not specified). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key the id does not prove, is refused. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
+A client starts with an invitation that carries the Deployment id and one bootstrap origin, in the format of [Invitations](#invitations) (rules \`inv-format\` to \`inv-result\`). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key the id does not prove, is refused. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
+
+## Invitations
+
+An invitation is how a client learns which Deployment to enrol in and where to fetch its first catalogue. The native app enrols from a universal link or a QR code; a typed URL is kept as a self-hosted single-endpoint mode (see [decided](#decided)).
+
+- **An https URL, fields in the fragment.** The host and path of the link belong to the app's universal-link domain and are not fixed here; a client reads only the fragment. The fragment never reaches the link host, so the Deployment id and the bootstrap origin stay out of that host's logs, and a universal link still hands the app the whole URL. The fields are \`&\` separated \`name=value\` pairs, the values percent-encoded (RFC 3986). The whole invitation is at most ${P.invitation.max_length} characters.
+
+| Field | | Meaning |
+| --- | --- | --- |
+| \`v\` | required | The format version, \`${P.invitation.format_version}\`. Any other value is refused as \`unsupported_version\`. |
+| \`d\` | required | The Deployment id, \`dep_\` and 32 lowercase hex digits. |
+| \`o\` | required | The bootstrap origin, percent-encoded. Decoded it is \`https://\`, a lowercase host and an optional port, nothing else. It is validated on its own and need not equal the origin of the link. |
+| \`i\` | optional | An opaque invite token, base64url without padding, 22 to 86 characters. |
+
+- **Repeats and unknown names.** A known field that appears twice is refused as \`repeated_field\`; a name that is not known is ignored.
+- **The invite token.** A client presents \`i\` only on the bootstrap catalogue fetch, in the \`${P.invitation.token_header}\` request header, and never logs it. It is what entitles that fetch to the full form of the catalogue.
+- **The QR code.** Its payload is exactly the invitation URL as text. A client that scans a code inside the app parses the fragment of any https URL in the same way, whatever the host of the link.
+- **A typed URL.** An https URL with no \`d\` field in its fragment is not an invitation: the client treats its origin as one self-hosted Deployment with a single endpoint, outside the signed-catalogue flow. A typed URL with a \`d\` field is read as an invitation. A typed http URL is refused.
+- **The result** is the Deployment id, the bootstrap origin and the invite token (or null), or one refusal of: ${P.invitation.refusals.map((x) => '`' + x + '`').join(', ')} (\`schemas/invitation.schema.json\`). The checks run in the order https, length, version, repeats, \`d\`, \`o\`, \`i\`.
 
 ## Proving an endpoint
 
@@ -111,7 +132,7 @@ Each endpoint origin is its own web app: its own install, service worker, Indexe
 
 ## Monitoring and choosing
 
-All numbers are reference values the cases pin; see [decided](#decided-2026-12-02).
+All numbers are reference values the cases pin; see [decided](#decided).
 
 | Parameter | Value |
 | --- | --- |
@@ -177,9 +198,9 @@ ${rules}
 
 The validator refuses a case that could pass without proving anything: a step that asserts nothing (other than time passing and set-up), a case that does not end on an assertion, a refusal with no later control step that shows the same thing accepted, a case citing no rule or a rule that does not exist, and a rule, refusal reason, switch kind or state no case asserts. The mutation check (\`scripts/mutation-endpoint-discovery.mjs\`) breaks each rule of the reference once and each check of the validator once and requires a test to fail for each.
 
-## Decided (2026-12-02)
+## Decided
 
-Seven decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02; four were the contract's author's to make under the technical design of session and origin trust and switching. Changing one is a new version. No question is open.
+${P.decisions.length} decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02 and one on 2026-12-10; ${P.decisions.length - 4} were the contract's author's to make under the technical design of session and origin trust and switching and of the invitation. Changing one is a new version. No question is open.
 
 ${P.decisions.map((d) => `- **${d.id}** (${d.by}). ${d.decision} (rules: ${d.rules.map((x) => '`' + x + '`').join(', ')})`).join('\n')}
 

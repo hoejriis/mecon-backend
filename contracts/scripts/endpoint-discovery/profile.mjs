@@ -1,6 +1,6 @@
 // Generates profile.json from the reference's parameters and the text below. Run by gen-endpoint-discovery.mjs.
 import { emit } from './common.mjs';
-import { PARAMS, ROUTES, DEFINITE_REFUSALS, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
+import { PARAMS, ROUTES, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION } from '../../endpoint-discovery-reference.mjs';
 const R = (id, text) => ({ id, text });
 const profile = {
   contract: 'mecon-endpoint-discovery',
@@ -32,6 +32,16 @@ const profile = {
     refusals: ['bad_signature', 'deployment_mismatch', 'genesis_mismatch', 'bad_chain', 'unknown_root', 'rollback', 'expired', 'insecure_origin', 'origin_has_path', 'duplicate_endpoint', 'too_many_endpoints', 'validity_too_long', 'unknown_kind', 'address_in_public_form', 'version_conflict'],
     states: ['none', 'valid', 'stale', 'dead'],
   },
+  invitation: {
+    form: 'An https URL whose fields sit in the fragment: v=1, d=<deployment id>, o=<percent-encoded bootstrap origin> and, optionally, i=<invite token>. The same URL is the text of a QR code.',
+    max_length: INVITATION.max_length,
+    format_version: INVITATION.format_version,
+    fields: INVITATION.fields,
+    token_header: INVITATION.token_header,
+    result: 'deployment_id, bootstrap_origin and invite_token (a string, or null when the invitation carries none).',
+    refusals: INVITATION.refusals,
+    typed_modes: ['invitation', 'single_endpoint'],
+  },
   identity: {
     route: 'GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>',
     answer: 'A document naming the Deployment id, the instance id, the host name the instance was asked on, the challenge nonce, the instance\'s authorization age in seconds, its id scope and the version of the catalogue it serves, signed by the instance key the catalogue lists for that endpoint.',
@@ -45,7 +55,7 @@ const profile = {
     native: 'Either. In pinned_spki the client accepts the endpoint only when the public key it presents is listed in the catalogue entry, and never falls back to the system store.',
   },
   routes: [
-    { id: 'catalogue', method: 'GET', path: '/.well-known/mecon/endpoints/v1/catalogue', auth: 'none', cors: 'any origin, no credentials', note: 'Served by every full Backend instance of the Deployment, in the public or the full form of the same signed document. Cacheable by version and form.' },
+    { id: 'catalogue', method: 'GET', path: '/.well-known/mecon/endpoints/v1/catalogue', auth: 'none', cors: 'any origin, no credentials', note: 'Served by every full Backend instance of the Deployment, in the public or the full form of the same signed document. A caller that presents the invite token of an invitation in the Mecon-Invite request header is given the full form. Cacheable by version and form.' },
     { id: 'identity', method: 'GET', path: '/.well-known/mecon/endpoints/v1/identity', auth: 'none', cors: 'any origin, no credentials; answers a Private Network Access preflight on a private-network origin', note: 'Never cached. One fresh signature per challenge.' },
     { id: 'grant', method: 'POST', path: '/api/endpoints/v1/grants', auth: 'session cookie and CSRF token', cors: 'same origin only', note: 'Asks the signed-in instance for a one-use grant for another instance of the same Deployment, or another origin of itself.' },
     { id: 'exchange', method: 'POST', path: '/api/endpoints/v1/exchange', auth: 'a grant; no session yet; Origin allowlisted', cors: 'same origin only', note: 'Presents a grant to its audience instance and receives that instance\'s own session cookie, as the Reader API login does.' },
@@ -80,7 +90,15 @@ const profile = {
     R('cat-update', 'An endpoint absent from a newer catalogue is forgotten: it is no longer probed, and its session record is deleted. A new one is adopted and proven by its identity before any use.'),
     R('cat-revoked', 'An instance the catalogue lists as revoked is dropped like an absent endpoint, every endpoint of it, at once. The active endpoint is replaced by the failover rule if it was one of them.'),
     R('cat-expiry', 'A catalogue past its expiry is stale: its endpoints are still used. Past the expiry and a grace of 90 days it is dead: no endpoint is used until the client is enrolled again. A document already expired when fetched is refused.'),
-    R('cat-forms', 'A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation is given the public form; a caller with a session of that instance, or the invitation, is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does.'),
+    R('cat-forms', 'A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation token is given the public form; a caller with a session of that instance, or presenting the invitation token (see inv-token), is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does.'),
+    R('inv-format', 'An invitation is an https URL of at most 2048 characters. Its host and path belong to the universal-link domain of the app and are not fixed by this contract; a client reads only the fragment. An invitation whose link is not https is refused as not_https, and one longer than 2048 characters as too_long.'),
+    R('inv-fragment', 'The fields of an invitation sit in the fragment, never in the query, so that they never reach the link host and stay out of its logs. The fragment is & separated name=value pairs, the values percent-encoded as RFC 3986 says. The query is ignored: a field found only there is missing. A known field (v, d, o, i) that appears twice is refused as repeated_field; a name that is not known is ignored, for forward compatibility.'),
+    R('inv-fields', 'v=1 is the format version and is required: another value is refused as unsupported_version, and a missing one as missing_field. d is required and is the Deployment id, dep_ and 32 lowercase hex digits; a missing d is missing_field, and one that does not match is bad_field. o is required (see inv-origin). i is optional (see inv-token); a malformed i, or a value that is not valid percent-encoding, is bad_field.'),
+    R('inv-origin', 'o is the bootstrap origin, percent-encoded. Decoded it must be https, a lowercase host and an optional port, with no path, query, fragment or user information; any other value is refused as bad_origin. It is validated on its own and is not required to equal the origin of the link: the link is on the project domain of the app, and the bootstrap origin is the Deployment\'s own.'),
+    R('inv-token', 'i is an opaque invite token: base64url, 22 to 86 characters, no padding. It is what "the invitation" means in cat-forms. A client presents it only on the bootstrap catalogue fetch, in the Mecon-Invite request header, sends it nowhere else and never logs it. An invitation with no i yields an invite token of null and sends no header.'),
+    R('inv-qr', 'The payload of a QR code is exactly the invitation URL as text; there is no scheme of its own. A client that scans a QR code inside the app parses the fragment of any https URL as above, whatever the host of the link.'),
+    R('inv-typed', 'A user may type a URL. An https URL with no d field in its fragment is not an invitation: the client treats its origin as one self-hosted single-endpoint Deployment, outside the signed catalogue flow, and nothing of this contract\'s catalogue, identity proof or exchange applies to it. A typed URL with a d field is read as an invitation. A typed http URL is refused as not_https.'),
+    R('inv-result', 'A parser returns deployment_id, bootstrap_origin and invite_token (a string or null), or exactly one refusal code of this closed list: not_https, missing_field, bad_field, repeated_field, unsupported_version, too_long, bad_origin. The checks run in this order: https, length, version, repeats, d, o, i.'),
     R('cat-origin', 'Every endpoint origin is https, a host name or address and an optional port, with no user information, path, query or fragment.'),
     R('cat-limits', 'A catalogue has at most 8 endpoints, each id once, only the three kinds, and a validity of at most 30 days.'),
     R('cat-rotation', 'The root key is replaced by a chain link; a catalogue signed by a key with no chain from the root held is refused, and so is the old root once it has been replaced.'),
@@ -162,6 +180,12 @@ const profile = {
     { id: 'dc-session-life', by: 'the contract\'s author', decision: 'An exchanged session lasts at most 12 hours and never beyond the session it came from. That bounds how long a native client can fail over while the instance that issued its grant is unreachable; when it ends, the client exchanges again, or the user signs in.', rules: ['ses-lifetime'] },
     { id: 'dc-catalogue-visibility', by: 'the contract\'s author', decision: 'The catalogue is public in a public form that carries names, kinds and keys only, and never an address literal or a pinned key; the full form, with those entries, is given only with a session of the instance or with the invitation, and a signed-in client refreshes with its session.', rules: ['cat-forms'] },
     { id: 'dc-parameters', by: 'the contract\'s author', decision: 'The numbers in this profile (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes, and the rest of the parameters) are the starting values. They are kept until a measured trial gives a reason to change them; a change is a new version of the contract and of the cases that pin it.', rules: ['sw-failback', 'sw-growth', 'sel-measured'] },
+    { id: 'dc-enrol-link', by: 'owner, 2026-12-10 (as reported by the native app\'s coder, not quoted)', decision: 'The native app enrols from a universal link or a QR code that carries the Deployment id and the bootstrap origin; a typed URL stays as a self-hosted single-endpoint mode.', rules: ['inv-format', 'inv-qr', 'inv-typed'] },
+    { id: 'dc-invite-fragment', by: 'the contract\'s author', decision: 'The fields of an invitation sit in the fragment of an https URL, not in the query: the fragment never reaches the link host, so the Deployment id and the bootstrap origin stay out of that host\'s logs. A universal link hands the app the whole URL, fragment included. The host and the path are the app\'s and are not fixed by this contract.', rules: ['inv-format', 'inv-fragment'] },
+    { id: 'dc-invite-fields', by: 'the contract\'s author', decision: 'An invitation has the version v=1, the Deployment id d, the percent-encoded bootstrap origin o and an optional invite token i, as & separated pairs. A repeated known field is refused, an unknown name is ignored, the whole is at most 2048 characters, and the refusal is one code of a closed list of seven.', rules: ['inv-fields', 'inv-result'] },
+    { id: 'dc-invite-origin', by: 'the contract\'s author', decision: 'The bootstrap origin of an invitation is an explicit field validated on its own, and is not required to equal the origin of the link: a universal link works only on domains fixed in the app, so the link host is one project domain while each Deployment\'s bootstrap origin is its own, often self-hosted.', rules: ['inv-origin'] },
+    { id: 'dc-invite-token', by: 'the contract\'s author', decision: 'The invite token is an opaque base64url value of 22 to 86 characters, presented only on the bootstrap catalogue fetch in the Mecon-Invite request header and never logged by a client. It is what entitles that fetch to the full catalogue form.', rules: ['inv-token', 'cat-forms'] },
+    { id: 'dc-invite-qr', by: 'the contract\'s author', decision: 'The QR payload is the invitation URL as text, with no scheme of its own, and the app parses the fragment of any https URL it scans, so that a code does not depend on the link domain. A typed https URL with no d field is not an invitation but a single self-hosted endpoint, and a typed http URL is refused.', rules: ['inv-qr', 'inv-typed'] },
   ],
   not_established: [
     'No implementation of any part exists; the cases run against a fake client and fake Backends only.',
@@ -169,6 +193,7 @@ const profile = {
     'The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.',
     'Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.',
     'The measured availability, round trip and probe cost of real endpoints are unknown; the numbers are reference values.',
+    'The universal-link domain, its association file and the rendering and scanning of a QR code belong to the app and are not specified or tested; the cases parse text. The reference stands in for presenting the invite token with a flag on the catalogue fetch; the header itself is described, not exercised.',
     'Convergence among peers and ids stable across peers belong to the unpublished federation contract; id scope is only what an instance claims.',
   ],
 };

@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
+import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
 
 const ACTION_ONLY = new Set(['advance', 'jump', 'advance_until', 'swap_pin', 'net', 'instance', 'roam', 'lossy', 'serve_identity', 'clear_identity', 'serve_catalogue', 'disable_user', 'converge', 'partition', 'heal', 'draft', 'emit', 'restart_client', 'login_silent']);
@@ -22,6 +22,9 @@ function craftGrant(world, g) {
   if (g.tamper === 'aud') doc.aud = 'L1';
   return doc;
 }
+
+/** The text of an invitation step: its url, extended with an unknown field to exactly pad_to characters when that is given. */
+const padded = (st) => (st.pad_to ? `${st.url}&x=${'a'.repeat(Math.max(0, st.pad_to - st.url.length - 3))}` : st.url);
 
 /** Replays one case; returns a list of mismatch messages. */
 export function replayCase(c, spec) {
@@ -83,6 +86,10 @@ export function replayCase(c, spec) {
       case 'new_attempt': r = client.newAttempt(st.attempt, st.draft, st.replaces); break;
       case 'emit': world.instances[st.instance].events.push(st.event); r = {}; break;
       case 'restart_client': client.restart(); r = client.view(); break;
+      case 'parse_invitation': r = parseInvitation(padded(st)); break;
+      case 'scan_qr': r = scanQr(padded(st)); break;
+      case 'qr_payload': r = { payload: qrPayload(st.url) }; break;
+      case 'typed_url': r = typedUrl(padded(st)); break;
       case 'check': r = client.view(); break;
       default: errors.push(`${at(i, st)}: unknown step`); return;
     }
@@ -134,6 +141,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (JSON.stringify(profile.parameters) !== JSON.stringify(PARAMS)) fail('profile.json parameters differ from the reference parameters');
   if (JSON.stringify(profile.client_routes) !== JSON.stringify(ROUTES)) fail('profile.json client_routes differ from the reference routes');
   if (JSON.stringify(profile.definite_refusals) !== JSON.stringify(DEFINITE_REFUSALS)) fail('profile.json definite_refusals differ from the reference');
+  if (JSON.stringify(profile.invitation.refusals) !== JSON.stringify(INVITATION.refusals) || profile.invitation.max_length !== INVITATION.max_length || profile.invitation.token_header !== INVITATION.token_header || profile.invitation.format_version !== INVITATION.format_version || JSON.stringify(profile.invitation.fields) !== JSON.stringify(INVITATION.fields)) fail('profile.json invitation differs from the reference');
   if (JSON.stringify(profile.web_preference) !== JSON.stringify(WEB_KINDS)) fail('profile.json web_preference differs from the reference');
   if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail('profile.json preference differs from the reference order');
   for (const r of profile.routes) if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(`route ${r.id} is outside client_routes`);
@@ -147,12 +155,14 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   ok('profile.json parameters, routes and the versions it builds on');
 
   const examples = readJson('fixtures/examples.json');
-  const schemas = { catalogue: 'schemas/catalogue.schema.json', identity: 'schemas/identity.schema.json', grant: 'schemas/grant.schema.json', handoff: 'schemas/handoff.schema.json' };
+  const schemas = { catalogue: 'schemas/catalogue.schema.json', identity: 'schemas/identity.schema.json', grant: 'schemas/grant.schema.json', handoff: 'schemas/handoff.schema.json', invitation: 'schemas/invitation.schema.json' };
   const v = Object.fromEntries(Object.entries(schemas).map(([k, f]) => [k, ajv.compile(readJson(f))]));
   const validations = [
-    ['catalogue', examples.catalogue, true], ['identity', examples.identity, true], ['grant', examples.grant_documents, true], ['handoff', examples.handoff, true],
+    ['catalogue', examples.catalogue, true], ['identity', examples.identity, true], ['grant', examples.grant_documents, true], ['handoff', examples.handoff, true], ['invitation', examples.invitation, true],
     ['catalogue', examples.invalid.catalogue_http_origin, false], ['catalogue', examples.invalid.catalogue_origin_with_path, false], ['catalogue', examples.invalid.catalogue_unknown_kind, false],
     ['catalogue', examples.invalid.catalogue_pinned_without_pins, false], ['catalogue', examples.invalid.catalogue_nine_endpoints, false],
+    ['invitation', examples.invalid.invitation_http_origin, false], ['invitation', examples.invalid.invitation_origin_with_path, false], ['invitation', examples.invalid.invitation_short_token, false],
+    ['invitation', examples.invalid.invitation_padded_token, false], ['invitation', examples.invalid.invitation_without_token_field, false],
     ['identity', examples.invalid.identity_without_nonce, false], ['identity', examples.invalid.identity_bad_scope, false],
     ['grant', { grant: examples.invalid.grant_without_audience, grant_request: { audience_instance_id: 'C1' }, exchange_request: { grant: examples.invalid.grant_without_audience } }, false],
     ['handoff', examples.invalid.handoff_with_a_credential, false], ['handoff', examples.invalid.handoff_bad_attempt_state, false],
@@ -190,7 +200,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));
   const cited = new Set();
   const seenIds = new Set();
-  const asserted = { waits: new Set(), catalogue: new Set(), identity: new Set(), grant: new Set(), route: new Set(), kinds: new Set(), states: new Set(), attempts: new Set() };
+  const asserted = { invitation: new Set(), waits: new Set(), catalogue: new Set(), identity: new Set(), grant: new Set(), route: new Set(), kinds: new Set(), states: new Set(), attempts: new Set() };
   let caseCount = 0;
   for (const f of caseFiles) {
     const doc = readJson(`cases/${f}`);
@@ -214,6 +224,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
         const e = s.expect ?? {};
         if (s.do === 'enrol' || s.do === 'refresh_catalogue') { if (e.reason) asserted.catalogue.add(e.reason); if (e.error) asserted.catalogue.add(e.error); }
         if (s.do === 'exchange' && e.refused) asserted.grant.add(e.refused);
+        if (['parse_invitation', 'scan_qr', 'typed_url'].includes(s.do) && e.reason) asserted.invitation.add(e.reason);
         if (s.do === 'request' && e.reason) asserted.route.add(e.reason);
         if (e.refused && typeof e.refused === 'object') for (const r of Object.values(e.refused)) asserted.identity.add(r);
         for (const sw of e.switches ?? []) asserted.kinds.add(sw.split(':')[0]);
@@ -236,6 +247,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   for (const r of profile.catalogue.refusals) if (!asserted.catalogue.has(r)) fail(`no case asserts the catalogue refusal ${r}`);
   for (const r of profile.identity.refusals) if (!asserted.identity.has(r)) fail(`no case asserts the identity refusal ${r}`);
   for (const r of profile.grant_refusals) if (!asserted.grant.has(r)) fail(`no case asserts the grant refusal ${r}`);
+  for (const r of profile.invitation.refusals) if (!asserted.invitation.has(r)) fail(`no case asserts the invitation refusal ${r}`);
   for (const r of profile.route_refusals) if (!asserted.route.has(r)) fail(`no case asserts the route refusal ${r}`);
   for (const k of profile.switch_kinds) if (!asserted.kinds.has(k)) fail(`no case asserts a switch of kind ${k}`);
   for (const k of profile.client_states) if (!asserted.states.has(k)) fail(`no case asserts the client state ${k}`);

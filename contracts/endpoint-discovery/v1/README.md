@@ -1,6 +1,6 @@
 # Endpoint discovery and failover contract v1 (draft)
 
-The versioned interface for how a Reader, the web Reader and a future native app, learns which endpoints of its Deployment it may use, proves each one is genuine, holds a session on each, chooses one, and moves between them without losing a draft, an event or the identity of a send. Version `1.0.0-draft.1`.
+The versioned interface for how a Reader, the web Reader and a future native app, learns which endpoints of its Deployment it may use, proves each one is genuine, holds a session on each, chooses one, and moves between them without losing a draft, an event or the identity of a send. Version `1.0.0-draft.2`.
 
 **Draft, interface only; target, not built.** No client, Backend or Proxy implements any of it. The cases are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key is a label for a fake signature. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
 
@@ -14,6 +14,7 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `schemas/identity.schema.json` | The signed identity answer to a challenge. |
 | `schemas/grant.schema.json` | The session exchange grant and the two bodies that carry it. |
 | `schemas/handoff.schema.json` | What a web Reader hands to the next origin. |
+| `schemas/invitation.schema.json` | What a client holds after parsing an invitation. |
 | `fixtures/world.json` | The made-up world: two Deployments, three instances, five endpoints and the signed catalogues they can serve, including forged and damaged ones. |
 | `fixtures/examples.json` | A golden example of each document, and documents each schema must refuse. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
@@ -24,9 +25,10 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `cases/switching.json` | 10 cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
 | `cases/reconcile.json` | 4 cases: event cursors and snapshots across origins and instances. |
 | `cases/commands.json` | 16 cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
+| `cases/invitation.json` | 17 cases: the invitation link and its fields in the fragment, the bootstrap origin apart from the link host, each refusal, the QR payload, a typed URL. |
 | `cases/negative.json` | 3 cases: internal routes never requested; nothing of another Deployment used. |
 
-87 cases in all.
+104 cases in all.
 
 ## The three endpoint kinds
 
@@ -54,7 +56,26 @@ The preference is the owner's: direct trusted local, then cloud, then local thro
 
 ## Bootstrap and enrolment
 
-A client starts with an invitation that carries the Deployment id and one bootstrap origin (a link or a code; its format is not specified). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key the id does not prove, is refused. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
+A client starts with an invitation that carries the Deployment id and one bootstrap origin, in the format of [Invitations](#invitations) (rules `inv-format` to `inv-result`). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key the id does not prove, is refused. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
+
+## Invitations
+
+An invitation is how a client learns which Deployment to enrol in and where to fetch its first catalogue. The native app enrols from a universal link or a QR code; a typed URL is kept as a self-hosted single-endpoint mode (see [decided](#decided)).
+
+- **An https URL, fields in the fragment.** The host and path of the link belong to the app's universal-link domain and are not fixed here; a client reads only the fragment. The fragment never reaches the link host, so the Deployment id and the bootstrap origin stay out of that host's logs, and a universal link still hands the app the whole URL. The fields are `&` separated `name=value` pairs, the values percent-encoded (RFC 3986). The whole invitation is at most 2048 characters.
+
+| Field | | Meaning |
+| --- | --- | --- |
+| `v` | required | The format version, `1`. Any other value is refused as `unsupported_version`. |
+| `d` | required | The Deployment id, `dep_` and 32 lowercase hex digits. |
+| `o` | required | The bootstrap origin, percent-encoded. Decoded it is `https://`, a lowercase host and an optional port, nothing else. It is validated on its own and need not equal the origin of the link. |
+| `i` | optional | An opaque invite token, base64url without padding, 22 to 86 characters. |
+
+- **Repeats and unknown names.** A known field that appears twice is refused as `repeated_field`; a name that is not known is ignored.
+- **The invite token.** A client presents `i` only on the bootstrap catalogue fetch, in the `Mecon-Invite` request header, and never logs it. It is what entitles that fetch to the full form of the catalogue.
+- **The QR code.** Its payload is exactly the invitation URL as text. A client that scans a code inside the app parses the fragment of any https URL in the same way, whatever the host of the link.
+- **A typed URL.** An https URL with no `d` field in its fragment is not an invitation: the client treats its origin as one self-hosted Deployment with a single endpoint, outside the signed-catalogue flow. A typed URL with a `d` field is read as an invitation. A typed http URL is refused.
+- **The result** is the Deployment id, the bootstrap origin and the invite token (or null), or one refusal of: `not_https`, `missing_field`, `bad_field`, `repeated_field`, `unsupported_version`, `too_long`, `bad_origin` (`schemas/invitation.schema.json`). The checks run in the order https, length, version, repeats, `d`, `o`, `i`.
 
 ## Proving an endpoint
 
@@ -109,7 +130,7 @@ Each endpoint origin is its own web app: its own install, service worker, Indexe
 
 ## Monitoring and choosing
 
-All numbers are reference values the cases pin; see [decided](#decided-2026-12-02).
+All numbers are reference values the cases pin; see [decided](#decided).
 
 | Parameter | Value |
 | --- | --- |
@@ -190,7 +211,15 @@ The cases cite these ids; every one is cited.
 - `cat-update`: An endpoint absent from a newer catalogue is forgotten: it is no longer probed, and its session record is deleted. A new one is adopted and proven by its identity before any use.
 - `cat-revoked`: An instance the catalogue lists as revoked is dropped like an absent endpoint, every endpoint of it, at once. The active endpoint is replaced by the failover rule if it was one of them.
 - `cat-expiry`: A catalogue past its expiry is stale: its endpoints are still used. Past the expiry and a grace of 90 days it is dead: no endpoint is used until the client is enrolled again. A document already expired when fetched is refused.
-- `cat-forms`: A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation is given the public form; a caller with a session of that instance, or the invitation, is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does.
+- `cat-forms`: A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation token is given the public form; a caller with a session of that instance, or presenting the invitation token (see inv-token), is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does.
+- `inv-format`: An invitation is an https URL of at most 2048 characters. Its host and path belong to the universal-link domain of the app and are not fixed by this contract; a client reads only the fragment. An invitation whose link is not https is refused as not_https, and one longer than 2048 characters as too_long.
+- `inv-fragment`: The fields of an invitation sit in the fragment, never in the query, so that they never reach the link host and stay out of its logs. The fragment is & separated name=value pairs, the values percent-encoded as RFC 3986 says. The query is ignored: a field found only there is missing. A known field (v, d, o, i) that appears twice is refused as repeated_field; a name that is not known is ignored, for forward compatibility.
+- `inv-fields`: v=1 is the format version and is required: another value is refused as unsupported_version, and a missing one as missing_field. d is required and is the Deployment id, dep_ and 32 lowercase hex digits; a missing d is missing_field, and one that does not match is bad_field. o is required (see inv-origin). i is optional (see inv-token); a malformed i, or a value that is not valid percent-encoding, is bad_field.
+- `inv-origin`: o is the bootstrap origin, percent-encoded. Decoded it must be https, a lowercase host and an optional port, with no path, query, fragment or user information; any other value is refused as bad_origin. It is validated on its own and is not required to equal the origin of the link: the link is on the project domain of the app, and the bootstrap origin is the Deployment's own.
+- `inv-token`: i is an opaque invite token: base64url, 22 to 86 characters, no padding. It is what "the invitation" means in cat-forms. A client presents it only on the bootstrap catalogue fetch, in the Mecon-Invite request header, sends it nowhere else and never logs it. An invitation with no i yields an invite token of null and sends no header.
+- `inv-qr`: The payload of a QR code is exactly the invitation URL as text; there is no scheme of its own. A client that scans a QR code inside the app parses the fragment of any https URL as above, whatever the host of the link.
+- `inv-typed`: A user may type a URL. An https URL with no d field in its fragment is not an invitation: the client treats its origin as one self-hosted single-endpoint Deployment, outside the signed catalogue flow, and nothing of this contract's catalogue, identity proof or exchange applies to it. A typed URL with a d field is read as an invitation. A typed http URL is refused as not_https.
+- `inv-result`: A parser returns deployment_id, bootstrap_origin and invite_token (a string or null), or exactly one refusal code of this closed list: not_https, missing_field, bad_field, repeated_field, unsupported_version, too_long, bad_origin. The checks run in this order: https, length, version, repeats, d, o, i.
 - `cat-origin`: Every endpoint origin is https, a host name or address and an optional port, with no user information, path, query or fragment.
 - `cat-limits`: A catalogue has at most 8 endpoints, each id once, only the three kinds, and a validity of at most 30 days.
 - `cat-rotation`: The root key is replaced by a chain link; a catalogue signed by a key with no chain from the root held is refused, and so is the old root once it has been replaced.
@@ -247,9 +276,9 @@ The cases cite these ids; every one is cited.
 
 The validator refuses a case that could pass without proving anything: a step that asserts nothing (other than time passing and set-up), a case that does not end on an assertion, a refusal with no later control step that shows the same thing accepted, a case citing no rule or a rule that does not exist, and a rule, refusal reason, switch kind or state no case asserts. The mutation check (`scripts/mutation-endpoint-discovery.mjs`) breaks each rule of the reference once and each check of the validator once and requires a test to fail for each.
 
-## Decided (2026-12-02)
+## Decided
 
-Seven decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02; four were the contract's author's to make under the technical design of session and origin trust and switching. Changing one is a new version. No question is open.
+13 decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02 and one on 2026-12-10; 9 were the contract's author's to make under the technical design of session and origin trust and switching and of the invitation. Changing one is a new version. No question is open.
 
 - **dc-repost** (owner, 2026-12-02: "Same Backend only"). An ambiguous attempt may be posted again, as the same attempt with the same idempotency key, to the same instance, at most twice, 2 and 4 seconds later, while that instance is active; the instance deduplicates it. It is never posted to another instance, so "never resent automatically" means never to another Backend. (rules: `cmd-ambiguous`, `cmd-bound`)
 - **dc-web-switch** (owner, 2026-12-02: "Navigate with handoff"). The web Reader moves between endpoints of different origins (cloud and proxy) by navigation with a handoff and a visible notice; on an installed iOS app that may leave the app window. Seamless in-process switching is the native client's. (rules: `web-navigate`)
@@ -258,6 +287,12 @@ Seven decisions, each a rule that the cases pin. Three were put to the owner and
 - **dc-session-life** (the contract's author). An exchanged session lasts at most 12 hours and never beyond the session it came from. That bounds how long a native client can fail over while the instance that issued its grant is unreachable; when it ends, the client exchanges again, or the user signs in. (rules: `ses-lifetime`)
 - **dc-catalogue-visibility** (the contract's author). The catalogue is public in a public form that carries names, kinds and keys only, and never an address literal or a pinned key; the full form, with those entries, is given only with a session of the instance or with the invitation, and a signed-in client refreshes with its session. (rules: `cat-forms`)
 - **dc-parameters** (the contract's author). The numbers in this profile (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes, and the rest of the parameters) are the starting values. They are kept until a measured trial gives a reason to change them; a change is a new version of the contract and of the cases that pin it. (rules: `sw-failback`, `sw-growth`, `sel-measured`)
+- **dc-enrol-link** (owner, 2026-12-10 (as reported by the native app's coder, not quoted)). The native app enrols from a universal link or a QR code that carries the Deployment id and the bootstrap origin; a typed URL stays as a self-hosted single-endpoint mode. (rules: `inv-format`, `inv-qr`, `inv-typed`)
+- **dc-invite-fragment** (the contract's author). The fields of an invitation sit in the fragment of an https URL, not in the query: the fragment never reaches the link host, so the Deployment id and the bootstrap origin stay out of that host's logs. A universal link hands the app the whole URL, fragment included. The host and the path are the app's and are not fixed by this contract. (rules: `inv-format`, `inv-fragment`)
+- **dc-invite-fields** (the contract's author). An invitation has the version v=1, the Deployment id d, the percent-encoded bootstrap origin o and an optional invite token i, as & separated pairs. A repeated known field is refused, an unknown name is ignored, the whole is at most 2048 characters, and the refusal is one code of a closed list of seven. (rules: `inv-fields`, `inv-result`)
+- **dc-invite-origin** (the contract's author). The bootstrap origin of an invitation is an explicit field validated on its own, and is not required to equal the origin of the link: a universal link works only on domains fixed in the app, so the link host is one project domain while each Deployment's bootstrap origin is its own, often self-hosted. (rules: `inv-origin`)
+- **dc-invite-token** (the contract's author). The invite token is an opaque base64url value of 22 to 86 characters, presented only on the bootstrap catalogue fetch in the Mecon-Invite request header and never logged by a client. It is what entitles that fetch to the full catalogue form. (rules: `inv-token`, `cat-forms`)
+- **dc-invite-qr** (the contract's author). The QR payload is the invitation URL as text, with no scheme of its own, and the app parses the fragment of any https URL it scans, so that a code does not depend on the link domain. A typed https URL with no d field is not an invitation but a single self-hosted endpoint, and a typed http URL is refused. (rules: `inv-qr`, `inv-typed`)
 
 ## Not established
 
@@ -266,4 +301,5 @@ Seven decisions, each a rule that the cases pin. Three were put to the owner and
 - The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.
 - Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.
 - The measured availability, round trip and probe cost of real endpoints are unknown; the numbers are reference values.
+- The universal-link domain, its association file and the rendering and scanning of a QR code belong to the app and are not specified or tested; the cases parse text. The reference stands in for presenting the invite token with a flag on the catalogue fetch; the header itself is described, not exercised.
 - Convergence among peers and ids stable across peers belong to the unpublished federation contract; id scope is only what an instance claims.

@@ -16,7 +16,7 @@
   },
   "hello_answer": {
    "doc": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "form": "full",
     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -54,7 +54,7 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "sig:6a9301aec016756825060375cf318136"
+    "signature": "sig:daa5e00f041c5db78970e335ed388fd8"
    },
    "identity": {
     "instance_id": "peer-a",
@@ -149,7 +149,7 @@
    "taken_at": 0,
    "taken_from": "peer-a",
    "catalogue": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "form": "full",
     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -177,7 +177,7 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+    "signature": "sig:6fb1d8633ccc701c410370039a059a01"
    },
    "entries": [
     {
@@ -236,14 +236,14 @@
    "vector": {
     "peer-a": 3
    },
-   "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+   "digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
    "sealed_with": "passphrase"
   },
   "recovery_request": {
    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
    "host": "peer-r",
    "kind": "local",
-   "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+   "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
    "known": [
     "peer-x"
    ],
@@ -320,7 +320,7 @@
    "schema": "hello_answer",
    "doc": {
     "doc": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -358,7 +358,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "sig:6a9301aec016756825060375cf318136"
+     "signature": "sig:daa5e00f041c5db78970e335ed388fd8"
     },
     "identity": {
      "instance_id": "peer-a",
@@ -686,7 +686,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -714,7 +714,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+     "signature": "sig:6fb1d8633ccc701c410370039a059a01"
     },
     "entries": [
      {
@@ -773,7 +773,7 @@
     "vector": {
      "peer-a": 3
     },
-    "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "sealed_with": "none"
    }
   },
@@ -785,7 +785,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -813,7 +813,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+     "signature": "sig:6fb1d8633ccc701c410370039a059a01"
     },
     "entries": [
      {
@@ -872,7 +872,7 @@
     "vector": {
      "peer-a": 3
     },
-    "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "sealed_with": "passphrase",
     "recovery_key": "x"
    }
@@ -883,7 +883,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "known": [
      "peer-x"
     ],
@@ -897,7 +897,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "known": [
      "peer-x"
     ]
@@ -909,7 +909,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "known": [
      "peer-x"
     ],
@@ -923,7 +923,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "known": [
      "peer-x"
     ],
@@ -941,7 +941,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "proxy",
-    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "backup_digest": "02f09ac43b7d775564c371f97f7002a1231cc5578a8941054d9150faae2a904f",
     "known": [
      "peer-x"
     ],

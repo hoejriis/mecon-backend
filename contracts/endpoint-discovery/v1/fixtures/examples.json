@@ -1,7 +1,7 @@
 {
  "note": "Golden examples of each document, and documents each schema must refuse. The signed ones are what the reference produces for the made-up world.",
  "catalogue": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "form": "public",
   "version": 1,
@@ -43,10 +43,10 @@
   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
   "root_chain": [],
-  "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+  "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
  },
  "identity": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "instance_id": "L1",
   "host": "local.example.org",
@@ -54,7 +54,7 @@
   "authz_age_s": 0,
   "id_scope": "deployment",
   "catalogue_version": 1,
-  "signature": "sig:eadb0b7863dfa8f7ddb4bbd3ea4114af"
+  "signature": "sig:2bc57f8d78f35e1bdd49a9c2d9ccab5a"
  },
  "grant_documents": {
   "grant": {
@@ -84,7 +84,7 @@
   }
  },
  "handoff": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "from": "ep-local",
   "to": "ep-cloud",
@@ -101,9 +101,38 @@
    }
   }
  },
+ "invitation": {
+  "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+  "bootstrap_origin": "https://local.example.org",
+  "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+ },
  "invalid": {
+  "invitation_http_origin": {
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "bootstrap_origin": "http://local.example.org",
+   "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+  },
+  "invitation_origin_with_path": {
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "bootstrap_origin": "https://local.example.org/api",
+   "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+  },
+  "invitation_short_token": {
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "bootstrap_origin": "https://local.example.org",
+   "invite_token": "abcdefghijklmnopqrstu"
+  },
+  "invitation_padded_token": {
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "bootstrap_origin": "https://local.example.org",
+   "invite_token": "abcdefghijklmnopqrstuv=="
+  },
+  "invitation_without_token_field": {
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "bootstrap_origin": "https://local.example.org"
+  },
   "catalogue_http_origin": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -125,10 +154,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
   },
   "catalogue_origin_with_path": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -150,10 +179,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
   },
   "catalogue_unknown_kind": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -175,10 +204,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
   },
   "catalogue_pinned_without_pins": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -200,10 +229,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
   },
   "catalogue_nine_endpoints": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -305,10 +334,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:6a7d83b4da481ee4082550203bf0f151"
+   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
   },
   "identity_without_nonce": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "instance_id": "L1",
    "host": "local.example.org",
@@ -318,7 +347,7 @@
    "signature": "x"
   },
   "identity_bad_scope": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "instance_id": "L1",
    "host": "local.example.org",
@@ -338,7 +367,7 @@
    "signature": "sig:5c4d3cda54e78558e7b7ca9c02c8cc25"
   },
   "handoff_with_a_credential": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "from": "ep-local",
    "to": "ep-cloud",
@@ -347,7 +376,7 @@
    "session_id": "L1-s1"
   },
   "handoff_bad_attempt_state": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "from": "ep-local",
    "to": "ep-cloud",

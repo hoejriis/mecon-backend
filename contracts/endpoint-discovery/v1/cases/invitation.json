@@ -1,0 +1,912 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+ "synthetic": true,
+ "group": "invitation",
+ "cases": [
+  {
+   "id": "inv-01",
+   "title": "An invitation with the version, the Deployment id and the bootstrap origin in its fragment is read, and an invite token of null when it has none",
+   "rules": [
+    "inv-format",
+    "inv-fragment",
+    "inv-fields",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://other.example.org/any/path?q=1#v=1&o=https%3A%2F%2Fcloud.example.org&d=dep_0123456789abcdef0123456789abcdef",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-02",
+   "title": "An invite token of 22 to 86 base64url characters is carried through as it is; the client presents it only on the bootstrap catalogue fetch",
+   "rules": [
+    "inv-token",
+    "inv-result",
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AAAAAAAAAAAAAAAAAAAAAA",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AAAAAAAAAAAAAAAAAAAAAA"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "expect": {
+      "form": "public"
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "invitation": true,
+     "expect": {
+      "form": "full"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-03",
+   "title": "The bootstrap origin is validated on its own and need not be the origin of the link",
+   "rules": [
+    "inv-origin",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fself.example.org%3A8443",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://self.example.org:8443",
+      "invite_token": null
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org:444/another/path#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-04",
+   "title": "Percent-encoding is decoded once: encoded and plain forms, upper and lower case hex digits, give the same fields, and a percent-encoded name is not a known name",
+   "rules": [
+    "inv-fragment",
+    "inv-origin",
+    "inv-token"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3a%2f%2fcloud.example.org%3a8443&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org:8443",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#%76=2&v=%31&d=%64ep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=%41bCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https://cloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-05",
+   "title": "A link that is not https is refused",
+   "rules": [
+    "inv-format",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "http://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-06",
+   "title": "A bootstrap origin that is http, has a path, a query, user information or an upper case host is refused",
+   "rules": [
+    "inv-origin",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=http%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%2Fapi",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%3Fx%3D1",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fuser%40cloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2FCloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%2F",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%3A123456",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-07",
+   "title": "A missing version, Deployment id or bootstrap origin is refused",
+   "rules": [
+    "inv-fields",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-08",
+   "title": "A Deployment id that does not match its pattern, a malformed token and a broken percent-encoding are refused as a bad field",
+   "rules": [
+    "inv-fields",
+    "inv-token",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789ABCDEF0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef0&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=bCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-==",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt%2B/",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org%",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-09",
+   "title": "A field that appears twice is refused, even with the same value",
+   "rules": [
+    "inv-fragment",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&o=https%3A%2F%2Fother.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&d=dep_0123456789abcdef0123456789abcdef",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-10",
+   "title": "Another version is refused as unsupported, whatever else it carries",
+   "rules": [
+    "inv-fields",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=2&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "unsupported_version"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=2&future=1",
+     "expect": {
+      "accepted": false,
+      "reason": "unsupported_version"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1.0&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "unsupported_version"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "unsupported_version"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-11",
+   "title": "An invitation of more than 2048 characters is refused; one of exactly 2048 is read",
+   "rules": [
+    "inv-format",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "too_long"
+     },
+     "pad_to": 2049
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "pad_to": 2048,
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-12",
+   "title": "A name that is not known is ignored, repeated or not, and the known fields are read as usual",
+   "rules": [
+    "inv-fragment",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&x=1&future=%7B%7D&x=2&flag&&",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#V=1&D=x&v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-13",
+   "title": "Fields in the query are not read: only the fragment is",
+   "rules": [
+    "inv-fragment",
+    "inv-format"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join?v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join?v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org#v=1",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join?v=9&d=bad&o=http%3A%2F%2Fx#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-14",
+   "title": "The payload of a QR code is the invitation URL itself, and a scanned code is read the same wherever its link points",
+   "rules": [
+    "inv-qr",
+    "inv-fragment"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "qr_payload",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "payload": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "scan_qr",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "scan_qr",
+     "url": "https://scan.example.org/any/path#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     }
+    },
+    {
+     "do": "scan_qr",
+     "url": "http://scan.example.org/any/path#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "scan_qr",
+     "url": "https://scan.example.org#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-15",
+   "title": "A typed https URL with no Deployment id is a single self-hosted endpoint, outside the signed catalogue flow",
+   "rules": [
+    "inv-typed"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "typed_url",
+     "url": "https://self.example.org",
+     "expect": {
+      "accepted": true,
+      "mode": "single_endpoint",
+      "origin": "https://self.example.org"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://self.example.org:8443/app/login?next=1#top",
+     "expect": {
+      "accepted": true,
+      "mode": "single_endpoint",
+      "origin": "https://self.example.org:8443"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://Self.Example.org/",
+     "expect": {
+      "accepted": true,
+      "mode": "single_endpoint",
+      "origin": "https://self.example.org"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://self.example.org/#v=1&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "mode": "single_endpoint",
+      "origin": "https://self.example.org"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-16",
+   "title": "A typed URL that is http, or carries user information, is refused",
+   "rules": [
+    "inv-typed",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "typed_url",
+     "url": "http://self.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "self.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "not_https"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://user@self.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://self.example.org",
+     "expect": {
+      "accepted": false,
+      "reason": "too_long"
+     },
+     "pad_to": 2049
+    },
+    {
+     "do": "typed_url",
+     "url": "https://self.example.org",
+     "expect": {
+      "accepted": true,
+      "mode": "single_endpoint",
+      "origin": "https://self.example.org"
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-17",
+   "title": "A typed URL that carries a Deployment id is read as an invitation, and is refused as one when it is malformed",
+   "rules": [
+    "inv-typed",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "typed_url",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "mode": "invitation",
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://link.example.org/join#d=dep_0123456789abcdef0123456789abcdef",
+     "expect": {
+      "accepted": false,
+      "reason": "missing_field"
+     }
+    },
+    {
+     "do": "typed_url",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-",
+     "expect": {
+      "accepted": true,
+      "mode": "invitation",
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+     },
+     "control": true
+    }
+   ]
+  }
+ ]
+}

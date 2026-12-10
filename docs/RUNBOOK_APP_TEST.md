@@ -21,11 +21,13 @@ The Reader API cases' two-fleets world with example.org addresses and more synth
 | --- | --- | --- | --- |
 | `alice@example.org` | north | 1 Companion | approved automatically after `APP_TEST_APPROVE_AFTER_S` (3 s) |
 | `carol@example.org` | south | 1 Companion | approved automatically after 3 s |
-| `dora@example.org` | north | none (her identity is carried by no Companion: she reads, cannot send) | approved automatically after 3 s |
+| `dora@example.org` | north | 1 Companion that carries her channels, none of her identities (she reads, cannot send) | approved automatically after 3 s |
 
 Each account has an unread conversation, a channel conversation and a direct conversation. The message "only Alice may read this (synthetic)" is in Alice's direct conversation with Bob and no other account can read it. The two fleets share only the `Public (synthetic)` channel; each has its own `Ops (synthetic)` channel.
 
 The world serves the chat send extensions (`send_extensions` reads `available`). It has two region scopes: `Local (synthetic)`, each fleet's default for contacts and channels, and `Regional (synthetic)`, which is wider than the default. Its synthetic radio profile gives every send a byte budget. Alice's and Carol's identities are authorized to send, and Carol's Companion holds Erin, so send options for Carol to Erin list both scopes and a direct path.
+
+The world also serves the contact and channel writes, as the Reader API cases' contact-channel-writes world does: the session reports `capabilities.contact_channel_writes` as `available`, and add, label, favourite and remove a contact, the channel catalogue, join, add by name and key, share as an invite and leave all answer. Each Companion has room for eight contacts and eight channels. A Companion's channels are its slots: Alice's and Dora's carry `Public (synthetic)` and the north `Ops (synthetic)`, Carol's the same for south, and an account reads exactly the channels its Companions carry. `Social (synthetic)` (north) and `Club (synthetic)` (south) are in the catalogue and carried by nobody, to join. Alice may share her `Ops (synthetic)` and Carol her `Club (synthetic)`. An invite lives 86400 seconds and is redeemed once. The channel keys are made-up values. Because a world with writes lists the contacts a fleet's Companions hold, `Fay (synthetic)`, whom no Companion holds, is marked as heard by the north fleet so that Alice and Dora list her. A restart resets the writes with the rest of the world.
 
 Reserved addresses (no accounts):
 

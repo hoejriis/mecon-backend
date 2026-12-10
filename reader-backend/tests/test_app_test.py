@@ -67,7 +67,8 @@ def test_world_is_synthetic_and_has_what_the_issue_lists():
     assert all(u["email"].endswith("@example.org") for u in users.values())
     fleets = {u["fleet"] for u in users.values() if u["devices"]}
     assert fleets == {"north", "south"}  # one account in each of two fleets
-    assert [n for n, u in users.items() if not u["devices"]] == ["dora"]  # one account with no devices
+    # one account none of whose identities a Companion carries: Dora reads the channels her Companion carries, never sends
+    assert [n for n, u in users.items() if all(desc["identities"][i]["device"] is None for i in u["identities"])] == ["dora"]
     for name, u in users.items():
         msgs = [m for m in desc["messages"] if m["identity"] in u["identities"]]
         assert any("peer" in m for m in msgs) and any("channel" in m for m in msgs), name
@@ -77,6 +78,32 @@ def test_world_is_synthetic_and_has_what_the_issue_lists():
     s = desc["sign_in"]
     assert s["expire"].endswith("@example.org") and s["delivered"]["address"].endswith("@example.org")
     assert set(s["auto_approve"]) == set(users)
+
+
+def test_the_world_serves_the_writes_and_every_account_keeps_its_channels():
+    """Issue #474: the session reports the writes available, one add-contact and one join-channel succeed, and the
+    channels each account reads are those it read before the world served the writes."""
+    async def go():
+        ep = make()
+        w = ep.world
+        assert w.writes_on
+        seen = {n: sorted(w.visible_channels(u)) for n, u in w.users.items()}
+        assert seen == {"alice": ["north_ops", "public"], "carol": ["public", "south_ops"],
+                        "dora": ["north_ops", "public"]}
+        s = w.mint_session("alice")
+        caller = await ep.lookup.resolve(s.credential, "read")
+        assert caller.capabilities["contact_channel_writes"] == "available"
+        me = w.ids[("identities", "alice_id")]
+        fay = w.ids[("contacts", "fay")]
+        res = await ep.core.add_contact(caller, "idk_app_test_474_a",
+                                        {"identity_id": me, "source": {"kind": "contact", "contact_id": fay}})
+        assert res.created and res.answer["contact"]["display_name"] == "Fay (synthetic)"
+        social = w.ids[("channels", "north_social")]
+        res = await ep.core.add_channel(caller, "idk_app_test_474_b",
+                                        {"identity_id": me, "source": {"kind": "catalogue", "channel_id": social}})
+        assert res.created and res.answer["channel"]["name"] == "Social (synthetic)"
+        assert "north_social" in w.visible_channels(w.users["alice"])
+    run(go())
 
 
 def test_only_one_account_reads_the_private_message():

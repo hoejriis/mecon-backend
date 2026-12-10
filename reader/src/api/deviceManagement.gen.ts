@@ -716,6 +716,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fleets/{fleet_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show a change of the fleet's health policy before it is done
+         * @description The one change of a fleet itself: `fleet.health_policy`, with `every_s`, how often each enrolled device of the fleet is to
+         *     send a health check on the fleet management channel. It is a change like those of a device: this previews it, writes
+         *     nothing and carries a confirmation token, and `applyPreview` does it, once, under an `Idempotency-Key`, with the token.
+         *     The apply makes no job and writes one audit entry (`health_policy_changed`); a later read of the fleet (`listFleets`) and
+         *     of every device (`health.every_s`) shows the new interval.
+         *
+         *     A Fleet Owner of the fleet previews it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+         *     a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. An `every_s` that is not a whole number or is below
+         *     86400 (24 hours) is `invalid_value`: the Backend enforces that floor. The answer names the interval in force now and the one
+         *     the apply would set. The preview is stale when the fleet's interval is no longer the one it showed (`stale_preview`).
+         *
+         *     Putting the policy on the devices is the Backend's own step and not an operation of this contract: it puts a standing
+         *     instruction on the fleet management channel for every enrolled device at its enrolment, with the default interval, and
+         *     again after each change of the interval. A device sends each check on its own schedule; the Backend does not poll, and it
+         *     keeps and shows every check it receives. What the device sends is the firmware's, not this contract's.
+         */
+        post: operations["previewFleetOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -736,7 +770,7 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "enrolment.read" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "fleet.accounts" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe" | "device.offer" | "device.offer_withdraw" | "offers.list";
+        Operation: "enrolment.create" | "enrolment.complete" | "enrolment.read" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "fleet.accounts" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe" | "device.offer" | "device.offer_withdraw" | "offers.list" | "fleet.health_policy";
         /** @enum {string} */
         JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "console.run";
         /** @enum {string} */
@@ -783,6 +817,31 @@ export interface components {
             release_id: components["schemas"]["Id"];
             phase: string;
         };
+        /** @description The fleet's health policy: how often each enrolled device is to send a health check on the fleet management channel. A fleet that never set one has the default, 86400. */
+        HealthPolicy: {
+            /** @description The interval in seconds, at least 86400 (24 hours). The Backend enforces the floor; the firmware's own floor is lower. */
+            every_s: number;
+        };
+        /** @description The last health check received from a device. Health fields are never a location. */
+        HealthCheck: {
+            /** @description When the last check was received, in Unix epoch seconds on the Backend's clock, as every other time of this contract. */
+            at: number;
+            /** @description The interval of the fleet's health policy in force now, in seconds. */
+            every_s: number;
+            /** @description True when no check has arrived within `every_s` plus a grace of 3600 seconds: that is, when the Backend's clock is more than `every_s` + 3600 seconds past `at`; exactly that much is not yet overdue. The grace is a draft value, not the device's. */
+            overdue: boolean;
+        };
+        /** @description A reason or a mode as the device stated it: 1 to 64 printable ASCII characters. A value that is not one is not kept (null). */
+        PresenceText: string;
+        /** @description Whether the device is reachable, and if not, why, as it stated it. `online` carries no reason and no mode. `on_bluetooth` is only the reason `connectivity-mode` with the mode `ble`: a device that left the network for Bluetooth on purpose is not lost and raises no offline alert. Any other drop is `offline`, with the reason and the mode as the device stated them, even one this contract does not know, or with neither (an unclean drop). Going online clears both. */
+        Presence: {
+            /** @enum {string} */
+            state: "online" | "offline" | "on_bluetooth";
+            reason: components["schemas"]["PresenceText"] | null;
+            mode: components["schemas"]["PresenceText"] | null;
+            /** @description When the state began, in Unix epoch seconds on the Backend's clock. It moves when the state changes, not when only the reason does. */
+            since: number;
+        };
         DeviceView: {
             device_id: components["schemas"]["Id"];
             fleet_id: components["schemas"]["Id"];
@@ -807,6 +866,9 @@ export interface components {
              */
             identity_sync: "none" | "pending" | "done" | "failed";
             update: components["schemas"]["UpdateSummary"] | null;
+            /** @description The last health check the Backend received from the device on the fleet management channel, or null until a first one arrived. Never a location. */
+            health: components["schemas"]["HealthCheck"] | null;
+            presence: components["schemas"]["Presence"];
             device_rev: number;
             /**
              * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
@@ -1170,6 +1232,38 @@ export interface components {
                 offer_id?: components["schemas"]["Id"];
             };
         };
+        FleetPreviewRequest: {
+            /** @constant */
+            operation: "fleet.health_policy";
+            /** @description The interval in seconds. Whether it is at least 86400 is the preview's `invalid_value`, not this schema's. */
+            every_s: number;
+        };
+        FleetPreview: {
+            preview_id: string;
+            fleet_id: components["schemas"]["Id"];
+            /** @constant */
+            operation: "fleet.health_policy";
+            expires_at: number;
+            /** @constant */
+            requires_confirmation: true;
+            confirm_token: string;
+            change: {
+                /** @description The interval in force now. */
+                every_s_before: number;
+                /** @description The interval the apply would set. */
+                every_s_after: number;
+            };
+        };
+        FleetApplyResult: {
+            preview_id: string;
+            fleet_id: components["schemas"]["Id"];
+            audit_id: string;
+            /** @description A change of the fleet's policy is done at the apply and makes no job. */
+            job: null;
+            health_policy: components["schemas"]["HealthPolicy"];
+        };
+        /** @description The answer of an apply: a device change's result, or a fleet change's. */
+        AppliedChange: components["schemas"]["ApplyResult"] | components["schemas"]["FleetApplyResult"];
         ApplyRequest: {
             confirm_token?: string;
         };
@@ -1196,7 +1290,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested" | "device_contest_kept" | "device_contest_retired";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested" | "device_contest_kept" | "device_contest_retired" | "health_policy_changed";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -1295,6 +1389,7 @@ export interface components {
             device_count: number;
             /** @description The accounts the Backend records as owners of the fleet: 1 where a fleet has a single owner. */
             owner_count: number;
+            health_policy: components["schemas"]["HealthPolicy"];
         };
         /** @description The fleets the caller owns, by name and then id. Not paged. No member, assigned user or device id. */
         FleetList: {
@@ -1347,6 +1442,9 @@ export interface components {
              */
             identity_sync: "none" | "pending" | "done" | "failed";
             update: components["schemas"]["UpdateSummary"] | null;
+            /** @description The last health check the Backend received from the device on the fleet management channel, or null until a first one arrived. Never a location. */
+            health: components["schemas"]["HealthCheck"] | null;
+            presence: components["schemas"]["Presence"];
             device_rev: number;
             /**
              * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
@@ -1981,7 +2079,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApplyResult"];
+                    "application/json": components["schemas"]["AppliedChange"];
                 };
             };
             /** @description Done: the job is accepted. */
@@ -1990,7 +2088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApplyResult"];
+                    "application/json": components["schemas"]["AppliedChange"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2485,6 +2583,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    previewFleetOperation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                fleet_id: components["parameters"]["FleetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetPreview"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

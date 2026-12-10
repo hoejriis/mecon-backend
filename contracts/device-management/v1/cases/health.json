@@ -1,0 +1,2013 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.15",
+ "synthetic": true,
+ "group": "health",
+ "cases": [
+  {
+   "id": "hlt-01",
+   "title": "A device that never sent a health check is shown with health null, and presence says whether it is reachable and since when, in the device view and in the inventory",
+   "rules": [
+    "dm-health",
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": true,
+       "health": null,
+       "presence": {
+        "state": "online",
+        "reason": null,
+        "mode": null,
+        "since": 990000
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": null,
+       "presence": {
+        "state": "online",
+        "reason": null,
+        "mode": null,
+        "since": 990000
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": false,
+       "health": null,
+       "presence": {
+        "state": "offline",
+        "reason": null,
+        "mode": null,
+        "since": 995000
+       }
+      }
+     }
+    },
+    {
+     "do": "inventory",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "limit": 1,
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "device_id": "dev-1",
+         "health": null,
+         "presence": {
+          "state": "online",
+          "reason": null,
+          "mode": null,
+          "since": 990000
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "inventory",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "cursor": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "device_id": "dev-8",
+         "health": null,
+         "presence": {
+          "state": "offline",
+          "reason": null,
+          "mode": null,
+          "since": 995000
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-02",
+   "title": "A first health check is shown with when it was received, the fleet's interval and not overdue, in the device view and in the inventory",
+   "rules": [
+    "dm-health"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 999000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "fixture": "device-health",
+      "body": {
+       "health": {
+        "at": 999000,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999000,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "inventory",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "limit": 1,
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "device_id": "dev-1",
+         "health": {
+          "at": 999000,
+          "every_s": 86400,
+          "overdue": false
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-03",
+   "title": "A check that is more than the interval and the grace old is overdue; a newer one clears it, and an older one that arrives late does not bring it back",
+   "rules": [
+    "dm-health"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 900000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 900000,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 999500
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999500,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 800000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999500,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 89500
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999500,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999500,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-04",
+   "title": "The edge of the grace: exactly the interval plus the grace past the check is not yet overdue, one second more is",
+   "rules": [
+    "dm-health"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 910000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-2",
+     "set": {
+      "at": 909999
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 910000,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 909999,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 910000,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-05",
+   "title": "A health check or a word about its connection from a device whose credentials are revoked is not recorded",
+   "rules": [
+    "dm-health",
+    "dm-presence",
+    "dm-revoked"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-both",
+     "device": "dev-9",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-both",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-9",
+     "set": {
+      "at": 999000
+     },
+     "expect": {
+      "recorded": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-9",
+     "set": {
+      "state": "offline"
+     },
+     "expect": {
+      "recorded": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 999000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 999000,
+        "every_s": 86400,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "inventory",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "limit": 1,
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "device_id": "dev-1",
+         "health": {
+          "at": 999000
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-06",
+   "title": "A fleet that never set a policy has the default of 86400 seconds, and every fleet is listed with its own",
+   "rules": [
+    "dm-health-policy",
+    "dm-fleets-list"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-b": {
+      "health_policy": {
+       "every_s": 172800
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 86400
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-b",
+         "health_policy": {
+          "every_s": 172800
+         }
+        },
+        {
+         "fleet_id": "fl-d",
+         "health_policy": {
+          "every_s": 86400
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-07",
+   "title": "A policy below the floor is invalid_value, however it is below it or malformed, and a preview that is refused writes nothing",
+   "rules": [
+    "dm-health-policy",
+    "dm-preview"
+   ],
+   "steps": [
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 86399
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 3600
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": -86400
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": "daily"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 90000.5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 86400
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "every_s_before": 86400,
+        "every_s_after": 86400
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-08",
+   "title": "A valid change of the policy is shown, then applied with its token and an Idempotency-Key, makes no job, is audited, and is read back in the fleet and in every device",
+   "rules": [
+    "dm-health-policy",
+    "dm-preview",
+    "dm-confirm",
+    "dm-idempotent",
+    "dm-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 900000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "fixture": "fleet-preview",
+      "body": {
+       "fleet_id": "fl-a",
+       "operation": "fleet.health_policy",
+       "requires_confirmation": true,
+       "change": {
+        "every_s_before": 86400,
+        "every_s_after": 172800
+       }
+      }
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 86400
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "ct_00000000000000000000000000000000",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "fleet_id": "fl-a",
+       "job": null,
+       "health_policy": {
+        "every_s": 172800
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "same_body_as": 6
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 172800
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 900000,
+        "every_s": 172800,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "health_policy_changed",
+         "actor_id": "u-owner-a",
+         "fleet_id": "fl-a"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-09",
+   "title": "The interval can be raised and lowered again, and every device is judged by the interval in force now",
+   "rules": [
+    "dm-health-policy",
+    "dm-apply"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "health",
+     "device": "dev-1",
+     "set": {
+      "at": 900000
+     },
+     "expect": {
+      "recorded": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 900000,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 259200
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "health_policy": {
+        "every_s": 259200
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 900000,
+        "every_s": 259200,
+        "overdue": false
+       }
+      }
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 86400
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "every_s_before": 259200,
+        "every_s_after": 86400
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "health_policy": {
+        "every_s": 86400
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": {
+        "at": 900000,
+        "every_s": 86400,
+        "overdue": true
+       }
+      }
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 86400
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "health_policy_changed"
+        },
+        {
+         "action": "health_policy_changed"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-10",
+   "title": "Only a Fleet Owner of the fleet changes its policy: a member and an Instance Admin are forbidden, a stranger and a fleet that does not exist are not_found, and no session is unauthenticated",
+   "rules": [
+    "dm-health-policy",
+    "dm-hide",
+    "dm-no-widen",
+    "dm-session"
+   ],
+   "steps": [
+    {
+     "do": "fleet_preview",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-outsider",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-nobody",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": null,
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-gone",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "device.reboot",
+      "every_s": 172800
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-11",
+   "title": "A policy preview belongs to its caller and is checked again at the apply: another account cannot apply it, and an owner who stopped owning the fleet is forbidden",
+   "rules": [
+    "dm-health-policy",
+    "dm-apply",
+    "dm-order"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-3",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 86400
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-12",
+   "title": "A preview of the policy is stale once the interval changed under it, a key belongs to one preview, an expired preview is refused and a policy is not changed while the audit is down",
+   "rules": [
+    "dm-health-policy",
+    "dm-stale",
+    "dm-idempotent",
+    "dm-audit-fail-closed"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 259200
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "health_policy": {
+        "every_s": 259200
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "fleet_preview",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "body": {
+      "operation": "fleet.health_policy",
+      "every_s": 172800
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p3",
+     "idem": "k-2",
+     "confirm": "$p3",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 259200
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 301
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p3",
+     "idem": "k-4",
+     "confirm": "$p3",
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    },
+    {
+     "do": "fleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "fleet_id": "fl-a",
+         "health_policy": {
+          "every_s": 259200
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-13",
+   "title": "A device that left the network for Bluetooth is on_bluetooth, with the reason and the mode it stated, and is not online",
+   "rules": [
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "connectivity-mode",
+      "mode": "ble"
+     },
+     "expect": {
+      "recorded": true,
+      "presence": {
+       "state": "on_bluetooth",
+       "reason": "connectivity-mode",
+       "mode": "ble",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "fixture": "device-on-bluetooth",
+      "body": {
+       "online": false,
+       "presence": {
+        "state": "on_bluetooth",
+        "reason": "connectivity-mode",
+        "mode": "ble",
+        "since": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "inventory",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "limit": 1,
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "device_id": "dev-1",
+         "online": false,
+         "presence": {
+          "state": "on_bluetooth",
+          "reason": "connectivity-mode",
+          "mode": "ble",
+          "since": 1000000
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "presence": {
+        "state": "on_bluetooth",
+        "reason": "connectivity-mode",
+        "mode": "ble",
+        "since": 1000000
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-14",
+   "title": "The Bluetooth state needs both the reason and the mode: the reason with another mode, or a mode with another reason, is offline with what the device stated",
+   "rules": [
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "connectivity-mode",
+      "mode": "wifi"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "connectivity-mode",
+       "mode": "wifi",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-2",
+     "set": {
+      "state": "offline",
+      "reason": "connectivity-mode"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "connectivity-mode",
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-3",
+     "set": {
+      "state": "offline",
+      "reason": "sleep",
+      "mode": "ble"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "sleep",
+       "mode": "ble",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-4",
+     "set": {
+      "state": "offline",
+      "mode": "ble"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": null,
+       "mode": "ble",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": false,
+       "presence": {
+        "state": "offline",
+        "reason": "connectivity-mode",
+        "mode": "wifi",
+        "since": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": false,
+       "presence": {
+        "state": "offline",
+        "reason": null,
+        "mode": "ble",
+        "since": 1000000
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-15",
+   "title": "A drop with no word, an unclean one, is offline with no reason and no mode, and since moves with the state and not with a later reason",
+   "rules": [
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": null,
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": false,
+       "presence": {
+        "state": "offline",
+        "reason": null,
+        "mode": null,
+        "since": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 60
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "power-loss"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "power-loss",
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "connectivity-mode",
+      "mode": "ble"
+     },
+     "expect": {
+      "presence": {
+       "state": "on_bluetooth",
+       "reason": "connectivity-mode",
+       "mode": "ble",
+       "since": 1000060
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": false,
+       "presence": {
+        "state": "on_bluetooth",
+        "reason": "connectivity-mode",
+        "mode": "ble",
+        "since": 1000060
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-16",
+   "title": "A reason this contract does not know is passed through as the device stated it with the state offline; one that is too long, not printable or not text is not kept",
+   "rules": [
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "battery-saver-v9",
+      "mode": "deep sleep"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "battery-saver-v9",
+       "mode": "deep sleep",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "presence": {
+        "state": "offline",
+        "reason": "battery-saver-v9",
+        "mode": "deep sleep",
+        "since": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-2",
+     "set": {
+      "state": "offline",
+      "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "mode": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-3",
+     "set": {
+      "state": "offline",
+      "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "mode": "bad\nmode"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": null,
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-4",
+     "set": {
+      "state": "offline",
+      "reason": 7,
+      "mode": ""
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": null,
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-6",
+     "set": {
+      "state": "offline",
+      "reason": "café"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": null,
+       "mode": null,
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "presence": {
+        "state": "offline",
+        "reason": null,
+        "mode": null,
+        "since": 1000000
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "hlt-17",
+   "title": "A device that comes back online has no reason and no mode, however it was away, and its state began when it returned",
+   "rules": [
+    "dm-presence"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "offline",
+      "reason": "connectivity-mode",
+      "mode": "ble"
+     },
+     "expect": {
+      "presence": {
+       "state": "on_bluetooth",
+       "reason": "connectivity-mode",
+       "mode": "ble",
+       "since": 1000000
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 120
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "online",
+      "reason": "connectivity-mode",
+      "mode": "ble"
+     },
+     "expect": {
+      "presence": {
+       "state": "online",
+       "reason": null,
+       "mode": null,
+       "since": 1000120
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": true,
+       "presence": {
+        "state": "online",
+        "reason": null,
+        "mode": null,
+        "since": 1000120
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-1",
+     "set": {
+      "state": "online"
+     },
+     "expect": {
+      "presence": {
+       "state": "online",
+       "reason": null,
+       "mode": null,
+       "since": 1000120
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "presence",
+     "device": "dev-2",
+     "set": {
+      "state": "offline",
+      "reason": "power-loss"
+     },
+     "expect": {
+      "presence": {
+       "state": "offline",
+       "reason": "power-loss",
+       "mode": null,
+       "since": 1000120
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "hello",
+     "device": "dev-2",
+     "version": "0.3.20"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "online": true,
+       "presence": {
+        "state": "online",
+        "reason": null,
+        "mode": null,
+        "since": 1000150
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

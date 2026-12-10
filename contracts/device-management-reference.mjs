@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.14';
+export const CONTRACT_VERSION = '1.0.0-draft.15';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -32,6 +32,21 @@ export const INVENTORY_LIMIT_DEFAULT = 50;
 export const INVENTORY_LIMIT_MAX = 200;
 /** The operations that are about a fleet and not about one device: they are in the allowlist, and the capabilities of a device do not list them. */
 export const FLEET_OPERATIONS = ['fleets.list', 'fleet.inventory', 'fleet.accounts'];
+// ---- health checks and presence: what a Backend shows of when a device last checked in and whether it is reachable
+/** The change a Fleet Owner makes to a fleet and not to a device: the interval of the fleet's health checks, previewed and applied like any change, and listed in no device's capabilities. */
+export const FLEET_CHANGES = ['fleet.health_policy'];
+/** The shortest interval of a fleet's health policy, in seconds (24 hours): a lower one is `invalid_value`. The Backend enforces it; the firmware's own floor is lower. */
+export const HEALTH_EVERY_MIN_S = 86400;
+/** The interval of a fleet that has never set one: from its enrolment, 24 hours. */
+export const HEALTH_EVERY_DEFAULT_S = 86400;
+/** How long after `every_s` a check may still be awaited before it is overdue, in seconds: a draft value, so that a check that is late by the time one report takes to arrive is not an alert. */
+export const HEALTH_GRACE_S = 3600;
+/** What a device is shown as: reachable now, not, or not but reachable over Bluetooth because it switched its connectivity mode. */
+export const PRESENCE_STATES = ['online', 'offline', 'on_bluetooth'];
+/** The one reason and mode that are `on_bluetooth`: a Companion that left the network on purpose and is held over Bluetooth. */
+export const PRESENCE_BLUETOOTH = { reason: 'connectivity-mode', mode: 'ble' };
+/** A reason or a mode as the device stated it, bounded: 1 to 64 printable ASCII characters. Anything else is not kept (null). */
+const PRESENCE_TEXT = /^[\x20-\x7e]{1,64}$/;
 export const JOB_STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 /** The moves of the job lifecycle contract. A terminal state never changes. */
@@ -55,7 +70,7 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested', 'device_contest_kept', 'device_contest_retired'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested', 'device_contest_kept', 'device_contest_retired', 'health_policy_changed'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
@@ -126,6 +141,7 @@ export const OPERATIONS = {
   'device.offer': { allow: ['fleet_owner'], kind: 'change' },
   'device.offer_withdraw': { allow: ['fleet_owner'], kind: 'change' },
   'offers.list': { allow: ['fleet_owner'], kind: 'direct' },
+  'fleet.health_policy': { allow: ['fleet_owner'], kind: 'change' },
 };
 
 // ---- device assignment offers, the offering half: the receiving half (list, accept, decline) is the Reader API's
@@ -778,7 +794,7 @@ export class Backend {
     // a device whose credentials are revoked is not taken as connected, as its hello is not
     if (!dev || !this.live(dev)) return { retired: [], assigned: [] };
     dev.connection_peer = this.instance;
-    dev.online = true;
+    this.markOnline(dev);
     return { ...this.retirePending(deviceId), ...this.assignPending(deviceId) };
   }
   /** An assignment received through federation changes the state of its device like a local change: the later stamp wins and a preview made before it is stale. */
@@ -1004,7 +1020,7 @@ export class Backend {
           settle('succeeded', 'device_final');
           job.reboot.phase = 'confirmed';
           dev.boot = ev.boot;
-          dev.online = true;
+          this.markOnline(dev);
           this.bump(job.device_id);
           return { applied: true, state: job.state };
         }
@@ -1050,7 +1066,7 @@ export class Backend {
     if (dev.update && this.jobs.find((j) => j.id === dev.update.job_id)?.state === 'unknown') dev.update = null;
     dev.firmware = version;
     if (Number.isInteger(boot)) dev.boot = boot;
-    dev.online = true;
+    this.markOnline(dev);
     this.bump(deviceId);
     return { recorded: true };
   }
@@ -1129,10 +1145,63 @@ export class Backend {
     return { recorded: true };
   }
 
+  /** The device is reachable: its presence is `online` with no reason and no mode, since now unless it already was. */
+  markOnline(dev) {
+    if (dev.online !== true || dev.presence?.state !== 'online') dev.presence = { state: 'online', reason: null, mode: null, since: this.now };
+    dev.online = true;
+  }
+  /**
+   * What a device is shown as: its recorded presence, or, for a device the world made reachable or not without recording the change,
+   * the state its connection flag says, since now. `online` is the one state a device is reached in; `on_bluetooth` and `offline` are not.
+   */
+  presenceOf(dev) {
+    if (!dev.presence || (dev.presence.state === 'online') !== (dev.online === true)) dev.presence = { state: dev.online === true ? 'online' : 'offline', reason: null, mode: null, since: this.now };
+    return { ...dev.presence };
+  }
+  /**
+   * The device's own word about its connection: it is `online`, or it dropped (`offline`) with a reason and a mode it stated, or with
+   * neither (an unclean drop: its broker session ended and it said nothing). A reason and a mode are kept as stated when they are
+   * 1 to 64 printable ASCII characters and are null otherwise; nothing else is read into them, so an unknown reason stays what it was
+   * said to be. A device that left the network for Bluetooth (the reason `connectivity-mode` with the mode `ble`) is `on_bluetooth`;
+   * any other drop is `offline`. Going online clears both. `since` moves only when the state does.
+   */
+  devicePresence(deviceId, { state, reason, mode } = {}) {
+    const dev = this.devices[deviceId];
+    if (!dev || !this.live(dev)) return { recorded: false };
+    const text = (v) => (typeof v === 'string' && PRESENCE_TEXT.test(v) ? v : null);
+    let next;
+    if (state === 'online') next = { state: 'online', reason: null, mode: null };
+    else {
+      const r = text(reason);
+      const m = text(mode);
+      next = { state: r === PRESENCE_BLUETOOTH.reason && m === PRESENCE_BLUETOOTH.mode ? 'on_bluetooth' : 'offline', reason: r, mode: m };
+    }
+    const before = this.presenceOf(dev);
+    dev.presence = { ...next, since: before.state === next.state ? before.since : this.now };
+    dev.online = next.state === 'online';
+    return { recorded: true, presence: { ...dev.presence } };
+  }
+  /** The interval of a fleet's health policy in force, in seconds: the Fleet Owner's, or the default from enrolment. */
+  policyOf(fleetId) { return this.fleets[fleetId]?.health_policy?.every_s ?? HEALTH_EVERY_DEFAULT_S; }
+  /** The last health check a device sent, as the Backend shows it: null until one was received; never a location. The check is overdue when none has arrived within the fleet's interval and the grace after it. */
+  healthOf(dev) {
+    if (!dev.health) return null;
+    const every = this.policyOf(dev.fleet);
+    return { at: dev.health.at, every_s: every, overdue: this.now - dev.health.at > every + HEALTH_GRACE_S };
+  }
+  /** A health check the device sent on the fleet management channel was received (`at`, seconds of the clock, now by default): the Backend keeps the latest. */
+  healthReceived(deviceId, { at } = {}) {
+    const dev = this.devices[deviceId];
+    if (!dev || !this.live(dev)) return { recorded: false };
+    const when = at ?? this.now;
+    dev.health = { at: Math.max(when, dev.health?.at ?? 0) };
+    return { recorded: true };
+  }
+
   // ---- reads
   deviceView(dev, deviceId) {
     return {
-      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, ...(dev.variant === undefined ? {} : { variant: dev.variant }), reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true,
+      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, ...(dev.variant === undefined ? {} : { variant: dev.variant }), reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true, health: this.healthOf(dev), presence: this.presenceOf(dev),
       needs_recovery: dev.needs_recovery === true, lifecycle: this.lifecycleOf(dev), identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
       ...(dev.contested === true ? { contested: true } : {}),
     };
@@ -1163,7 +1232,7 @@ export class Backend {
     if (!this.session(actor)) return this.fail('unauthenticated');
     const entry = (id, dev, held) => ({
       device_id: id, fleet_id: dev.fleet, role: dev.role, principals: PRINCIPALS.filter((p) => held.has(p)), needs_recovery: dev.needs_recovery === true,
-      operations: Object.keys(OPERATIONS).filter((op) => OPERATIONS[op].kind !== 'enrol' && !FLEET_OPERATIONS.includes(op) && this.allowed(op, held)).map((op) => ({ operation: op, allowed: true, ...this.availability(op, dev) })),
+      operations: Object.keys(OPERATIONS).filter((op) => OPERATIONS[op].kind !== 'enrol' && !FLEET_OPERATIONS.includes(op) && !FLEET_CHANGES.includes(op) && this.allowed(op, held)).map((op) => ({ operation: op, allowed: true, ...this.availability(op, dev) })),
     });
     const devices = [];
     if (deviceId !== undefined) {
@@ -1190,7 +1259,7 @@ export class Backend {
     if (!this.session(actor)) return this.fail('unauthenticated');
     const items = Object.keys(this.fleets)
       .filter((id) => this.allowed('fleets.list', this.fleetHeld(actor, id)))
-      .map((id) => ({ fleet_id: id, name: this.fleets[id].name, device_count: Object.values(this.devices).filter((d) => d.fleet === id).length, owner_count: this.fleets[id].owners.length }))
+      .map((id) => ({ fleet_id: id, name: this.fleets[id].name, device_count: Object.values(this.devices).filter((d) => d.fleet === id).length, owner_count: this.fleets[id].owners.length, health_policy: { every_s: this.policyOf(id) } }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.fleet_id < b.fleet_id ? -1 : a.fleet_id > b.fleet_id ? 1 : 0));
     return this.ok(200, { items });
   }
@@ -1749,7 +1818,7 @@ export class Backend {
     const h = en.hello;
     // the hardware, the firmware version and the capabilities are the device's unsigned `hello` claims: stored as reported and
     // marked so (`reported`); nothing is authorized on them, and a later signed answer that states one may correct it
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, ...(h.variant === undefined ? {} : { variant: h.variant }), assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, lifecycle: 'active', identity_sync: 'none', update: null };
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, ...(h.variant === undefined ? {} : { variant: h.variant }), assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, presence: { state: 'online', reason: null, mode: null, since: this.now }, connection_peer: this.instance, hold: null, needs_recovery: false, lifecycle: 'active', identity_sync: 'none', update: null };
     en.state = 'completed';
     en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
@@ -1882,11 +1951,53 @@ export class Backend {
     this.previews.set(id, p);
     return this.ok(200, { preview_id: id, device_id: deviceId, operation: op, device_rev: p.rev, expires_at: p.expires_at, requires_confirmation: true, confirm_token: p.confirm_token, change });
   }
+  /**
+   * The preview of a change to a fleet (today only its health policy): a Fleet Owner of the fleet previews it, and it is applied
+   * by `applyPreview` like any change, with its token. The fleet is looked up as for its audit (no relation is `not_found`, a member
+   * or an Instance Admin who does not own it is `forbidden`), then the operation and the interval: `every_s` is a whole number of
+   * seconds and not below the floor, else `invalid_value`. A preview is stale when the fleet's interval is no longer the one it showed.
+   */
+  previewFleetOperation(actor, fleetId, body) {
+    const o = this.openFleet(actor, fleetId);
+    if (o.err) return o.err;
+    const op = body?.operation;
+    if (!FLEET_CHANGES.includes(op)) return this.fail('invalid_value');
+    if (!this.allowed(op, this.fleetHeld(actor, fleetId))) return this.fail('forbidden');
+    const every = body.every_s;
+    if (!Number.isInteger(every) || every < HEALTH_EVERY_MIN_S) return this.fail('invalid_value');
+    const id = this.next('prv');
+    const before = this.policyOf(fleetId);
+    const p = { id, actor, fleet: fleetId, operation: op, args: { every_s: every }, before, expires_at: PREVIEW_TTL_S + this.now, change: { every_s_before: before, every_s_after: every }, consumed: false };
+    p.confirm_token = `ct_${sha(`${id}|${actor}|${op}|${canon(p.args)}`).slice(0, 32)}`;
+    this.previews.set(id, p);
+    return this.ok(200, { preview_id: id, fleet_id: fleetId, operation: op, expires_at: p.expires_at, requires_confirmation: true, confirm_token: p.confirm_token, change: p.change });
+  }
+  /** The apply of a fleet's preview, checked in the order of any apply: the caller's right as it is now, a replay of the same key, that the preview is unused, unexpired and not stale, the confirmation, and the audit. It makes no job. */
+  applyFleetPreview(actor, p, previewId, idem, token) {
+    const o = this.openFleet(actor, p.fleet);
+    if (o.err) return o.err;
+    if (!this.allowed(p.operation, this.fleetHeld(actor, p.fleet))) return this.fail('forbidden');
+    const replay = this.idem.get(`${actor}|${idem}`);
+    if (replay !== undefined) return replay.preview === previewId ? this.ok(200, replay.body) : this.fail('idempotency_conflict');
+    if (p.consumed === true) return this.fail('preview_consumed');
+    if (p.expires_at <= this.now) return this.fail('preview_expired');
+    if (this.policyOf(p.fleet) !== p.before) return this.fail('stale_preview');
+    if (token == null) return this.fail('confirmation_required');
+    if (p.confirm_token !== token) return this.fail('confirmation_invalid');
+    if (this.auditDown) return this.fail('unavailable');
+    o.fleet.health_policy = { every_s: p.args.every_s };
+    Object.assign(p, { consumed: true });
+    const audit_id = this.writeAudit(actor, 'health_policy_changed', { fleet_id: p.fleet, preview_id: p.id });
+    const body = { preview_id: p.id, fleet_id: p.fleet, audit_id, job: null, health_policy: { every_s: p.args.every_s } };
+    this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: false });
+    return this.ok(202, body);
+  }
   applyPreview(actor, previewId, { idempotency_key: idem, confirm_token: token } = {}) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');
     const p = this.previews.get(previewId);
     if (!p || p.actor !== actor) return this.fail('preview_not_found');
+    if (p.fleet !== undefined) return this.applyFleetPreview(actor, p, previewId, idem, token);
     // a removal, a revocation and a report of loss end what the next checks look at (the device, or its credentials): their replay is answered first
     // a key used for a removal, a revocation or a report of loss, or any used key on a removed device, is answered before the right is checked again: the first answer, which holds only the caller's own ids, or a conflict
     const used = this.idem.get(`${actor}|${idem}`);

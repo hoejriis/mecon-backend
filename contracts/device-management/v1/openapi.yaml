@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.14
+  version: 1.0.0-draft.15
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -138,6 +138,8 @@ paths:
               schema: { $ref: '#/components/schemas/DeviceView' }
               examples:
                 device: { externalValue: fixtures/device.json }
+                health: { externalValue: fixtures/device-health.json }
+                on_bluetooth: { externalValue: fixtures/device-on-bluetooth.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -498,12 +500,12 @@ paths:
           description: 'The same key and the same preview again: the first answer.'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ApplyResult' }
+              schema: { $ref: '#/components/schemas/AppliedChange' }
         '202':
           description: 'Done: the job is accepted.'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ApplyResult' }
+              schema: { $ref: '#/components/schemas/AppliedChange' }
               examples:
                 accepted: { externalValue: fixtures/apply-result.json }
                 revoked: { externalValue: fixtures/apply-revoke.json }
@@ -1023,6 +1025,50 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /fleets/{fleet_id}/previews:
+    post:
+      tags: [changes]
+      operationId: previewFleetOperation
+      summary: Show a change of the fleet's health policy before it is done
+      description: |
+        The one change of a fleet itself: `fleet.health_policy`, with `every_s`, how often each enrolled device of the fleet is to
+        send a health check on the fleet management channel. It is a change like those of a device: this previews it, writes
+        nothing and carries a confirmation token, and `applyPreview` does it, once, under an `Idempotency-Key`, with the token.
+        The apply makes no job and writes one audit entry (`health_policy_changed`); a later read of the fleet (`listFleets`) and
+        of every device (`health.every_s`) shows the new interval.
+
+        A Fleet Owner of the fleet previews it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+        a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. An `every_s` that is not a whole number or is below
+        86400 (24 hours) is `invalid_value`: the Backend enforces that floor. The answer names the interval in force now and the one
+        the apply would set. The preview is stale when the fleet's interval is no longer the one it showed (`stale_preview`).
+
+        Putting the policy on the devices is the Backend's own step and not an operation of this contract: it puts a standing
+        instruction on the fleet management channel for every enrolled device at its enrolment, with the default interval, and
+        again after each change of the interval. A device sends each check on its own schedule; the Backend does not poll, and it
+        keeps and shows every check it receives. What the device sends is the firmware's, not this contract's.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/FleetId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FleetPreviewRequest' }
+      responses:
+        '200':
+          description: 'The preview.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetPreview' }
+              examples:
+                health_policy: { externalValue: fixtures/fleet-preview.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1162,7 +1208,7 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, enrolment.read, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, fleet.accounts, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe, device.offer, device.offer_withdraw, offers.list]
+      enum: [enrolment.create, enrolment.complete, enrolment.read, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, fleet.accounts, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe, device.offer, device.offer_withdraw, offers.list, fleet.health_policy]
     JobOperation:
       type: string
       enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot, console.run]
@@ -1236,9 +1282,48 @@ components:
         release_id: { $ref: '#/components/schemas/Id' }
         phase: { type: string }
 
+    HealthPolicy:
+      type: object
+      required: [every_s]
+      additionalProperties: false
+      description: 'The fleet''s health policy: how often each enrolled device is to send a health check on the fleet management channel. A fleet that never set one has the default, 86400.'
+      properties:
+        every_s: { type: integer, minimum: 86400, description: 'The interval in seconds, at least 86400 (24 hours). The Backend enforces the floor; the firmware''s own floor is lower.' }
+
+    HealthCheck:
+      type: object
+      required: [at, every_s, overdue]
+      additionalProperties: false
+      description: 'The last health check received from a device. Health fields are never a location.'
+      properties:
+        at: { type: integer, minimum: 0, description: 'When the last check was received, in Unix epoch seconds on the Backend''s clock, as every other time of this contract.' }
+        every_s: { type: integer, minimum: 86400, description: 'The interval of the fleet''s health policy in force now, in seconds.' }
+        overdue: { type: boolean, description: 'True when no check has arrived within `every_s` plus a grace of 3600 seconds: that is, when the Backend''s clock is more than `every_s` + 3600 seconds past `at`; exactly that much is not yet overdue. The grace is a draft value, not the device''s.' }
+
+    PresenceText:
+      type: string
+      pattern: '^[\x20-\x7e]{1,64}$'
+      description: 'A reason or a mode as the device stated it: 1 to 64 printable ASCII characters. A value that is not one is not kept (null).'
+
+    Presence:
+      type: object
+      required: [state, reason, mode, since]
+      additionalProperties: false
+      description: 'Whether the device is reachable, and if not, why, as it stated it. `online` carries no reason and no mode. `on_bluetooth` is only the reason `connectivity-mode` with the mode `ble`: a device that left the network for Bluetooth on purpose is not lost and raises no offline alert. Any other drop is `offline`, with the reason and the mode as the device stated them, even one this contract does not know, or with neither (an unclean drop). Going online clears both.'
+      if: { properties: { state: { const: online } } }
+      then: { properties: { reason: { type: 'null' }, mode: { type: 'null' } } }
+      else:
+        if: { properties: { state: { const: on_bluetooth } } }
+        then: { properties: { reason: { const: connectivity-mode }, mode: { const: ble } } }
+      properties:
+        state: { type: string, enum: [online, offline, on_bluetooth] }
+        reason: { oneOf: [{ $ref: '#/components/schemas/PresenceText' }, { type: 'null' }] }
+        mode: { oneOf: [{ $ref: '#/components/schemas/PresenceText' }, { type: 'null' }] }
+        since: { type: integer, minimum: 0, description: 'When the state began, in Unix epoch seconds on the Backend''s clock. It moves when the state changes, not when only the reason does.' }
+
     DeviceView:
       type: object
-      required: [device_id, fleet_id, role, hardware, reported, assigned_user_id, firmware_version, online, needs_recovery, lifecycle, identity_sync, update, device_rev]
+      required: [device_id, fleet_id, role, hardware, reported, assigned_user_id, firmware_version, online, needs_recovery, lifecycle, identity_sync, update, health, presence, device_rev]
       additionalProperties: false
       properties:
         device_id: { $ref: '#/components/schemas/Id' }
@@ -1258,6 +1343,8 @@ components:
         lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
+        health: { oneOf: [{ $ref: '#/components/schemas/HealthCheck' }, { type: 'null' }], description: 'The last health check the Backend received from the device on the fleet management channel, or null until a first one arrived. Never a location.' }
+        presence: { $ref: '#/components/schemas/Presence' }
         device_rev: { type: integer, minimum: 0 }
         contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.' }
 
@@ -1680,6 +1767,50 @@ components:
             withdraws_offer_id: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'An offer: the pending offer of the device it withdraws, or null when there is none.' }
             offer_id: { $ref: '#/components/schemas/Id', description: 'A withdrawal: the offer it withdraws.' }
 
+    FleetPreviewRequest:
+      type: object
+      required: [operation, every_s]
+      additionalProperties: false
+      properties:
+        operation: { const: fleet.health_policy }
+        every_s: { type: integer, description: 'The interval in seconds. Whether it is at least 86400 is the preview''s `invalid_value`, not this schema''s.' }
+
+    FleetPreview:
+      type: object
+      required: [preview_id, fleet_id, operation, expires_at, requires_confirmation, confirm_token, change]
+      additionalProperties: false
+      properties:
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        operation: { const: fleet.health_policy }
+        expires_at: { type: integer, minimum: 0 }
+        requires_confirmation: { const: true }
+        confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+        change:
+          type: object
+          required: [every_s_before, every_s_after]
+          additionalProperties: false
+          properties:
+            every_s_before: { type: integer, minimum: 86400, description: 'The interval in force now.' }
+            every_s_after: { type: integer, minimum: 86400, description: 'The interval the apply would set.' }
+
+    FleetApplyResult:
+      type: object
+      required: [preview_id, fleet_id, audit_id, job, health_policy]
+      additionalProperties: false
+      properties:
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+        job: { type: 'null', description: 'A change of the fleet''s policy is done at the apply and makes no job.' }
+        health_policy: { $ref: '#/components/schemas/HealthPolicy' }
+
+    AppliedChange:
+      description: 'The answer of an apply: a device change''s result, or a fleet change''s.'
+      oneOf:
+        - { $ref: '#/components/schemas/ApplyResult' }
+        - { $ref: '#/components/schemas/FleetApplyResult' }
+
     ApplyRequest:
       type: object
       additionalProperties: false
@@ -1724,7 +1855,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { $ref: '#/components/schemas/Id' }
-        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost, console_requested, logtail_started, logtail_renewed, logtail_ended, logtail_expired, offer_made, offer_withdrawn, offer_accepted, offer_declined, device_id_contested, device_contest_kept, device_contest_retired] }
+        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost, console_requested, logtail_started, logtail_renewed, logtail_ended, logtail_expired, offer_made, offer_withdrawn, offer_accepted, offer_declined, device_id_contested, device_contest_kept, device_contest_retired, health_policy_changed] }
         fleet_id: { $ref: '#/components/schemas/Id' }
         device_id: { $ref: '#/components/schemas/Id' }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
@@ -1824,13 +1955,14 @@ components:
 
     FleetSummary:
       type: object
-      required: [fleet_id, name, device_count, owner_count]
+      required: [fleet_id, name, device_count, owner_count, health_policy]
       additionalProperties: false
       properties:
         fleet_id: { $ref: '#/components/schemas/Id' }
         name: { type: string, minLength: 1, maxLength: 120, description: 'The fleet''s display name: the same value as `fleet.name` of the settings and fleet scopes contract.' }
         device_count: { type: integer, minimum: 0, description: 'The devices enrolled in the fleet; 0 for an empty fleet.' }
         owner_count: { type: integer, minimum: 1, description: 'The accounts the Backend records as owners of the fleet: 1 where a fleet has a single owner.' }
+        health_policy: { $ref: '#/components/schemas/HealthPolicy' }
 
     FleetList:
       type: object
@@ -1879,7 +2011,7 @@ components:
     InventoryItem:
       type: object
       description: 'One device of the inventory: every member of `DeviceView`, as it is there, and what the device last reported, each with when. Null always means not reported: the Backend never estimates. Never the content of a message, a key or a secret, or a location.'
-      required: [device_id, fleet_id, role, hardware, reported, assigned_user_id, firmware_version, online, needs_recovery, lifecycle, identity_sync, update, device_rev, name, last_heard_at, battery, uptime, packets]
+      required: [device_id, fleet_id, role, hardware, reported, assigned_user_id, firmware_version, online, needs_recovery, lifecycle, identity_sync, update, health, presence, device_rev, name, last_heard_at, battery, uptime, packets]
       additionalProperties: false
       properties:
         device_id: { $ref: '#/components/schemas/Id' }
@@ -1899,6 +2031,8 @@ components:
         lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
+        health: { oneOf: [{ $ref: '#/components/schemas/HealthCheck' }, { type: 'null' }], description: 'The last health check the Backend received from the device on the fleet management channel, or null until a first one arrived. Never a location.' }
+        presence: { $ref: '#/components/schemas/Presence' }
         device_rev: { type: integer, minimum: 0 }
         contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.' }
         name: { oneOf: [{ $ref: '#/components/schemas/ReportedName' }, { type: 'null' }], description: 'The name the device last reported, or null.' }

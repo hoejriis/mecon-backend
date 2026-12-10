@@ -1,0 +1,30 @@
+{
+ "device_id": "dev-1",
+ "fleet_id": "fl-a",
+ "role": "companion",
+ "hardware": "hw-a",
+ "reported": [
+  "hardware",
+  "firmware_version",
+  "capabilities"
+ ],
+ "assigned_user_id": "u-user-1",
+ "firmware_version": "0.3.20",
+ "online": true,
+ "health": {
+  "at": 999000,
+  "every_s": 86400,
+  "overdue": false
+ },
+ "presence": {
+  "state": "online",
+  "reason": null,
+  "mode": null,
+  "since": 990000
+ },
+ "needs_recovery": false,
+ "lifecycle": "active",
+ "identity_sync": "none",
+ "update": null,
+ "device_rev": 0
+}

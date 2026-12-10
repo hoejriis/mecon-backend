@@ -36,6 +36,7 @@
     "decided",
     "configuration",
     "lifecycle",
+    "health",
     "console",
     "logtail",
     "steps",
@@ -104,6 +105,20 @@
         "events": {"type": "array", "items": {"type": "string"}},
         "callers": {"type": "array", "items": {"type": "string"}},
         "end_reasons": {"type": "array", "items": {"enum": ["client", "expired", "authority", "revoked", "moved"]}}
+      }
+    },
+    "health": {
+      "type": "object",
+      "description": "Health checks, presence and the fleet health policy: the floor, the default and the grace in seconds, the states of presence, the one reason and mode that mean on Bluetooth, and the changes of a fleet.",
+      "required": ["every_min_s", "every_default_s", "grace_s", "presence_states", "presence_bluetooth", "fleet_changes"],
+      "additionalProperties": false,
+      "properties": {
+        "every_min_s": {"type": "integer", "minimum": 1},
+        "every_default_s": {"type": "integer", "minimum": 1},
+        "grace_s": {"type": "integer", "minimum": 0},
+        "presence_states": {"type": "array", "items": {"enum": ["online", "offline", "on_bluetooth"]}},
+        "presence_bluetooth": {"type": "object", "required": ["reason", "mode"], "additionalProperties": false, "properties": {"reason": {"type": "string"}, "mode": {"type": "string"}}},
+        "fleet_changes": {"type": "array", "items": {"type": "string"}}
       }
     },
     "lifecycle": {

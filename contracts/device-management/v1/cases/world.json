@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.14",
+ "contract": "mecon-device-management/1.0.0-draft.15",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -223,6 +223,12 @@
        "reported_at": 999000
       }
      }
+    },
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
     }
    },
    "dev-2": {
@@ -260,7 +266,13 @@
     },
     "uid": "f7827bc4fb69410448b0260736ee1ed0",
     "node_key": "c712640086d1eb3e13addc99985c1ec29010fa607888ca226da91575022d8dd8",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    },
    "dev-3": {
     "fleet": "fl-a",
@@ -288,7 +300,13 @@
     },
     "uid": "ef0a30d2603ba0fbe66af15b6f8b7c42",
     "node_key": "f38204d7fe0c29d4fa091d36c815ee9d7cd4e1fd4f75f82e88e47ecd06195bd7",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    },
    "dev-4": {
     "fleet": "fl-a",
@@ -306,7 +324,13 @@
     "update": null,
     "uid": "f8ab3fa7ba6859f649d8b13d48b50db6",
     "node_key": "3ec602383d3eea67c935554ee87e2ff382a95d128da31fa1c2b956943b3b0f74",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    },
    "dev-5": {
     "fleet": "fl-b",
@@ -356,7 +380,13 @@
     },
     "uid": "72aa253a7e977a9cce3f0df723e26ec0",
     "node_key": "a4a7804990f3d93e9e3c716c9628da83494e0b29d323b91eaed69ed878c9574e",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    },
    "dev-6": {
     "fleet": "fl-a",
@@ -509,6 +539,12 @@
        "reported_at": 999000
       }
      }
+    },
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
     }
    },
    "dev-7": {
@@ -530,7 +566,13 @@
     "update": null,
     "uid": "cac2a99217c828582d97fbd3751938f7",
     "node_key": "baedb778dd13d3dc4795e24ea39b7c9f83cac0b7572c1fecf5a02459579cfba6",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    },
    "dev-8": {
     "fleet": "fl-a",
@@ -551,7 +593,13 @@
     "update": null,
     "uid": "60d2b0ad4a41584a8da4b1cd93c46ae8",
     "node_key": "5b9e12864a355f420a27059c6d452f599edb97fa6b4429596af61fc6aeeb6783",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "offline",
+     "reason": null,
+     "mode": null,
+     "since": 995000
+    }
    },
    "dev-9": {
     "fleet": "fl-c",
@@ -577,7 +625,13 @@
     "update": null,
     "uid": "0f06442493ad9917bc7e3b39b9969bad",
     "node_key": "c757e31903ba4a4655c220eefab4e28688381501f988b4ff37ac7dce0b7ecf04",
-    "boot": 4
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
+    }
    }
   },
   "releases": {

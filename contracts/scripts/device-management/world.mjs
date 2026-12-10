@@ -92,3 +92,7 @@ Object.assign(WORLD.devices['dev-1'], { config: {
   'channel.key': s3(null, null, { value: 'PLANTED-CHANNEL-KEY-C5V', reported_at: 999000 }),
   'ble.pin': s3(null, null, { value: '123456', reported_at: 999000 }),
 } });
+// When each device's state began (seconds of the world's clock): every device has been reachable since 990000, except dev-8, which dropped
+// off at 995000 and said nothing (an unclean drop). No device has sent a health check yet: none has a `health` block, so each is shown
+// with `health: null`.
+for (const [id, d] of Object.entries(WORLD.devices)) d.presence = id === 'dev-8' ? { state: 'offline', reason: null, mode: null, since: 995000 } : { state: 'online', reason: null, mode: null, since: 990000 };

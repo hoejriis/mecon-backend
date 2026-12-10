@@ -503,7 +503,7 @@ describe('fleet workspace: layout and device page', () => {
 // ------------------------------------------------------------------ the inventory read (draft.5)
 
 const INV = fleetInventory.items as unknown as DmInventoryItem[];
-const fleetOf = (fleet_id: string, name: string, device_count: number): DmFleetSummary => ({ fleet_id, name, device_count, owner_count: 1 });
+const fleetOf = (fleet_id: string, name: string, device_count: number): DmFleetSummary => ({ fleet_id, name, device_count, owner_count: 1, health_policy: { every_s: 86400 } });
 /** An inventory item with nothing reported. */
 const bare = (device_id: string, fleet_id: string, over: Partial<DmInventoryItem> = {}): DmInventoryItem =>
   ({ ...INV[1]!, device_id, fleet_id, name: null, last_heard_at: null, battery: null, uptime: null, packets: null, ...over }) as DmInventoryItem;

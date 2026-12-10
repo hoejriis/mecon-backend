@@ -100,7 +100,7 @@ describe('the fleet', () => {
 });
 
 const INV = fleetInventory.items as unknown as DmInventoryItem[];
-const FLEET = { fleet_id: 'fl-a', name: 'North fleet', device_count: 2, owner_count: 1 };
+const FLEET = { fleet_id: 'fl-a', name: 'North fleet', device_count: 2, owner_count: 1, health_policy: { every_s: 86400 } };
 const bare = (device_id: string, over: Partial<DmInventoryItem> = {}): DmInventoryItem =>
   ({ ...INV[1]!, device_id, name: null, last_heard_at: null, battery: null, uptime: null, packets: null, ...over }) as DmInventoryItem;
 

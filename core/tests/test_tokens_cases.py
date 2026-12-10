@@ -363,7 +363,7 @@ def test_the_contracts_case_against_the_core(rig, monkeypatch, group, case):  # 
 
 def test_every_case_file_is_replayed():
     assert {p.stem for p in FILES} == {"agent", "bridge", "connector", "shared", "lookup"}
-    assert len(ALL) == 48
+    assert len(ALL) == 50
 
 
 def test_the_adapter_fails_a_case_whose_expectation_is_not_met(rig, monkeypatch):  # noqa: F811

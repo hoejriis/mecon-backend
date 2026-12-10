@@ -743,6 +743,17 @@ MUTANTS = [
      "tokens/migrations.py",
      [("WHERE assignment_id = NEW.assignment_id AND end_reason = 'account_disabled')",
        "WHERE assignment_id = NEW.assignment_id AND 0)")]),
+    # ---- a device token whose minter lost access lists with no device id; the row and the audit keep it ----
+    ("at69", "a device token revoked as minter_lost_role still shows its device id", "tokens/store.py",
+     [('REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})', 'REDACTED_REASONS = frozenset({"fleet_transferred"})')]),
+    ("at70", "a device token revoked as fleet_transferred still shows its device id", "tokens/store.py",
+     [('REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})', 'REDACTED_REASONS = frozenset({"minter_lost_role"})')]),
+    ("at71", "a device token revoked by a plain revoke shows no device id", "tokens/store.py",
+     [('REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})', 'REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred", "revoked"})')]),
+    ("at72", "the redaction is written to the stored row by a cascade", "tokens/migrations.py",
+     [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
+       "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
+       "binding = '{{\"device_id\":null}}' WHERE {where};")]),
 ]
 
 

@@ -570,6 +570,35 @@ def test_a_disable_ends_its_assignments_and_revokes_their_tokens_as_account_disa
         (w.id["root"], "token_revoked", "tok-1", "account_disabled", None)]
 
 
+
+def test_a_device_token_whose_minter_lost_access_shows_no_device_id_and_the_row_and_audit_keep_it(w):
+    lost = w.device_token("alice", "bridge", "a")                       # tok-1: minter_lost_role
+    moved = w.device_token("nora", "connector", "n")                    # tok-2: fleet_transferred
+    plain = w.device_token("alice", "bridge", "a")                      # tok-3: a plain revoke, first
+    retired = w.device_token("nora", "connector", "a")                  # tok-4: device_retired
+    assert w.revoke("alice", "tok-3").json()["binding"] == {"device_id": w.dev["a"]}
+    tx(w.c, dstore.unassign, w.dev["a"], w.now, w.id["nora"])
+    tx(w.c, tokens_api.end_for_device, w.dev["a"], "device_retired", w.id["nora"], w.now)
+    tx(w.c, tokens_api.end_for_fleet_transfer, w.north, w.id["nora"], w.now)
+    mine = {t["id"]: t for t in w.list("alice").json()["tokens"] + w.list("nora").json()["tokens"]}
+    assert (mine["tok-1"]["revoked_reason"], mine["tok-1"]["binding"]) == ("minter_lost_role", {"device_id": None})
+    assert (mine["tok-2"]["revoked_reason"], mine["tok-2"]["binding"]) == ("fleet_transferred", {"device_id": None})
+    assert mine["tok-3"]["binding"] == {"device_id": w.dev["a"]} and mine["tok-3"]["revoked_reason"] == "revoked"
+    assert mine["tok-4"]["binding"] == {"device_id": w.dev["a"]} and mine["tok-4"]["revoked_reason"] == "device_retired"
+    # the rest of the record is kept
+    for t, cls in (("tok-1", "bridge"), ("tok-2", "connector")):
+        assert mine[t]["class"] == cls and mine[t]["label"] and mine[t]["revoked_at"] == w.now
+    assert w.revoke("alice", "tok-1").json()["binding"] == {"device_id": None}   # the revoke's answer too
+    # the stored row and the audit keep the id
+    stored = dict(w.c.execute("SELECT seq, device_id FROM tokens_tokens").fetchall())
+    assert stored[1] == w.dev["a"] and stored[2] == w.dev["n"]
+    assert json.loads(w.c.execute("SELECT binding FROM tokens_tokens WHERE seq = 1").fetchone()[0]) == {
+        "device_id": w.dev["a"]}
+    revoked = [e for e in tokens_api.audit_entries(w.c) if e["action"] == "token_revoked"]
+    assert {e["token_id"]: e["binding"]["device_id"] for e in revoked} == {
+        "tok-1": w.dev["a"], "tok-2": w.dev["n"], "tok-3": w.dev["a"], "tok-4": w.dev["a"]}
+    assert lost and moved and plain and retired
+
 def test_the_live_check_alone_stops_a_connector_whose_minter_lost_the_role_without_a_cascade(w):
     t = w.device_token("olga", "connector", "a")
     w.c.execute("UPDATE devices_fleet_roles SET role = 'member' WHERE fleet_id = ? AND account_id = ?",

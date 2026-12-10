@@ -35,6 +35,9 @@ MINT_KEYS = frozenset({"class", "label", "binding", "fleet_id", "expires_in_s", 
 REASONS = ("revoked", "enrolment_revoked", "device_retired", "account_disabled", "minter_lost_role",
            "fleet_transferred")
 PURPOSES = ("hold", "dfu")
+# The reasons a device token's record no longer shows its device id: the device now answers to someone else. The stored
+# row and the audit keep the id.
+REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})
 
 _SECRET = re.compile(r"mtk_[0-9a-f]{64}")
 _TOKEN_ID = re.compile(r"tok-([1-9][0-9]{0,17})")
@@ -114,8 +117,12 @@ class Row:
         return tuple(self.binding.get("areas", ())) if self.cls == "agent" else ()
 
     def record(self) -> dict:
-        """The token as a list shows it (the contract's ``Token``): never its secret or the hash of it."""
-        out = {"id": self.id, "class": self.cls, "label": self.label, "binding": dict(self.binding),
+        """The token as a list or a revoke shows it (the contract's ``Token``): never its secret or the hash of it, and
+        for a device token revoked because its minter lost access (``REDACTED_REASONS``) no device id."""
+        binding = dict(self.binding)
+        if self.cls != "agent" and self.revoked_reason in REDACTED_REASONS:
+            binding = {"device_id": None}
+        out = {"id": self.id, "class": self.cls, "label": self.label, "binding": binding,
                "fleet_id": self.fleet_id, "minted_by": self.minted_by, "created_at": self.created_at,
                "expires_at": self.expires_at, "last_used_at": self.last_used_at, "revoked_at": self.revoked_at,
                "revoked_reason": self.revoked_reason}

@@ -512,9 +512,10 @@ of token, each minted by a person at a browser session, never by a token.
   included. Anyone else's token id is 404 `not_found`, like one that does not exist, and the token is untouched. An
   owner or an Instance Admin cuts off another person's device token through the device or the person (the
   revocations below), never by its id. A revocation is final: the database refuses to change it. A revoked token
-  stays in its minter's list with its binding, so a former assignee still sees the device id of a token it minted
-  before the device moved to someone else: the contract's cases require it, and the route walk mints its tokens
-  after the world's reassignment for that reason.
+  stays in its minter's list. A bridge or connector token revoked because its minter lost access
+  (`minter_lost_role`, `fleet_transferred`) shows `binding` `{"device_id": null}` in a list or revoke answer, so a
+  former holder or owner no longer sees a device id that now answers to someone else; its class, label, fleet,
+  reason and times are kept, and the stored row and the audit keep the id. Any other reason keeps the device id.
 - **Every use is checked live**, against the tables on that call, with no cache: not revoked, before `expires_at`
   (not at it), and its binding holds now. An agent token's minter must be enabled and an Instance Admin. A device
   token's device must exist, be `active` (the core's stand-in for enrolled and not retired) and be in the token's
@@ -707,6 +708,8 @@ MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutati
     by one; `last_used_at` moving on every use or never; the write audit dropped; the feed rows of a revoke, an
     expiry and a cascade dropped; revocations made changeable; each cascade dropped, widened or given another actor;
     the assignment cascade dropped, widened to every device or every minter, or taking over a disable's revocations;
+    no redaction of a device id after `minter_lost_role` or `fleet_transferred`, redaction after a plain revoke, or
+    the redaction written to the stored row;
   - the walker itself (its helpers, killed by its self-tests): an unknown route or operation walked under a default
     class; the Instance Admin skipped; list cursors not followed; events read from now only; a scoped route that
     answers no one passing; base64url values not decoded; every owned canary allowed.

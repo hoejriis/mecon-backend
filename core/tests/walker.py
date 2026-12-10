@@ -225,13 +225,10 @@ class Walker:
 
 
 def prepare(w: World) -> None:
-    """The world as the walk sees it: a device status of every device (spares included), then alice's dev_r moved to
-    dora and its status again, so the log holds rows of every device and an older holder; then a bridge token minted
-    by each device's holder for it (``w.tokens``), so the token table holds device tokens of several people.
-
-    The tokens are minted after the move on purpose: the contract keeps a revoked token in its minter's list, binding
-    included, so a token alice minted for dev_r before the move would show her dev_r's id, which the canary model
-    counts as dora's now (see the core README, Access tokens)."""
+    """The world as the walk sees it: a device status of every device (spares included), and a bridge token minted by
+    each device's holder for it (``w.tokens``); then alice's dev_r moved to dora (which revokes alice's token for it:
+    her list keeps it with no device id), its status again and dora's token for it, so the log holds rows of every
+    device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
 
     def bridge(key: str) -> None:
@@ -241,11 +238,11 @@ def prepare(w: World) -> None:
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
         w.status(key)
-    w.reassign("r", "dora")
-    w.status("r")
-    for key in w.dev:
         if w.holder(key) is not None:
             bridge(key)
+    w.reassign("r", "dora")
+    w.status("r")
+    bridge("r")
 
 
 def describe(report: Report) -> str:

@@ -27,7 +27,7 @@
     "device_id": "dev-1"
    },
    "fleet_id": null,
-   "minted_by": "u-user-1",
+   "minted_by": "u-admin",
    "created_at": 1000020,
    "expires_at": 1086420,
    "last_used_at": null,

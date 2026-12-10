@@ -31,7 +31,7 @@
     },
     {
      "do": "mint",
-     "actor": "u-user-1",
+     "actor": "u-admin",
      "body": {
       "class": "bridge",
       "label": "bridge for dev-1",
@@ -92,9 +92,10 @@
   },
   {
    "id": "shared-02",
-   "title": "Who sees which token: its minter, an Instance Admin, and for a device token the owners of the device's fleet; an outsider sees none",
+   "title": "Each caller sees only the tokens they minted, whoever they are: an Instance Admin and a fleet owner included; a revoke of anyone else's token id is 404, the answer for a token that does not exist",
    "rules": [
-    "at-list"
+    "at-list",
+    "at-revoke"
    ],
    "steps": [
     {
@@ -144,6 +145,20 @@
     },
     {
      "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
      "actor": "u-user-1",
      "expect": {
       "status": 200,
@@ -162,11 +177,7 @@
      "expect": {
       "status": 200,
       "body": {
-       "tokens": [
-        {
-         "id": "tok-2"
-        }
-       ]
+       "tokens": []
       }
      }
     },
@@ -190,17 +201,7 @@
      "expect": {
       "status": 200,
       "body": {
-       "tokens": [
-        {
-         "id": "tok-1"
-        },
-        {
-         "id": "tok-2"
-        },
-        {
-         "id": "tok-3"
-        }
-       ]
+       "tokens": []
       }
      }
     },
@@ -230,6 +231,171 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin-2",
+     "token": "tok-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin-2",
+     "token": "tok-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-04",
+   "title": "An owner's list leaves out the bridge token the device's assignee minted, and so does an Instance Admin's: the assignee's device ids are shown to nobody else",
+   "rules": [
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-2",
+         "minted_by": "u-owner-a"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "binding": {
+          "device_id": "dev-1"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "shared-05",
+   "title": "The owner revoking the id of the bridge token the assignee minted gets 404, the answer a token that does not exist gets, and the token keeps working",
+   "rules": [
+    "at-revoke",
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "tok-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
      }
     }
    ]

@@ -341,7 +341,7 @@
   },
   {
    "id": "connector-06",
-   "title": "A revoked connector token closes its open socket with the refused frame and 1008 and is refused after; an owner of the fleet may revoke a token another owner minted, and the owner of another fleet cannot find it",
+   "title": "A revoked connector token closes its open socket with the refused frame and 1008 and is refused after; only its minter revokes it by id, and another owner of the same fleet, an Instance Admin and the owner of another fleet get the answer a token that does not exist gets",
    "rules": [
     "at-revoke",
     "at-revoke-signal",
@@ -393,6 +393,33 @@
     {
      "do": "revoke",
      "actor": "u-owner-a2",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$t1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
      "token": "$t1",
      "expect": {
       "status": 200,
@@ -737,7 +764,7 @@
     },
     {
      "do": "list",
-     "actor": "u-owner-a2",
+     "actor": "u-owner-a",
      "expect": {
       "status": 200,
       "body": {
@@ -749,13 +776,20 @@
         {
          "id": "tok-2",
          "revoked_reason": "minter_lost_role"
-        },
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
         {
          "id": "tok-3",
-         "revoked_at": null
-        },
-        {
-         "id": "tok-4",
          "revoked_at": null
         }
        ]

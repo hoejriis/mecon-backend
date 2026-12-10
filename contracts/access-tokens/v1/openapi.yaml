@@ -83,10 +83,10 @@ paths:
     get:
       tags: [tokens]
       operationId: listTokens
-      summary: The tokens the caller may see, without their secrets
+      summary: The tokens the caller minted, without their secrets
       description: |
-        The caller's own tokens; for an Instance Admin, every token; for an owner of a fleet, also the bridge and connector
-        tokens of the fleet's devices, whoever minted them. Each record has the id, the class, the label, the binding, the
+        The tokens the caller minted, and no others, whoever the caller is: an Instance Admin and a fleet owner included,
+        so another person's device ids are never shown. Each record has the id, the class, the label, the binding, the
         creation time, the expiry, the last use and the revocation, and never the secret or its hash.
       security:
         - sessionCookie: []
@@ -107,8 +107,11 @@ paths:
       operationId: revokeToken
       summary: Revoke a token at once
       description: |
-        By the token's minter, an Instance Admin, or, for a bridge or connector token, an owner of the device's fleet. A
-        token the caller may not see is `not_found`, the answer for a token that does not exist. It takes effect at once:
+        By the token's minter only. Anyone else's token id, an Instance Admin's or a fleet owner's request included, is
+        `not_found`, the answer for a token that does not exist, and the token is untouched. An owner or an Instance Admin
+        cuts off another person's bridge or connector token by revoking the device's enrolment, retiring the device,
+        removing the person's role in the fleet or ending their assignment of the device, each of which revokes it in the
+        same step (reasons `enrolment_revoked`, `device_retired` and `minter_lost_role`). A revoke takes effect at once:
         an agent token ends on the session lookup's revocation feed with the reason `revoked`, and a hold socket open on a
         bridge or connector token gets `{"type":"refused","reason":"connector token revoked"}` and close 1008. Revoking a
         token that is already revoked answers its record and changes nothing.

@@ -52,10 +52,10 @@ const devBody = (cls, device, more = {}) => ({ class: cls, label: cls, binding: 
 const minted = (d, actor, body) => { const r = d.mint(actor, body); assert.equal(r.status, 201, JSON.stringify(r)); return r.body; };
 const T0 = WORLD.now;
 
-test('the access tokens contract validates, with 45 cases', () => {
+test('the access tokens contract validates, with 48 cases', () => {
   const r = quiet(() => validateAccessTokens());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 45);
+  assert.equal(r.cases, 48);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -322,24 +322,65 @@ test('a revoke ends the token at once, signals it once, and is audited once; a r
   for (const e of d.audit) assert.deepEqual(Object.keys(e).filter((k) => !['reason', 'area'].includes(k)), ['id', 'at', 'actor_id', 'action', 'class', 'token_id', 'binding', 'fleet_id', 'expires_at']);
 });
 
-test('who may see and revoke a token: its minter, an Instance Admin, and an owner of a device token\'s fleet', () => {
+test('each caller sees and revokes by id only the tokens they minted, whoever they are; anyone else\'s id is the answer a missing token gets', () => {
   const d = world();
   const a = minted(d, 'u-admin', agentBody(['devices'], 'read'));
   const b = minted(d, 'u-user-1', devBody('bridge', 'dev-1'));
   const c = minted(d, 'u-owner-b', devBody('connector', 'dev-3'));
+  const o = minted(d, 'u-owner-a', devBody('connector', 'dev-1'));
   const sees = (u) => d.list(u).body.tokens.map((t) => t.id);
-  assert.deepEqual(sees('u-admin-2'), ['tok-1', 'tok-2', 'tok-3']);
+  assert.deepEqual(sees('u-admin'), ['tok-1']);
+  assert.deepEqual(sees('u-admin-2'), []);
   assert.deepEqual(sees('u-user-1'), ['tok-2']);
-  assert.deepEqual(sees('u-owner-a'), ['tok-2']);
+  assert.deepEqual(sees('u-owner-a'), ['tok-4']);
+  assert.deepEqual(sees('u-owner-a2'), []);
   assert.deepEqual(sees('u-owner-b'), ['tok-3']);
   assert.deepEqual(sees('u-outsider'), []);
+  assert.ok(!JSON.stringify(d.list('u-owner-a').body).includes('u-user-1'), 'the assignee is not shown to the owner');
   assert.equal(d.list(null).status, 401);
   assert.equal(d.list('u-gone').status, 401);
-  for (const [u, t] of [['u-owner-a', a], ['u-outsider', b], ['u-user-1', c], ['u-owner-a', c]]) assert.equal(d.revoke(u, t.token.id).error?.code, 'not_found', `${u} ${t.token.id}`);
-  assert.equal(d.revoke('u-owner-a', b.token.id).status, 200);
-  assert.equal(d.revoke('u-admin-2', a.token.id).status, 200);
+  const missing = d.revoke('u-owner-a', 'tok-99');
+  for (const [u, t] of [['u-owner-a', a], ['u-owner-a', b], ['u-owner-a2', o], ['u-admin', b], ['u-admin-2', a], ['u-admin', c], ['u-outsider', b], ['u-user-1', c], ['u-owner-b', o]]) {
+    const r = d.revoke(u, t.token.id);
+    assert.equal(r.status, 404, `${u} ${t.token.id}`);
+    assert.deepEqual({ ...r.error, request_id: null }, { ...missing.error, request_id: null }, `${u} ${t.token.id}: the answer a missing token gets`);
+  }
+  for (const t of [a, b, c, o]) assert.equal(d.tokens.get(t.token.id).revoked_at, null);
+  assert.equal(d.audit.filter((x) => x.action === 'token_revoked').length, 0);
+  assert.equal(d.revoke('u-user-1', b.token.id).status, 200);
+  assert.equal(d.revoke('u-admin', a.token.id).status, 200);
   assert.equal(d.revoke('u-owner-b', c.token.id).status, 200);
-  assert.equal(d.revoke('u-admin', 'tok-99').error.code, 'not_found');
+  assert.equal(d.revoke('u-owner-a', o.token.id).status, 200);
+});
+
+test('ending or changing a device\'s assignment revokes, at once, the device tokens the former assignee minted for it, and only those', () => {
+  const d = world({ devices: { 'dev-2': { assigned: 'u-user-1' } } });
+  const b1 = minted(d, 'u-user-1', devBody('bridge', 'dev-1'));
+  const b2 = minted(d, 'u-user-1', devBody('bridge', 'dev-2'));
+  const own = minted(d, 'u-owner-a', devBody('connector', 'dev-1'));
+  const adm = minted(d, 'u-admin', devBody('bridge', 'dev-1'));
+  const ag = minted(d, 'u-admin', agentBody(['devices'], 'read'));
+  d.useHold(b1.secret, 'dev-1');
+  d.assignDevice('dev-1', 'u-user-1', 'u-owner-a');
+  assert.equal(d.tokens.get(b1.token.id).revoked_at, null, 'the same assignee again ends nothing');
+  d.assignDevice('dev-1', null, 'u-owner-a');
+  assert.equal(d.devices['dev-1'].assigned, null);
+  assert.equal(d.tokens.get(b1.token.id).revoked_reason, 'minter_lost_role');
+  for (const t of [b2, own, adm, ag]) assert.equal(d.tokens.get(t.token.id).revoked_at, null, t.token.id);
+  assert.equal(d.useHold(b2.secret, 'dev-2').status, HOLD_ACCEPTED, 'the token for the device they still hold works');
+  assert.deepEqual(d.frames.map((f) => [f.token_id, f.close]), [[b1.token.id, 1008]]);
+  assert.deepEqual(d.audit.filter((x) => x.action === 'token_revoked').map((x) => [x.token_id, x.reason, x.actor_id]), [[b1.token.id, 'minter_lost_role', 'u-owner-a']]);
+  d.assignDevice('dev-2', 'u-outsider', 'u-admin');
+  assert.equal(d.tokens.get(b2.token.id).revoked_reason, 'minter_lost_role');
+  assert.equal(d.devices['dev-2'].assigned, 'u-outsider');
+  d.assignDevice('dev-1', 'u-user-1', 'u-owner-a');
+  assert.equal(d.audit.filter((x) => x.action === 'token_revoked').length, 2, 'an assignment that starts ends nothing');
+  const e = world({ devices: { 'dev-2': { assigned: 'u-admin' } } });
+  const agentOfAssignee = minted(e, 'u-admin', agentBody(['devices'], 'read'));
+  const bridgeOfAssignee = minted(e, 'u-admin', devBody('bridge', 'dev-2'));
+  e.assignDevice('dev-2', null, 'u-owner-a');
+  assert.equal(e.tokens.get(bridgeOfAssignee.token.id).revoked_reason, 'minter_lost_role');
+  assert.equal(e.tokens.get(agentOfAssignee.token.id).revoked_at, null, 'an agent token is not a device token: the assignment does not end it');
 });
 
 test('an enrolment revoked, a device retired and an account disabled end exactly the tokens bound to them, each with its reason and entry', () => {
@@ -566,6 +607,7 @@ test('the validator refuses a case that proves nothing, a rule nobody exercises 
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[0].rules.push('at-nothing'); w('cases/agent.json', f); }, /cites a rule that does not exist: at-nothing/, 'a rule that does not exist');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[1].id = f.cases[0].id; w('cases/agent.json', f); }, /id repeats/, 'a repeated id');
   refuses((r, w) => { const f = r('cases/connector.json'); f.cases = f.cases.filter((c) => c.id !== 'connector-11' && c.id !== 'connector-12'); w('cases/connector.json', f); }, /no case revokes a token with the reason fleet_transferred|no case makes the change transfer/, 'a reason no case reaches');
+  refuses((r, w) => { const f = r('cases/bridge.json'); f.cases = f.cases.filter((c) => c.id !== 'bridge-12'); w('cases/bridge.json', f); }, /no case makes the change end_assignment/, 'a change no case makes');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases = f.cases.filter((c) => c.id !== 'agent-13'); w('cases/agent.json', f); }, /no case asserts the error code rate_limited/, 'an error code no case asserts');
   refuses((r, w) => { const f = r('cases/agent.json'); f.cases[1].steps[0].expect.status = 201; w('cases/agent.json', f); }, /status 422, expected 201/, 'a wrong expectation');
   refuses((r, w) => { const f = r('cases/agent.json'); delete f.cases[1].steps[0].schema_invalid; w('cases/agent.json', f); }, /request body does not match MintRequest/, 'a body the schema refuses, unmarked');

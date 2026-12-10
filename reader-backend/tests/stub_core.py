@@ -13,9 +13,12 @@ from mecon_reader_backend.fakes.stubs import (HEARTBEAT, StubCore, answer_wire, 
 
 
 def world_from_lookup_description(desc: dict) -> World:
-    """The fake World for a session-lookup world (worlds.json): its users and its origin allow-list."""
+    """The fake World for a session-lookup world (worlds.json): its users, the observations grant an Instance Admin
+    has withheld from some of them, and its origin allow-list."""
     users = {name: {"email": f"{name}@example.test", "display_name": u["display_name"], "fleet": "fleet_basic",
-                    "role": u.get("role", "user")} for name, u in desc["users"].items()}
+                    "role": u.get("role", "user"),
+                    **({"observations": "forbidden"} if u.get("observations_grant") == "withheld" else {})}
+             for name, u in desc["users"].items()}
     world = World.from_description({"fleets": ["fleet_basic"], "users": users})
     world.reader_origins = tuple(desc["origin_allow_list"])
     return world

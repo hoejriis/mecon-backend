@@ -30,6 +30,8 @@ export type DmBindRequest = S['BindRequest'];
 export type DmBindResult = S['BindResult'];
 export type DmConfirmRequest = S['ConfirmRequest'];
 export type DmEnrolmentResult = S['EnrolmentResult'];
+/** An enrolment as `getEnrolment` reads it: `binding_nonce` only in the read of the account it names. */
+export type DmEnrolmentState = S['EnrolmentState'];
 export type DmCreateEnrolmentRequest = S['CreateEnrolmentRequest'];
 export type DmFleetSummary = S['FleetSummary'];
 export type DmFleetList = S['FleetList'];
@@ -149,6 +151,12 @@ export interface DeviceManagementClient {
    * client. The answer carries the enrolment's binding nonce, a secret of the physical act.
    */
   createEnrolment(fleetId: string, req: DmCreateEnrolmentRequest): Promise<DmEnrolmentResult>;
+  /**
+   * Read an enrolment back. A Fleet Owner of its fleet reads it with no secret; the account it names
+   * reads it with its `binding_nonce` while it is open (null after), so that their own Reader can
+   * bind it. Anyone else is a 404 `not_found` (an ApiError).
+   */
+  getEnrolment(enrolmentId: string): Promise<DmEnrolmentState>;
   bindEnrolment(enrolmentId: string, req: DmBindRequest): Promise<DmBindResult>;
   confirmEnrolment(enrolmentId: string, req: DmConfirmRequest): Promise<DmEnrolmentResult>;
   /** The fleets the caller owns (empty when none). A Backend without the route is DmNotServedError. */
@@ -397,6 +405,7 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
       }
       return (await post<DmEnrolmentResult>(path, body)).body;
     },
+    getEnrolment: async (enrolmentId) => get<DmEnrolmentState>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}`),
     async bindEnrolment(enrolmentId, req) {
       return (await post<DmBindResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/bind`, req)).body;
     },

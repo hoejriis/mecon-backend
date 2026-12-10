@@ -81,7 +81,7 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),
-    _dm("enrolment.read", "enrolment", "fleet_owner"),
+    _dm("enrolment.read", "enrolment", "enrolee", "fleet_owner"),
     _dm("device.read", "device", "assigned_user", "fleet_owner"),
     _dm("releases.list", "device", "fleet_owner"),
     _dm("audit.read", "fleet", "fleet_owner"),
@@ -108,6 +108,7 @@ CAPABILITIES: dict[str, Capability] = _rows(
     _dm("device.offer", "device", "fleet_owner"),
     _dm("device.offer_withdraw", "device", "fleet_owner"),
     _dm("offers.list", "device", "fleet_owner"),
+    _dm("fleet.health_policy", "fleet", "fleet_owner"),
 )
 
 # The areas of session-lookup's ``capabilities`` and the capability behind each. An area with no capability is not

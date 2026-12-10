@@ -14,6 +14,8 @@ import device from '../../../contracts/device-management/v1/fixtures/device.json
 import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
 import enrolmentOpen from '../../../contracts/device-management/v1/fixtures/enrolment-open.json';
 import enrolmentCompleted from '../../../contracts/device-management/v1/fixtures/enrolment-completed.json';
+import enrolmentEnrolee from '../../../contracts/device-management/v1/fixtures/enrolment-enrolee.json';
+import enrolmentState from '../../../contracts/device-management/v1/fixtures/enrolment-state.json';
 import errorForbidden from '../../../contracts/device-management/v1/fixtures/error-forbidden.json';
 import errorNotFound from '../../../contracts/device-management/v1/fixtures/error-not-found.json';
 import fleets from '../../../contracts/device-management/v1/fixtures/fleets.json';
@@ -156,6 +158,8 @@ describe('device management: reads', () => {
       () => dm.getJob('job-1?x=1'),
       () => dm.startHealthRead('dev-1#', KEY),
       () => dm.bindEnrolment('enr-x', BIND),
+      () => dm.getEnrolment('enr-1/bind'),
+      () => dm.getEnrolment('..'),
       () => dm.confirmEnrolment('job-1', { outcome: 'refused', code: 'wrong_device' }),
     ]) {
       await expect(p()).rejects.toBeInstanceOf(DmArgumentError);
@@ -361,6 +365,19 @@ describe('device management: enrolment', () => {
     await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'a b' })).rejects.toBeInstanceOf(DmArgumentError);
     await expect(dm.createEnrolment('fl-a', { role: 'companion', ttl_s: 901 })).rejects.toBeInstanceOf(DmArgumentError);
     expect(b.calls).toHaveLength(0);
+  });
+
+  it("reads an enrolment back: the enrolee's read carries its nonce, an owner's does not, and a stranger's is a not_found", async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/enrolments/enr-1', json(enrolmentEnrolee));
+    const mine = await dm.getEnrolment('enr-1');
+    expect(mine.binding_nonce).toBe(enrolmentEnrolee.binding_nonce);
+    expect(mine.binding_nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(b.calls[0]!.method).toBe('GET');
+    route(b, 'GET', '/enrolments/enr-1', json(enrolmentState));
+    expect('binding_nonce' in (await dm.getEnrolment('enr-1'))).toBe(false);
+    route(b, 'GET', '/enrolments/enr-1', json(errorNotFound, 404));
+    await expect(dm.getEnrolment('enr-1')).rejects.toMatchObject({ status: 404, code: 'not_found' });
   });
 
   it('binds with the body as given and returns the provisioning the Reader writes', async () => {

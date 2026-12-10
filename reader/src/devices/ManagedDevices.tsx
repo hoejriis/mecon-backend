@@ -1,6 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { AmbiguousSendError, ApiError } from '../api/client';
+import { AmbiguousSendError } from '../api/client';
+import { errorText } from './errorText';
+import { AddDevice } from '../fleet/AddDevice';
+import { EnrolDriverProvider } from '../fleet/EnrolDriverProvider';
+import type { PublicEnrolment } from '../fleet/enrol';
 import {
   DmNotServedError,
   deviceManagementFor,
@@ -41,10 +45,7 @@ type Load =
   | { status: 'error'; message: string; requestId: string | null }
   | { status: 'ready'; caps: DmCapabilities; pendingEnrolments: DmJob[] };
 
-export function errorText(e: unknown): { message: string; requestId: string | null } {
-  if (e instanceof ApiError) return { message: e.message || e.code, requestId: e.requestId };
-  return { message: e instanceof Error ? e.message : 'Unknown error', requestId: null };
-}
+export { errorText };
 
 export function can(d: DmDeviceCapabilities, op: string): 'available' | 'unsupported' | null {
   const o = d.operations.find((x) => x.operation === op);
@@ -303,6 +304,50 @@ function AssignedDevice({ dm, d, managed, connected }: { dm: DeviceManagementCli
 }
 
 /**
+ * An enrolment that names this account, as its job shows it: what the enrolee's side of Add Device needs to
+ * start, and no secret (the nonce is read when the person connects). Null for a job that is not open, does
+ * not say which enrolment it is, or of which role.
+ */
+export function ownEnrolmentOf(job: DmJob, me: string): PublicEnrolment | null {
+  const role = job.args.role;
+  if (job.operation !== 'device.enrol' || job.state !== 'accepted' || job.args.enrolee_id !== me || !job.enrolment_id) return null;
+  if (role !== 'companion' && role !== 'repeater') return null;
+  return { enrolment_id: job.enrolment_id, fleet_id: job.fleet_id, role, enrolee_id: me, expires_at: job.expires_at, job_id: job.id, device_id: null };
+}
+
+/**
+ * The enrolments a Fleet Owner opened for this account. Each open one can be completed from this Reader
+ * over the USB cable (Add Device's enrolee side); one that is bound and not confirmed is only shown, since
+ * its provisioning lived in the page that bound it.
+ */
+function OwnEnrolments({ jobs, me, online, onStart }: { jobs: DmJob[]; me: string; online: boolean; onStart: (e: PublicEnrolment) => void }) {
+  return (
+    <div className="notice">
+      <p>{jobs.length === 1 ? 'An enrolment is' : `${jobs.length} enrolments are`} waiting for you.</p>
+      <ul aria-label="Enrolments for you">
+        {jobs.map((j) => {
+          const own = ownEnrolmentOf(j, me);
+          return (
+            <li key={j.id}>
+              {own ? (
+                <>
+                  Enrolment {own.enrolment_id}: a {ROLE_TEXT[own.role]} in fleet {own.fleet_id}, open until {new Date(own.expires_at * 1000).toUTCString()}.{' '}
+                  <button type="button" className="btn btn-small" onClick={() => onStart(own)} disabled={!online}>
+                    Enrol a device for {own.enrolment_id}
+                  </button>
+                </>
+              ) : (
+                <>Enrolment job {j.id} is {j.state}; it cannot be continued from here.</>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * `connected`: which listed device this browser is connected to over USB or Bluetooth, when known.
  * Absent: nothing is marked.
  */
@@ -312,6 +357,8 @@ export function ManagedDevices({ assigned, connected }: { assigned?: Device[]; c
   const dm = useMemo(() => deviceManagementFor(api), [api]);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  /** The enrolment this account is completing here: kept while the list is read again after it is added. */
+  const [enrolling, setEnrolling] = useState<PublicEnrolment | null>(null);
 
   useEffect(() => {
     if (!online) return;
@@ -362,11 +409,13 @@ export function ManagedDevices({ assigned, connected }: { assigned?: Device[]; c
   const settled = !online || load.status !== 'loading';
   return (
     <>
-      {ready && ready.pendingEnrolments.length > 0 && (
-        <p className="notice">
-          {ready.pendingEnrolments.length === 1 ? 'An enrolment is' : `${ready.pendingEnrolments.length} enrolments are`} waiting for you.
-          Enrolling from the Reader is not available yet.
-        </p>
+      {enrolling ? (
+        <EnrolDriverProvider>
+          <AddDevice key={enrolling.enrolment_id} dm={dm} fleetId={enrolling.fleet_id} capsSource={null} online={online} onAdded={() => setAttempt((n) => n + 1)} enrolee={enrolling} />
+        </EnrolDriverProvider>
+      ) : (
+        ready &&
+        ready.pendingEnrolments.length > 0 && <OwnEnrolments jobs={ready.pendingEnrolments} me={ready.caps.caller.user_id} online={online} onStart={setEnrolling} />
       )}
       {note}
       {count > 0 && (

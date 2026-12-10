@@ -117,8 +117,8 @@ export interface paths {
          *     another request (another role, assignee, lifetime or fleet) is `idempotency_conflict`. The key belongs to its caller:
          *     another owner of the fleet sending the same request under the same key opens an enrolment of their own. The
          *     `binding_nonce` is the first answer's secret and a replay returns it only to the caller who made the key, and only
-         *     while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. A
-         *     read never carries it (`getEnrolment`).
+         *     while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. Of
+         *     the reads (`getEnrolment`), only the enrolee's carries it, and only while the enrolment is open.
          */
         post: operations["createEnrolment"];
         delete?: never;
@@ -139,9 +139,12 @@ export interface paths {
          * @description The state of an enrolment, so that a client whose create answer was lost, or that left the page, can continue it: its
          *     state, its expiry (Unix epoch seconds on the Backend's clock), the fleet, the role, the account that binds it and the
          *     assignee (the same account for a Companion; null for a Repeater, which is assigned to nobody). Visible to the Fleet
-         *     Owner who opened it and to every owner of its fleet; anyone else, the account it names included, and an enrolment
-         *     that does not exist, is `not_found`. It carries no secret: the binding nonce is returned by `createEnrolment` and its
-         *     replay and never by a read.
+         *     Owner who opened it, to every owner of its fleet, and to the account it names (the enrolee) while that account is still
+         *     an owner or a member of the fleet; anyone else, a member it does not name, an Instance Admin and another fleet's owner
+         *     included, and an enrolment that does not exist, is `not_found`. The owners' reads carry no secret. The enrolee's read,
+         *     and only theirs, carries `binding_nonce`: the enrolment's nonce while it is `open` and its opener still owns the fleet,
+         *     so that the enrolee's own Reader can bind it, and null once it is bound, completed, failed, cancelled or expired, or
+         *     its opener's authority is gone.
          */
         get: operations["getEnrolment"];
         put?: never;
@@ -964,12 +967,12 @@ export interface components {
             expires_at: number;
             device_id: string | null;
             job_id: string;
-            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; no read (`getEnrolment`) returns it. */
+            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; of the reads (`getEnrolment`), only the enrolee's returns it, on the same terms. */
             binding_nonce: string | null;
             /** @description The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise. */
             device_refusal: string | null;
         };
-        /** @description An enrolment as a read shows it: no secret, and no binding nonce. */
+        /** @description An enrolment as a read shows it: no secret, and `binding_nonce` in the enrolee's read only. */
         EnrolmentState: {
             enrolment_id: string;
             fleet_id: components["schemas"]["Id"];
@@ -985,6 +988,8 @@ export interface components {
             device_id: string | null;
             job_id: string;
             device_refusal: string | null;
+            /** @description In the read of the account the enrolment names, and in no other read: the enrolment's nonce while it is `open` and the Fleet Owner who opened it still owns the fleet, and null once it is bound, completed, failed, cancelled or expired, or its opener's authority is gone. Absent from every other read. */
+            binding_nonce?: string | null;
         };
         Account: {
             user_id: components["schemas"]["Id"];
@@ -1934,7 +1939,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The enrolment, with no secret. */
+            /** @description The enrolment; to its enrolee, with `binding_nonce`. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];

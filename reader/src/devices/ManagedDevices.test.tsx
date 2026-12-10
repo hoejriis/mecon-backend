@@ -195,15 +195,26 @@ describe('managed devices: what is shown', () => {
     expect(screen.getByText('A firmware update is open: transferring.')).toBeInTheDocument();
   });
 
-  it('tells the enrolee that an enrolment waits, without offering to complete it', async () => {
+  it('offers the enrolee to complete an open enrolment from this Reader, shows a bound one as waiting, and lists no other account\'s', async () => {
     const b = createBackend();
-    const enrol = healthJob('accepted', { id: 'job-3', operation: 'device.enrol', device_id: null, caller_id: 'u-owner-a', args: { role: 'companion', enrolee_id: USER }, enrolment_id: 'enr-1' });
-    const others = healthJob('accepted', { id: 'job-4', operation: 'device.enrol', device_id: null, args: { role: 'companion', enrolee_id: 'u-other' } });
-    deviceUser(b, devCaps(), [enrol, others]);
+    const enrol = healthJob('accepted', { id: 'job-3', operation: 'device.enrol', device_id: null, fleet_id: 'fl-a', caller_id: 'u-owner-a', args: { role: 'companion', enrolee_id: USER }, enrolment_id: 'enr-1' });
+    const bound = healthJob('dispatched', { id: 'job-5', operation: 'device.enrol', device_id: null, fleet_id: 'fl-a', caller_id: 'u-owner-a', args: { role: 'repeater', enrolee_id: USER }, enrolment_id: 'enr-2' });
+    const others = healthJob('accepted', { id: 'job-4', operation: 'device.enrol', device_id: null, args: { role: 'companion', enrolee_id: 'u-other' }, enrolment_id: 'enr-3' });
+    deviceUser(b, devCaps(), [enrol, bound, others]);
     mount(b);
     await settle();
-    expect(screen.getByText(/An enrolment is waiting for you\. Enrolling from the Reader is not available yet\./)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /enrol/i })).toBeNull();
+    expect(screen.getByText('2 enrolments are waiting for you.')).toBeInTheDocument();
+    const list = within(screen.getByRole('list', { name: 'Enrolments for you' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    expect(list.getByText(/Enrolment job job-5 is dispatched; it cannot be continued from here\./)).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: /enr-2|enr-3/ })).toBeNull();
+    // Nothing secret is read until the person connects: the press only shows the enrolee's side of Add Device.
+    fireEvent.click(list.getByRole('button', { name: 'Enrol a device for enr-1' }));
+    await settle();
+    const own = within(screen.getByRole('region', { name: 'Enrol your device (enr-1)' }));
+    expect(own.getByText(/Enrolment enr-1 is open for a Companion of account u-user-1/)).toBeInTheDocument();
+    expect(own.queryByRole('button', { name: /Cancel|Open an enrolment/ })).toBeNull();
+    expect(dmCalls(b).filter((c) => c.path.includes('/enrolments'))).toEqual([]);
   });
 
   it('shows an empty list as empty', async () => {

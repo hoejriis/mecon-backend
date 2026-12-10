@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.13",
+ "contract": "mecon-device-management/1.0.0-draft.14",
  "synthetic": true,
  "group": "contests",
  "cases": [
@@ -18,7 +18,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e62",
+     "idem": "k-e64",
      "expect": {
       "status": 201
      }
@@ -286,7 +286,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e63",
+     "idem": "k-e65",
      "expect": {
       "status": 201
      }
@@ -458,7 +458,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e64",
+     "idem": "k-e66",
      "expect": {
       "status": 201
      }
@@ -837,7 +837,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e65",
+     "idem": "k-e67",
      "expect": {
       "status": 201
      }
@@ -1031,7 +1031,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e66",
+     "idem": "k-e68",
      "expect": {
       "status": 201
      }
@@ -1213,7 +1213,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e67",
+     "idem": "k-e69",
      "expect": {
       "status": 201
      }
@@ -1257,7 +1257,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e68",
+     "idem": "k-e70",
      "expect": {
       "status": 201
      }
@@ -1393,7 +1393,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e69",
+     "idem": "k-e71",
      "expect": {
       "status": 201
      }
@@ -1437,7 +1437,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e70",
+     "idem": "k-e72",
      "expect": {
       "status": 201
      }
@@ -1576,7 +1576,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e71",
+     "idem": "k-e73",
      "expect": {
       "status": 201
      }
@@ -1911,7 +1911,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e72",
+     "idem": "k-e74",
      "expect": {
       "status": 201
      }

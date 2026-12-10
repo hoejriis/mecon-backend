@@ -576,6 +576,24 @@ const enrolment = file('enrol', [
     getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'completed' } })),
     audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ action: 'enrolment_created' }, { action: 'enrolment_bound' }, { action: 'enrolment_completed' }] } })),
   ], { unlock_secret: true }),
+  c('enr-34', 'The hardware of a bind is a display name, and the firmware build name travels beside it as the optional variant: a name with spaces is accepted and a variant is echoed by the device view; an empty name, one over 64 characters, one with a control character or a non-ASCII one, and a variant that is not an id are each invalid_value and the enrolment stays open; a bind with no variant still works', ['dm-enrol-binding', 'dm-enrol-refusals'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { hardware: '' }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { hardware: 'x'.repeat(65) }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { hardware: 'Board\u0007 OLED' }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { hardware: 'Board \u00e6 OLED' }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { variant: 'has space' }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { variant: 'v'.repeat(65) }), e(422, 'invalid_value'))),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { variant: '..' }), e(422, 'invalid_value'))),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'open' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0051', { hardware: 'Heltec V4.3 OLED', variant: 'heltec_v4_companion' }), e(200, null, { body: { state: 'bound' } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0051'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    device('u-owner-a', 'dev-101', e(200, null, { body: { device_id: 'dev-101', hardware: 'Heltec V4.3 OLED', variant: 'heltec_v4_companion' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0052', { hardware: 'Heltec V4 OLED' }), e(200, null, { body: { state: 'bound' } })),
+    confirm('u-owner-a', 'enr-2', confirmBody('new-0052'), e(200, null, { body: { state: 'completed', device_id: 'dev-102' } })),
+    device('u-owner-a', 'dev-102', e(200, null, { body: { device_id: 'dev-102', hardware: 'Heltec V4 OLED' } })),
+  ]),
 ]);
 
 const assign = file('assign', [

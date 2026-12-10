@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 249 cases', () => {
+test('the Device Management API contract validates, with 250 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 249);
+  assert.equal(r.cases, 250);
   assert.ok(r.cases >= 40);
 });
 
@@ -395,13 +395,17 @@ test('an enrolment binds the device it was shown and no other: the body, the sig
   const trial = (b) => { const w = world(); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', typeof b === 'function' ? b(w) : b); };
   const body = (o = {}, dev = {}, label) => (w) => signedBind(w, 'enr-1', label, o, dev);
   assert.equal(trial(body()).status, 200);
+  // a display name with spaces and a variant are accepted; no variant is accepted too
+  assert.equal(trial(body({}, { hardware: 'Heltec V4.3 OLED', variant: 'heltec_v4_repeater' })).status, 200);
+  assert.equal(trial(body({}, { hardware: 'x'.repeat(64), variant: 'a-b.c_d' })).status, 200);
   for (const [b, code] of [
     [body({ connection: { transport: 'wifi' } }), 'invalid_value'], [body({ connection: undefined }), 'invalid_value'], [body({ device: undefined }), 'invalid_value'], [body({ fleet_id: undefined }), 'invalid_value'],
     [body({ binding_nonce: undefined }), 'invalid_value'], [body({ binding_nonce: 'has space' }), 'invalid_value'], [body({ binding_nonce: 'x'.repeat(33) }), 'invalid_value'],
     // the nonce is 128 bits as 32 lowercase hex characters, and nothing shorter or of another alphabet
     [body({ binding_nonce: 'a'.repeat(31) }), 'invalid_value'], [body({ binding_nonce: 'A'.repeat(32) }), 'invalid_value'], [body({ binding_nonce: 'x' }), 'invalid_value'],
     [body({}, { device_uid: 'nope' }), 'invalid_value'], [body({}, { node_key: 'AB'.repeat(32) }), 'invalid_value'], [body({}, { device_id_sig_nonce: 'short' }), 'invalid_value'],
-    [body({}, { hardware: 'bad hw' }), 'invalid_value'], [body({}, { hardware: '..' }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
+    [body({}, { hardware: '' }), 'invalid_value'], [body({}, { hardware: 'x'.repeat(65) }), 'invalid_value'], [body({}, { hardware: 'a\tb' }), 'invalid_value'], [body({}, { hardware: 'caf\u00e9' }), 'invalid_value'], [body({}, { hardware: 7 }), 'invalid_value'],
+    [body({}, { variant: 'has space' }), 'invalid_value'], [body({}, { variant: 'v'.repeat(65) }), 'invalid_value'], [body({}, { variant: '..' }), 'invalid_value'], [body({}, { variant: 7 }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
     [body({}, { firmware_version: 'v3' }), 'invalid_value'], [body({}, { capabilities: 'x' }), 'invalid_value'], [body({}, { capabilities: [1] }), 'invalid_value'],
     [body({ fleet_id: 'fl-b' }), 'wrong_fleet'],
     [body({ binding_nonce: 'f'.repeat(32) }), 'binding_invalid'], [(w) => signedBind(w, 'enr-2'), 'binding_invalid'],
@@ -1277,7 +1281,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.13', 'version: 1.0.0-draft.14')), /version 1\.0\.0-draft\.14 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.14', 'version: 1.0.0-draft.15')), /version 1\.0\.0-draft\.15 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1381,11 +1385,11 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
 test('no choice is open; twelve questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log; one on 8 December: a reassignment is an unassignment, then an offer), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.equal(profile.open_choices.length, 0);
-  assert.equal(profile.decided.length, 47);
+  assert.equal(profile.decided.length, 48);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
   assert.equal(owner.length, 13);
-  assert.equal(coder.length, 34);
+  assert.equal(coder.length, 35);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
@@ -1412,7 +1416,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1447,10 +1451,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and forty-nine cases, in fifteen files', () => {
+test('the case files are what the README says: two hundred and fifty cases, in fifteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 15);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 249);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 250);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);

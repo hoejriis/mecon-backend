@@ -72,6 +72,8 @@ const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const CAP = /^[a-z0-9_.]{1,48}$/;
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
+/** The board's display name: printable ASCII, 1 to 64 characters. Never parsed, never an identifier, not stable per board. */
+const HARDWARE_PATTERN = /^[\x20-\x7e]{1,64}$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const CODE = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -282,7 +284,9 @@ export function readHelloAnswer(env: Envelope, nonce: string, deploymentState: '
   if (typeof o.node_key !== 'string' || !HEX64.test(o.node_key)) return shape('node key');
   if (typeof o.device_id_sig_nonce !== 'string' || !B64_SIG.test(o.device_id_sig_nonce)) return shape('signature');
   if (o.role !== 'companion' && o.role !== 'repeater') return shape('role is not one that can be enrolled');
-  if (typeof o.hardware !== 'string' || !ID_PATTERN.test(o.hardware)) return shape('hardware');
+  if (typeof o.hardware !== 'string' || !HARDWARE_PATTERN.test(o.hardware)) return shape('hardware');
+  // the firmware build name; an older firmware does not send it, and one that sends a malformed one is refused
+  if (o.variant !== undefined && (typeof o.variant !== 'string' || !ID_PATTERN.test(o.variant))) return shape('variant');
   const fw = typeof o.firmware === 'string' ? /([0-9]+\.[0-9]+\.[0-9]+)/.exec(o.firmware.replace(/^.*-mecon\./, ''))?.[1] : undefined;
   if (!fw || !VERSION.test(fw)) return shape('firmware version');
   if (!Array.isArray(o.capabilities)) return shape('capabilities');
@@ -292,6 +296,7 @@ export function readHelloAnswer(env: Envelope, nonce: string, deploymentState: '
     node_key: o.node_key,
     device_id_sig_nonce: o.device_id_sig_nonce,
     hardware: o.hardware,
+    ...(o.variant === undefined ? {} : { variant: o.variant }),
     role: o.role,
     deployment_state: deploymentState,
     firmware_version: fw,

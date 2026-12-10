@@ -520,6 +520,24 @@ describe('reading a hello answer', () => {
   it('takes the fields the Backend asks for and drops a capability that is not in its alphabet', () => {
     expect(readHelloAnswer(base, NONCE, 'none')).toEqual({ device_uid: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, device_id_sig_nonce: SIM_SIG, role: 'repeater', hardware: 'hw-a', deployment_state: 'none', firmware_version: '0.3.20', capabilities: ['hello', 'deployment.get'] });
   });
+  it('accepts a display name for the hardware, and reads and sends the variant when the answer carries one', () => {
+    const answer = { ...base, result: { ...base.result, hardware: 'Heltec V4.3 OLED', variant: 'heltec_v4_repeater' } };
+    expect(readHelloAnswer(answer, NONCE, 'none')).toMatchObject({ hardware: 'Heltec V4.3 OLED', variant: 'heltec_v4_repeater' });
+    expect(readHelloAnswer({ ...base, result: { ...base.result, hardware: 'x'.repeat(64), variant: 'a-b.c_d' } }, NONCE, 'none')).toMatchObject({ variant: 'a-b.c_d' });
+  });
+  it('sends no variant when the answer has none', () => {
+    expect(readHelloAnswer(base, NONCE, 'none')).not.toHaveProperty('variant');
+  });
+  it('refuses a malformed variant', () => {
+    for (const v of ['has space', 'v'.repeat(65), '..', '', 7, null]) {
+      expect(() => readHelloAnswer({ ...base, result: { ...base.result, variant: v } }, NONCE, 'none'), String(v)).toThrow(/variant/);
+    }
+  });
+  it('refuses an empty, over-long, control-character or non-ASCII hardware name', () => {
+    for (const h of ['', 'x'.repeat(65), 'Board\u0007 OLED', 'Board\tOLED', 'Board \u00e6 OLED', 7]) {
+      expect(() => readHelloAnswer({ ...base, result: { ...base.result, hardware: h } }, NONCE, 'none'), String(h)).toThrow(/hardware/);
+    }
+  });
   it('refuses a missing or malformed field', () => {
     for (const k of ['device_id', 'node_key', 'device_id_sig_nonce', 'hardware', 'firmware', 'capabilities', 'nonce']) {
       const r = { ...base.result } as Record<string, unknown>;

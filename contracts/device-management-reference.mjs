@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.13';
+export const CONTRACT_VERSION = '1.0.0-draft.14';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -418,6 +418,8 @@ const DEVICE_REFUSAL = /^[a-z][a-z0-9_]{0,47}$/;
 const CONFIG_REFUSAL = /^[a-z][a-z0-9_-]{0,47}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
+/** A board's display name: printable ASCII, 1 to 64 characters; never parsed, never an identifier, not stable per board. */
+const HARDWARE = /^[\x20-\x7e]{1,64}$/;
 
 // ---- the steps of an enrolment: ordered, typed requests the device takes over the cable before `deployment.provision`
 /** The kinds of step, as the firmware's step-by-step enrolment lists its requests: Wi-Fi where the board has it, then a broker profile and its anchor. */
@@ -1130,7 +1132,7 @@ export class Backend {
   // ---- reads
   deviceView(dev, deviceId) {
     return {
-      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true,
+      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, ...(dev.variant === undefined ? {} : { variant: dev.variant }), reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true,
       needs_recovery: dev.needs_recovery === true, lifecycle: this.lifecycleOf(dev), identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
       ...(dev.contested === true ? { contested: true } : {}),
     };
@@ -1145,13 +1147,15 @@ export class Backend {
     if (!this.allowed('device.read', o.s.held)) return this.fail('forbidden');
     return this.ok(200, this.deviceView(o.dev, deviceId));
   }
+  /** A release is built for a device by its `variant` when the release names variants; a release that names none is matched on the hardware names it lists. The display `hardware` of a device is never the key of a release that names variants. */
+  builtFor(rel, dev) { return Array.isArray(rel.variants) ? dev.variant !== undefined && rel.variants.includes(dev.variant) : rel.hardware.includes(dev.hardware); }
   listReleases(actor, { device_id: deviceId } = {}) {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     if (!this.allowed('releases.list', o.s.held)) return this.fail('forbidden');
     if (this.catalogueDown) return this.fail('unavailable');
     const out = Object.entries(this.releases)
-      .filter(([, r]) => r.state === 'published' && r.hardware.includes(o.dev.hardware) && r.roles.includes(o.dev.role))
+      .filter(([, r]) => r.state === 'published' && this.builtFor(r, o.dev) && r.roles.includes(o.dev.role))
       .map(([id, r]) => ({ release_id: id, version: r.version, methods: [...r.methods] }));
     return this.ok(200, { device_id: deviceId, current_version: this.versionOf(o.dev), releases: out });
   }
@@ -1651,7 +1655,7 @@ export class Backend {
     const d = body?.device;
     const shaped = typeof body?.fleet_id === 'string' && typeof body?.binding_nonce === 'string' && NONCE.test(body.binding_nonce) && ['ble', 'usb'].includes(body?.connection?.transport) && d
       && HEX32.test(d.device_uid ?? '') && HEX64.test(d.node_key ?? '') && SIG64.test(d.device_id_sig_nonce ?? '')
-      && typeof d.hardware === 'string' && ID.test(d.hardware) && ['companion', 'repeater'].includes(d.role)
+      && typeof d.hardware === 'string' && HARDWARE.test(d.hardware) && (d.variant === undefined || (typeof d.variant === 'string' && ID.test(d.variant))) && ['companion', 'repeater'].includes(d.role)
       && ['none', 'provisioned', 'corrupt'].includes(d.deployment_state) && VERSION.test(d.firmware_version ?? '') && Array.isArray(d.capabilities) && d.capabilities.every((c) => typeof c === 'string');
     // the same device presenting the same signed answer again gets the same answer: the provisioning bytes do not change
     const repeat = en.state === 'bound' && shaped && en.bound_with === canon(body);
@@ -1745,7 +1749,7 @@ export class Backend {
     const h = en.hello;
     // the hardware, the firmware version and the capabilities are the device's unsigned `hello` claims: stored as reported and
     // marked so (`reported`); nothing is authorized on them, and a later signed answer that states one may correct it
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, lifecycle: 'active', identity_sync: 'none', update: null };
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, ...(h.variant === undefined ? {} : { variant: h.variant }), assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, lifecycle: 'active', identity_sync: 'none', update: null };
     en.state = 'completed';
     en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
@@ -1767,7 +1771,7 @@ export class Backend {
     if (this.catalogueDown) return { err: this.fail('unavailable') };
     const rel = this.releases[body.release_id];
     if (!rel || rel.state !== 'published') return { err: this.fail('release_not_published') };
-    if (!rel.hardware.includes(dev.hardware) || !rel.roles.includes(dev.role)) return { err: this.fail('release_incompatible') };
+    if (!this.builtFor(rel, dev) || !rel.roles.includes(dev.role)) return { err: this.fail('release_incompatible') };
     const supports = (m) => caps.includes(m === 'ota' ? 'update.ota' : 'update.serial_dfu');
     const candidates = (wanted ? [wanted] : UPDATE_METHODS).filter((m) => supports(m));
     if (wanted && !supports(wanted)) return { err: this.fail('unsupported', REASONS.no_capability) };

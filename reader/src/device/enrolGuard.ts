@@ -30,6 +30,20 @@ import type { ByteTransport } from './serialBytes';
  * The firmware takes the profiles and the anchor as ordinary cable requests before the first provisioning
  * (its "Enrolling over the cable, step by step"). The device checks each value again; the guard keeps an
  * enrolment from writing anything but these setup keys.
+ *
+ * A capability also serves exactly one enrolment, on the USB cable only, and writes only while that
+ * enrolment is bound:
+ *  - `scope(nonce)` names the enrolment, once: a `hello` is let through only with that nonce, and a second
+ *    enrolment in the same session is refused;
+ *  - `verified(nodeKey)` records the node key whose signature over the enrolment's nonce the Reader checked;
+ *  - `bind(nodeKey)` opens the writes (`config.apply`, `mqtt.profile.anchor`, `deployment.provision`) once the
+ *    Backend's bind answer is in hand, for that verified key only, and for at most ENROL_BOUND_WINDOW_MS on the
+ *    Reader's own monotonic clock from the first bind of this capability (the contract's confirmation window;
+ *    the Backend's `expires_at` is on its own clock, which the Reader does not compare with its own);
+ *  - `deployment.provision` is let through only for a `deployment` whose `node_public_key` is that key;
+ *  - `finish()`, once the device answers that it is provisioned, closes the writes for good.
+ * Before the bind, after the window, after `finish` or `revoke`, and over any link that is not the USB cable,
+ * no write passes; the reads (`hello`, `deployment.get`, `config.schema`) still need the scope.
  */
 
 export type EnrolCarriage = 'console-line' | 'companion-frames';
@@ -38,6 +52,11 @@ const ID = /^[0-9A-Za-z._:-]{1,32}$/;
 export const ENROL_NONCE = /^[0-9a-f]{32}$/;
 const OPS = ['hello', 'deployment.get', 'config.schema', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
 export type EnrolOp = (typeof OPS)[number];
+/** The operations that write to the device: let through only while the enrolment is bound. */
+export const ENROL_WRITE_OPS: ReadonlySet<EnrolOp> = new Set<EnrolOp>(['config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+/** The longest the writes stay open after the bind: the contract's 900-second confirmation window (`dm-enrol-state`). */
+export const ENROL_BOUND_WINDOW_MS = 900_000;
+const NODE_KEY = /^[0-9a-f]{64}$/;
 
 /** The highest `config.schema` cursor an enrolment sends (the firmware's cursors are key offsets, under 100 today). */
 export const ENROL_SCHEMA_CURSOR_MAX = 10000;
@@ -192,12 +211,62 @@ export const ENROL_LINE_CHUNK = 512;
 
 export class EnrolCapability {
   #live = true;
-  #units: Array<{ bytes: Uint8Array; label: string }> = [];
+  #units: Array<{ bytes: Uint8Array; label: string; write: boolean }> = [];
   /** The next permitted unit: each is let through once, in the order `permit` returned them. */
   #next = 0;
+  /** The one enrolment this capability serves, by its nonce. */
+  #nonce: string | null = null;
+  /** The node key whose signature over that nonce the Reader verified. */
+  #nodeKey: string | null = null;
+  /** When the writes close, on `now`'s clock; null until the bind. */
+  #boundUntil: number | null = null;
+  /** The device answered that it is provisioned: no write again. */
+  #finished = false;
+
+  /** `now` is a monotonic clock in milliseconds (a test passes its own). */
+  constructor(private readonly now: () => number = () => performance.now()) {}
 
   get live(): boolean {
     return this.#live;
+  }
+
+  /** Whether a write would be let through now: bound, within the window, not finished, not revoked. */
+  get writable(): boolean {
+    return this.#live && !this.#finished && this.#boundUntil !== null && this.now() < this.#boundUntil;
+  }
+
+  /** Names the one enrolment this capability serves. Once: another nonce later is another enrolment, and refused. */
+  scope(nonce: string): void {
+    if (!this.#live) return refuse('the enrolment session is closed');
+    if (!ENROL_NONCE.test(nonce)) return refuse('the enrolment nonce is not in the contract form');
+    if (this.#nonce !== null && this.#nonce !== nonce) return refuse('this session serves another enrolment');
+    this.#nonce = nonce;
+  }
+
+  /** Records the node key whose binding signature for the scoped nonce the Reader verified. One key per session. */
+  verified(nodeKey: string): void {
+    if (!this.#live) return refuse('the enrolment session is closed');
+    if (this.#nonce === null) return refuse('no enrolment is named');
+    if (!NODE_KEY.test(nodeKey)) return refuse('the node key is not in the firmware form');
+    if (this.#nodeKey !== null && this.#nodeKey !== nodeKey) return refuse('this session verified another node key');
+    this.#nodeKey = nodeKey;
+  }
+
+  /**
+   * Opens the writes, once the Backend has bound the enrolment to the verified key. The window starts at the
+   * first bind and is never extended by another; a bind after it has closed is refused.
+   */
+  bind(nodeKey: string): void {
+    if (!this.#live) return refuse('the enrolment session is closed');
+    if (this.#finished) return refuse('the device is already provisioned');
+    if (this.#boundUntil !== null && this.now() >= this.#boundUntil) return refuse('the time to write has passed');
+    if (this.#nonce === null || this.#nodeKey === null || nodeKey !== this.#nodeKey) return refuse('the enrolment is not bound to the device whose signature was verified');
+    if (this.#boundUntil === null) this.#boundUntil = this.now() + ENROL_BOUND_WINDOW_MS;
+  }
+
+  /** The device is provisioned: the writes close for good (a write already permitted is refused at `take`). */
+  finish(): void {
+    this.#finished = true;
   }
 
   /**
@@ -207,6 +276,15 @@ export class EnrolCapability {
   permit(text: string, carriage: EnrolCarriage, o: { xid: number; lineMax?: number }): Uint8Array[] {
     if (!this.#live) return refuse('the enrolment session is closed');
     const op = validateEnrolRequest(text);
+    if (this.#nonce === null) return refuse('no enrolment is named');
+    const env = JSON.parse(text) as { args?: Record<string, unknown> };
+    if (op === 'hello' && env.args?.nonce !== this.#nonce) return refuse('the hello carries another enrolment\'s nonce');
+    const write = ENROL_WRITE_OPS.has(op);
+    if (write) {
+      if (!this.writable) return refuse('the enrolment is not bound, or its time to write has passed');
+      if (op === 'deployment.provision' && (env.args?.deployment as { node_public_key?: unknown }).node_public_key !== this.#nodeKey)
+        return refuse('the provisioning names another node key');
+    }
     let units: Uint8Array[];
     if (carriage === 'companion-frames') units = encodeMeconFrames(o.xid, text).map((f) => encodeSerialFrame(f));
     else {
@@ -214,7 +292,7 @@ export class EnrolCapability {
       units = [];
       for (let i = 0; i < line.length; i += ENROL_LINE_CHUNK) units.push(line.slice(i, i + ENROL_LINE_CHUNK));
     }
-    this.#units = units.map((bytes) => ({ bytes, label: `enrol:${op}` }));
+    this.#units = units.map((bytes) => ({ bytes, label: `enrol:${op}`, write }));
     this.#next = 0;
     return units.map((u) => u.slice());
   }
@@ -222,12 +300,13 @@ export class EnrolCapability {
   /**
    * Takes the next permitted unit if these bytes are exactly it, and returns its label; null otherwise.
    * A unit is let through once and only in its turn, so a permitted request cannot be sent twice,
-   * nor its units reordered or repeated.
+   * nor its units reordered or repeated. A write's unit is refused once the writes have closed.
    */
   take(bytes: Uint8Array): string | null {
     if (!this.#live) return null;
     const u = this.#units[this.#next];
     if (!u || !same(u.bytes, bytes)) return null;
+    if (u.write && !this.writable) return null;
     this.#next += 1;
     return u.label;
   }
@@ -251,6 +330,8 @@ export class EnrolCapability {
  * including every read-only probe unit and every other write, is refused before it reaches the port.
  */
 export function guardEnrolBytes(inner: ByteTransport, cap: EnrolCapability, log: string[] = []): ByteTransport {
+  // A first provisioning goes over the USB cable only: no other link is ever wrapped.
+  if (inner.kind !== 'usb') return refuse('an enrolment writes over the USB cable only');
   return {
     get kind() {
       return inner.kind;
@@ -265,6 +346,7 @@ export function guardEnrolBytes(inner: ByteTransport, cap: EnrolCapability, log:
     requestDevice: () => inner.requestDevice(),
     connect: () => inner.connect(),
     async writeBytes(bytes: Uint8Array): Promise<void> {
+      if (inner.kind !== 'usb') return refuse('an enrolment writes over the USB cable only');
       const label = cap.take(bytes);
       if (label === null) return refuse('these bytes are not a request the enrolment permitted');
       log.push(label);

@@ -15,10 +15,10 @@ const BROKER = FIXTURE_STEPS.find((x) => x.kind === 'broker_profile') as Extract
 const ANCHOR = FIXTURE_STEPS.find((x) => x.kind === 'ca_anchor') as Extract<EnrolStep, { kind: 'ca_anchor' }>;
 const WIFI: EnrolWifiStep = { step: 1, kind: 'wifi_profile', profile: 0, ssid: 'synthetic-net', pwd: 'synthetic-wifi-secret', priority: 2 };
 
-function setup(o: EnrolPeerOptions = {}, prov?: Partial<EnrolProvisioning>) {
+function setup(o: EnrolPeerOptions = {}, prov?: Partial<EnrolProvisioning>, now?: () => number) {
   const peer = new EnrolPeer(o);
   const r = serialRig(peer);
-  const driver = createUsbEnrolDriver({ makeTransport: () => r.bytes, ...FAST });
+  const driver = createUsbEnrolDriver({ makeTransport: () => r.bytes, ...FAST, now });
   const provisioning = { ...(enrolmentBound.provisioning as unknown as EnrolProvisioning), before: [], ...prov };
   // The fixture deployment is for another node key; the device on this cable is the simulated one.
   const text = JSON.parse(provisioning.deployment_text) as Record<string, unknown>;
@@ -42,7 +42,7 @@ describe('the USB enrolment driver against a simulated device', () => {
       const { peer, driver, provisioning } = setup({ carriage });
       const s = await driver.open('usb');
       const a = await s.hello(NONCE);
-      expect(a).toMatchObject({ device_uid: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, device_id_sig_nonce: SIM_SIG, role: 'companion', deployment_state: 'none', hardware: 'Synthetic_Board', firmware_version: '0.3.20' });
+      expect(a).toMatchObject({ device_uid: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, device_id_sig_nonce: expect.stringMatching(/^[A-Za-z0-9+/]{86}==$/), role: 'companion', deployment_state: 'none', hardware: 'Synthetic_Board', firmware_version: '0.3.20' });
       expect(peer.received[0]).toMatchObject({ op: 'hello', args: { nonce: NONCE } });
       expect(peer.received[1]).toMatchObject({ op: 'deployment.get' });
       const c = await s.provision(provisioning);
@@ -180,10 +180,14 @@ describe('the USB enrolment driver against a simulated device', () => {
     await s.provision({ ...provisioning, before: FIXTURE_STEPS }, WIFI);
     expect(peer.received[2]).toMatchObject({ op: 'config.apply', args: { set: { 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': WIFI.pwd, 'wifi.profile.0.priority': 2 } } });
     expect(peer.received[3]?.op).toBe('config.apply');
-    const n = peer.writes.length;
-    await expect(s.provision({ ...provisioning, before: [...FIXTURE_STEPS, { ...WIFI, step: 3 }] })).rejects.toMatchObject({ kind: 'shape' });
-    expect(peer.writes.length).toBe(n);
     await s.close();
+    // A Wi-Fi step from the Backend, on a fresh connection that has not provisioned yet: refused before any write.
+    const s2 = await driver.open('usb');
+    await s2.hello(NONCE);
+    const n = peer.writes.length;
+    await expect(s2.provision({ ...provisioning, before: [...FIXTURE_STEPS, { ...WIFI, step: 3 }] })).rejects.toMatchObject({ kind: 'shape' });
+    expect(peer.writes.length).toBe(n);
+    await s2.close();
   });
 
   it('sends a CA longer than one piece as begin, pieces at the staged offsets, and end', async () => {
@@ -413,6 +417,87 @@ describe('the USB enrolment driver against a simulated device', () => {
       expect(sp).not.toHaveBeenCalled();
       sp.mockRestore();
     }
+  });
+});
+
+describe("the device's signed binding, checked before the bind", () => {
+  it("binds only a device whose node key signed its id and this enrolment's code (real Ed25519, the firmware's test key)", async () => {
+    const { driver } = setup();
+    const s = await driver.open('usb');
+    const a = await s.hello(NONCE);
+    expect(a.node_key).toBe(SIM_NODE_KEY);
+    expect(a.device_id_sig_nonce).not.toBe(SIM_SIG);
+    await s.close();
+  });
+
+  it('binds nothing in a browser that cannot check the signature', async () => {
+    const { peer, driver, provisioning } = setup();
+    const s = await driver.open('usb');
+    const spy = vi.spyOn(crypto.subtle, 'importKey').mockRejectedValueOnce(new DOMException('no Ed25519', 'NotSupportedError'));
+    try {
+      await expect(s.hello(NONCE)).rejects.toMatchObject({ kind: 'binding', message: expect.stringMatching(/cannot check/) });
+    } finally {
+      spy.mockRestore();
+    }
+    await expect(s.provision(provisioning)).rejects.toMatchObject({ kind: 'closed' });
+    expect(peer.received.map((x) => x.op)).toEqual(['hello', 'deployment.get']);
+    await s.close();
+  });
+
+  for (const hello of ['forged-sig', 'foreign-sig', 'other-nonce-sig', 'other-id-sig'] as const) {
+    it(`refuses a hello whose signature does not bind this device for this code (${hello}), and writes nothing after it`, async () => {
+      const { peer, driver, provisioning } = setup({ hello });
+      const s = await driver.open('usb');
+      const e = await s.hello(NONCE).catch((x: unknown) => x as EnrolDeviceError);
+      expect(e).toBeInstanceOf(EnrolDeviceError);
+      expect(e).toMatchObject({ kind: 'binding' });
+      expect(String((e as Error).message)).not.toContain(NONCE);
+      // A refused binding leaves the session with no key to write for: the provisioning is refused, nothing is written.
+      await expect(s.provision(provisioning)).rejects.toMatchObject({ kind: 'closed' });
+      expect(peer.received.map((x) => x.op)).toEqual(['hello', 'deployment.get']);
+      await s.close();
+    });
+  }
+});
+
+describe('the widened writes: this enrolment only, only while it is bound', () => {
+  const OTHER_NONCE = 'b'.repeat(32);
+
+  it('one connection serves one enrolment: a hello for another enrolment is refused, and nothing is written', async () => {
+    const { peer, driver } = setup();
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    const n = peer.writes.length;
+    await expect(s.hello(OTHER_NONCE)).rejects.toMatchObject({ kind: 'closed' });
+    expect(peer.writes.length).toBe(n);
+    await s.close();
+  });
+
+  it('writes nothing once the bound window has passed, though the device refused the first write and the enrolment stays bound', async () => {
+    let t = 0;
+    const { peer, driver, provisioning } = setup({ provision: 'refuse', refuseWith: 'bad-broker-roles' }, undefined, () => t);
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    expect(await s.provision(provisioning)).toEqual({ outcome: 'refused', code: 'bad_broker_roles' });
+    t += 899_000;
+    // Still inside the window: written again.
+    expect(await s.provision(provisioning)).toEqual({ outcome: 'refused', code: 'bad_broker_roles' });
+    t += 1_000;
+    const n = peer.writes.length;
+    await expect(s.provision({ ...provisioning, before: FIXTURE_STEPS })).rejects.toMatchObject({ kind: 'closed' });
+    expect(peer.writes.length).toBe(n);
+    await s.close();
+  });
+
+  it('writes nothing more over a connection whose device answered that it is provisioned', async () => {
+    const { peer, driver, provisioning } = setup();
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    expect((await s.provision(provisioning)).outcome).toBe('provisioned');
+    const n = peer.writes.length;
+    await expect(s.provision(provisioning)).rejects.toMatchObject({ kind: 'closed' });
+    expect(peer.writes.length).toBe(n);
+    await s.close();
   });
 });
 

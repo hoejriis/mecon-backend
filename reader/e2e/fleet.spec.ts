@@ -200,8 +200,8 @@ overviewTest('add device: a simulated device on a simulated USB cable is enrolle
   await fleetOwner(page);
   const open = dmFixture('enrolment-open');
   const bound = dmFixture('enrolment-bound');
-  // The simulated device's own key (synthetic), no steps before the provisioning.
-  const NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+  // The simulated device's own key (the firmware's public `device node` test key), no steps before the provisioning.
+  const NODE_KEY = 'c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe';
   bound.provisioning.before = [];
   bound.provisioning.deployment.node_public_key = NODE_KEY;
   bound.provisioning.deployment_text = JSON.stringify({ ...JSON.parse(bound.provisioning.deployment_text), node_public_key: NODE_KEY });
@@ -233,7 +233,7 @@ overviewTest("add device: a simulated board with Wi-Fi is given the person's Wi-
   await fleetOwner(page);
   const open = dmFixture('enrolment-open');
   const bound = dmFixture('enrolment-bound');
-  const NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+  const NODE_KEY = 'c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe';
   const PWD = 'synthetic-wifi-secret-e2e';
   bound.provisioning.before = [];
   bound.provisioning.deployment.node_public_key = NODE_KEY;

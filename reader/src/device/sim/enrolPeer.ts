@@ -3,6 +3,8 @@ import { MECON_LINE_PREFIX, MeconReassembler, encodeMeconFrames, type Envelope }
 import type { SerialPeer } from './serialPeers';
 import companionSchema from '../fixtures/config_schema.recorded.json';
 import serverSchema from '../fixtures/config_schema_server.recorded.json';
+import { deviceIdMessage } from '../deviceIdBinding';
+import { signWithTestKey } from './testKeys';
 
 interface SchemaPage {
   cursor: number;
@@ -18,8 +20,9 @@ export const SIM_SCHEMAS: Readonly<Record<'plain' | 'wifi-companion' | 'wifi-rep
 };
 
 /**
- * SIMULATED device for the enrolment driver: synthetic ids and keys, no real board. It speaks the
- * interface as the public contract describes it (a hello that echoes a nonce with a signature, the
+ * SIMULATED device for the enrolment driver: no real board. Its id and node key are the firmware's public
+ * test vectors' (the `device node` test key, valid nowhere), and it signs its binding of id, key and nonce with
+ * real Ed25519. It speaks the interface as the public contract describes it (a hello that echoes a nonce with that signature, the
  * open `deployment.get`, the firmware's recorded `config.schema` pages, an unsigned first `deployment.provision` whose read-back is signed), over
  * either carriage, and can misbehave. Not hardware verified.
  */
@@ -27,7 +30,13 @@ export interface EnrolPeerOptions {
   carriage?: 'console-line' | 'companion-frames';
   role?: string;
   deploymentState?: 'none' | 'provisioned' | 'corrupt';
-  hello?: 'ok' | 'silent' | 'wrong-nonce' | 'bad-sig' | 'refuse' | 'incomplete-once';
+  /**
+   * How the device answers `hello`. `bad-sig` is a signature not in the firmware's form; `forged-sig` one in the
+   * form that verifies under no key; `foreign-sig` a real signature by another key (the firmware's `instance a`
+   * test key) over this device's id and node key; `other-nonce-sig` the device's own signature over another nonce;
+   * `other-id-sig` its own signature over another device id.
+   */
+  hello?: 'ok' | 'silent' | 'wrong-nonce' | 'bad-sig' | 'forged-sig' | 'foreign-sig' | 'other-nonce-sig' | 'other-id-sig' | 'refuse' | 'incomplete-once';
   provision?: 'ok' | 'silent' | 'unsigned' | 'refuse' | 'not-provisioned' | 'unsigned-everywhere';
   refuseWith?: string;
   /** How the device answers the setup requests (`config.apply`, `mqtt.profile.anchor`). */
@@ -37,9 +46,13 @@ export interface EnrolPeerOptions {
   schema?: keyof typeof SIM_SCHEMAS | 'refuse' | 'silent' | 'stuck-next' | 'no-keys' | 'endless';
 }
 
+/** A signature in the firmware's form that verifies under no key: the simulated read-backs carry it (the Backend checks those). */
 export const SIM_SIG = `${'A'.repeat(86)}==`;
+/** The firmware's public vectors' device id and `device node` test key (fixtures/device_id_binding.vectors.json). */
 export const SIM_DEVICE_ID = '00112233445566778899aabbccddeeff';
-export const SIM_NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+export const SIM_NODE_KEY = 'c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe';
+/** The firmware's vector `device_id_binding`: this key's binding of this id with no nonce, as `hello` carries it in `device_id_sig`. */
+const SIM_DEVICE_ID_SIG = 'hN4eFwJ7cydkeovXkHWB9wo9nu7bYNbDAd67ugTgz9HqoBUDqTQaNe/98am/dGBheZvqLyqmqmUBWQGWHZlKBw==';
 
 export class EnrolPeer implements SerialPeer {
   linked = false;
@@ -145,22 +158,32 @@ export class EnrolPeer implements SerialPeer {
         return this.emit(JSON.stringify({ v: 1, id, status: 'invalid', error: 'incomplete' }));
       }
       if (o.hello === 'refuse') return this.emit(JSON.stringify({ v: 1, id, status: 'refused', error: 'not-permitted' }));
-      const result: Record<string, unknown> = {
-        interface: '1.0',
-        device_id: SIM_DEVICE_ID,
-        node_key: SIM_NODE_KEY,
-        role: o.role ?? 'companion',
-        hardware: 'Synthetic_Board',
-        firmware: 'v1.18.0-mecon.0.3.20',
-        upstream: 'v1.18.0',
-        epoch: 3,
-        capabilities: ['hello', 'status.get', 'deployment.get', 'deployment.provision'],
-        device_id_sig: SIM_SIG,
-        nonce: o.hello === 'wrong-nonce' ? 'f'.repeat(32) : nonce,
-        device_id_sig_nonce: o.hello === 'bad-sig' ? 'short' : SIM_SIG,
+      const answer = (sig: string) => {
+        const result: Record<string, unknown> = {
+          interface: '1.0',
+          device_id: SIM_DEVICE_ID,
+          node_key: SIM_NODE_KEY,
+          role: o.role ?? 'companion',
+          hardware: 'Synthetic_Board',
+          firmware: 'v1.18.0-mecon.0.3.20',
+          upstream: 'v1.18.0',
+          epoch: 3,
+          capabilities: ['hello', 'status.get', 'deployment.get', 'deployment.provision'],
+          device_id_sig: SIM_DEVICE_ID_SIG,
+          nonce: o.hello === 'wrong-nonce' ? 'f'.repeat(32) : nonce,
+          device_id_sig_nonce: sig,
+        };
+        if (o.limits) result.limits = o.limits;
+        this.emit(JSON.stringify(ok(result)));
       };
-      if (o.limits) result.limits = o.limits;
-      return this.emit(JSON.stringify(ok(result)));
+      if (o.hello === 'bad-sig') return answer('short');
+      if (o.hello === 'forged-sig') return answer(SIM_SIG);
+      // The device signs the nonce it was sent (a nonce the firmware would refuse is signed as sent: the Reader never sends one).
+      const n = typeof nonce === 'string' ? nonce : '';
+      const signed = o.hello === 'other-nonce-sig' ? '0'.repeat(32) : n;
+      const signedId = o.hello === 'other-id-sig' ? 'ff'.repeat(16) : SIM_DEVICE_ID;
+      void signWithTestKey(o.hello === 'foreign-sig' ? 'instance a' : 'device node', deviceIdMessage(signedId, SIM_NODE_KEY, signed)).then(answer);
+      return;
     }
     if (env.op === 'deployment.get') {
       const r = state === 'provisioned' ? { ...deployment() } : { state };

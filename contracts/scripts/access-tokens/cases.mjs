@@ -266,14 +266,15 @@ const bridge = file('bridge', [
     hold('$t2', 'dev-1', e(101)),
     peek('frames', { count: 1, items: [{ token_id: 'tok-1', device_id: 'dev-1', close: 1008 }] }),
     peek('audit', { count: 3, items: [{}, {}, { action: 'token_revoked', actor_id: 'u-owner-a', token_id: 'tok-1', reason: 'minter_lost_role' }] }),
-    list('u-user-1', e(200, null, { body: { tokens: [{ id: 'tok-1', revoked_reason: 'minter_lost_role' }] } })),
+    list('u-user-1', e(200, null, { body: { tokens: [{ id: 'tok-1', class: 'bridge', label: 'bridge for dev-1', binding: { device_id: null }, created_at: T0, revoked_at: T0, revoked_reason: 'minter_lost_role' }] } })),
     world('assign', { device: 'dev-2', user: 'u-user-1', actor: 'u-owner-a' }),
     mint('u-user-1', devBody('bridge', 'dev-2'), e(201), 't3'),
     world('assign', { device: 'dev-2', user: 'u-user-1', actor: 'u-owner-a' }),
     hold('$t3', 'dev-2', e(101)),
     world('assign', { device: 'dev-2', user: 'u-outsider', actor: 'u-owner-a' }),
     hold('$t3', 'dev-2', e(403)),
-    peek('audit', { count: 5, items: [{}, {}, {}, {}, { token_id: 'tok-3', reason: 'minter_lost_role' }] }),
+    peek('audit', { count: 5, items: [{}, {}, {}, {}, { token_id: 'tok-3', reason: 'minter_lost_role', binding: { device_id: 'dev-2' } }] }),
+    list('u-user-1', e(200, null, { body: { tokens: [{ id: 'tok-1', binding: { device_id: null } }, { id: 'tok-3', binding: { device_id: null }, revoked_reason: 'minter_lost_role' }] } })),
   ]),
 ]);
 
@@ -353,7 +354,7 @@ const connector = file('connector', [
     hold('$t4', 'dev-1', e(101)),
     peek('frames', { count: 1, items: [{ token_id: 'tok-1', close: 1008 }] }),
     peek('audit', { count: 6, items: [{}, {}, {}, {}, { action: 'token_revoked', actor_id: 'u-owner-a2', token_id: 'tok-1', reason: 'minter_lost_role' }, { action: 'token_revoked', token_id: 'tok-2', reason: 'minter_lost_role' }] }),
-    list('u-owner-a', e(200, null, { body: { tokens: [{ id: 'tok-1', revoked_reason: 'minter_lost_role' }, { id: 'tok-2', revoked_reason: 'minter_lost_role' }] } })),
+    list('u-owner-a', e(200, null, { body: { tokens: [{ id: 'tok-1', class: 'connector', binding: { device_id: null }, revoked_reason: 'minter_lost_role' }, { id: 'tok-2', class: 'bridge', binding: { device_id: null }, revoked_reason: 'minter_lost_role' }] } })),
     list('u-owner-a2', e(200, null, { body: { tokens: [{ id: 'tok-3', revoked_at: null }] } })),
   ]),
   c('connector-10', 'An owner who loses the role of one fleet keeps the tokens they minted for another fleet\'s devices', ['at-minter-lost-role'], [
@@ -385,6 +386,19 @@ const connector = file('connector', [
     mint('u-owner-a', devBody('connector', 'dev-1'), e(404, 'not_found')),
     mint('u-outsider', devBody('connector', 'dev-1'), e(201), 't1'),
     hold('$t1', 'dev-1', e(101)),
+  ]),
+  c('connector-13', 'After a fleet transfer the former owner\'s list still shows their connector and bridge tokens, with the class, the label, the reason fleet_transferred and the times, and with the device id hidden: the device now answers to someone else; the audit keeps it', ['at-fleet-transferred', 'at-list'], [
+    mint('u-owner-a', devBody('connector', 'dev-1'), e(201), 't1'),
+    mint('u-owner-a', devBody('bridge', 'dev-2', { expires_in_s: 3600 }), e(201), 't2'),
+    tick(30),
+    world('transfer', { fleet: 'fl-a', from: 'u-owner-a', to: 'u-outsider', actor: 'u-owner-a' }),
+    list('u-owner-a', e(200, null, { body: { tokens: [
+      { id: 'tok-1', class: 'connector', label: 'connector for dev-1', binding: { device_id: null }, fleet_id: null, minted_by: 'u-owner-a', created_at: T0, expires_at: T0 + 90 * DAY, revoked_at: T0 + 30, revoked_reason: 'fleet_transferred' },
+      { id: 'tok-2', class: 'bridge', label: 'bridge for dev-2', binding: { device_id: null }, created_at: T0, expires_at: T0 + 3600, revoked_at: T0 + 30, revoked_reason: 'fleet_transferred' },
+    ] } })),
+    revoke('u-owner-a', '$t1', e(200, null, { body: { binding: { device_id: null }, revoked_reason: 'fleet_transferred' } })),
+    list('u-outsider', e(200, null, { body: { tokens: [] } })),
+    peek('audit', { count: 4, items: [{}, {}, { token_id: 'tok-1', reason: 'fleet_transferred', binding: { device_id: 'dev-1' } }, { token_id: 'tok-2', reason: 'fleet_transferred', binding: { device_id: 'dev-2' } }] }),
   ]),
 ]);
 
@@ -442,6 +456,19 @@ const shared = file('shared', [
     dfu(UNKNOWN, 'job-1', e(404)),
     dfu('$c1', 'job-1', e(404)),
     dfu('$c2', 'job-1', e(404)),
+  ]),
+  c('shared-06', 'A device token revoked for any other reason keeps its device id in its minter\'s list: a plain revoke, an enrolment revoked, a device retired', ['at-list', 'at-revoke', 'at-cascade'], [
+    mint('u-owner-a', devBody('connector', 'dev-1'), e(201), 't1'),
+    mint('u-owner-a', devBody('bridge', 'dev-2'), e(201), 't2'),
+    mint('u-owner-a', devBody('bridge', 'dev-1'), e(201), 't3'),
+    revoke('u-owner-a', '$t1', e(200, null, { body: { binding: { device_id: 'dev-1' }, revoked_reason: 'revoked' } })),
+    world('revoke_enrolment', { device: 'dev-2', actor: 'u-owner-a' }),
+    world('retire_device', { device: 'dev-1', actor: 'u-admin' }),
+    list('u-owner-a', e(200, null, { body: { tokens: [
+      { id: 'tok-1', binding: { device_id: 'dev-1' }, revoked_reason: 'revoked' },
+      { id: 'tok-2', binding: { device_id: 'dev-2' }, revoked_reason: 'enrolment_revoked' },
+      { id: 'tok-3', binding: { device_id: 'dev-1' }, revoked_reason: 'device_retired' },
+    ] } })),
   ]),
 ]);
 

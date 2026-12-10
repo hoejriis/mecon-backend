@@ -86,7 +86,9 @@ paths:
       summary: The tokens the caller minted, without their secrets
       description: |
         The tokens the caller minted, and no others, whoever the caller is: an Instance Admin and a fleet owner included,
-        so another person's device ids are never shown. Each record has the id, the class, the label, the binding, the
+        so another person's device ids are never shown. A bridge or connector token revoked because its minter lost access
+        (`minter_lost_role` or `fleet_transferred`) is still listed, with its class, label, reason and times, and with
+        `device_id` null: the device now answers to someone else. Any other revoked token keeps its binding. Each record has the id, the class, the label, the binding, the
         creation time, the expiry, the last use and the revocation, and never the secret or its hash.
       security:
         - sessionCookie: []
@@ -216,6 +218,16 @@ components:
       additionalProperties: false
       properties:
         device_id: { $ref: '#/components/schemas/Id' }
+    RecordDeviceBinding:
+      type: object
+      description: 'A device token''s binding as a record shows it. `device_id` is null only on a token revoked because its minter lost access (`minter_lost_role` or `fleet_transferred`): the device now answers to someone else, and its id is no longer shown to the former holder.'
+      required: [device_id]
+      additionalProperties: false
+      properties:
+        device_id:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
 
     MintRequest:
       oneOf:
@@ -260,7 +272,7 @@ components:
         binding:
           oneOf:
             - { $ref: '#/components/schemas/AgentBinding' }
-            - { $ref: '#/components/schemas/DeviceBinding' }
+            - { $ref: '#/components/schemas/RecordDeviceBinding' }
         fleet_id:
           oneOf:
             - { $ref: '#/components/schemas/Id' }
@@ -281,6 +293,8 @@ components:
             - { $ref: '#/components/schemas/RevocationReason' }
             - { type: 'null' }
         rate_limit_per_min: { type: integer, minimum: 1, maximum: 600, description: 'An agent token only.' }
+      if: { required: [binding], properties: { binding: { required: [device_id], properties: { device_id: { type: 'null' } } } } }
+      then: { properties: { revoked_reason: { enum: [minter_lost_role, fleet_transferred] } } }
     MintResult:
       type: object
       required: [token, secret]

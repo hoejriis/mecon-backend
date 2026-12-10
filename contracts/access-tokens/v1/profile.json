@@ -135,7 +135,7 @@
   },
   {
    "id": "at-list",
-   "text": "The list shows each caller only the tokens they minted, whoever they are: an Instance Admin and a fleet owner included. No one sees a token another person minted, so a device token never shows another person's device id. Each record carries the id, the class, the label, the binding, the fleet, the minter, the creation time, the expiry, the last use and the revocation, and never the secret or its hash. A token the caller did not mint is `not_found` to a revoke, the answer for a token that does not exist."
+   "text": "The list shows each caller only the tokens they minted, whoever they are: an Instance Admin and a fleet owner included. No one sees a token another person minted, so a device token never shows another person's device id. A bridge or connector token revoked because its minter lost access (`minter_lost_role` or `fleet_transferred`) stays in its minter's list, with its class, label, reason and times, and with `device_id` null: the device now answers to someone else. A token revoked for any other reason keeps its binding. Each record carries the id, the class, the label, the binding, the fleet, the minter, the creation time, the expiry, the last use and the revocation, and never the secret or its hash. A token the caller did not mint is `not_found` to a revoke, the answer for a token that does not exist."
   },
   {
    "id": "at-revoke",
@@ -292,12 +292,13 @@
   {
    "id": "dc-minter-only",
    "by": "reviewer of the design",
-   "decision": "The list and the revoke by id are the minter's only, an Instance Admin and a fleet owner included, so the device ids of an assignee's tokens are never shown to anyone else, and a token id is no handle on another person's credential: isolation between the people of a fleet. An owner or an Instance Admin keeps the power to cut a device token off, through the device (its enrolment revoked, the device retired) or the person (their role in the fleet removed, their assignment ended), which revokes it in the same step.",
+   "decision": "The list and the revoke by id are the minter's only, an Instance Admin and a fleet owner included, so the device ids of an assignee's tokens are never shown to anyone else, and a token id is no handle on another person's credential: isolation between the people of a fleet. For the same reason a former holder or a former owner does not keep seeing a device id that now belongs to someone else: a device token revoked with `minter_lost_role` or `fleet_transferred` lists with `device_id` null, while the audit keeps the id for those who read the Deployment's audit. An owner or an Instance Admin keeps the power to cut a device token off, through the device (its enrolment revoked, the device retired) or the person (their role in the fleet removed, their assignment ended), which revokes it in the same step.",
    "rules": [
     "at-list",
     "at-revoke",
     "at-cascade",
-    "at-minter-lost-role"
+    "at-minter-lost-role",
+    "at-fleet-transferred"
    ]
   }
  ],

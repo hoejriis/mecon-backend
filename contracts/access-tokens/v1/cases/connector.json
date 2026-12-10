@@ -771,10 +771,18 @@
        "tokens": [
         {
          "id": "tok-1",
+         "class": "connector",
+         "binding": {
+          "device_id": null
+         },
          "revoked_reason": "minter_lost_role"
         },
         {
          "id": "tok-2",
+         "class": "bridge",
+         "binding": {
+          "device_id": null
+         },
          "revoked_reason": "minter_lost_role"
         }
        ]
@@ -1134,6 +1142,145 @@
      "device": "dev-1",
      "expect": {
       "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "id": "connector-13",
+   "title": "After a fleet transfer the former owner's list still shows their connector and bridge tokens, with the class, the label, the reason fleet_transferred and the times, and with the device id hidden: the device now answers to someone else; the audit keeps it",
+   "rules": [
+    "at-fleet-transferred",
+    "at-list"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      },
+      "expires_in_s": 3600
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "world",
+     "op": "transfer",
+     "fleet": "fl-a",
+     "from": "u-owner-a",
+     "to": "u-outsider",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "class": "connector",
+         "label": "connector for dev-1",
+         "binding": {
+          "device_id": null
+         },
+         "fleet_id": null,
+         "minted_by": "u-owner-a",
+         "created_at": 1000020,
+         "expires_at": 8776020,
+         "revoked_at": 1000050,
+         "revoked_reason": "fleet_transferred"
+        },
+        {
+         "id": "tok-2",
+         "class": "bridge",
+         "label": "bridge for dev-2",
+         "binding": {
+          "device_id": null
+         },
+         "created_at": 1000020,
+         "expires_at": 1003620,
+         "revoked_at": 1000050,
+         "revoked_reason": "fleet_transferred"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "binding": {
+        "device_id": null
+       },
+       "revoked_reason": "fleet_transferred"
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": []
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {},
+       {},
+       {
+        "token_id": "tok-1",
+        "reason": "fleet_transferred",
+        "binding": {
+         "device_id": "dev-1"
+        }
+       },
+       {
+        "token_id": "tok-2",
+        "reason": "fleet_transferred",
+        "binding": {
+         "device_id": "dev-2"
+        }
+       }
+      ]
      }
     }
    ]

@@ -15,7 +15,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   TokenService, mergeWorld, sha256, CONTRACT_VERSION, SESSION_LOOKUP_VERSION, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS,
-  RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN, LAST_USED_GRANULARITY_S, SECRET_BITS, SECRET_PATTERN, LABEL_MAX, REVOKE_REASONS, AUDIT_ACTIONS, ERRORS,
+  RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN, LAST_USED_GRANULARITY_S, SECRET_BITS, SECRET_PATTERN, LABEL_MAX, REVOKE_REASONS, REDACTED_REASONS, AUDIT_ACTIONS, ERRORS,
 } from './access-tokens-reference.mjs';
 
 const DIR = 'access-tokens/v1';
@@ -158,6 +158,12 @@ export function replayCase(c, ctx) {
           if (!check.TokenStandalone(rec)) errors.push(`${where}: a record does not match schemas/token.schema.json: ${JSON.stringify(check.TokenStandalone.errors)}`);
           seen.classes.add(rec.class);
           if (rec.revoked_reason) seen.reasons.add(rec.revoked_reason);
+          if (rec.class !== 'agent') {
+            const hidden = REDACTED_REASONS.includes(rec.revoked_reason);
+            if (hidden && rec.binding.device_id !== null) errors.push(`${where}: ${rec.id}, revoked with ${rec.revoked_reason}, still shows its device id`);
+            if (!hidden && rec.binding.device_id === null) errors.push(`${where}: ${rec.id} hides its device id, and it is not revoked because its minter lost access`);
+            if (hidden) seen.redacted.add(rec.revoked_reason);
+          }
         }
         // Outside the answer of its own mint, no secret and no hash is in any answer.
         const text = JSON.stringify(op === 'mintToken' ? r.body.token : r.body);
@@ -213,7 +219,7 @@ export function buildContext(dir = DIR) {
   const worldFile = readJson('cases/world.json');
   const caseFiles = readdirSync(join(dir, 'cases')).filter((f) => f.endsWith('.json') && !['cases.schema.json', 'world.json'].includes(f)).sort();
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), classes: new Set(), reasons: new Set(), uses: new Set(), lookups: new Set(), peeks: new Set(), world: new Set() };
+  const seen = { redacted: new Set(), ops: new Set(), statuses: new Set(), codes: new Set(), classes: new Set(), reasons: new Set(), uses: new Set(), lookups: new Set(), peeks: new Set(), world: new Set() };
   const refusals = { api: new Set(), hold: new Set(), dfu: new Set() };
   const fixtures = {};
   return { ajv, doc, lookupDoc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, seen, refusals, fixtures, readJson };
@@ -349,6 +355,7 @@ export function validateAccessTokens(dir = DIR, { write = false } = {}) {
   }
   for (const cls of CLASSES) if (!seen.classes.has(cls)) fail(`no case mints a ${cls} token`);
   for (const r of REVOKE_REASONS) if (!seen.reasons.has(r)) fail(`no case revokes a token with the reason ${r}`);
+  for (const r of REDACTED_REASONS) if (!seen.redacted.has(r)) fail(`no case lists a device token revoked with ${r}, its device id hidden`);
   for (const [via, statuses] of Object.entries(USE_STATUSES)) for (const s of statuses) if (!seen.uses.has(`${via}:${s}`)) fail(`no case is answered ${s} at ${via}`);
   for (const l of ['caller', 'unknown', 'out_of_scope']) if (!seen.lookups.has(l)) fail(`no lookup is answered ${l}`);
   for (const p of PEEKS) if (!seen.peeks.has(p)) fail(`no case reads the ${p}`);

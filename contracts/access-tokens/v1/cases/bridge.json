@@ -1092,6 +1092,13 @@
        "tokens": [
         {
          "id": "tok-1",
+         "class": "bridge",
+         "label": "bridge for dev-1",
+         "binding": {
+          "device_id": null
+         },
+         "created_at": 1000020,
+         "revoked_at": 1000020,
          "revoked_reason": "minter_lost_role"
         }
        ]
@@ -1164,9 +1171,36 @@
        {},
        {
         "token_id": "tok-3",
-        "reason": "minter_lost_role"
+        "reason": "minter_lost_role",
+        "binding": {
+         "device_id": "dev-2"
+        }
        }
       ]
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "binding": {
+          "device_id": null
+         }
+        },
+        {
+         "id": "tok-3",
+         "binding": {
+          "device_id": null
+         },
+         "revoked_reason": "minter_lost_role"
+        }
+       ]
+      }
      }
     }
    ]

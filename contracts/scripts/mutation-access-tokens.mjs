@@ -169,6 +169,21 @@ const MUTANTS = [
   M('c13', 'a transfer changes no owner', R, '    this.fleets[fleet].owners = this.fleets[fleet].owners.map((u) => (u === from ? to : u));\n', ''),
   M('c14', 'a transfer ends every fleet\'s tokens', R, "this.endAll((row) => row.class !== 'agent' && this.deviceOf(row)?.fleet === fleet, 'fleet_transferred', actor);", "this.endAll((row) => row.class !== 'agent', 'fleet_transferred', actor);"),
   M('c15', 'a transfer ends agent tokens too', R, "this.endAll((row) => row.class !== 'agent' && this.deviceOf(row)?.fleet === fleet, 'fleet_transferred', actor);", "this.endAll((row) => row.class === 'agent' || this.deviceOf(row)?.fleet === fleet, 'fleet_transferred', actor);"),
+  // a device token its minter lost access to lists with device_id null; any other keeps its binding
+  M('y1', 'no redaction on minter_lost_role', R, "  'minter_lost_role',\n  'fleet_transferred',\n];", "  'fleet_transferred',\n];"),
+  M('y2', 'no redaction on fleet_transferred', R, "  'minter_lost_role',\n  'fleet_transferred',\n];", "  'minter_lost_role',\n];"),
+  M('y3', 'redaction on a plain revoke', R, "  'minter_lost_role',\n  'fleet_transferred',\n];", "  'minter_lost_role',\n  'fleet_transferred',\n  'revoked',\n];"),
+  M('y4', 'redaction on every revoked device token', R, "if (row.class !== 'agent' && REDACTED_REASONS.includes(row.revoked_reason)) v.binding = { device_id: null };", "if (row.class !== 'agent' && row.revoked_reason !== null) v.binding = { device_id: null };"),
+  M('y5', 'a redacted token loses its whole binding', R, 'v.binding = { device_id: null };', 'v.binding = null;'),
+  M('y6', 'the redaction is written to the stored row, and the audit loses the id', R, 'if (row.class !== \'agent\' && REDACTED_REASONS.includes(row.revoked_reason)) v.binding = { device_id: null };', 'if (row.class !== \'agent\' && REDACTED_REASONS.includes(row.revoked_reason)) { row.binding = { device_id: null }; v.binding = { device_id: null }; }'),
+  M('y7', 'the reference keeps the id on every record', R, "    if (row.class !== 'agent' && REDACTED_REASONS.includes(row.revoked_reason)) v.binding = { device_id: null };\n", ''),
+  M('S1', 'token.schema.json lets any record hide its device id', 'access-tokens/v1/schemas/token.schema.json', ',\n    {"if": {"required": ["binding"], "properties": {"binding": {"required": ["device_id"], "properties": {"device_id": {"type": "null"}}}}}, "then": {"properties": {"revoked_reason": {"enum": ["minter_lost_role", "fleet_transferred"]}}}}\n', '\n'),
+  M('S2', 'the document lets any record hide its device id', 'access-tokens/v1/openapi.yaml', "      then: { properties: { revoked_reason: { enum: [minter_lost_role, fleet_transferred] } } }\n", "      then: { properties: { revoked_reason: { enum: [minter_lost_role, fleet_transferred, revoked, enrolment_revoked, device_retired, account_disabled, null] } } }\n"),
+  M('S3', 'token.schema.json lets a hidden id stand on a plain revoke', 'access-tokens/v1/schemas/token.schema.json', '"then": {"properties": {"revoked_reason": {"enum": ["minter_lost_role", "fleet_transferred"]}}}}', '"then": {"properties": {"revoked_reason": {"enum": ["minter_lost_role", "fleet_transferred", "revoked"]}}}}'),
+  M('S4', 'a mint may name no device', 'access-tokens/v1/openapi.yaml', "    DeviceBinding:\n      type: object\n      required: [device_id]\n      additionalProperties: false\n      properties:\n        device_id: { $ref: '#/components/schemas/Id' }\n", "    DeviceBinding:\n      type: object\n      required: [device_id]\n      additionalProperties: false\n      properties:\n        device_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }\n"),
+  M('V72', 'a record that keeps its device id after its minter lost access passes', V, "            if (hidden && rec.binding.device_id !== null) errors.push(", "            if (false) errors.push("),
+  M('V73', 'a record that hides its device id for another reason passes', V, "            if (!hidden && rec.binding.device_id === null) errors.push(", "            if (false) errors.push("),
+  M('V74', 'no case need list a hidden device id', V, "  for (const r of REDACTED_REASONS) if (!seen.redacted.has(r)) fail(", "  for (const r of REDACTED_REASONS) if (false) fail("),
   // the audit
   M('u1', 'a mint is not audited', R, "    this.writeAudit(actor, 'token_minted', row);\n", ''),
   M('u2', 'a revoke carries no reason', R, "this.writeAudit(actor, 'token_revoked', row, { reason });", "this.writeAudit(actor, 'token_revoked', row);"),
@@ -180,7 +195,7 @@ const MUTANTS = [
   // the secret
   M('z1', 'the secret is 128 bits', R, "n.toString(16).padStart(64, '0')", "n.toString(16).padStart(32, '0')"),
   M('z2', 'the secret itself is stored', R, '      hash: sha256(secret),', '      hash: secret,'),
-  M('z3', 'a record carries the hash', R, 'view(row) { const { hash, ...rec } = row; void hash; return clone(rec); }', 'view(row) { return clone(row); }'),
+  M('z3', 'a record carries the hash', R, '    const { hash, ...rec } = row;\n    void hash;\n    const v = clone(rec);', '    const v = clone(row);'),
   M('z4', 'a token is found by its raw secret', R, '    const h = sha256(secret);', '    const h = secret;'),
   M('z5', 'a token is found by a prefix of its secret', R, '    for (const row of this.tokens.values()) if (row.hash === h) return row;', '    for (const row of this.tokens.values()) if (row.hash === h || (secret.length >= 8 && row.hash === sha256(this.issued.find((s) => s.startsWith(secret)) ?? ""))) return row;'),
   // the invariants

@@ -32,6 +32,11 @@ export const LAST_USED_GRANULARITY_S = 60;
 export const SECRET_BITS = 256;
 export const SECRET_PATTERN = '^mtk_[0-9a-f]{64}$';
 export const LABEL_MAX = 64;
+/** The reasons a device token's record no longer shows its device id: the device now answers to someone else. */
+export const REDACTED_REASONS = [
+  'minter_lost_role',
+  'fleet_transferred',
+];
 export const REVOKE_REASONS = ['revoked', 'enrolment_revoked', 'device_retired', 'account_disabled', 'minter_lost_role', 'fleet_transferred'];
 export const AUDIT_ACTIONS = ['token_minted', 'token_revoked', 'token_write'];
 export const ERRORS = {
@@ -118,7 +123,14 @@ export class TokenService {
     if (cls === 'connector') return this.owns(u, dev.fleet) || this.isAdmin(u);
     return false;
   }
-  view(row) { const { hash, ...rec } = row; void hash; return clone(rec); }
+  /** A token's record as an answer shows it: never the hash; a device token its minter lost access to shows no device id. */
+  view(row) {
+    const { hash, ...rec } = row;
+    void hash;
+    const v = clone(rec);
+    if (row.class !== 'agent' && REDACTED_REASONS.includes(row.revoked_reason)) v.binding = { device_id: null };
+    return v;
+  }
   byHash(secret) {
     if (typeof secret !== 'string') return null;
     const h = sha256(secret);

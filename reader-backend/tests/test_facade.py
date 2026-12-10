@@ -409,18 +409,35 @@ def test_a_core_429_without_retry_after_has_no_header():
 
 
 def test_a_core_429_on_a_route_that_does_not_declare_it_is_still_a_503():
+    # Since Reader API draft 20 every route that reads or writes data through the session declares 429 (an agent
+    # token's rate); logout does not.
     async def go():
         rig = Rig()
 
         async def throttled(*a, **k):
             raise CoreError("throttled", retry_after_s=17)
-        rig.core.list_devices = throttled
+        rig.core.logout = throttled
         async with rig.client("alice") as c:
-            r = await c.get(PREFIX + "/devices")
+            r = await c.post(PREFIX + "/logout", headers={"X-CSRF-Token": await rig.csrf(c)})
             assert_error(r, 503, "unavailable", True)
             assert "retry-after" not in r.headers
     run(go())
 
+
+
+def test_a_core_rate_limited_on_a_route_that_does_not_declare_429_is_a_503():
+    # Reader API draft 20 declares 429 rate_limited where data is read or written through the session, not on logout.
+    async def go():
+        rig = Rig()
+
+        async def limited(*a, **k):
+            raise CoreError("throttled", "rate_limited", retryable=True, retry_after_s=17)
+        rig.core.logout = limited
+        async with rig.client("alice") as c:
+            r = await c.post(PREFIX + "/logout", headers={"X-CSRF-Token": await rig.csrf(c)})
+            assert_error(r, 503, "unavailable", True)
+            assert "retry-after" not in r.headers
+    run(go())
 
 # ---- the event stream ----
 
@@ -1085,7 +1102,7 @@ def test_the_report_is_validated_and_the_idempotency_key_must_equal_the_attempt_
     ("options", CoreError("invalid", "scope_not_available"), 422, "scope_not_available", False),
     ("options", CoreError("forbidden", "session_ended"), 401, "unauthenticated", False),
     ("options", CoreError("unavailable", "core_unavailable"), 503, "unavailable", True),
-    ("options", CoreError("throttled", "throttled", retry_after_s=3), 503, "unavailable", True),  # not declared there
+    ("options", CoreError("throttled", "throttled", retry_after_s=3), 503, "unavailable", True),  # no limit of its own
     ("report", CoreError("not_found"), 404, "not_found", False),
     ("report", CoreError("forbidden", "identity_receive_only"), 403, "identity_receive_only", False),
     ("report", CoreError("forbidden", "identity_device_absent"), 403, "identity_device_absent", False),

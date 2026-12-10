@@ -191,7 +191,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current user, capabilities, contract version and CSRF token */
+        /**
+         * Current user, capabilities, contract version and CSRF token
+         * @description With the cookie the answer carries `csrf_token` and no `credential`.
+         *     With an agent token (draft 20) it carries `credential: agent_token`
+         *     and no `csrf_token`: a request with a token sends none.
+         */
         get: operations["getSession"];
         put?: never;
         post?: never;
@@ -215,7 +220,9 @@ export interface paths {
          * @description On 503, or no answer at all, the Reader signs out locally and retries
          *     the server-side logout later; until then it does not use the session.
          *     It keeps the user signed in only on 403 (`csrf_failed` after one token
-         *     refetch and retry, or `origin_rejected`).
+         *     refetch and retry, or `origin_rejected`). With an agent token it is
+         *     403 `forbidden` and nothing changes (draft 20): a token is revoked
+         *     through the access-tokens API.
          */
         post: operations["logout"];
         delete?: never;
@@ -1400,6 +1407,7 @@ export interface components {
              * @example offer_withdrawn
              * @example offer_authority_lost
              * @example device_assigned
+             * @example rate_limited
              */
             code: string;
             message: string;
@@ -1449,6 +1457,11 @@ export interface components {
          * @enum {string}
          */
         CapabilityState: "available" | "unavailable" | "forbidden";
+        /**
+         * @description `csrf_token` is required for a cookie session and absent for an agent
+         *     token (draft 20); `credential` is present, as `agent_token`, only for
+         *     an agent token.
+         */
         Session: {
             user: {
                 id: components["schemas"]["OpaqueId"];
@@ -1529,7 +1542,13 @@ export interface components {
             };
             /** @description Major is fixed by the URL prefix; minor advertises additions. */
             contract_version: string;
-            csrf_token: string;
+            /** @description Only with the cookie (draft 20). */
+            csrf_token?: string;
+            /**
+             * @description Only with an agent token (draft 20); a cookie session has no such member.
+             * @enum {string}
+             */
+            credential?: "agent_token";
             expires_at: components["schemas"]["Timestamp"];
         };
         ListMeta: {
@@ -2611,7 +2630,11 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Rate limited */
+        /**
+         * @description Rate limited, with `Retry-After` in seconds: `throttled` (the
+         *     operation's own limit), or `rate_limited` (`retryable: true`) when
+         *     the request's agent token is over its per-minute rate (draft 20).
+         */
         Throttled: {
             headers: {
                 "Retry-After"?: number;
@@ -2638,7 +2661,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Value of `csrf_token` from `GET /session`. */
+        /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
         Csrf: string;
         Cursor: string;
         Limit: number;
@@ -2959,7 +2982,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -3002,6 +3025,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3024,6 +3048,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3084,6 +3109,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3091,7 +3117,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3132,6 +3158,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3188,6 +3215,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3195,7 +3223,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3232,6 +3260,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3241,7 +3270,7 @@ export interface operations {
                 identity_id: components["schemas"]["OpaqueId"];
             };
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3276,6 +3305,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3283,7 +3313,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3311,6 +3341,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3333,6 +3364,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3340,7 +3372,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3377,6 +3409,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3400,6 +3433,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3409,7 +3443,7 @@ export interface operations {
                 identity_id: components["schemas"]["OpaqueId"];
             };
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3444,6 +3478,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3451,7 +3486,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3504,6 +3539,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3527,6 +3563,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3550,6 +3587,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3557,7 +3595,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -3591,6 +3629,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3598,7 +3637,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3618,6 +3657,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3625,7 +3665,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3671,6 +3711,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3678,7 +3719,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -3704,6 +3745,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3727,6 +3769,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3734,7 +3777,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3760,6 +3803,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["OfferConflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3767,7 +3811,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3793,6 +3837,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["OfferConflict"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3800,7 +3845,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Must equal `client_attempt_id`. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3863,6 +3908,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3905,6 +3951,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3912,7 +3959,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Must equal `client_attempt_id`. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
@@ -3986,6 +4033,7 @@ export interface operations {
                 };
             };
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -3993,7 +4041,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Value of `csrf_token` from `GET /session`. */
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -4046,6 +4094,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };

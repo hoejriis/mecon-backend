@@ -679,7 +679,9 @@ test('the existing schemas keep their required members and only gain optional on
   assert.deepEqual(s.SendRequest.required, ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content']);
   assert.equal(s.SendRequest.additionalProperties, false);
   assert.deepEqual(s.SendAttempt.required, ['id', 'client_attempt_id', 'path', 'identity_id', 'status', 'status_evidence', 'created_at', 'updated_at']);
-  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'csrf_token', 'expires_at']);
+  // draft 20: csrf_token is required exactly when credential is absent (a cookie session), so a cookie session keeps it
+  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'expires_at']);
+  assert.deepEqual([s.Session.if, s.Session.then, s.Session.else], [{ required: ['credential'] }, { not: { required: ['csrf_token'] } }, { required: ['csrf_token'] }]);
   assert.deepEqual(s.Session.properties.capabilities.required, ['devices', 'messaging', 'send', 'events', 'observations']);
   for (const [schema, names] of [['Identity', ['primary', 'send_authorization', 'paths']], ['SendRequest', ['scope_id']], ['SendAttempt', ['scope_id']]]) {
     for (const n of names) { assert.ok(s[schema].properties[n], `${schema}.${n}`); assert.ok(!s[schema].required.includes(n)); }

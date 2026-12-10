@@ -23,6 +23,7 @@ def caller_is_well_formed(c: object) -> bool:
                 and isinstance(c.display_name, str)
                 and c.role in ("instance_admin", "user") and isinstance(c.break_glass, bool)
                 and (c.csrf_token is None or (isinstance(c.csrf_token, str) and len(c.csrf_token) >= 16))
+                and c.credential in (None, "session", "agent_token")
                 and isinstance(c.expires_at, datetime) and c.expires_at.tzinfo is not None
                 and all(c.capabilities.get(n) in CAPABILITY_STATES for n in CAPABILITY_NAMES)
                 and set(c.capabilities) <= set(CAPABILITY_NAMES) | set(OPTIONAL_CAPABILITY_NAMES)
@@ -43,6 +44,10 @@ class SessionResolver:
     Writes are never served from the cache: every write reaches the lookup with its CSRF token and
     Origin. A cached Caller lives at most `cache_s`, never past its own expiry, and is dropped when
     its session is revoked.
+
+    An agent token (session lookup draft 9, `credential_kind="agent_token"`) is never cached and never answered from
+    the cache: every use reaches the lookup, so the core checks it live each time (access-tokens v1). The cache holds
+    cookie answers only, so a cookie value can never be answered with a token's Caller, nor the reverse.
     """
 
     def __init__(self, lookup: SessionLookup, *, cache_s: float = 5.0, cache_max: int = 10_000,
@@ -65,10 +70,13 @@ class SessionResolver:
     # ---- resolution ----
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
-                      origin: str | None = None, sec_fetch_site: str | None = None) -> Union[Caller, Denied]:
+                      origin: str | None = None, sec_fetch_site: str | None = None,
+                      credential_kind: str = "cookie") -> Union[Caller, Denied]:
         self.ensure_feed()
         now = self._clock()
-        if purpose in ("read", "session"):
+        bearer = credential_kind == "agent_token"
+        cacheable = purpose in ("read", "session") and not bearer
+        if cacheable:
             hit = self._cache.get(credential)
             if hit is not None and purpose == "session" and hit.caller.csrf_token is None:
                 hit = None  # GET /session needs the token: ask the core, never answer without it
@@ -77,10 +85,14 @@ class SessionResolver:
                     return hit.caller
                 self._cache.pop(credential, None)
         epoch = self._revocation_epoch
+        # A bearer carries no CSRF token (it is not an ambient credential); the kind is sent only for a bearer, so a
+        # cookie lookup is exactly as before draft 9.
+        kind = {"credential_kind": credential_kind} if bearer else {}
         try:
             answer = await asyncio.wait_for(
-                self.lookup.resolve(credential, purpose, csrf_token=csrf_token if purpose == "write" else None,
-                                    origin=origin, sec_fetch_site=sec_fetch_site), self.timeout_s)
+                self.lookup.resolve(credential, purpose,
+                                    csrf_token=csrf_token if purpose == "write" and not bearer else None,
+                                    origin=origin, sec_fetch_site=sec_fetch_site, **kind), self.timeout_s)
         except Exception as exc:  # noqa: BLE001 - timeouts and adapter errors fail closed
             log.warning("session lookup failed: %s", type(exc).__name__)
             return Denied("core_unavailable")
@@ -89,14 +101,18 @@ class SessionResolver:
         if not caller_is_well_formed(answer):
             log.warning("session lookup answered with a malformed caller")
             return Denied("core_unavailable")
-        if purpose == "session" and answer.csrf_token is None:
+        if (answer.credential == "agent_token") != bearer:
+            # A token's Caller for a cookie, or a session's for a token: never served as the other.
+            log.warning("session lookup answered a caller of another credential kind")
+            return Denied("core_unavailable")
+        if purpose == "session" and answer.csrf_token is None and not bearer:
             log.warning("session lookup answered without the CSRF token it was asked for")
             return Denied("core_unavailable")
         if self._expired(answer):
             return Denied("expired")
         # Cache only an answer no revocation can have overtaken: none arrived while the lookup ran, and the
         # feed that would deliver one is up.
-        if purpose in ("read", "session") and epoch == self._revocation_epoch and self.feed_up:
+        if cacheable and epoch == self._revocation_epoch and self.feed_up:
             self._insert(credential, _Entry(answer, now + self.cache_s), now)
         return answer
 

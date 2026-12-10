@@ -741,7 +741,9 @@ test('the existing schemas keep their required members and only gain optional on
   const s = doc.components.schemas;
   assert.deepEqual(s.Contact.required, ['id', 'display_name', 'public_key_prefix', 'last_heard_at']);
   assert.deepEqual(s.Channel.required, ['id', 'name', 'visibility']);
-  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'csrf_token', 'expires_at']);
+  // draft 20: csrf_token is required exactly when credential is absent (a cookie session), so a cookie session keeps it
+  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'expires_at']);
+  assert.deepEqual([s.Session.if, s.Session.then, s.Session.else], [{ required: ['credential'] }, { not: { required: ['csrf_token'] } }, { required: ['csrf_token'] }]);
   assert.deepEqual(s.Session.properties.capabilities.required, ['devices', 'messaging', 'send', 'events', 'observations']);
   for (const [schema, names] of [['Contact', ['label', 'revision', 'favourite']], ['Channel', ['can_share', 'hash', 'favourite']]]) for (const n of names) { assert.ok(s[schema].properties[n], `${schema}.${n}`); assert.ok(!s[schema].required.includes(n)); }
   assert.ok(s.Session.properties.capabilities.properties.contact_channel_writes);
@@ -867,6 +869,10 @@ test('a key prefix is checked as a prefix of the key, never pinned to a length: 
   assert.ok(other.failures > 0 && other.messages.some((m) => m.includes('expected a prefix of')), other.messages.join('\n'));
   for (const id of ['contacts-04', 'contacts-05', 'contacts-07']) assert.ok(caseFile('contacts').cases.find((c) => c.id === id).steps.some((x) => x.expect?.prefix_of?.['/contact/public_key_prefix']), id);
   assert.ok(!caseFile('contacts').cases.some((c) => c.steps.some((x) => x.expect?.body && '/contact/public_key_prefix' in x.expect.body)), 'no contact case pins a key prefix');
+  // the reader-core mirrors check the same way: a stricter core may give a longer prefix
+  const coreWrites = JSON.parse(readFileSync('reader-core/v1/cases/writes.json', 'utf8')).cases;
+  for (const [id, whole] of [['writes-02', 'ab'], ['writes-03', 'e5'], ['writes-05', '77']]) assert.equal(coreWrites.find((c) => c.id === id).steps.find((x) => x.expect?.prefix_of)?.expect.prefix_of['/contact/public_key_prefix'], whole.repeat(32), id);
+  assert.ok(!coreWrites.some((c) => c.steps.some((x) => x.expect?.body && '/contact/public_key_prefix' in x.expect.body)), 'no reader-core write case pins a key prefix');
 });
 
 test('the validator passes the untouched copy', () => {

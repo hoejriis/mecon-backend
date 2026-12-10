@@ -1332,7 +1332,7 @@
         "user"
       ],
       "description": "Give `client` a valid session for `user`, by whatever means the implementation's tests use (the magic link is out of band)."
-    },
+    }, "agent-token": {"args": ["client", "user"], "description": "Give `client` an agent token for `user`, who may mint one (an Instance Admin), whose scope covers reading and writing every area of the Reader API, by the implementation's own means (draft 20): minting it through the access-tokens API with a session of `user`'s is one. The client presents it as `Authorization: Bearer` on every later request, holds no cookie and sends no `X-CSRF-Token` of its own."},
     "approve-login": {
       "args": [
         "request_id"

@@ -243,9 +243,11 @@
       "body": {
        "/contact/display_name": "New Node",
        "/contact/kind": "unknown",
-       "/contact/public_key_prefix": "abababab",
        "/contact/label": null,
        "/device_write/status": "applied"
+      },
+      "prefix_of": {
+       "/contact/public_key_prefix": "abababababababababababababababababababababababababababababababab"
       }
      },
      "capture": {
@@ -382,8 +384,10 @@
       "status": 201,
       "schema": "ContactWrite",
       "body": {
-       "/contact/display_name": "Not Erin",
-       "/contact/public_key_prefix": "e5e5e5e5"
+       "/contact/display_name": "Not Erin"
+      },
+      "prefix_of": {
+       "/contact/public_key_prefix": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
       }
      }
     },
@@ -667,8 +671,10 @@
       "body": {
        "/contact/display_name": "Link Node é",
        "/contact/kind": "repeater",
-       "/contact/public_key_prefix": "77777777",
        "/device_write/status": "applied"
+      },
+      "prefix_of": {
+       "/contact/public_key_prefix": "7777777777777777777777777777777777777777777777777777777777777777"
       }
      }
     },

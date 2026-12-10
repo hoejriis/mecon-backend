@@ -145,9 +145,10 @@ class PushMixin:
 
     def _push(self, caller: Caller) -> tuple[User, Session]:
         u = self._user(caller)
-        if not self.world.push_on:
+        s = self.world.session_by_ref(caller.session_ref)
+        if not self.world.push_on or s is None:  # a subscription is bound to a browser session, never to a token
             raise CoreError("not_found", message="Web Push is not served")
-        return u, self.world.session_by_ref(caller.session_ref)
+        return u, s
 
     @staticmethod
     def _sub_shape(sub: dict, session: Session) -> dict[str, Any]:

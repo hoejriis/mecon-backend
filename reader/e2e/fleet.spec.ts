@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -7,6 +8,13 @@ import { installUsbSim } from './usbSim';
 
 const DM_FIX = resolve(process.cwd(), '../contracts/device-management/v1/fixtures');
 const dmFixture = (name: string) => JSON.parse(readFileSync(resolve(DM_FIX, `${name}.json`), 'utf8'));
+
+/** The device's binding as the contract defines it: 'MECON-DEVID-v1', 0x00, the device id, the node key and the nonce's ASCII bytes, signed by the node key. */
+function signedForNonce(d: { device_uid: string; node_key: string; device_id_sig_nonce: string }, nonce: string): boolean {
+  const msg = Buffer.concat([Buffer.from('MECON-DEVID-v1', 'ascii'), Buffer.from([0]), Buffer.from(d.device_uid, 'hex'), Buffer.from(d.node_key, 'hex'), Buffer.from(nonce, 'ascii')]);
+  const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(d.node_key, 'hex')]), format: 'der', type: 'spki' });
+  return verify(null, msg, pub, Buffer.from(d.device_id_sig_nonce, 'base64'));
+}
 
 const VIEWPORTS = [
   { name: 'phone', width: 390, height: 844 },
@@ -267,6 +275,105 @@ overviewTest("add device: a simulated board with Wi-Fi is given the person's Wi-
   for (const b of bodies) expect(b).not.toContain(PWD);
   expect(await page.content()).not.toContain(PWD);
   expect(page.url()).not.toContain(PWD);
+});
+
+test('enrolment by another account: the Fleet Owner opens it for a Device User, who completes it on their own Reader with a simulated device on a simulated USB cable', async ({ browser }) => {
+  // One Backend for both Readers, as the contract has it (Issue #482): the owner's create opens the enrolment for u-user-4,
+  // the enrolee's job list shows it, the enrolee's own read carries the nonce while it is open, and only the enrolee binds and confirms.
+  const open = dmFixture('enrolment-open');
+  const NONCE: string = open.binding_nonce;
+  const NODE_KEY = 'c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe';
+  const bound = dmFixture('enrolment-bound');
+  bound.provisioning.before = [];
+  bound.provisioning.deployment.node_public_key = NODE_KEY;
+  bound.provisioning.deployment_text = JSON.stringify({ ...JSON.parse(bound.provisioning.deployment_text), node_public_key: NODE_KEY });
+  const world = { state: null as null | 'open' | 'bound' | 'completed', creates: [] as unknown[], reads: [] as Array<{ by: string; nonce: unknown }>, binds: [] as Array<{ by: string; body: Record<string, unknown> }>, confirms: [] as string[] };
+  const job = () => ({ ...open.job, args: { role: 'companion', enrolee_id: 'u-user-4' }, state: world.state === 'open' ? 'accepted' : world.state === 'bound' ? 'dispatched' : 'succeeded' });
+  const record = () => ({ ...open, enrolee_id: 'u-user-4', state: world.state, device_id: world.state === 'open' ? null : 'dev-101', job: job() });
+  const fulfil = (route: import('@playwright/test').Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  const notFound = (route: import('@playwright/test').Route) => fulfil(route, 404, { code: 'not_found', message: 'Not found.', request_id: 'r', retryable: false });
+
+  // The Fleet Owner's Reader.
+  const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const owner = await ownerCtx.newPage();
+  await fleetOwner(owner);
+  await owner.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    world.creates.push(body);
+    if (body.assign_to !== 'u-user-4' || world.state !== null) return fulfil(route, 409, { code: 'invalid_value', message: 'x', request_id: 'r', retryable: false });
+    world.state = 'open';
+    return fulfil(route, 201, { ...record(), audit_id: 'aud-1' });
+  });
+  // The opener does not bind or confirm an enrolment that names another account.
+  await owner.route('**/api/device-management/v1/enrolments/**', (route) => {
+    if (route.request().method() === 'POST') world.binds.push({ by: 'owner', body: {} });
+    return notFound(route);
+  });
+  await owner.goto('/fleet');
+  await owner.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = owner.getByRole('region', { name: 'Add device' });
+  await add.getByRole('textbox', { name: 'Account that is to have it' }).fill('u-user-4');
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await expect(add.getByText(/Enrolment enr-1 is open for a Companion of account u-user-4/)).toBeVisible();
+
+  // The Device User's Reader, with the device on its cable.
+  const userCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const user = await userCtx.newPage();
+  await installUsbSim(user, { device: 'enrol' });
+  const state = await mockBackend(user);
+  state.signedIn = true;
+  await user.route('**/api/device-management/v1/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace('/api/device-management/v1', '');
+    if (path === '/capabilities') return fulfil(route, 200, { ...dmFixture('capabilities'), caller: { user_id: 'u-user-4', is_admin: false, owned_fleets: [] }, devices: [] });
+    if (path === '/jobs') return fulfil(route, 200, { jobs: world.state ? [job()] : [] });
+    if (path === '/jobs/job-1') return fulfil(route, 200, job());
+    if (path === '/enrolments/enr-1' && req.method() === 'GET') {
+      const { job: _j, ...rest } = record();
+      void _j;
+      const read = { ...rest, assignee_id: 'u-user-4', binding_nonce: world.state === 'open' ? NONCE : null };
+      world.reads.push({ by: 'user', nonce: read.binding_nonce });
+      return fulfil(route, 200, read);
+    }
+    if (path === '/enrolments/enr-1/bind' && req.method() === 'POST') {
+      const body = JSON.parse(req.postData() ?? '{}');
+      world.binds.push({ by: 'user', body });
+      // As the Backend does (dm-enrol-binding): the device's Ed25519 signature over its id, its node key and this enrolment's nonce.
+      if (world.state !== 'open' || body.binding_nonce !== NONCE || !signedForNonce(body.device, NONCE)) return fulfil(route, 422, { code: 'binding_invalid', message: 'x', request_id: 'r', retryable: false });
+      world.state = 'bound';
+      return fulfil(route, 200, { ...bound, enrolee_id: 'u-user-4', job: job() });
+    }
+    if (path === '/enrolments/enr-1/confirm' && req.method() === 'POST') {
+      world.confirms.push(req.postData() ?? '');
+      world.state = 'completed';
+      return fulfil(route, 200, { ...dmFixture('enrolment-completed'), enrolee_id: 'u-user-4' });
+    }
+    return notFound(route);
+  });
+  await user.goto('/settings/devices');
+  await expect(user.getByText('An enrolment is waiting for you.')).toBeVisible();
+  // Nothing secret is read before the person connects.
+  expect(world.reads).toEqual([]);
+  await user.getByRole('button', { name: 'Enrol a device for enr-1' }).click();
+  const own = user.getByRole('region', { name: 'Enrol your device (enr-1)' });
+  await expect(own.getByRole('button', { name: /Cancel/ })).toHaveCount(0);
+  await own.getByRole('button', { name: 'Connect over USB cable' }).click();
+  await expect(own.getByText(/^Added: the Backend confirmed/)).toBeVisible({ timeout: 20000 });
+
+  expect(world.creates).toEqual([{ role: 'companion', assign_to: 'u-user-4' }]);
+  expect(world.reads).toEqual([{ by: 'user', nonce: NONCE }]);
+  expect(world.binds).toHaveLength(1);
+  expect(signedForNonce(world.binds[0]!.body.device as never, NONCE)).toBe(true);
+  expect(signedForNonce(world.binds[0]!.body.device as never, 'f'.repeat(32))).toBe(false);
+  expect(world.binds[0]).toMatchObject({ by: 'user', body: { fleet_id: 'fl-a', binding_nonce: NONCE, connection: { transport: 'usb' }, device: { node_key: NODE_KEY, deployment_state: 'none' } } });
+  expect(world.confirms.map((c) => JSON.parse(c).outcome)).toEqual(['provisioned']);
+  expect(world.state).toBe('completed');
+  // The nonce is never on either page.
+  await expect(user.getByText(NONCE)).toHaveCount(0);
+  expect(await user.content()).not.toContain(NONCE);
+  expect(await owner.content()).not.toContain(NONCE);
+  await ownerCtx.close();
+  await userCtx.close();
 });
 
 for (const vp of VIEWPORTS) {

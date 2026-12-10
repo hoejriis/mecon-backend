@@ -3,12 +3,14 @@
 The published Reader API cases (contracts/reader-api/v1/cases, read in place) are replayed as `replay.Replay` replays
 them, with three differences:
 
-- the facade runs with its real adapters, `HttpSessionLookup` and `HttpReaderCore`, pointed at a core by URL and
-  sending the service token from a file;
+- the facade runs with its real adapters, `HttpSessionLookup`, `HttpReaderCore` and `HttpTokenCore`, pointed at a core
+  by URL and sending the service token from a file;
 - the facade is served on a loopback socket by uvicorn, and every request, event streams included, goes over that
   socket as real HTTP (the clients keep the `https://` origin, so the `Secure` cookie behaves as in a browser);
 - the world and its actions belong to a **driver**. The core owns the world, so only the core's side can seed a
-  case's world, sign a user in, approve a login, flip a switch or end a session.
+  case's world, sign a user in, approve a login, flip a switch or end a session. The one exception is `agent-token`: a
+  driver with an `agent_token(user)` hook answers the token's secret itself; for any other driver the harness signs
+  the user in and mints the token through the facade's own token routes (`POST /api/tokens/v1/tokens`).
 
 Two drivers exist. `StubDriver` serves the contracts from `stub_core.py` and `stub_reader_core.py` over the fake world
 on loopback sockets; CI runs every case through it (`test_facade_interop.py`), so the harness is tested and cannot
@@ -48,6 +50,8 @@ from mecon_reader_backend.app import COOKIE  # noqa: E402
 from mecon_reader_backend.fakes import build  # noqa: E402
 from mecon_reader_backend.http_core import HttpReaderCore  # noqa: E402
 from mecon_reader_backend.http_lookup import HttpSessionLookup  # noqa: E402
+from mecon_reader_backend.http_tokens import HttpTokenCore  # noqa: E402
+from mecon_reader_backend.tokens import PREFIX as TOKENS_PREFIX  # noqa: E402
 from replay import (BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay, apply_write_action,  # noqa: E402
                     set_switch)
 from stub_core import StubCore, serve  # noqa: E402
@@ -141,6 +145,10 @@ class StubDriver:
 
     async def sign_in(self, user: str) -> str:
         return self.world.mint_session(user).credential
+
+    async def agent_token(self, user: str) -> str:
+        return self.world.mint_agent_token(user, ["devices", "events", "messaging", "send", "observations"],
+                                           "write").credential
 
     async def approve_login(self, request_id: str) -> str | None:
         return self.core_stub.core.approve_login(request_id)
@@ -284,6 +292,10 @@ class InteropReplay(Replay):
         if name == "sign-in":
             credential = await d.sign_in(args["user"])
             self.client(args["client"]).cookies.set(COOKIE, credential, domain=COOKIE_DOMAIN, path="/")
+        elif name == "agent-token":
+            hook = getattr(d, "agent_token", None)
+            secret = await hook(args["user"]) if callable(hook) else await self.mint_agent_token(args["user"])
+            self.client(args["client"]).headers["Authorization"] = "Bearer " + secret
         elif name == "approve-login":
             code = await d.approve_login(args["request_id"])
             if "capture" in step:
@@ -333,13 +345,32 @@ class InteropReplay(Replay):
         else:
             raise NotApplicable(f"action {name} is not mapped by this harness")
 
+    async def mint_agent_token(self, user: str) -> str:
+        """An agent token for ``user`` minted through the facade's token routes with a session of theirs, scoped to
+        every area the Reader API reads or writes. Answers the secret, which is never logged or kept elsewhere."""
+        credential = await self.driver.sign_in(user)
+        async with httpx.AsyncClient(transport=SocketTransport(self.socket_url), base_url=BASE) as c:
+            c.cookies.set(COOKIE, credential, domain=COOKIE_DOMAIN, path="/")
+            s = await c.get(READER.prefix + "/session", headers={"Origin": SAME_ORIGIN})
+            if s.status_code != 200:
+                raise CaseFailed(f"agent-token: the session of {user} answered {s.status_code}")
+            r = await c.post(TOKENS_PREFIX + "/tokens", headers={"Origin": SAME_ORIGIN,
+                                                                  "X-CSRF-Token": s.json()["csrf_token"]},
+                             json={"class": "agent", "label": "interop agent",
+                                   "binding": {"areas": ["devices", "messaging", "send", "events", "observations"],
+                                               "access": "write"}})
+            if r.status_code != 201:
+                raise CaseFailed(f"agent-token: the mint answered {r.status_code} {r.text[:200]}")
+            return r.json()["secret"]
+
     async def run(self) -> None:
         desc = READER.worlds["worlds"][self.case["world"]]
         async with self.driver.case(self.case["world"], desc) as ep:
             lookup = HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=2.0)
             core = HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0, events_margin_s=5.0)
             cfg = FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=2.5, core_timeout_s=11.0)
-            self.app = create_app(lookup, core, cfg)
+            tokens = HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
+            self.app = create_app(lookup, core, cfg, token_core=tokens)
             async with serve(self.app) as url:
                 self.socket_url = url
                 try:

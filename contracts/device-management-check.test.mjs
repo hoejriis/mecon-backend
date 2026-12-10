@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 267 cases', () => {
+test('the Device Management API contract validates, with 268 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 267);
+  assert.equal(r.cases, 268);
   assert.ok(r.cases >= 40);
 });
 
@@ -193,7 +193,7 @@ test('the allowlist: no row grants more than the documents allow, and a widened 
   bad((t) => { t['logs.read'].allow.push('assigned_user'); }, /wider than the documents allow/);
   bad((t) => { t['device.read'].allow.push('instance_admin'); }, /Instance Admin who does not own the fleet operates no device/);
   bad((t) => { t['audit.read'].allow.push('instance_admin'); }, /wider than the documents allow/);
-  bad((t) => { t['enrolment.create'].allow.push('enrolee'); }, /the enrolee completes an enrolment and does nothing else/);
+  bad((t) => { t['enrolment.create'].allow.push('enrolee'); }, /the enrolee completes and reads their enrolment and does nothing else/);
   bad((t) => { t['enrolment.complete'].allow.push('fleet_owner'); }, /wider than the documents allow/);
   bad((t) => { t['health.read'].allow.push('nobody'); }, /not a principal/);
   bad((t) => { t['health.read'].allow = []; }, /nobody may ask for it/);
@@ -1281,7 +1281,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.15', 'version: 1.0.0-draft.16')), /version 1\.0\.0-draft\.16 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.16', 'version: 1.0.0-draft.17')), /version 1\.0\.0-draft\.17 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1385,11 +1385,11 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
 test('no choice is open; twelve questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log; one on 8 December: a reassignment is an unassignment, then an offer), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.equal(profile.open_choices.length, 0);
-  assert.equal(profile.decided.length, 52);
+  assert.equal(profile.decided.length, 53);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
   assert.equal(owner.length, 14);
-  assert.equal(coder.length, 38);
+  assert.equal(coder.length, 39);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
@@ -1416,7 +1416,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-health-overdue-grace', 'dd-presence-state-names', 'dd-health-policy-fleet-change']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-enrol-read-enrolee', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-health-overdue-grace', 'dd-presence-state-names', 'dd-health-policy-fleet-change']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1451,10 +1451,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and sixty-seven cases, in sixteen files', () => {
+test('the case files are what the README says: two hundred and sixty-eight cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 267);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 268);
+  assert.equal(ctx.files['enrol.json'].cases.length, 35);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
@@ -3918,26 +3919,38 @@ test('a replay carries the nonce only while the enrolment is open, writes nothin
   assert.deepEqual(w.invariants([]), []);
 });
 
-test('an enrolment is read by the owner who opened it and every owner of its fleet, with no secret, and by nobody else', () => {
+test('an enrolment is read by the owner who opened it and every owner of its fleet, with no secret, and by the account it names, with its nonce while it is open; by nobody else', () => {
   const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
   const open = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
   const read = w.getEnrolment('u-owner-a', 'enr-1');
   assert.equal(read.status, 200);
   assert.deepEqual(read.body, { enrolment_id: 'enr-1', fleet_id: 'fl-a', role: 'companion', enrolee_id: 'u-user-4', assignee_id: 'u-user-4', state: 'open', expires_at: open.body.expires_at, device_id: null, job_id: open.body.job_id, device_refusal: null });
   assert.deepEqual(w.getEnrolment('u-owner-a2', 'enr-1').body, read.body);
-  for (const actor of ['u-user-4', 'u-user-1', 'u-admin', 'u-both', 'u-owner-b', 'u-outsider']) assert.equal(w.getEnrolment(actor, 'enr-1').error.code, 'not_found', actor);
+  // the account it names reads the same, and the nonce the create gave
+  assert.deepEqual(w.getEnrolment('u-user-4', 'enr-1').body, { ...read.body, binding_nonce: open.body.binding_nonce });
+  assert.equal(open.body.binding_nonce, nonceFor('peer-a', 'enr-1'));
+  for (const actor of ['u-user-1', 'u-user-2', 'u-user-3', 'u-admin', 'u-both', 'u-owner-b', 'u-outsider']) assert.equal(w.getEnrolment(actor, 'enr-1').error.code, 'not_found', actor);
   assert.equal(w.getEnrolment('u-owner-a', 'enr-9').error.code, 'not_found');
+  assert.equal(w.getEnrolment('u-user-4', 'enr-9').error.code, 'not_found');
   assert.equal(w.getEnrolment('u-owner-a', '').error.code, 'not_found');
   assert.equal(w.getEnrolment(null, 'enr-1').error.code, 'unauthenticated');
   assert.equal(w.getEnrolment('u-gone', 'enr-1').error.code, 'unauthenticated');
   assert.equal(w.getEnrolment('system', 'enr-1').error.code, 'unauthenticated');
-  // a Repeater is assigned to nobody
-  openKey(w, 'k2', { role: 'repeater' });
+  // a Repeater is assigned to nobody; its opener is its enrolee and reads its nonce as the create gave it
+  const rep = openKey(w, 'k2', { role: 'repeater' });
   assert.deepEqual([w.getEnrolment('u-owner-a', 'enr-2').body.enrolee_id, w.getEnrolment('u-owner-a', 'enr-2').body.assignee_id], ['u-owner-a', null]);
-  // no state of an enrolment, and no reader, ever has the nonce
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-2').body.binding_nonce, rep.body.binding_nonce);
+  assert.ok(!('binding_nonce' in w.getEnrolment('u-owner-a2', 'enr-2').body));
+  // no owner's read of another account's enrolment ever has the nonce, in any state; the enrolee's has it only while it is open
   const nonce = nonceFor('peer-a', 'enr-1');
   const seenStates = new Set();
-  const look = () => { for (const actor of ['u-owner-a', 'u-owner-a2']) for (const id of ['enr-1', 'enr-2']) { const r = w.getEnrolment(actor, id); assert.equal(r.status, 200); seenStates.add(r.body.state); assert.ok(!JSON.stringify(r.body).includes(nonce)); assert.ok(!('binding_nonce' in r.body)); assert.deepEqual(w.enrolmentReadProblems(r.body), []); } };
+  const look = () => {
+    for (const actor of ['u-owner-a', 'u-owner-a2']) { const r = w.getEnrolment(actor, 'enr-1'); assert.equal(r.status, 200); seenStates.add(r.body.state); assert.ok(!JSON.stringify(r.body).includes(nonce)); assert.ok(!('binding_nonce' in r.body)); assert.deepEqual(w.enrolmentReadProblems(actor, r.body), []); }
+    const r = w.getEnrolment('u-user-4', 'enr-1');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.binding_nonce, r.body.state === 'open' ? nonce : null);
+    assert.deepEqual(w.enrolmentReadProblems('u-user-4', r.body), []);
+  };
   look();
   w.bindEnrolment('u-user-4', 'enr-1', signedBind(w, 'enr-1'));
   look();
@@ -3947,23 +3960,40 @@ test('an enrolment is read by the owner who opened it and every owner of its fle
   w.confirmEnrolment('u-user-4', 'enr-1', readBack(w));
   w.cancelJob('u-owner-a', 'job-2');
   look();
-  assert.deepEqual([...seenStates].sort(), ['bound', 'cancelled', 'completed', 'open'].sort().filter((x) => seenStates.has(x)));
-  assert.ok(['completed', 'cancelled', 'open'].every((x) => seenStates.has(x)));
+  assert.ok(['bound', 'completed', 'open'].every((x) => seenStates.has(x)));
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-2').body.state, 'cancelled');
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-2').body.binding_nonce, null);
   w.now += 2000;
   assert.equal(w.getEnrolment('u-owner-a', 'enr-1').body.state, 'completed');
   // the read sees an expiry that came; the creator reads after losing the fleet and a stranger does not
   openKey(w, 'k3', { role: 'repeater', ttl_s: 30 });
   w.now += 30;
   assert.equal(w.getEnrolment('u-owner-a', 'enr-3').body.state, 'expired');
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-3').body.binding_nonce, null);
   w.fleets['fl-a'].owners = ['u-owner-a2'];
   assert.equal(w.getEnrolment('u-owner-a', 'enr-3').status, 200);
   assert.equal(w.getEnrolment('u-owner-a2', 'enr-3').status, 200);
   assert.equal(w.getEnrolment('u-user-1', 'enr-3').error.code, 'not_found');
-  // the read's own check names the nonce and the member
+  // the read's own check names the nonce, the member and the enrolee's nonce
   const probe = world();
-  openKey(probe, 'k1');
-  assert.deepEqual(probe.enrolmentReadProblems({ x: nonceFor('peer-a', 'enr-1') }), ['a read of an enrolment carries a binding nonce']);
-  assert.deepEqual(probe.enrolmentReadProblems({ binding_nonce: null }), ['a read of an enrolment has a binding_nonce member']);
+  openKey(probe, 'k1', { role: 'companion', assign_to: 'u-user-4' });
+  const n1 = nonceFor('peer-a', 'enr-1');
+  assert.deepEqual(probe.enrolmentReadProblems('u-owner-a', { enrolment_id: 'enr-1', x: n1 }), ['a read of an enrolment carries a binding nonce']);
+  assert.deepEqual(probe.enrolmentReadProblems('u-owner-a', { enrolment_id: 'enr-1', binding_nonce: null }), ['a read of an enrolment has a binding_nonce member']);
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-1', { enrolment_id: 'enr-1', binding_nonce: n1 }), ['a read of an enrolment has a binding_nonce member']);
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: n1 }), []);
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', x: n1, binding_nonce: n1 }), ['a read of an enrolment carries a binding nonce']);
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1' }), ['the enrolee\'s read of an enrolment has no binding_nonce member', 'the enrolee\'s read of an open enrolment does not carry its nonce']);
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: null }), ['the enrolee\'s read of an open enrolment does not carry its nonce']);
+  openKey(probe, 'k2', { role: 'companion', assign_to: 'u-user-4' });
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: nonceFor('peer-a', 'enr-2') }), ['the enrolee\'s read of an open enrolment does not carry its nonce']);
+  probe.users['u-owner-a'].disabled = true;
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: n1 }), ['the enrolee\'s read carries a nonce after the enrolment stopped being open']);
+  probe.users['u-owner-a'].disabled = false;
+  probe.fleets['fl-a'].owners = ['u-owner-a2'];
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: n1 }), ['the enrolee\'s read carries a nonce after the enrolment stopped being open']);
+  probe.fleets['fl-a'].members = ['u-user-1'];
+  assert.deepEqual(probe.enrolmentReadProblems('u-user-4', { enrolment_id: 'enr-1', binding_nonce: null }), ['a read of an enrolment has a binding_nonce member']);
 });
 
 test('the accounts of a fleet are a Fleet Owner\'s: an id and a display name each, the enabled owners and members once, by name then id, and no address', () => {
@@ -3996,10 +4026,10 @@ test('the accounts of a fleet are a Fleet Owner\'s: an id and a display name eac
   // an owner who was demoted is refused from the next request
   w.fleets['fl-a'].owners = ['u-owner-a2'];
   assert.equal(w.listFleetAccounts('u-owner-a', 'fl-a').error.code, 'forbidden');
-  // the two reads are rows of the allowlist that are a Fleet Owner's alone, and no device lists them
-  assert.deepEqual(OPERATIONS['enrolment.read'], { allow: ['fleet_owner'], kind: 'enrol' });
+  // the accounts are a Fleet Owner's alone, an enrolment is read by its fleet's owners and by its enrolee, and no device lists either
+  assert.deepEqual(OPERATIONS['enrolment.read'], { allow: ['enrolee', 'fleet_owner'], kind: 'enrol' });
   assert.deepEqual(OPERATIONS['fleet.accounts'], { allow: ['fleet_owner'], kind: 'direct' });
-  assert.deepEqual(CEILING['enrolment.read'], ['fleet_owner']);
+  assert.deepEqual(CEILING['enrolment.read'], ['enrolee', 'fleet_owner']);
   assert.deepEqual(CEILING['fleet.accounts'], ['fleet_owner']);
   for (const d of world().capabilities('u-owner-a').body.devices) assert.ok(!d.operations.some((x) => ['enrolment.read', 'fleet.accounts'].includes(x.operation)));
 });
@@ -4151,7 +4181,14 @@ test('the replay checks a read of an enrolment and a list of accounts: a nonce, 
   // a read that carries the nonce, in a member the schema would take, is refused by the read's own check
   run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, device_refusal: `${this.enrolments.get(id).nonce}` }; return r; }, 'enrol', 'enr-26', /a read of an enrolment carries a binding nonce/, ['EnrolmentState']);
   run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, binding_nonce: null }; return r; }, 'enrol', 'enr-26', /has a binding_nonce member/, ['EnrolmentState']);
-  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, binding_nonce: this.enrolments.get(id).nonce }; return r; }, 'enrol', 'enr-26', /does not match EnrolmentState/);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, binding_nonce: this.enrolments.get(id).nonce }; return r; }, 'enrol', 'enr-26', /has a binding_nonce member/);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body && 'binding_nonce' in r.body) r.body = { ...r.body, binding_nonce: 'not-a-nonce' }; return r; }, 'enrol', 'enr-35', /does not match EnrolmentState/);
+  // the enrolee's read: the nonce missing, withheld while open, given after the bind, or another enrolment's
+  assert.deepEqual(replayCase(findCase(clone(doc('enrol')), 'enr-35'), buildContext()), []);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) { const { binding_nonce: _n, ...rest } = r.body; r.body = rest; } return r; }, 'enrol', 'enr-35', /has no binding_nonce member/, ['EnrolmentState']);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body && 'binding_nonce' in r.body) r.body = { ...r.body, binding_nonce: null }; return r; }, 'enrol', 'enr-35', /does not carry its nonce/, ['EnrolmentState']);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body && 'binding_nonce' in r.body) r.body = { ...r.body, binding_nonce: this.enrolments.get(id).nonce }; return r; }, 'enrol', 'enr-35', /carries a nonce after the enrolment stopped being open/, ['EnrolmentState']);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body?.binding_nonce) r.body = { ...r.body, binding_nonce: this.enrolments.get('enr-1').nonce === r.body.binding_nonce ? this.enrolments.get('enr-2')?.nonce ?? r.body.binding_nonce : this.enrolments.get('enr-1').nonce }; return r; }, 'enrol', 'enr-35', /does not carry its nonce/, ['EnrolmentState']);
   run('listFleetAccounts', (orig) => function listFleetAccounts(actor, fleetId) { const r = orig.call(this, actor, fleetId); if (r.body) r.body = { items: r.body.items.map((x) => ({ ...x, display_name: this.users[x.user_id].email ?? x.display_name })) }; return r; }, 'fleets', 'fac-01', /carries a key, a secret, a location, a message text or an address/);
   run('listFleetAccounts', (orig) => function listFleetAccounts(actor, fleetId) { const r = orig.call(this, actor, fleetId); if (r.body) r.body = { items: [...r.body.items, { user_id: 'u-user-3', display_name: 'x' }] }; return r; }, 'fleets', 'fac-01', /who is not of the fleet/);
   // the coverage needs a case that shows each step the Backend issues

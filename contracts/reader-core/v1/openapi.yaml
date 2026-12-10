@@ -76,6 +76,22 @@ info:
     `logout` is the one exception: it ends the session if it is live and
     answers 204 either way, so a repeated or late logout is not an error.
 
+    ## Agent tokens (draft 15)
+
+    A caller may be an agent token: the session lookup (draft 9) answers a
+    `Caller` with `credential: agent_token` for the bearer the facade
+    resolved, and its `session_ref` is the token's id. The facade sends that
+    `caller` here exactly as a session's, and the core re-checks it the same
+    way (403 `session_ended` once the token is revoked or expired). An agent
+    token has a per-minute rate: every caller-scoped operation but `logout`
+    (an agent token never logs out; the facade refuses that itself) may
+    answer **429 `rate_limited`** (`retryable: true`, `retry_after_s`, and a
+    `Retry-After` header of the same seconds) when the caller is an agent
+    token over its rate. It is checked after the caller reference and before
+    the operation runs, so a refused call changes nothing. A session caller
+    never gets it. The facade passes it on as the Reader API's 429
+    `rate_limited` with the same `Retry-After`.
+
     ## Scope is the core's
 
     The core scopes every answer to the caller; the facade never filters,
@@ -693,6 +709,7 @@ paths:
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403': { $ref: '#/components/responses/SessionEnded' }
         '422': { $ref: '#/components/responses/BadPage' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/identities/list:
@@ -714,6 +731,7 @@ paths:
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403': { $ref: '#/components/responses/SessionEnded' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/conversations/list:
@@ -758,6 +776,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/conversations/mark-read:
@@ -785,6 +804,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MarkReadInvalid' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/messages/list:
@@ -829,6 +849,7 @@ paths:
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403': { $ref: '#/components/responses/SessionEnded' }
         '422': { $ref: '#/components/responses/BadPage' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/channels/list:
@@ -850,6 +871,7 @@ paths:
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403': { $ref: '#/components/responses/SessionEnded' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/send-attempts/create:
@@ -919,7 +941,7 @@ paths:
                 scopeNotAvailable: { externalValue: fixtures/refusal-scope-not-available.json }
                 overBudget: { externalValue: fixtures/refusal-over-budget.json }
         '429':
-          description: Rate limited (code `throttled`, with `retry_after_s`)
+          description: Rate limited (code `throttled`, with `retry_after_s`), or `rate_limited` for an agent-token caller over its rate (draft 15)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
@@ -947,6 +969,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/send-options/get:
@@ -984,6 +1007,7 @@ paths:
               schema: { $ref: '#/components/schemas/OptionsInvalid' }
               examples:
                 scopeNotAvailable: { externalValue: fixtures/refusal-scope-not-available.json }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/local-send-reports/create:
@@ -1042,7 +1066,7 @@ paths:
               examples:
                 invalidReport: { externalValue: fixtures/refusal-invalid-content.json }
         '429':
-          description: Rate limited (code `throttled`, with `retry_after_s`)
+          description: Rate limited (code `throttled`, with `retry_after_s`), or `rate_limited` for an agent-token caller over its rate (draft 15)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
@@ -1106,6 +1130,7 @@ paths:
               schema: { $ref: '#/components/schemas/Refusal' }
               examples:
                 invalidLink: { externalValue: fixtures/refusal-invalid-link.json }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/contacts/update:
@@ -1144,6 +1169,7 @@ paths:
               examples:
                 revisionConflict: { externalValue: fixtures/refusal-revision-conflict.json }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/contacts/remove:
@@ -1186,6 +1212,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/channel-catalogue/list:
@@ -1215,6 +1242,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/channels/add:
@@ -1271,6 +1299,7 @@ paths:
               schema: { $ref: '#/components/schemas/Refusal' }
               examples:
                 invalidLink: { externalValue: fixtures/refusal-invalid-link.json }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/channels/leave:
@@ -1313,6 +1342,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/channels/invites/create:
@@ -1374,6 +1404,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/key/get:
@@ -1403,6 +1434,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/subscriptions/list:
@@ -1428,6 +1460,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/subscriptions/create:
@@ -1470,6 +1503,7 @@ paths:
               schema: { $ref: '#/components/schemas/Refusal' }
               examples:
                 endpointRejected: { externalValue: fixtures/refusal-push-endpoint-rejected.json }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/subscriptions/delete:
@@ -1492,6 +1526,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/subscriptions/test:
@@ -1544,6 +1579,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/push/preferences/update:
@@ -1581,6 +1617,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/events/read:
@@ -1614,6 +1651,7 @@ paths:
               examples:
                 cursorExpired: { externalValue: fixtures/refusal-cursor-expired.json }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/leases/create:
@@ -1645,7 +1683,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
         '429':
-          description: Rate limited (code `throttled`, with `retry_after_s`)
+          description: Rate limited (code `throttled`, with `retry_after_s`), or `rate_limited` for an agent-token caller over its rate (draft 15)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
@@ -1680,6 +1718,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
 components:
@@ -1728,11 +1767,25 @@ components:
           schema: { $ref: '#/components/schemas/Refusal' }
           examples:
             notFound: { externalValue: fixtures/refusal-not-found.json }
+    AgentRateLimited:
+      description: |
+        An agent-token caller over its per-minute rate (code `rate_limited`,
+        `retryable: true`, with `retry_after_s`; draft 15). Nothing ran. A
+        session caller never gets it.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RateLimited' }
+          examples:
+            rateLimited: { externalValue: fixtures/refusal-rate-limited.json }
     Throttled:
       description: |
         Rate limited (code `throttled`, with `retry_after_s`). The facade passes
         it on as 429 `throttled` with a `Retry-After` header of the same
         seconds; it is a limit on reads in flight, never a verdict on the data.
+        For an agent-token caller over its rate it is `rate_limited` instead
+        (draft 15; see "Agent tokens").
       headers:
         Retry-After: { schema: { type: integer } }
       content:
@@ -2212,7 +2265,7 @@ components:
         - properties: { code: { enum: [malformed_request, validation_failed] } }
 
     RateLimited:
-      description: Over the login limit for `client_address`.
+      description: Over the login limit for `client_address`, or (draft 15) an agent-token caller over its per-minute rate.
       allOf:
         - $ref: '#/components/schemas/Refusal'
         - required: [retry_after_s]

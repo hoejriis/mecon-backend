@@ -5,7 +5,8 @@
 - `--core-url` wires in the HTTP adapters: `HttpSessionLookup` (contracts/session-lookup/v1, at `--lookup-url`,
   default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). The reader core gets the service token read
   from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
-  given. Every option also reads an environment variable (named in `--help`).
+  given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke) uses the core URL and the
+  reader core's token. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -73,13 +74,16 @@ def build(args: argparse.Namespace):
 
         with open(args.world, encoding="utf-8") as f:
             desc = json.load(f)["worlds"][args.name]
+        from .fakes import FakeTokenCore
+
         world, lookup, core = build_fake(desc)
         world.reader_origins = (args.origin,)
         cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy))
-        return create_app(lookup, core, cfg), lookup, core
+        return create_app(lookup, core, cfg, token_core=FakeTokenCore(world)), lookup, core
 
     from .http_core import HttpReaderCore
     from .http_lookup import HttpSessionLookup
+    from .http_tokens import HttpTokenCore
 
     lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.lookup_token_file or args.token_file,
                                timeout_s=args.lookup_timeout_s)
@@ -89,7 +93,8 @@ def build(args: argparse.Namespace):
     cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy),
                        lookup_timeout_s=args.lookup_timeout_s + 0.5,
                        core_timeout_s=args.core_timeout_s + args.events_margin_s + 1.0)
-    return create_app(lookup, core, cfg), lookup, core
+    tokens = HttpTokenCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    return create_app(lookup, core, cfg, token_core=tokens), lookup, core
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.world:
         print(f"fake world {args.name!r}: synthetic data only; logins are approved out of band", file=sys.stderr)
     else:
-        print(f"core {args.core_url}: HTTP session lookup and reader core adapters", file=sys.stderr)
+        print(f"core {args.core_url}: HTTP session lookup, reader core and token adapters", file=sys.stderr)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

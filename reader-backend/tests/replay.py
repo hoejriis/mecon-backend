@@ -109,7 +109,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
                    "contacts", "channels", "push", "offers"), PREFIX,
-                  ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
+                  ("sign-in", "agent-token", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
@@ -241,6 +241,11 @@ class Replay:
             s = w.mint_session(args["user"])
             c = self.client(args["client"])
             c.cookies.set(COOKIE, s.credential, domain="reader.example.test", path="/")
+        elif name == "agent-token":
+            # Reader API draft 20: a token whose scope covers every area, read and write; the client presents it as a
+            # bearer on every later request and holds no cookie.
+            t = w.mint_agent_token(args["user"], ["devices", "events", "messaging", "send", "observations"], "write")
+            self.client(args["client"]).headers["Authorization"] = "Bearer " + t.credential
         elif name == "approve-login":
             code = self.core.approve_login(args["request_id"])
             if "capture" in step:
@@ -331,8 +336,12 @@ class Replay:
         # The client's token from GET /session; the last one it read when GET /session cannot answer.
         r = await client.get(PREFIX + "/session", headers={"Origin": SAME_ORIGIN})
         if r.status_code == 200:
-            self.csrf_tokens[id(client)] = r.json()["csrf_token"]
-            return self.csrf_tokens[id(client)]
+            token = r.json().get("csrf_token")  # none for an agent token (draft 20)
+            if token is None:
+                self.csrf_tokens.pop(id(client), None)
+                return None
+            self.csrf_tokens[id(client)] = token
+            return token
         if r.status_code == 401:
             self.csrf_tokens.pop(id(client), None)
             return None
@@ -359,7 +368,7 @@ class Replay:
                 headers["Origin"] = SAME_ORIGIN
             elif origin == "foreign":
                 headers["Origin"] = FOREIGN_ORIGIN
-            if op["csrf"]:
+            if op["csrf"] and "authorization" not in client.headers:  # a bearer request carries no CSRF token
                 mode = req.get("csrf", "valid")
                 token = await self.csrf_token(client)
                 if token is None and mode in ("valid", "wrong"):
@@ -397,6 +406,8 @@ class Replay:
     async def stream(self, client: httpx.AsyncClient, url: str, headers: dict[str, str]):
         cookie = "; ".join(f"{c.name}={c.value}" for c in client.cookies.jar)
         hdrs = dict(headers)
+        if "authorization" in client.headers:
+            hdrs["Authorization"] = client.headers["authorization"]
         if cookie:
             hdrs["Cookie"] = cookie
         return await asgi_get_stream(self.app, url, hdrs, bound_s=self.stream_bound_s, until_heartbeat=True)

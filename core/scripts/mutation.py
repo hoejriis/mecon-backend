@@ -9,7 +9,11 @@ the last owner, members who hold devices, the views), its commands' transaction 
 the capability resolver (the route wrapper's call, the session re-check, deny by default, the same 404 for forbidden,
 the reader rows of the table, the list scope, /lookup's areas and break_glass) and its cursor codec, and the two
 reader-core operations it serves: listDevices (scoped in SQL, full pages, signed cursors) and readEvents (filtered
-when read, the session and scope re-read on each poll round, never-issued and pruned cursors, coalescing).
+when read, the session and scope re-read on each poll round, never-issued and pruned cursors, coalescing), and the
+isolation suite and the route walker (lists and the event feed scoped to the assignee, the same 404, a reassignment
+ending the former holder's view, an admin route that leaks, a route the walker cannot classify, and the walker's own
+rules: its classification, its callers, its paging and event reads, and its canary check). The walker's mutants edit
+the test helpers (``../../tests/...``); its self-tests kill them.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -486,6 +490,86 @@ MUTANTS = [
      [("        last[(e.kind, e.resource_id)] = e.seq\n", "        last.setdefault((e.kind, e.resource_id), e.seq)\n")]),
     ("e11", "an event cursor that is not canonical is accepted", "messaging/store.py",
      [('_CURSOR = re.compile(r"evc_(0|[1-9][0-9]{0,18})")', '_CURSOR = re.compile(r"\\s*evc_([0-9]{1,19})\\s*")')]),
+    # ---- isolation (test_isolation.py) and the route walker (walker.py, test_walker.py) ----
+    ("y1", "the list scope also reaches the devices of the caller's fleets, so an owner or a member lists them",
+     "access.py",
+     [('WHERE account_id = ? AND principal IN ({marks})"', 'WHERE account_id = ? AND (principal IN ({marks}) '
+       'OR principal LIKE \'fleet_%\')"')]),
+    ("y2", "an admin route leaks a label: a device list for an Instance Admin, declared as listDevices, answers every "
+           "device's label", "app.py",
+     [("        routes += messaging_api.routes(identity)\n",
+       "        routes += messaging_api.routes(identity)\n\n"
+       "        async def admin_devices(allowed, body):\n"
+       "            if not allowed.instance_admin:\n"
+       "                return 200, {'items': [], 'next_cursor': None, 'as_of': 'x'}\n"
+       "            rows = await identity.read(lambda c: c.execute('SELECT device_id, label FROM ' + 'devices_' + "
+       "'devices').fetchall())\n"
+       "            return 200, {'items': [{'id': d, 'label': lab} for d, lab in rows], 'next_cursor': None, "
+       "'as_of': 'x'}\n"
+       "        routes.append(access.core_operation(identity, '/admin/devices', 'listDevices', "
+       "capability='devices.list', request=dict, answer=admin_devices))\n")]),
+    ("y3", "a new route the walker cannot classify: an admin device list under its own operation name", "app.py",
+     [("        routes += messaging_api.routes(identity)\n",
+       "        routes += messaging_api.routes(identity)\n\n"
+       "        async def admin_devices(allowed, body):\n"
+       "            return 200, {'items': [], 'next_cursor': None, 'as_of': 'x'}\n"
+       "        routes.append(access.core_operation(identity, '/admin/devices', 'adminListDevices', "
+       "capability='devices.list', request=dict, answer=admin_devices))\n")]),
+    ("y4", "the event feed's device rows reach every device the caller has a relation to (the SSE filter loosened to "
+           "owners and members)", "messaging/http.py",
+     [('                devices = access.scope(c, access.authorize(c, ref, "events.device_status", now=now))\n',
+       '                devices = access.Scope("SELECT device_id FROM devices_v_principals WHERE account_id = ?", '
+       '(mine.account_id,))\n')]),
+    ("y5", "authorization_changed reaches every account (the feed's account audience not filtered)",
+     "messaging/store.py",
+     [("AND ((audience_kind = 'account' AND audience_id = ?) ", "AND ((audience_kind = 'account' AND (audience_id = ? "
+       "OR 1)) ")]),
+    ("y6", "a reassignment does not end the old holder's events: the feed's device rows count ended assignments",
+     "messaging/http.py",
+     [('                devices = access.scope(c, access.authorize(c, ref, "events.device_status", now=now))\n',
+       '                devices = access.Scope("SELECT device_id FROM devices" + "_assignments WHERE account_id = ?", '
+       '(mine.account_id,))\n')]),
+    ("y7", "a reassignment does not end the old holder's list: the list scope counts ended assignments",
+     "devices/http.py",
+     [("            s = access.scope(c, allowed)\n",
+       '            s = access.Scope("SELECT device_id FROM devices_assignments WHERE account_id = ?", '
+       '(allowed.account_id,))\n')]),
+    ("y8", "forbidden is a 404 with a different body from not_found (an existence oracle)", "access.py",
+     [("    return _json(404, NOT_FOUND)\n",
+       '    return _json(404, NOT_FOUND if r.reason != "forbidden" else {**NOT_FOUND, "retryable": True})\n')]),
+    ("y9", "an Instance Admin's relation to a device is a permission (an admin bypass on a device route)", "access.py",
+     [("    granted = held & row.allow\n", '    granted = held & (row.allow | {"instance_admin"})\n')]),
+    ("y10", "the unassignment's authorization_changed names the device, so the former holder learns what moved where",
+     "devices/migrations.py",
+     [("        VALUES ('authorization_changed', NULL, 'account', NEW.account_id, NEW.ended_at);",
+       "        VALUES ('authorization_changed', NEW.device_id, 'account', NEW.account_id, NEW.ended_at);")]),
+    # The walker's own rules (tests/walker.py, tests/isolation_world.py), killed by its self-tests.
+    ("y11", "the walker's classification widened: a route it does not know is walked as health",
+     "../../tests/walker.py",
+     [("            cls = UNSCOPED.get(path)\n", '            cls = UNSCOPED.get(path, "health")\n')]),
+    ("y12", "the walker's classification widened: an operation it does not know is walked as a list",
+     "../../tests/walker.py",
+     [("            cls = OPERATIONS.get(op[0])\n", '            cls = OPERATIONS.get(op[0], "list")\n')]),
+    ("y13", "the walker skips the Instance Admin", "../../tests/walker.py",
+     [("        for who in CALLERS:\n            for route in rep.routes:\n",
+       "        for who in CALLERS[1:]:\n            for route in rep.routes:\n")]),
+    ("y14", "the walker follows no list cursor (first pages only)", "../../tests/walker.py",
+     [('            if route.cls == "list" and answer.get("next_cursor"):\n',
+       '            if False and answer.get("next_cursor"):\n')]),
+    ("y15", "the walker reads events from now only, never from the start of the log", "../../tests/walker.py",
+     [('            return [{"caller": ref, "cursor": None, "wait_s": 0},\n'
+       '                    {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]\n',
+       '            return [{"caller": ref, "cursor": None, "wait_s": 0}]\n')]),
+    ("y16", "a scoped route that answers no caller 200 passes the walk (a walk of refusals)", "../../tests/walker.py",
+     [("                    if not any(c.who == who and c.status == 200 for c in mine):\n",
+       "                    if False:\n")]),
+    ("y17", "the canary check does not decode base64url values, so a cursor can carry another's device",
+     "../../tests/isolation_world.py",
+     [('                out.append(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode("utf-8", "replace"))\n',
+       "                pass\n")]),
+    ("y18", "the canary check allows every canary that belongs to someone (only spare devices are forbidden)",
+     "../../tests/isolation_world.py",
+     [("if owner is None or owner != who}", "if owner is None}")]),
 ]
 
 

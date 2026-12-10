@@ -8,7 +8,9 @@ not a kill). The file is compared with its backup to prove the edit changed it, 
 whatever happens, and compared again; a final control run proves the tree is back. The public map feed's
 mutants (pm*) run only the feed's own tests (PUBLIC_MAP_TESTS): the feed shares no code with the facade.
 The app test endpoint's mutants (at*) run only its own tests (APP_TEST_TESTS), and the other mutants every test but
-those (they sleep through sign-in delays; the rules they guard are the endpoint's own).
+those (they sleep through sign-in delays; the rules they guard are the endpoint's own). The isolation mutants (is*)
+run only the isolation suite against the public core (CORE_ISOLATION_TESTS, interop-marked), which kills them over
+real HTTP and SSE.
 Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
 matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
@@ -850,17 +852,29 @@ MUTANTS = [
      "../../tests/facade_interop.py",
      [('_IDS = re.compile(r"\\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{6,}")',
        '_IDS = re.compile(r"\\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")')]),
+    # ---- isolation through the facade against the public core (tests/test_core_isolation.py, over HTTP and SSE) ----
+    ("is1", "a cached Caller is answered for any credential, so one user's list is served with another's session",
+     "sessions.py",
+     [("            hit = self._cache.get(credential)\n",
+       "            hit = next(iter(self._cache.values()), None)\n")]),
+    ("is2", "a reconnect's Last-Event-ID is ignored: the stream starts from now", "app.py",
+     [('        cursor = header if header is not None else request.query_params.get("cursor")\n',
+       '        cursor = request.query_params.get("cursor")\n')]),
+    ("is3", "an event frame carries no id, so a reconnect cannot resume where it was", "sse.py",
+     [("    head = f\"id: {envelope['event_id']}\\n\" if with_id else \"\"\n", '    head = ""\n')]),
 ]
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
                     "tests/test_public_map_fleet.py"]
 APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
+# The isolation suite against the public core over HTTP and SSE (interop-marked: it starts the core on a socket).
+CORE_ISOLATION_TESTS = ["tests/test_core_isolation.py"]
 
 
-def run_tests(paths=()):
+def run_tests(paths=(), marker="not interop"):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not interop", *paths],
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", marker, *paths],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "(timeout: the suite hung under this mutant)"
@@ -920,7 +934,9 @@ def main():
                         continue
                     rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else
                                         APP_TEST_TESTS if mid.startswith("at") else
-                                        ["--ignore=" + t for t in APP_TEST_TESTS])
+                                        CORE_ISOLATION_TESTS if mid.startswith("is") else
+                                        ["--ignore=" + t for t in APP_TEST_TESTS],
+                                        marker="interop" if mid.startswith("is") else "not interop")
                     failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
                     if rc != 0 and failed:
                         print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")

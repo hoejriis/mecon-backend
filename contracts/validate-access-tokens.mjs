@@ -112,7 +112,8 @@ export function replayCase(c, ctx) {
         if (st.op === 'disable') d.disableAccount(st.user, actor);
         else if (st.op === 'unadmin') d.users[st.user].admin = false;
         else if (st.op === 'readmin') d.users[st.user].admin = true;
-        else if (st.op === 'assign') d.devices[st.device].assigned = st.user;
+        else if (st.op === 'assign') d.assignDevice(st.device, st.user, actor);
+        else if (st.op === 'end_assignment') d.assignDevice(st.device, null, actor);
         else if (st.op === 'move_device') d.devices[st.device].fleet = st.fleet;
         else if (st.op === 'revoke_enrolment') d.revokeEnrolment(st.device, actor);
         else if (st.op === 'retire_device') d.retireDevice(st.device, actor);
@@ -351,7 +352,7 @@ export function validateAccessTokens(dir = DIR, { write = false } = {}) {
   for (const [via, statuses] of Object.entries(USE_STATUSES)) for (const s of statuses) if (!seen.uses.has(`${via}:${s}`)) fail(`no case is answered ${s} at ${via}`);
   for (const l of ['caller', 'unknown', 'out_of_scope']) if (!seen.lookups.has(l)) fail(`no lookup is answered ${l}`);
   for (const p of PEEKS) if (!seen.peeks.has(p)) fail(`no case reads the ${p}`);
-  for (const w of ['disable', 'revoke_enrolment', 'retire_device', 'remove_owner', 'transfer']) if (!seen.world.has(w)) fail(`no case makes the change ${w}`);
+  for (const w of ['disable', 'revoke_enrolment', 'retire_device', 'remove_owner', 'end_assignment', 'assign', 'transfer']) if (!seen.world.has(w)) fail(`no case makes the change ${w}`);
   // One refusal per way in, whatever the reason: an unknown, expired, revoked or unbound token are not told apart.
   const unauth = [...refusals.api].map((x) => JSON.parse(x)).filter((x) => x.status === 401);
   if (new Set(unauth.map((x) => JSON.stringify(x))).size > 1) fail(`the facade answers an unusable token in more than one way: ${JSON.stringify(unauth)}`);

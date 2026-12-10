@@ -1207,14 +1207,6 @@
       "body": {
        "tokens": [
         {
-         "id": "tok-1",
-         "revoked_reason": "account_disabled"
-        },
-        {
-         "id": "tok-2",
-         "revoked_reason": "account_disabled"
-        },
-        {
          "id": "tok-3",
          "revoked_at": null
         }

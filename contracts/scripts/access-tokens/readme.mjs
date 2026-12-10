@@ -42,7 +42,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/agent.json\` | ${counts['agent.json']} cases: agent tokens: the mint, the bounds, the areas and the access, expiry, revocation, the live check, the rate limit, the last use, the fleet bound. |
 | \`cases/bridge.json\` | ${counts['bridge.json']} cases: bridge tokens: who mints them, the hold socket of one device, expiry, revocation and its frame, the live check, enrolment and retirement, the fleet bound. |
 | \`cases/connector.json\` | ${counts['connector.json']} cases: connector tokens: who mints them, the hold socket and the DFU fetch, the live check of the minter's role, an owner removed and a fleet transferred. |
-| \`cases/shared.json\` | ${counts['shared.json']} cases: the list and who sees what, and the one refusal at every way in. |
+| \`cases/shared.json\` | ${counts['shared.json']} cases: the list and the revoke by id, the minter's only, and the one refusal at every way in. |
 | \`cases/lookup.json\` | ${counts['lookup.json']} cases: an agent token through the session lookup. |
 
 ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`access-tokens-reference.mjs\`. \`node scripts/gen-access-tokens.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-access-tokens.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
@@ -79,8 +79,13 @@ A revoke takes effect at once (\`at-revoke\`). An agent token ends on the sessio
 
 - an enrolment revoked or a device retired ends every token bound to the device;
 - an account disabled ends every token it minted;
-- an owner removed from a fleet ends every bridge and connector token they minted for that fleet's devices;
+- a person's role in a fleet removed ends every bridge and connector token they minted for that fleet's devices;
+- a person's assignment of a device ended, or the device assigned to someone else, ends every bridge and connector token they minted for that device;
 - a fleet transferred ends every bridge and connector token for its devices, whoever minted it, an Instance Admin included.
+
+## Each person sees and revokes their own tokens
+
+A list shows the caller only the tokens they minted, and a revoke by id works only on them, whoever the caller is, an Instance Admin and a fleet owner included (\`at-list\`, \`at-revoke\`). Anyone else's token id is 404 \`not_found\`, the answer for a token that does not exist, so the device ids of an assignee's tokens are shown to no one else (\`dc-minter-only\`). An owner or an Instance Admin still cuts off another person's bridge or connector token, through the device or the person: revoking the device's enrolment, retiring the device, removing the person's role in the fleet or ending their assignment of the device revokes it in the same step (\`at-cascade\`, \`at-minter-lost-role\`).
 
 ## Agent tokens through the session lookup
 

@@ -203,13 +203,8 @@ export class TokenService {
     return this.ok(201, { token: this.view(row), secret });
   }
 
-  /** Whether a caller sees a token in the list and may revoke it: its minter, an Instance Admin, and for a device token an owner of the device's fleet. */
-  visible(actor, row) {
-    if (row.minted_by === actor || this.isAdmin(actor)) return true;
-    if (row.class === 'agent') return false;
-    const dev = this.devices[row.binding.device_id];
-    return dev !== undefined && this.owns(actor, dev.fleet);
-  }
+  /** Whether a caller sees a token in the list and may revoke it by id: its minter only, whoever the caller is. An owner or an Instance Admin cuts off another person's device token through the device or the person's role (see the changes of the world below), never by its id. */
+  visible(actor, row) { return row.minted_by === actor; }
   list(actor, { bearer } = {}) {
     if (bearer !== undefined) return this.fail('token_cannot_mint');
     if (!this.session(actor)) return this.fail('unauthenticated');
@@ -251,6 +246,12 @@ export class TokenService {
   removeOwner(fleet, user, actor) {
     this.fleets[fleet].owners = this.fleets[fleet].owners.filter((u) => u !== user);
     this.endAll((row) => row.class !== 'agent' && row.minted_by === user && this.deviceOf(row)?.fleet === fleet, 'minter_lost_role', actor);
+  }
+  /** The device's assignment changes (user null ends it). The former assignee loses, in the same step, the bridge and connector tokens they minted for the device. */
+  assignDevice(deviceId, user, actor) {
+    const former = this.devices[deviceId].assigned ?? null;
+    this.devices[deviceId].assigned = user;
+    if (former !== null && former !== user) this.endAll((row) => row.class !== 'agent' && row.minted_by === former && row.binding.device_id === deviceId, 'minter_lost_role', actor);
   }
   transferFleet(fleet, from, to, actor) {
     this.fleets[fleet].owners = this.fleets[fleet].owners.map((u) => (u === from ? to : u));

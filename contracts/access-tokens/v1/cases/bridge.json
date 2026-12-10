@@ -606,7 +606,7 @@
   },
   {
    "id": "bridge-08",
-   "title": "The live check: the minter must still hold the device as its assigned user, an owner of its fleet or an Instance Admin",
+   "title": "The live check: the minter must still hold the device; an Instance Admin whose role is withdrawn, or an owner whose device moves to another fleet, stops the token with the refusal an unknown one gets, and it works again when the relation is back",
    "rules": [
     "at-bridge-live",
     "at-live-check",
@@ -615,12 +615,12 @@
    "steps": [
     {
      "do": "mint",
-     "actor": "u-user-1",
+     "actor": "u-admin",
      "body": {
       "class": "bridge",
-      "label": "bridge for dev-1",
+      "label": "bridge for dev-2",
       "binding": {
-       "device_id": "dev-1"
+       "device_id": "dev-2"
       }
      },
      "as": "t1",
@@ -629,15 +629,58 @@
      }
     },
     {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
      "do": "world",
-     "op": "assign",
-     "device": "dev-1",
-     "user": "u-outsider"
+     "op": "unadmin",
+     "user": "u-admin"
     },
     {
      "do": "use",
      "via": "hold",
      "token": "$t1",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "world",
+     "op": "readmin",
+     "user": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-2",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "move_device",
+     "device": "dev-1",
+     "fleet": "fl-b"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
      "device": "dev-1",
      "expect": {
       "status": 403
@@ -645,14 +688,14 @@
     },
     {
      "do": "world",
-     "op": "assign",
+     "op": "move_device",
      "device": "dev-1",
-     "user": "u-user-1"
+     "fleet": "fl-a"
     },
     {
      "do": "use",
      "via": "hold",
-     "token": "$t1",
+     "token": "$t2",
      "device": "dev-1",
      "expect": {
       "status": 101
@@ -767,13 +810,27 @@
       "body": {
        "tokens": [
         {
+         "id": "tok-2",
          "revoked_reason": "enrolment_revoked"
         },
         {
-         "revoked_reason": "enrolment_revoked"
-        },
-        {
+         "id": "tok-3",
          "revoked_reason": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "revoked_reason": "enrolment_revoked"
         }
        ]
       }
@@ -918,6 +975,198 @@
      "device": "dev-1",
      "expect": {
       "status": 403
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-12",
+   "title": "Ending the assignee's assignment revokes, at once, the bridge token they minted for the device, with the reason minter_lost_role, its frame and its audit entry; a reassignment does the same to the former assignee; the owner's own tokens are kept",
+   "rules": [
+    "at-minter-lost-role",
+    "at-cascade",
+    "at-revoke-signal",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "end_assignment",
+     "device": "dev-1",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-1",
+        "device_id": "dev-1",
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {},
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-owner-a",
+        "token_id": "tok-1",
+        "reason": "minter_lost_role"
+       }
+      ]
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "id": "tok-1",
+         "revoked_reason": "minter_lost_role"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign",
+     "device": "dev-2",
+     "user": "u-user-1",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign",
+     "device": "dev-2",
+     "user": "u-user-1",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t3",
+     "device": "dev-2",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign",
+     "device": "dev-2",
+     "user": "u-outsider",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t3",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 5,
+      "items": [
+       {},
+       {},
+       {},
+       {},
+       {
+        "token_id": "tok-3",
+        "reason": "minter_lost_role"
+       }
+      ]
      }
     }
    ]

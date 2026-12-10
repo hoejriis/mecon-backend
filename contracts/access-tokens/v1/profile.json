@@ -135,11 +135,11 @@
   },
   {
    "id": "at-list",
-   "text": "The list shows the tokens the caller may see: its own, every token for an Instance Admin, and for an owner of a fleet the bridge and connector tokens of the fleet's devices. Each record carries the id, the class, the label, the binding, the fleet, the minter, the creation time, the expiry, the last use and the revocation, and never the secret or its hash. A token the caller may not see is `not_found` to a revoke, the answer for a token that does not exist."
+   "text": "The list shows each caller only the tokens they minted, whoever they are: an Instance Admin and a fleet owner included. No one sees a token another person minted, so a device token never shows another person's device id. Each record carries the id, the class, the label, the binding, the fleet, the minter, the creation time, the expiry, the last use and the revocation, and never the secret or its hash. A token the caller did not mint is `not_found` to a revoke, the answer for a token that does not exist."
   },
   {
    "id": "at-revoke",
-   "text": "A revoke by the minter, an Instance Admin or, for a device token, an owner of the device's fleet takes effect at once: the next use is refused. Revoking a revoked token answers its record and writes nothing."
+   "text": "A revoke by id is the minter's alone and takes effect at once: the next use is refused. Anyone else, an Instance Admin and a fleet owner included, gets 404 `not_found` for the id, the answer for a token that does not exist, and the token is untouched. Revoking a revoked token answers its record and writes nothing. An owner or an Instance Admin cuts off another person's bridge or connector token through the device or the person: by revoking the device's enrolment, retiring the device, removing the person's role in the fleet or ending their assignment of the device (`at-cascade`, `at-minter-lost-role`)."
   },
   {
    "id": "at-revoke-signal",
@@ -147,7 +147,7 @@
   },
   {
    "id": "at-cascade",
-   "text": "Revoking a device's enrolment and retiring a device revoke every token bound to the device; disabling an account revokes every token it minted. Each is revoked in the same step as the change, with its own audit entry and its signal, the reason `enrolment_revoked`, `device_retired` or `account_disabled`."
+   "text": "Revoking a device's enrolment and retiring a device revoke every token bound to the device, whoever minted it; disabling an account revokes every token it minted; removing a person's role in a fleet or ending their assignment of a device revokes the device tokens they minted, as `at-minter-lost-role` says. Each is revoked in the same step as the change, with its own audit entry and its signal, the reason `enrolment_revoked`, `device_retired`, `account_disabled` or `minter_lost_role`. These are how an owner or an Instance Admin cuts off a device token another person minted."
   },
   {
    "id": "at-live-check",
@@ -159,7 +159,7 @@
   },
   {
    "id": "at-bridge-live",
-   "text": "A bridge token's binding holds while its minter is enabled and still holds the device as its assigned user, an owner of its fleet or an Instance Admin, and the device is enrolled."
+   "text": "A bridge token's binding holds while its minter is enabled and still holds the device as its assigned user, an owner of its fleet or an Instance Admin, and the device is enrolled. A relation lost without a revocation (an Instance Admin role withdrawn, the device moved to another fleet) stops the token with the refusal an unknown token gets."
   },
   {
    "id": "at-connector-live",
@@ -195,7 +195,7 @@
   },
   {
    "id": "at-minter-lost-role",
-   "text": "When an owner is removed from a fleet, every bridge and connector token they minted for that fleet's devices is revoked in the same transaction, one audit entry per token, the reason `minter_lost_role`. The tokens they minted for another fleet's devices, and those other owners minted, are kept."
+   "text": "When a person's role in a fleet is removed, every bridge and connector token they minted for that fleet's devices is revoked in the same transaction; when a person's assignment of a device ends (ended, or the device assigned to someone else), every bridge and connector token they minted for that device is. Any minter: an owner, an Instance Admin or the assigned user. One audit entry per token, the reason `minter_lost_role`, the refused frame on an open hold socket. The tokens they minted for another fleet's or another device's devices, and those other people minted, are kept."
   },
   {
    "id": "at-fleet-transferred",
@@ -288,13 +288,24 @@
     "at-fleet-transferred",
     "at-connector-live"
    ]
+  },
+  {
+   "id": "dc-minter-only",
+   "by": "reviewer of the design",
+   "decision": "The list and the revoke by id are the minter's only, an Instance Admin and a fleet owner included, so the device ids of an assignee's tokens are never shown to anyone else, and a token id is no handle on another person's credential: isolation between the people of a fleet. An owner or an Instance Admin keeps the power to cut a device token off, through the device (its enrolment revoked, the device retired) or the person (their role in the fleet removed, their assignment ended), which revokes it in the same step.",
+   "rules": [
+    "at-list",
+    "at-revoke",
+    "at-cascade",
+    "at-minter-lost-role"
+   ]
   }
  ],
  "unchanged": {
   "connector_hold": "The hold socket and the DFU package fetch are that contract's: how a token is presented, the 403 before accept, the refused frame and close 1008, the 404 of the fetch. This contract says which tokens they accept and does not change them.",
   "session_lookup": "Draft 9 adds `credential_kind`, the `credential` of a Caller and the reason `out_of_scope`; a cookie lookup is as before.",
   "admin_api": "An Instance Admin is that contract's principal; minting an agent token adds nothing to what an Instance Admin may do.",
-  "settings_scopes": "The relations of an account to a device and a fleet (assigned user, owner, Instance Admin), and the owner removal and transfer that end device tokens, are that contract's."
+  "settings_scopes": "The relations of an account to a device and a fleet (assigned user, owner, Instance Admin), and the owner removal, the end of an assignment and the transfer that end device tokens, are that contract's."
  },
  "needs_from_other_contracts": [
   {
@@ -307,12 +318,13 @@
   },
   {
    "contract": "settings-scopes/v1 and admin-api/v1",
-   "need": "An owner removal, a fleet transfer, a device retired, an enrolment revoked and an account disabled each end tokens here in the same transaction. Those contracts state the change; this one states what it ends."
+   "need": "An owner removal, the end or change of a device's assignment, a fleet transfer, a device retired, an enrolment revoked and an account disabled each end tokens here in the same transaction. Those contracts state the change; this one states what it ends."
   }
  ],
  "residual_risks": [
   "A token is a bearer credential: whoever holds the secret uses it, within its binding, until it expires or is revoked. The caps bound how long a leaked token is good for; the fleet bound and the areas bound what it opens.",
-  "A binding that stops holding without a revocation (an Instance Admin role withdrawn, a device moved to another fleet, an assignment changed) refuses the next use and does not close a hold socket already open on the token.",
+  "A binding that stops holding without a revocation (an Instance Admin role withdrawn, a device moved to another fleet) refuses the next use and does not close a hold socket already open on the token.",
+  "An owner or an Instance Admin cannot see or revoke by id a device token another person minted; to cut one off they act on the device or the person, which also ends that person's other tokens for the device or the fleet.",
   "The rate limit counts by clock minute, so a token may make twice its limit across the edge of two minutes.",
   "An agent token acts as its account in its areas. An Instance Admin who mints one with the `admin` area hands a tool the Admin API, within the token's access, until it expires or is revoked."
  ],

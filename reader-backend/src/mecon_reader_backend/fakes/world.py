@@ -398,6 +398,25 @@ class World:
         self.event_seq += 1
         self.events.append(Event(self.event_seq, frozenset(users), kind, resource, now()))
 
+    def holder(self, device: str) -> User | None:
+        return next((u for u in self.users.values() if device in u.devices), None)
+
+    def reassign_device(self, device: str, to: str) -> None:
+        """Unassign ``device`` from its user and assign it to ``to`` (reader-core draft 14, ``reassign-device``): the
+        former and the new assignee each get ``authorization_changed``, nobody else."""
+        old, new = self.holder(device), self.users[to]
+        if old is None or old.name == to or old.fleet != new.fleet:
+            raise ValueError(f"reassign-device: {device} cannot move to {to}")
+        old.devices.remove(device)
+        new.devices.append(device)
+        self.emit({old.name, to}, "authorization_changed", None)
+
+    def device_status(self, device: str) -> None:
+        """A status change of ``device`` (reader-core draft 14, ``device-status``), for its assignee. Who sees it is
+        decided again when a read is answered (``FakeReaderCore.read_events``)."""
+        u = self.holder(device)
+        self.emit({u.name} if u is not None else set(), "device_status", device)
+
     def age_out(self) -> None:
         # Every cursor issued so far falls outside retention.
         self.event_seq += 1

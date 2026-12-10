@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.13",
+ "contract": "mecon-reader-core/1.0.0-draft.14",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -99,6 +99,19 @@
     "age_s"
    ],
    "description": "Capture a login request id of the core's own well-formed kind that it never issued (a guess, or a facade's decoy), as if its request had started `age_s` seconds ago (0: now), by whatever means the core's tests use. Never one any request has (draft 13)."
+  },
+  "reassign-device": {
+   "args": [
+    "device",
+    "to"
+   ],
+   "description": "Unassign `device` (a Companion of the world) from the user it is assigned to and assign it to `to`, a user of the same fleet, as a Fleet Owner would through the device-management API, by whatever means the core's tests use (draft 14). From the next call on, `to` holds the device and its former assignee does not."
+  },
+  "device-status": {
+   "args": [
+    "device"
+   ],
+   "description": "Record a change of `device`'s status (its reachability or battery, as the core would on hearing from it), by whatever means the core's tests use (draft 14). A read answered after it carries a `device_status` envelope for the device to the user it is assigned to at that time, and to nobody else."
   }
  },
  "worlds": {
@@ -107,7 +120,7 @@
    "origin_allow_list": [
     "https://reader.example.test"
    ],
-   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), bram, in alice's fleet, with a Companion and three identities (one that sends, a delegate that only receives, and a spare that no Companion carries; the send cases for the identity refusals use him, so that alice's lease keeps one kind of identity), and dora, in alice's fleet, with no device and no identity. Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing, 2 bytes of region scope, and for a channel message the sending identity's `sender_label` and a 2-byte separator (so a direct message may be 94 bytes of text).",
+   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), bram, in alice's fleet, with a Companion and three identities (one that sends, a delegate that only receives, and a spare that no Companion carries; the send cases for the identity refusals use him, so that alice's lease keeps one kind of identity), dora, in alice's fleet, with no device and no identity, nadia, an owner of alice's fleet (north) with no device and no identity, and ines, an Instance Admin who is a member of carol's fleet and owns none, with no device and no identity (draft 14: a Fleet Owner and an Instance Admin see no other user's devices or events). Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing, 2 bytes of region scope, and for a channel message the sending identity's `sender_label` and a 2-byte separator (so a direct message may be 94 bytes of text).",
    "fleets": [
     "north",
     "south"
@@ -154,6 +167,24 @@
       "bram_rx",
       "bram_nodev"
      ]
+    },
+    "nadia": {
+     "email": "nadia@example.test",
+     "display_name": "Nadia (synthetic)",
+     "fleet": "north",
+     "owns": [
+      "north"
+     ],
+     "devices": [],
+     "identities": []
+    },
+    "ines": {
+     "email": "ines@example.test",
+     "display_name": "Ines (synthetic)",
+     "fleet": "south",
+     "role": "instance_admin",
+     "devices": [],
+     "identities": []
     }
    },
    "devices": {

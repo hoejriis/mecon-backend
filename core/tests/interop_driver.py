@@ -1,13 +1,21 @@
-"""The core's side of the facade interop harness (reader-backend/tests/facade_interop.py): a driver that runs this
-core, with its identity module, on a loopback socket for each case, and maps the cases' world actions to the core's
-own test hooks.
+"""The core's side of the facade interop harness (reader-backend/tests/facade_interop.py) and of the reader-core
+replay against this core (reader-backend/tests/core_replay.py, ``DriverReplay``): a driver that runs this core on a
+loopback socket for each case, and maps the cases' world actions to the core's own test hooks.
 
-What it can express today is the session part of the Reader API cases: a world's users become invited and active
-accounts (address and display name from the world), and the actions ``sign-in``, ``approve-login`` (which answers the
-confirmation code the link's page would show), ``invite-link`` (a mailed invitation's token), ``login-link``,
-``sign-in-link``, ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session`` and ``session-authority-down``/``-up`` act on the core directly. Every other action
-is missing here on purpose, so the harness reports the cases that use it as not applicable. Devices, messaging and
-the other capabilities are not served by this core yet, so the cases that need them fail and say why.
+The world is seeded as the core would hold it: each user becomes an invited and active account (address and display
+name from the world; ``role: instance_admin`` sets the Instance Admin flag); each fleet is created with its owner (a
+user whose ``owns`` names it, else a synthetic owner account outside the world); every other user of a fleet is a
+member; and each Companion or repeater a user holds is registered in that user's fleet, a Companion assigned to them.
+A device no user holds, or of another kind, is not registered.
+
+The actions it maps: for the Reader API cases ``sign-in``, ``approve-login`` (which answers the confirmation code the
+link's page would show), ``invite-link`` (a mailed invitation's token), ``login-link``, ``sign-in-link``,
+``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
+``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
+``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
+``device-status`` (reader-core draft 14). Every other action is missing here on purpose, so the harness reports the
+cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
+core yet, so the cases that need them fail and say why.
 
 Run from reader-backend/, with this core on the path:
 
@@ -35,6 +43,8 @@ from helpers import make_cfg
 from identity_helpers import Recorder, key_file, token_file
 from mecon_core.app import create_app
 from mecon_core.config import IdentityConfig
+from mecon_core.devices import api as devices_api
+from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
@@ -63,6 +73,7 @@ class CoreDriver:
     def __init__(self) -> None:
         self.core = self.identity = self.mailer = None
         self.accounts: dict[str, str] = {}  # world user name -> account id
+        self.devices: dict[str, str] = {}  # world device name -> device id
         self._read = None
 
     @contextlib.asynccontextmanager
@@ -99,20 +110,50 @@ class CoreDriver:
             if self.core is not None:
                 self.core.close()
             shutil.rmtree(tmp, ignore_errors=True)
-            self.accounts = {}
+            self.accounts, self.devices = {}, {}
 
     async def _seed(self, world: dict) -> None:
         """Every user of the world as an invited account whose (mailed) invitation was confirmed: active, with no
-        session yet."""
-        for name, user in world.get("users", {}).items():
+        session yet. Then the fleets, their roles, and the devices the users hold."""
+        users = world.get("users", {})
+        for name, user in users.items():
             addr = store.normalize_address(user["email"])
             now = self.identity.now()
+            admin = user.get("role") == "instance_admin"
 
-            def invite_and_redeem(c, addr=addr, display=user.get("display_name"), now=now):
-                acct, token, _ = store.invite(c, addr, display, False, now, printed=False)
+            def invite_and_redeem(c, addr=addr, display=user.get("display_name"), now=now, admin=admin):
+                acct, token, _ = store.invite(c, addr, display, admin, now, printed=False)
                 assert store.approve(c, token, self.identity.code_key, now)["outcome"] == "activated"
                 return acct.account_id
             self.accounts[name] = await self.identity.write(invite_and_redeem)
+        await self.identity.write(lambda c: self._seed_fleets(c, world, self.identity.now()))
+
+    def _seed_fleets(self, c, world: dict, now: int) -> None:
+        users = world.get("users", {})
+        fleet_ids = {}
+        for i, f in enumerate(world.get("fleets", [])):
+            owners = [n for n, u in users.items() if f in u.get("owns", [])]
+            if owners:
+                first = self.accounts[owners[0]]
+            else:  # a fleet the world gives no owner gets one outside the world, so the core's rule holds
+                first = store.invite(c, f"fleet-owner-{i}@example.test", None, False, now, printed=False)[0].account_id
+            fleet_ids[f] = dstore.create_fleet(c, f, first, now)
+            for n in owners[1:]:
+                dstore.grant_role(c, fleet_ids[f], self.accounts[n], "owner", now)
+        for name, u in users.items():
+            f = u.get("fleet")
+            if f in fleet_ids and f not in u.get("owns", []):
+                dstore.grant_role(c, fleet_ids[f], self.accounts[name], "member", now)
+        for name, u in users.items():
+            for d in u.get("devices", []):
+                desc = world.get("devices", {}).get(d, {})
+                role = desc.get("role", "companion")
+                if role not in dstore.DEVICE_ROLES:  # a kind the operator's `device add` does not register
+                    continue
+                device_id = dstore.add_device(c, fleet_ids[u["fleet"]], role, desc.get("label", d), now)
+                self.devices[d] = device_id
+                if role == "companion":
+                    dstore.assign(c, device_id, self.accounts[name], now)
 
     def _account(self, user: str) -> str:
         if user not in self.accounts:
@@ -175,6 +216,64 @@ class CoreDriver:
             if view is None or not store.end_session(c, view.session_id, "revoked", now):
                 raise LookupError("end-session: the client holds no live session this core issued")
         await self.identity.write(end)
+
+    # ---- the reader-core runner actions (contracts/reader-core/v1/cases/worlds.json) ----
+
+    async def issue_session(self, user: str) -> str:
+        """A new live session for ``user``; answers its ``session_ref``."""
+        account_id, now = self._account(user), self.identity.now()
+        return await self.identity.write(lambda c: store.create_session(c, account_id, now).session_ref)
+
+    async def user_id(self, user: str) -> str:
+        return self._account(user)
+
+    def _session_id(self, c, session_ref: str) -> str:
+        row = c.execute("SELECT session_id FROM identity_sessions WHERE session_ref = ?", (session_ref,)).fetchone()
+        if row is None:
+            raise LookupError("no session has that session_ref")
+        return row[0]
+
+    async def end_session_ref(self, session_ref: str) -> None:
+        now = self.identity.now()
+        await self.identity.write(lambda c: store.end_session(c, self._session_id(c, session_ref), "revoked", now))
+
+    async def expire_session(self, session_ref: str) -> None:
+        now = self.identity.now()
+        await self.identity.write(lambda c: c.execute(
+            "UPDATE identity_sessions SET expires_at = ? WHERE session_id = ?",
+            (now - 1, self._session_id(c, session_ref))))
+
+    async def age_out_events(self) -> None:
+        """Every event cursor issued so far falls outside retention: two newer rows that no one is the audience of,
+        then every row below the newest is pruned (the newest row is never pruned, so a cursor one below the oldest
+        kept row would still be whole; the second row makes every issued cursor older than that)."""
+        def age_out(c):
+            for _ in range(2):
+                c.execute("INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at) "
+                          "VALUES ('authorization_changed', NULL, 'account', '', 0)")
+            c.execute("DELETE FROM messaging_events WHERE seq < (SELECT max(seq) FROM messaging_events)")
+        await self.identity.write(age_out)
+
+    def _device(self, device: str) -> str:
+        if device not in self.devices:
+            raise KeyError(f"no device for world device {device}")
+        return self.devices[device]
+
+    async def reassign_device(self, device: str, to: str) -> None:
+        """Unassign the device, then assign it to ``to``, in one transaction, as the device-management API will."""
+        device_id, account_id, now = self._device(device), self._account(to), self.identity.now()
+
+        def reassign(c):
+            dstore.unassign(c, device_id, now)
+            dstore.assign(c, device_id, account_id, now)
+        await self.identity.write(reassign)
+
+    async def device_status(self, device: str) -> None:
+        device_id, now = self._device(device), self.identity.now()
+        await self.identity.write(lambda c: devices_api.record_device_status(c, device_id, now))
+
+    async def core_degraded(self, degraded: bool) -> None:
+        await self.session_authority(not degraded)
 
     async def session_authority(self, up: bool) -> None:
         if up:

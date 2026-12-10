@@ -3,7 +3,7 @@
 Step 1: the core's event log, ``messaging_events``. Each row has an audience (an account, or a device whose current
 assignee may read it), so a reader filters it by the caller's scope when it reads, never when it is written. This
 step's kinds are ``device_status`` and ``authorization_changed``; the devices module's triggers write the
-``authorization_changed`` rows. Nothing serves the log yet.
+``authorization_changed`` rows; reader-core ``readEvents`` serves the log (``http``).
 """
 from __future__ import annotations
 

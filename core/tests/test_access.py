@@ -114,11 +114,18 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
     assert t["events.read"].allow == {"self"} and t["events.read"].resource == "account"
 
 
-def test_nothing_is_served_yet_so_every_capability_is_unavailable(conn, world):
-    for name in access.CAPABILITIES:
+READER_ROWS = {"devices.list", "events.read", "events.device_status"}
+
+
+def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
+    assert {k for k, v in access.CAPABILITIES.items() if v.served} == READER_ROWS
+    for name in set(access.CAPABILITIES) - READER_ROWS:
         for who in ("alice", "nora", "root"):
             assert outcome(conn, world["ref"][who], name, world["dev_a"]) == ("unavailable", None), name
             assert outcome(conn, world["ref"][who], name) == ("unavailable", None), name
+    assert outcome(conn, world["ref"]["alice"], "devices.list", world["dev_a"]) == ("allowed", {"assigned_user"})
+    assert outcome(conn, world["ref"]["nora"], "devices.list", world["dev_a"]) == ("forbidden", None)
+    assert outcome(conn, world["ref"]["root"], "events.device_status", world["dev_a"]) == ("forbidden", None)
 
 
 def test_a_table_with_an_unknown_principal_or_kind_is_refused_at_import():
@@ -449,8 +456,9 @@ AREAS = {"devices", "messaging", "send", "events", "observations", "fleet", "adm
 
 
 def test_areas_follow_the_table_and_the_account(conn, world, monkeypatch):
-    for who in HELD_DEV_A:  # nothing is served: every area is unavailable
-        assert access.areas(conn, world[who]) == {a: "unavailable" for a in AREAS}
+    for who in HELD_DEV_A:  # as built: devices and events for every live caller, nothing else
+        assert access.areas(conn, world[who]) == {**{a: "unavailable" for a in AREAS},
+                                                  "devices": "available", "events": "available"}
     served(monkeypatch)
     for who in HELD_DEV_A:
         out = access.areas(conn, world[who])
@@ -485,7 +493,7 @@ def test_lookup_reports_the_areas_and_never_break_glass(rig, monkeypatch):  # no
                     assert body["capabilities"] == access.areas(conn, acc)
             caps = rig.lookup(cred).json()["capabilities"]
             if state == "as built":
-                assert caps == {a: "unavailable" for a in AREAS}
+                assert caps == {**{a: "unavailable" for a in AREAS}, "devices": "available", "events": "available"}
             else:
                 assert caps["devices"] == caps["events"] == "available"
                 assert caps["fleet"] == ("available" if role == "owner" else "unavailable")
@@ -570,7 +578,7 @@ def test_the_wrapper_refuses_a_session_that_ended_after_its_lookup(rig, monkeypa
 
 
 def test_the_wrapper_answers_an_unserved_capability_404_after_the_session(rig):  # noqa: F811
-    calls = probe_route(rig)  # devices.list as built: not served
+    calls = probe_route(rig, capability="device.read")  # a device-management row: not served yet
     alice, _ = caller_of(rig, "alice@example.org")
     r = rig.post("/reader/test-probe", {"caller": alice})
     assert r.status_code == 404 and r.json() == {"code": "not_found", "retryable": False}

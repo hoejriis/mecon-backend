@@ -621,6 +621,8 @@ class FakeReaderCore(WritesMixin, PushMixin):
         deadline = loop.time() + wait_s
         while True:
             held = [e for e in w.events if e.seq > start and u.name in e.users]
+            # A device's status reaches its assignee as of this read: a former assignee's older cursor replays none.
+            held = [e for e in held if e.kind != "device_status" or e.resource in u.devices]
             if held or loop.time() >= deadline:
                 return EventBatch([self._envelope(u, e) for e in held], w.cursor(w.event_seq))
             await asyncio.sleep(self.tick)

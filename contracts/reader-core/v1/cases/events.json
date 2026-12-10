@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.13",
+ "contract": "mecon-reader-core/1.0.0-draft.14",
  "synthetic": true,
  "group": "events",
  "cases": [
@@ -921,6 +921,820 @@
       "body": {
        "/code": "session_ended",
        "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "events-08",
+   "title": "A reassignment sends authorization_changed to the former and the new assignee and to nobody else",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "bram"
+     },
+     "capture": "b_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "bram"
+     },
+     "capture": "b_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_uid"
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "a_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "d_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "c_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${b_uid}",
+        "session_ref": "${b_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "b_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "n_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "i_cur": "/cursor"
+     }
+    },
+    {
+     "action": "reassign-device",
+     "args": {
+      "device": "alice_companion",
+      "to": "dora"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "cursor": "${a_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "authorization_changed"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": "${d_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "authorization_changed"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "cursor": "${c_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${b_uid}",
+        "session_ref": "${b_ref}"
+       },
+       "cursor": "${b_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       },
+       "cursor": "${n_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       },
+       "cursor": "${i_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "events-09",
+   "title": "device_status reaches only the device's assignee, and nothing of it reaches a former assignee, older cursors included",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "nadia"
+     },
+     "capture": "n_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "ines"
+     },
+     "capture": "i_uid"
+    },
+    {
+     "request": {
+      "operation": "listDevices",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "DeviceList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/label": "Alice companion (synthetic)"
+        },
+        "count": 1
+       }
+      ]
+     },
+     "capture": {
+      "a_dev": {
+       "at": "/items",
+       "where": {
+        "/label": "Alice companion (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "a_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "d_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "c_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "n_cur": "/cursor"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       },
+       "cursor": null,
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch"
+     },
+     "capture": {
+      "i_cur": "/cursor"
+     }
+    },
+    {
+     "action": "device-status",
+     "args": {
+      "device": "alice_companion"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "cursor": "${a_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "device_status",
+         "/resource_id": "${a_dev}"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": "${d_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "cursor": "${c_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       },
+       "cursor": "${n_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       },
+       "cursor": "${i_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "action": "reassign-device",
+     "args": {
+      "device": "alice_companion",
+      "to": "dora"
+     }
+    },
+    {
+     "action": "device-status",
+     "args": {
+      "device": "alice_companion"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "cursor": "${a_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "device_status",
+         "/resource_id": "${a_dev}"
+        },
+        "count": 0
+       },
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "authorization_changed"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": "${d_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "device_status",
+         "/resource_id": "${a_dev}"
+        },
+        "count": 1
+       },
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "authorization_changed"
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "cursor": "${c_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${n_uid}",
+        "session_ref": "${n_ref}"
+       },
+       "cursor": "${n_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${i_uid}",
+        "session_ref": "${i_ref}"
+       },
+       "cursor": "${i_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "body": {
+       "/events": []
       }
      }
     }

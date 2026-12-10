@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.13
+  version: 1.0.0-draft.14
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -227,6 +227,18 @@ info:
     ones included. Control events (null `resource_id`) coalesce per `kind`
     the same way: one `authorization_changed` and one `resync_required` at
     most, each at its newest place.
+
+    **Who an event reaches (draft 14).** Delivery is decided when a read is
+    answered, from the caller's scope at that moment, never when the event
+    was recorded. A `device_status` envelope reaches only the user the
+    device is assigned to when the read is answered: not the device's Fleet
+    Owner, not another member of its fleet, not an Instance Admin, and not
+    a former assignee, even one who presents a cursor from before the
+    reassignment. When a device is reassigned (unassigned from one user,
+    then assigned to another), the former and the new assignee each get an
+    `authorization_changed`, and nobody else does. A Fleet Owner's
+    `listDevices` holds only the devices assigned to them; a fleet's
+    inventory is the device-management API's.
 
     **Stream cap.** The facade holds the browser streams and enforces the
     per-user cap on concurrent streams; the core sees only reads and keeps no

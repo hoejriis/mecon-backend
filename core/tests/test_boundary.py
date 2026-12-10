@@ -1,7 +1,13 @@
-"""No module imports another module's internals; and the check itself fails on a violation."""
+"""No module imports another module's internals or names another module's tables in its SQL; every route is a
+core_operation (it calls the capability resolver) or on the fixed list of routes that are not caller-scoped; only the
+resolver makes an Allowed. Each check also fails on a violation."""
 from pathlib import Path
 
-from boundary import violations
+from boundary import (UNSCOPED_ROUTES, allowed_constructions, route_violations, schema_objects, sql_violations,
+                      violations)
+from identity_helpers import rig  # noqa: F401
+from mecon_core import access
+from mecon_core.registry import MODULES
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -51,3 +57,80 @@ def test_each_kind_of_violation_is_caught(tmp_path):
     assert len(found) == 7, found
     assert all("may use only" in v for v in found)
     assert sum("identity/bad.py" in v for v in found) == 6 and any("service.py" in v for v in found)
+
+
+# -- SQL --------------------------------------------------------------------------------------------------------------
+
+def test_no_module_names_another_modules_tables_outside_its_views():
+    objects = schema_objects(MODULES)
+    assert {"identity_accounts", "devices_assignments", "devices_v_principals", "messaging_events"} <= set(objects)
+    assert objects["devices_v_principals"] == ("devices", "VIEW")
+    assert sql_violations(SRC, objects) == []
+
+
+SQL_OBJECTS = {"messaging_events": ("messaging", "TABLE"), "identity_accounts": ("identity", "TABLE"),
+               "identity_accounts_end": ("identity", "TRIGGER"), "devices_v_list": ("devices", "VIEW"),
+               "devices_devices": ("devices", "TABLE")}
+
+
+def test_allowed_sql_passes(tmp_path):
+    files = {
+        "__init__.py": "",
+        "access.py": 'Q = "SELECT device_id FROM devices_v_list WHERE account_id = ?"\n',
+        "messaging/__init__.py": "",
+        "messaging/store.py": 'Q = "SELECT * FROM messaging_events"\n',
+        "devices/__init__.py": "",
+        "devices/store.py": '"""Reads devices_devices, not identity_accounts: a docstring is prose."""\n'
+                            'Q = "SELECT * FROM devices_devices JOIN devices_v_list"\n',
+        "devices/migrations.py": 'UP = "CREATE TRIGGER t AFTER UPDATE ON identity_accounts BEGIN '
+                                 'INSERT INTO messaging_events VALUES (1); END"\n',
+    }
+    assert sql_violations(tree(tmp_path, files), SQL_OBJECTS) == []
+
+
+def test_each_kind_of_sql_violation_is_caught(tmp_path):
+    files = {
+        "__init__.py": "",
+        "access.py": 'Q = "SELECT * FROM devices_devices"\n',                         # the framework, a table
+        "devices/__init__.py": "",
+        "devices/store.py": 'Q = f"SELECT state FROM identity_accounts WHERE x = {1}"\n'  # an f-string
+                            'def f():\n    """doc"""\n    return "DROP TRIGGER identity_accounts_end"\n',
+        "identity/__init__.py": "",
+        "identity/migrations.py": 'Q = "SELECT * FROM devices_devices"\n',             # exempt: a migration step
+        "identity/store.py": 'Q = ("INSERT INTO "\n     "messaging_events (seq) VALUES (1)")\n',
+    }
+    found = sql_violations(tree(tmp_path, files), SQL_OBJECTS)
+    assert len(found) == 4, found
+    assert sum("devices/store.py" in v for v in found) == 2
+    assert any("access.py" in v and "the framework" in v for v in found)
+    assert any("identity/store.py" in v and "messaging_events" in v for v in found)
+
+
+# -- routes -----------------------------------------------------------------------------------------------------------
+
+def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
+    app = rig.client.app
+    assert route_violations(app) == []
+    assert {r.path for r in app.routes} <= UNSCOPED_ROUTES  # this slice serves no caller-scoped route yet
+
+
+def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811
+    from starlette.routing import Route
+    app = rig.client.app
+
+    async def plain(request):
+        return None
+    app.router.routes.append(Route("/reader/devices", plain, methods=["POST"]))
+    app.router.routes.append(access.core_operation(rig.identity, "/reader/scoped", "op", capability="devices.list",
+                                                   request=dict, answer=None))
+    found = route_violations(app)
+    assert found == ["/reader/devices: not declared through access.core_operation"]
+
+
+def test_only_the_resolver_constructs_allowed(tmp_path):
+    assert allowed_constructions(SRC) == []
+    files = {"__init__.py": "", "access.py": "Allowed('a')\n",
+             "devices/store.py": "from ..access import Allowed\nx = Allowed('a', False, 'c', None, frozenset())\n",
+             "app.py": "from . import access\ny = access.Allowed('a')\n"}
+    found = allowed_constructions(tree(tmp_path, files))
+    assert len(found) == 2 and not any("access.py" in f for f in found), found

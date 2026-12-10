@@ -128,8 +128,10 @@ export class WritesBackend extends ChatBackend {
     if (!c) return null;
     const f = this.fleetOf(user);
     const held = Object.values(this.world.users).some((u) => u.fleet === f && this.holders(name).some((d) => u.devices.includes(d)));
-    return held || (this.writesOn() && c.heard_by_fleets?.includes(f)) ? c : null;
+    return held || c.heard_by_fleets?.includes(f) || this.isPeer(user, name) ? c : null;
   }
+  /** The peer of one of the caller's own conversations stays listed, whoever holds it (the listing rule of 2026-11-18). */
+  isPeer(user, name) { return [...this.conversations.values()].some((v) => v.user === user && v.kind === 'contact' && v.targetName === name); }
   carries(device, name) { return this.desiredSlots(device).includes(name); }
   visibleChannel(user, name) {
     const c = this.world.channels[name];

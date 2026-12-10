@@ -63,9 +63,12 @@ const MUTANTS = [
   m('g9', 'the log keeps the whole source of a request', R, ["source: req.body?.source?.kind ?? null }", "source: req.body?.source ?? null }"]),
   m('g10', 'answers are not recorded', R, ["    this.sent.push(JSON.stringify(res.body));\n", ""]),
   m('g11', 'a submitted key is not remembered as a secret', R, ["if (b.source.kind === 'key') this.secrets.add(b.source.key);", ""]),
-  m('g12', 'a Backend with the writes off lists the contacts the observers heard', R, ["(this.writesOn() && c.heard_by_fleets?.includes(f))", "c.heard_by_fleets?.includes(f)"]),
+  m('g12', 'a Backend with the writes off hides the contacts the observers heard', R, ["return held || c.heard_by_fleets?.includes(f) || this.isPeer(user, name) ? c : null;", "return held || (this.writesOn() && c.heard_by_fleets?.includes(f)) || this.isPeer(user, name) ? c : null;"]),
   m('g13', 'the fleet is not asked for what a Companion holds', R, ["const held = Object.values(this.world.users).some((u) => u.fleet === f && this.holders(name).some((d) => u.devices.includes(d)));", "const held = this.holders(name).length > 0;"]),
-  m('g14', 'a contact the observers of another fleet heard is visible', R, ["c.heard_by_fleets?.includes(f))", "c.heard_by_fleets?.length > 0)"]),
+  m('g14', 'a contact the observers of another fleet heard is visible', R, ["c.heard_by_fleets?.includes(f) || this.isPeer", "c.heard_by_fleets?.length > 0 || this.isPeer"]),
+  m('g16', 'the peer of the caller\'s own conversation is not listed once no Companion holds it', R, ["return held || c.heard_by_fleets?.includes(f) || this.isPeer(user, name) ? c : null;", "return held || c.heard_by_fleets?.includes(f) ? c : null;"]),
+  m('g17', 'the peer of another user\'s conversation is listed', R, ["(v) => v.user === user && v.kind === 'contact' && v.targetName === name", "(v) => v.kind === 'contact' && v.targetName === name"]),
+  m('g18', 'heard contacts are not listed at all', R, ["return held || c.heard_by_fleets?.includes(f) || this.isPeer(user, name) ? c : null;", "return held || this.isPeer(user, name) ? c : null;"]),
   m('g15', 'a Companion whose contacts were not read holds them', R, ["this.world.devices[d]?.inventory_read !== false && this.desiredContacts(d).has(name))", "this.desiredContacts(d).has(name))"]),
   // idempotency
   m('k1', 'the same key with another request is accepted as a repeat', R, ["return held.digest === digest(fingerprint) ? { repeat: held } : { fail: err(409, 'conflict') };", "return { repeat: held };"]),
@@ -217,7 +220,7 @@ const MUTANTS = [
   m('h40', 'the channel list says no channel can be shared', R, ["out.can_share = c.sharers.includes(user); }", "out.can_share = false; }"]),
   m('h41', 'a channel carries no hash', R, ["out.hash = c.secret ? channelHash(c.secret) : null;", "out.hash = null;"]),
   m('h42', 'a channel carries the same hash whatever its key', R, ["out.hash = c.secret ? channelHash(c.secret) : null;", "out.hash = c.secret ? '00' : null;"]),
-  m('h43', 'the public channel has a hash', R, ["out.hash = c.secret ? channelHash(c.secret) : null;", "out.hash = channelHash(c.secret ?? '00'.repeat(16));"]),
+  m('h43', 'a channel whose key the Backend does not know has a hash', R, ["out.hash = c.secret ? channelHash(c.secret) : null;", "out.hash = channelHash(c.secret ?? '00'.repeat(16));"]),
   m('h44', 'a channel made from a key is listed under the name of the first fleet channel', R, ["fresh = { name: b.source.name,", "fresh = { name: 'Public (synthetic)',"]),
   // the invariants
   m('i1', 'the replay does not look for a key in an answer or the log', R, ["...this.leaks(), ...this.deviceInvariants()", "...this.deviceInvariants()"]),

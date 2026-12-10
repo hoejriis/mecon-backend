@@ -4256,10 +4256,10 @@
       "schema": "ContactList"
      },
      "capture": {
-      "bob": {
+      "cara": {
        "at": "/items",
        "where": {
-        "/display_name": "Bob (synthetic)"
+        "/display_name": "Cara (synthetic)"
        },
        "field": "/id"
       },
@@ -4318,15 +4318,20 @@
     },
     {
      "request": {
-      "operation": "removeContact",
+      "operation": "addContact",
       "body": {
        "caller": {
         "user_id": "${alice_uid}",
         "session_ref": "${alice_ref}"
        },
-       "contact_id": "${bob}",
-       "identity_id": "${alt}",
-       "idempotency_key": "idk_c31_c"
+       "idempotency_key": "idk_c31_e",
+       "request": {
+        "identity_id": "${alt}",
+        "source": {
+         "kind": "contact",
+         "contact_id": "${cara}"
+        }
+       }
       }
      },
      "expect": {
@@ -4334,7 +4339,7 @@
       "schema": "ContactWrite",
       "body": {
        "/device_write/status": "applied",
-       "/contact/id": "${bob}"
+       "/contact/id": "${cara}"
       }
      }
     },
@@ -4346,7 +4351,29 @@
         "user_id": "${alice_uid}",
         "session_ref": "${alice_ref}"
        },
-       "contact_id": "${bob}",
+       "contact_id": "${cara}",
+       "identity_id": "${alt}",
+       "idempotency_key": "idk_c31_c"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "ContactWrite",
+      "body": {
+       "/device_write/status": "applied",
+       "/contact/id": "${cara}"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "removeContact",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "contact_id": "${cara}",
        "identity_id": "${me}",
        "idempotency_key": "idk_c31_d"
       }
@@ -4381,7 +4408,7 @@
        {
         "at": "/items",
         "where": {
-         "/display_name": "Bob (synthetic)"
+         "/display_name": "Cara (synthetic)"
         },
         "count": 0
        },
@@ -4657,7 +4684,7 @@
         "where": {
          "/name": "Public (synthetic)",
          "/can_share": false,
-         "/hash": null
+         "/hash": "11"
         },
         "count": 1
        }
@@ -11039,6 +11066,220 @@
          "/name": "Ops (synthetic)"
         },
         "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "writes-54",
+   "title": "The peer of the caller's own conversation stays listed after every Companion of the caller drops it, and only for that caller",
+   "world": "contact-channel-writes",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "removeContact",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "contact_id": "${bob}",
+       "identity_id": "${alt}",
+       "idempotency_key": "idk_c34_a"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "ContactWrite",
+      "body": {
+       "/device_write/status": "applied",
+       "/contact/id": "${bob}"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "removeContact",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "contact_id": "${bob}",
+       "identity_id": "${me}",
+       "idempotency_key": "idk_c34_b"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "ContactWrite",
+      "body": {
+       "/device_write/status": "applied",
+       "/contact/id": "${bob}"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "removeContact",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "contact_id": "${bob}",
+       "identity_id": "${me}",
+       "idempotency_key": "idk_c34_c"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_held",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/display_name": "Bob (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {},
+        "count": 4
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${dora_uid}",
+        "session_ref": "${dora_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {},
+        "at_least": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/display_name": "Bob (synthetic)"
+        },
+        "count": 0
        }
       ]
      }

@@ -298,7 +298,7 @@ test('a label is trimmed, a change raises the revision by one and a no-op leaves
   assert.equal(w.patch('', { label: 'a' }).body.code, 'invalid');
 });
 
-test('label and favourite are per user, and removing the last holder drops them with the contact', () => {
+test('label and favourite are per user, and removing the last holder drops them with a contact that is no longer listed', () => {
   const w = world();
   const bob = w.contact('bob');
   w.patch(bob, { label: 'Mine', favourite: true });
@@ -306,8 +306,15 @@ test('label and favourite are per user, and removing the last holder drops them 
   assert.equal(w.call('listContacts', {}, 'd').body.items.find((c) => c.display_name === 'Bob (synthetic)').favourite, false);
   w.remove(bob, w.idn('alice_alt'));
   w.remove(bob, w.idn('alice_id'));
-  assert.equal(w.b.visibleContact('alice', 'bob'), null);
-  assert.equal(w.b.overlay.has('alice|bob'), false);
+  // Bob is the peer of alice's conversations: no Companion holds him, he stays listed and keeps her label.
+  assert.notEqual(w.b.visibleContact('alice', 'bob'), null);
+  assert.equal(w.call('listContacts').body.items.find((c) => c.display_name === 'Bob (synthetic)').label, 'Mine');
+  // Dan is no peer: once his last holder of alice's fleet drops him he is gone, and so is her label.
+  const dan = w.contact('dan');
+  w.patch(dan, { label: 'D' });
+  w.remove(dan, w.idn('alice_alt'));
+  assert.equal(w.b.visibleContact('alice', 'dan'), null);
+  assert.equal(w.b.overlay.has('alice|dan'), false);
   const cara = w.contact('cara');
   w.patch(cara, { label: 'C' });
   w.down();
@@ -315,6 +322,35 @@ test('label and favourite are per user, and removing the last holder drops them 
   assert.equal(w.b.overlay.has('alice|cara'), true);
   w.up();
   assert.equal(w.b.overlay.has('alice|cara'), false);
+});
+
+test('the listing rule: held in the caller\'s fleet, heard by its observers whatever the writes switch, or the peer of the caller\'s own conversation', () => {
+  const names = (b, u = 'alice') => b.listContacts(u).body.items.map((c) => c.display_name).sort();
+  const w = world();
+  assert.deepEqual(names(w.b), ['Bob (synthetic)', 'Cara (synthetic)', 'Dan (synthetic)', 'Fay (synthetic)']);
+  const off = world();
+  off.b.action('set-switch', { switch: 'contact_channel_writes', value: 'off' });
+  assert.deepEqual(names(off.b), names(w.b));
+  assert.deepEqual(names(world({ writes: false }).b), names(w.b));
+  assert.equal(w.b.isPeer('alice', 'bob'), true);
+  assert.equal(w.b.isPeer('alice', 'cara'), false);
+  assert.equal(w.b.isPeer('carol', 'bob'), false);
+  // a peer no Companion holds stays listed for the user of the conversation, and only for that user
+  w.remove(w.contact('bob'), w.idn('alice_alt'));
+  w.remove(w.contact('bob'), w.idn('alice_id'));
+  // Dora's Companion is listed among Bob's holders but was never read, so it holds nothing: Dora no longer sees him
+  assert.ok(names(w.b).includes('Bob (synthetic)'));
+  assert.ok(!names(w.b, 'dora').includes('Bob (synthetic)'));
+});
+
+test('a channel whose key the Backend does not know has no hash', () => {
+  const world2 = structuredClone(WORLD);
+  world2.channels.public.secret = null;
+  const b = new WritesBackend(world2);
+  b.action('sign-in', { client: 'a', user: 'alice' });
+  const pub = b.handle('a', { operation: 'listChannels' }).body.items.find((c) => c.name === 'Public (synthetic)');
+  assert.equal(pub.hash, null);
+  assert.equal(b.handle('a', { operation: 'listChannelCatalogue' }).body.items.find((c) => c.name === 'Public (synthetic)').hash, null);
 });
 
 test('a removal is for the identity named: another Companion keeps the contact, and a contact not held is not removed', () => {
@@ -641,7 +677,8 @@ test('the catalogue lists the caller\'s fleet channels with whether a Companion 
   const items = w.call('listChannelCatalogue').body;
   assert.equal(valid('ChannelCatalogue', items), true);
   assert.deepEqual(items.items.map((c) => [c.name, c.joined]), [['Public (synthetic)', true], ['Ops (synthetic)', true], ['Desk (synthetic)', true], ['Social (synthetic)', false]]);
-  assert.deepEqual(items.items.map((c) => c.hash), [null, channelHash('0a1b2c3d4e5f60718293a4b5c6d7e8f9'), channelHash('1b2c3d4e5f60718293a4b5c6d7e8f90a'), channelHash('2c3d4e5f60718293a4b5c6d7e8f90a1b')]);
+  assert.deepEqual(items.items.map((c) => c.hash), [channelHash('8b3387e9c5cdea6ac9e5edbaa115cd72'), channelHash('0a1b2c3d4e5f60718293a4b5c6d7e8f9'), channelHash('1b2c3d4e5f60718293a4b5c6d7e8f90a'), channelHash('2c3d4e5f60718293a4b5c6d7e8f90a1b')]);
+  assert.equal(channelHash('8b3387e9c5cdea6ac9e5edbaa115cd72'), '11'); // the well-known public channel key
   assert.deepEqual(w.call('listChannelCatalogue', {}, 'c').body.items.map((c) => c.name), ['Public (synthetic)', 'Ops (synthetic)', 'Club (synthetic)']);
   const list = w.call('listChannels').body;
   assert.equal(valid('ChannelList', list), true);
@@ -687,7 +724,7 @@ test('a client that gates on the capability works against an older Backend: it o
     assert.deepEqual([r.status, r.body.code], [404, 'not_found'], op);
   }
   const c = w.call('listContacts').body.items;
-  assert.equal(c.length, 3);
+  assert.equal(c.length, 4); // Bob, Cara and Dan, held in alice's fleet, and Fay, heard by its observers: as with the writes on
   for (const x of c) for (const k of ['label', 'revision', 'favourite']) assert.equal(k in x, false);
   for (const x of w.call('listChannels').body.items) for (const k of ['hash', 'can_share']) assert.equal(k in x, false);
   // and the capability switched off is the same
@@ -697,7 +734,7 @@ test('a client that gates on the capability works against an older Backend: it o
   assert.equal(off.call('listChannelCatalogue').status, 404);
   assert.equal('can_share' in off.call('listChannels').body.items[0], false);
   assert.equal('label' in off.call('listContacts').body.items[0], false);
-  assert.equal(off.call('listContacts').body.items.length, 3);
+  assert.equal(off.call('listContacts').body.items.length, 4);
 });
 
 test('the existing schemas keep their required members and only gain optional ones; every older operation and status remains', () => {

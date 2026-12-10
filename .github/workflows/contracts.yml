@@ -81,6 +81,7 @@ jobs:
           - { name: Join and recovery, script: mutation-join-recovery.mjs }
           - { name: Identity custody, script: mutation-identity-custody.mjs }
           - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
+          - { name: Access tokens, script: mutation-access-tokens.mjs }
           - { name: Admin API, script: mutation-admin-api.mjs }
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }

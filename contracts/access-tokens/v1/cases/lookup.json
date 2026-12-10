@@ -1,0 +1,333 @@
+{
+ "contract": "mecon-access-tokens/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "lookup",
+ "cases": [
+  {
+   "id": "lookup-01",
+   "title": "Session lookup 1.0.0-draft.9: an agent token is a Caller with credential agent_token, its token as session_ref, and every area outside the token forbidden",
+   "rules": [
+    "at-lookup-agent"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices",
+        "events"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 200,
+      "body": {
+       "user_id": "u-admin",
+       "session_ref": "tok-1",
+       "role": "instance_admin",
+       "break_glass": false,
+       "display_name": "Admin (synthetic)",
+       "capabilities": {
+        "devices": "available",
+        "messaging": "forbidden",
+        "send": "forbidden",
+        "events": "available",
+        "observations": "forbidden",
+        "fleet": "forbidden",
+        "admin": "forbidden"
+       },
+       "credential": "agent_token"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "stream",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": "agent_token"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-02",
+   "title": "A write lookup with a read token is Denied out_of_scope",
+   "rules": [
+    "at-lookup-scope"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "write",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "out_of_scope",
+       "retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-03",
+   "title": "A write lookup with a write token needs no Origin and no CSRF token: a bearer is not an ambient credential, and no CSRF token is returned for it",
+   "rules": [
+    "at-lookup-no-csrf",
+    "at-lookup-agent"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "write"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "write",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 200,
+      "body": {
+       "session_ref": "tok-1"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "write",
+     "origin": "https://elsewhere.example.test",
+     "sec_fetch_site": "cross-site",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": "agent_token"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "session",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": "agent_token"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-04",
+   "title": "An unknown, expired or revoked agent token, a device token and an agent token sent as a cookie are all unknown",
+   "rules": [
+    "at-lookup-agent",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      },
+      "expires_in_s": 60
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "agent",
+      "label": "ops agent",
+      "binding": {
+       "areas": [
+        "devices"
+       ],
+       "access": "read"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "token": "$t2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 60
+    },
+    {
+     "do": "lookup",
+     "credential": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t2",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t3",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t2",
+     "credential_kind": "cookie",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

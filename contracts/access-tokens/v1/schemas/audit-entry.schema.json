@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:access-tokens:v1:audit-entry",
+  "title": "An audit entry of the access tokens contract",
+  "description": "One mint, one revoke, or one write made with an agent token: the actor, the class, the token id, the binding and the expiry, never the secret or its hash. The same shape as AuditEntry in openapi.yaml, which the validator checks against every entry the reference writes.",
+  "type": "object",
+  "required": ["id", "at", "actor_id", "action", "class", "token_id", "binding", "fleet_id", "expires_at"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
+    "at": {"type": "integer", "minimum": 0},
+    "actor_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "action": {"enum": ["token_minted", "token_revoked", "token_write"]},
+    "class": {"enum": ["agent", "bridge", "connector"]},
+    "token_id": {"type": "string", "pattern": "^tok-[0-9]+$"},
+    "binding": {"$ref": "urn:mecon:access-tokens:v1:token#/$defs/binding"},
+    "fleet_id": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "expires_at": {"type": "integer", "minimum": 0},
+    "reason": {"enum": ["revoked", "enrolment_revoked", "device_retired", "account_disabled", "minter_lost_role", "fleet_transferred"]},
+    "area": {"enum": ["devices", "messaging", "send", "events", "observations", "fleet", "admin"]}
+  },
+  "allOf": [
+    {"if": {"properties": {"action": {"const": "token_revoked"}}}, "then": {"required": ["reason"]}, "else": {"not": {"required": ["reason"]}}},
+    {"if": {"properties": {"action": {"const": "token_write"}}}, "then": {"required": ["area"], "properties": {"class": {"const": "agent"}}}, "else": {"not": {"required": ["area"]}}}
+  ]
+}

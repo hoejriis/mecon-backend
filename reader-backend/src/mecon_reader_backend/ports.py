@@ -26,9 +26,12 @@ CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
 # Denial reasons. The first three mean "no valid session" (401, cookie cleared); core_unavailable
-# means the lookup could not answer (503, retryable, cookie kept); the last two are write checks
-# the lookup makes for the facade (403).
-DENIAL_REASONS = ("expired", "revoked", "unknown", "core_unavailable", "csrf_failed", "origin_rejected")
+# means the lookup could not answer (503, retryable, cookie kept); csrf_failed and origin_rejected are write checks
+# the lookup makes for the facade (403); out_of_scope (session lookup draft 9) is a write with a read agent token (403).
+DENIAL_REASONS = ("expired", "revoked", "unknown", "core_unavailable", "csrf_failed", "origin_rejected", "out_of_scope")
+# What a lookup's credential is (session lookup draft 9): a session cookie, or the bearer of an agent token.
+CREDENTIAL_KINDS = ("cookie", "agent_token")
+CALLER_CREDENTIALS = ("session", "agent_token")
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class Caller:
     capabilities: Mapping[str, str]
     expires_at: datetime  # timezone-aware
     csrf_token: str | None = None  # derived by the core; only on a `session` lookup (the one serving GET /session)
+    credential: str | None = None  # session lookup draft 9: "session" or "agent_token"; absent means a session
 
 
 @dataclass(frozen=True)
@@ -64,8 +68,9 @@ class Subscribed:
 @runtime_checkable
 class SessionLookup(Protocol):
     async def resolve(self, credential: str, purpose: Purpose, *, csrf_token: str | None = None,
-                      origin: str | None = None, sec_fetch_site: str | None = None) -> Union[Caller, Denied]:
-        """Resolve the raw session cookie value.
+                      origin: str | None = None, sec_fetch_site: str | None = None,
+                      credential_kind: str = "cookie") -> Union[Caller, Denied]:
+        """Resolve the raw session cookie value, or with credential_kind="agent_token" an agent token (draft 9).
 
         For purpose="write" the facade passes the request's X-CSRF-Token, Origin and Sec-Fetch-Site values
         (None when absent). The lookup checks them: the Origin rule (an allow-listed Origin, trailing "/"

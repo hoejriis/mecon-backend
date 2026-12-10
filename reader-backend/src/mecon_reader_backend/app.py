@@ -273,6 +273,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             return Refusal(403, "csrf_failed", "missing or wrong CSRF token")
         if d.reason == "origin_rejected":
             return Refusal(403, "origin_rejected", "origin not allowed")
+        if d.reason == "out_of_scope":  # session lookup draft 9: a write with a read agent token; no cookie to touch
+            return Refusal(403, "forbidden", "outside the token's scope")
         # core_unavailable, and anything unexpected: never serve on a lookup error.
         return Refusal(503, "unavailable", "session lookup unavailable", retryable=True)
 

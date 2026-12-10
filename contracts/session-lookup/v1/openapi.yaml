@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.8
+  version: 1.0.0-draft.9
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -13,6 +13,20 @@ info:
     to the **core** and acts on the answer: a `Caller`, or a `Denied` with a
     `reason`. The core owns sessions, roles, grants, the origin allow-list, the
     CSRF secret and every resource scope.
+
+    **Agent tokens (draft 9).** A request that carries `Authorization: Bearer
+    <token>` instead of a cookie is looked up the same way, with
+    `credential_kind: agent_token` (the default is `cookie`, as before). The
+    token is an agent token of the access tokens contract
+    (`contracts/access-tokens/v1`), opaque to the facade like a cookie. The core
+    answers a `Caller` with `credential: agent_token` and the token's id as
+    `session_ref`; every capability outside the token's areas is `forbidden`, and
+    a `write` lookup with a `read` token is `Denied` with `out_of_scope`. An
+    unknown, expired or revoked token, a token of another class, and an agent
+    token sent as a cookie (or a cookie sent as an agent token) are all
+    `unknown`. The facade never sets or clears a cookie for a bearer, and every
+    later core call carries the token's `session_ref`, so the core keeps scoping
+    each operation itself.
 
     **Transport.** Plain HTTP on the deployment's private network between the
     facade and core containers. These operations are never routed through the
@@ -41,7 +55,13 @@ info:
     | `unknown` | 403 | 401 `unauthenticated` | cleared | no |
     | `csrf_failed` | 403 | 403 `csrf_failed` | kept | no |
     | `origin_rejected` | 403 | 403 `origin_rejected` | kept | no |
+    | `out_of_scope` | 403 | 403 `forbidden` | none (a bearer has no cookie) | no |
     | `core_unavailable` | 503 | 503 with `retryable: true` | kept | yes |
+
+    For a bearer (`credential_kind: agent_token`) there is no cookie to clear or
+    keep: `expired`, `revoked` and `unknown` are 401 `unauthenticated` and the
+    facade sets no cookie. A core sends `unknown` for every unusable agent token,
+    so the three are one answer.
 
     `core_unavailable` is also the facade's own answer when the core times out,
     answers something that is not a valid `Caller` or `Denied`, or refuses the
@@ -51,7 +71,7 @@ info:
 
     ## Origin rule
 
-    The core checks it on every `write` lookup. The request is accepted if
+    The core checks it on every `write` lookup with a cookie. The request is accepted if
     `origin`, with one trailing `/` removed, is in the core's allow-list, **or**
     `sec_fetch_site` is `same-origin`. Otherwise the answer is `origin_rejected`.
     There is one allow-list only, the core's. A facade may pre-check the same
@@ -61,14 +81,21 @@ info:
     Login start's Origin check is not done through `/lookup`: it is the same OR,
     checked by the core in its own login-start call.
 
+    A lookup with `credential_kind: agent_token` is not subject to the Origin
+    rule: a bearer is not an ambient credential, so a browser cannot be made to
+    send it to another origin's request. The facade still passes `origin` and
+    `sec_fetch_site` as it receives them.
+
     ## CSRF
 
     The core derives the token (an HMAC of the session under a secret the core
     holds; the token is not stored) and the key never leaves the core. On every
-    `write` lookup the core checks `csrf_token` and answers `csrf_failed` when it
-    is missing or wrong. The core returns `Caller.csrf_token` only on a lookup with
-    `purpose: session`, the one that serves `GET /session`, so the browser can
-    learn its token there; on every other purpose the field is absent.
+    `write` lookup with a cookie the core checks `csrf_token` and answers
+    `csrf_failed` when it is missing or wrong. The core returns
+    `Caller.csrf_token` only on a cookie lookup with `purpose: session`, the one
+    that serves `GET /session`, so the browser can learn its token there; on
+    every other purpose the field is absent. A lookup with
+    `credential_kind: agent_token` checks no CSRF token and never returns one.
 
     ## Revocations
 
@@ -77,7 +104,8 @@ info:
     one `RevocationItem`. The first item on every subscription and
     resubscription is `{"type":"subscribed"}`. Then one `revocation` item follows
     for each session that ended, with its `session_ref` and `reason` (`expired`
-    or `revoked`).
+    or `revoked`). A revoked agent token ends on the feed the same way, with its
+    `session_ref` and the reason `revoked`.
 
     A core sends only well-formed items. A facade that receives one it cannot
     read (not JSON, an unknown `type`, a missing or invalid member) treats the
@@ -131,7 +159,10 @@ paths:
         with the reason. Order of checks: the service token (401), then whether
         the body is a valid `LookupRequest` (422), then whether the core can
         answer at all (503), then the session, then (for `write`) the origin,
-        then the CSRF token.
+        then the CSRF token. For `credential_kind: agent_token`: the token (not
+        known, expired, revoked or no longer bound is `unknown`), then (for
+        `write`) that the token's access is `write` (`out_of_scope`); no origin
+        and no CSRF check.
 
         A 422 means the facade sent a body that does not follow this contract.
         Its answer is fixed and echoes nothing from the request (no credential,
@@ -145,6 +176,7 @@ paths:
             examples:
               read: { externalValue: fixtures/request-read.json }
               write: { externalValue: fixtures/request-write.json }
+              agentToken: { externalValue: fixtures/request-agent-token.json }
       responses:
         '200':
           description: The caller
@@ -154,6 +186,7 @@ paths:
               examples:
                 caller: { externalValue: fixtures/caller.json }
                 callerWithCsrf: { externalValue: fixtures/caller-with-csrf.json }
+                callerAgentToken: { externalValue: fixtures/caller-agent-token.json }
         '401':
           description: The service token is missing or wrong
           content:
@@ -179,6 +212,7 @@ paths:
                 unknown: { externalValue: fixtures/denied-unknown.json }
                 csrfFailed: { externalValue: fixtures/denied-csrf-failed.json }
                 originRejected: { externalValue: fixtures/denied-origin-rejected.json }
+                outOfScope: { externalValue: fixtures/denied-out-of-scope.json }
         '503':
           description: The core cannot answer now
           content:
@@ -230,7 +264,12 @@ components:
           type: string
           minLength: 1
           maxLength: 4096
-          description: The browser's session cookie value. Opaque to the facade, which never parses or stores it.
+          description: The browser's session cookie value, or for `credential_kind` `agent_token` the bearer token of the request's `Authorization` header. Opaque to the facade, which never parses or stores it.
+        credential_kind:
+          type: string
+          enum: [cookie, agent_token]
+          default: cookie
+          description: 'Draft 9. `cookie` (the default, as before): `credential` is a session cookie. `agent_token`: it is the bearer of `Authorization: Bearer`, an agent token of the access tokens contract; the core checks no Origin and no CSRF token for it.'
         purpose:
           type: string
           enum: [read, write, stream, session]
@@ -247,12 +286,12 @@ components:
           type: string
           minLength: 1
           maxLength: 512
-          description: The facade sends it on every `write` lookup. The core checks it then and answers `csrf_failed` when it is missing or wrong, so a request without it is well-formed.
+          description: The facade sends it on every `write` lookup with a cookie. The core checks it then and answers `csrf_failed` when it is missing or wrong, so a request without it is well-formed. It is not checked for an agent token.
 
     Capability:
       type: string
       enum: [available, unavailable, forbidden]
-      description: '`available`: the area is on offer to this account. `unavailable`: the core cannot serve it now. `forbidden`: this account may not use the area at all. From draft 8 a core sends `forbidden` for `observations` when the account does not hold the observations grant (an account holds it by default and an Instance Admin can withhold it); no other area defines when a core sends it in this version. A facade that receives `forbidden` for any area answers as that area''s own API says (403 `forbidden` on every operation of the observation API, where `unavailable` is a 503), never as `unavailable`.'
+      description: '`available`: the area is on offer to this account. `unavailable`: the core cannot serve it now. `forbidden`: this account may not use the area at all. From draft 8 a core sends `forbidden` for `observations` when the account does not hold the observations grant (an account holds it by default and an Instance Admin can withhold it); from draft 9 a core sends `forbidden` for every area outside an agent token''s areas; no other area defines when a core sends it in this version. A facade that receives `forbidden` for any area answers as that area''s own API says (403 `forbidden` on every operation of the observation API, where `unavailable` is a 503), never as `unavailable`.'
 
     Caller:
       type: object
@@ -267,7 +306,7 @@ components:
         session_ref:
           type: string
           minLength: 1
-          description: Opaque, non-secret reference to the session. Never the cookie value. Matches the `session_ref` of a revocation item.
+          description: Opaque, non-secret reference to the session, or to the agent token for `credential` `agent_token` (its id). Never the cookie value or the token. Matches the `session_ref` of a revocation item.
         role:
           type: string
           enum: [instance_admin, user]
@@ -315,7 +354,11 @@ components:
           type: string
           minLength: 16
           maxLength: 512
-          description: 'Present only on a lookup with `purpose: session`; absent otherwise. At least 16 characters: it guards writes.'
+          description: 'Present only on a cookie lookup with `purpose: session`; absent otherwise, and always absent for an agent token. At least 16 characters: it guards writes.'
+        credential:
+          type: string
+          enum: [session, agent_token]
+          description: 'Optional (draft 9). What the caller presented: `session` (a cookie) or `agent_token`. A core sends `agent_token` for every lookup with `credential_kind: agent_token`, and then every capability outside the token''s areas is `forbidden`; a Caller without it is a session. The facade never sets a cookie for an `agent_token` caller.'
 
     Denied:
       type: object
@@ -324,7 +367,8 @@ components:
       properties:
         reason:
           type: string
-          enum: [expired, revoked, unknown, csrf_failed, origin_rejected]
+          enum: [expired, revoked, unknown, csrf_failed, origin_rejected, out_of_scope]
+          description: '`out_of_scope` (draft 9): a `write` lookup with an agent token whose access is `read`.'
         retryable: { type: boolean, const: false }
 
     Unavailable:

@@ -35,9 +35,14 @@ class FakeSessionLookup:
                    if w.push else {})}
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
-                      origin: str | None = None, sec_fetch_site: str | None = None) -> Union[Caller, Denied]:
+                      origin: str | None = None, sec_fetch_site: str | None = None,
+                      credential_kind: str = "cookie") -> Union[Caller, Denied]:
         if self.unavailable:
             return Denied("core_unavailable")
+        if credential_kind == "agent_token":
+            return self.resolve_agent_token(credential, purpose)
+        if credential_kind != "cookie":
+            return Denied("unknown")
         s = self.world.sessions.get(credential)
         if s is None:
             return Denied("unknown")
@@ -58,6 +63,21 @@ class FakeSessionLookup:
                       role="instance_admin" if u.role == "instance_admin" else "user", break_glass=False,
                       capabilities=self.capabilities(u), expires_at=s.expires_at,
                       csrf_token=expected if purpose == "session" else None)
+
+    def resolve_agent_token(self, credential: str, purpose: str) -> Union[Caller, Denied]:
+        """Session lookup draft 9: an agent token. Unknown, expired and revoked are one answer; no Origin, no CSRF."""
+        t = self.world.agent_tokens.get(credential)
+        if t is None or t.revoked or t.expires_at <= now():
+            return Denied("unknown")
+        if purpose == "write" and t.access != "write":
+            return Denied("out_of_scope")
+        u = self.world.users[t.user]
+        caps = {name: (state if name in t.areas else "forbidden") for name, state in self.capabilities(u).items()}
+        for name in ("devices", "messaging", "send", "events", "observations"):
+            caps.setdefault(name, "forbidden")
+        return Caller(session_ref=t.id, user_id=u.id, display_name=u.display_name,
+                      role="instance_admin" if u.role == "instance_admin" else "user", break_glass=False,
+                      capabilities=caps, expires_at=t.expires_at, credential="agent_token")
 
     async def revocations(self) -> AsyncIterator[Union[Subscribed, Revocation]]:
         q: asyncio.Queue = asyncio.Queue()

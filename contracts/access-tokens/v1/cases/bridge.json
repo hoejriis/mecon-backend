@@ -1,0 +1,926 @@
+{
+ "contract": "mecon-access-tokens/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "bridge",
+ "cases": [
+  {
+   "id": "bridge-01",
+   "title": "The assigned user mints a bridge token without an expiry: 24 hours, bound to one device, the secret once",
+   "rules": [
+    "at-bridge-mint",
+    "at-expiry-default",
+    "at-secret-once",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "fixture": "mint-bridge",
+      "body": {
+       "token": {
+        "id": "tok-1",
+        "class": "bridge",
+        "binding": {
+         "device_id": "dev-1"
+        },
+        "fleet_id": null,
+        "minted_by": "u-user-1",
+        "created_at": 1000020,
+        "expires_at": 1086420
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "token_minted",
+        "actor_id": "u-user-1",
+        "class": "bridge",
+        "token_id": "tok-1",
+        "binding": {
+         "device_id": "dev-1"
+        },
+        "expires_at": 1086420
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-02",
+   "title": "A bridge token above its cap of 7 days is refused; 7 days and the floor are accepted",
+   "rules": [
+    "at-expiry-bounds"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 604801
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 59
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_expiry"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 604800
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "expires_at": 1604820
+       }
+      }
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "expires_in_s": 60
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "expires_at": 1000080
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-03",
+   "title": "Who mints a bridge token: the assigned user, an owner of the device's fleet and an Instance Admin; anyone else cannot tell the device exists",
+   "rules": [
+    "at-bridge-mint"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-b",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-outsider",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "fixture": "error-not-found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-nobody",
+      "binding": {
+       "device_id": "dev-nobody"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "x",
+      "binding": {
+       "device_id": "dev-1",
+       "areas": [
+        "devices"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "rate_limit_per_min": 10
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    }
+   ]
+  },
+  {
+   "id": "bridge-04",
+   "title": "A bridge token opens its device's hold socket and nothing else: another device's socket, the DFU fetch and the API are refused",
+   "rules": [
+    "at-bridge-live",
+    "at-opens"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-2",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "dfu",
+     "token": "$t1",
+     "job": "job-1",
+     "expect": {
+      "status": 404
+     }
+    },
+    {
+     "do": "use",
+     "via": "api",
+     "token": "$t1",
+     "area": "devices",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "lookup",
+     "credential": "$t1",
+     "credential_kind": "agent_token",
+     "purpose": "read",
+     "origin": null,
+     "sec_fetch_site": null,
+     "expect": {
+      "status": 403,
+      "body": {
+       "reason": "unknown"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-05",
+   "title": "A bridge token works until its expiry and not at it, with the refusal an unknown token gets",
+   "rules": [
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 86399
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "mtk_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-06",
+   "title": "Revoking a bridge token sends the open hold socket the refused frame and close 1008, and refuses the next upgrade",
+   "rules": [
+    "at-revoke",
+    "at-revoke-signal",
+    "at-audit"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "holds",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-1",
+        "device_id": "dev-1"
+       }
+      ]
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-user-1",
+     "token": "$t1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "revoked_reason": "revoked"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-1",
+        "device_id": "dev-1",
+        "frame": {
+         "type": "refused",
+         "reason": "connector token revoked"
+        },
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "holds",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "peek",
+     "what": "feed",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-user-1",
+        "class": "bridge",
+        "token_id": "tok-1",
+        "binding": {
+         "device_id": "dev-1"
+        },
+        "reason": "revoked"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-07",
+   "title": "A bridge token presented to the mint, list and revoke routes is refused",
+   "rules": [
+    "at-no-token-mint"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-user-1",
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-user-1",
+     "token": "$t1",
+     "bearer": "$t1",
+     "expect": {
+      "status": 403,
+      "code": "token_cannot_mint"
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-08",
+   "title": "The live check: the minter must still hold the device as its assigned user, an owner of its fleet or an Instance Admin",
+   "rules": [
+    "at-bridge-live",
+    "at-live-check",
+    "at-indistinguishable"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign",
+     "device": "dev-1",
+     "user": "u-outsider"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign",
+     "device": "dev-1",
+     "user": "u-user-1"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-09",
+   "title": "Revoking a device's enrolment revokes every token bound to it, and only those",
+   "rules": [
+    "at-cascade",
+    "at-revoke-signal"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-owner-a",
+     "body": {
+      "class": "connector",
+      "label": "connector for dev-2",
+      "binding": {
+       "device_id": "dev-2"
+      }
+     },
+     "as": "t3",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t2",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "revoke_enrolment",
+     "device": "dev-1",
+     "actor": "u-owner-a"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t3",
+     "device": "dev-2",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "peek",
+     "what": "frames",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "token_id": "tok-2",
+        "close": 1008
+       }
+      ]
+     }
+    },
+    {
+     "do": "list",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "tokens": [
+        {
+         "revoked_reason": "enrolment_revoked"
+        },
+        {
+         "revoked_reason": "enrolment_revoked"
+        },
+        {
+         "revoked_reason": null
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-10",
+   "title": "Retiring a device revokes every token bound to it, and no new one can be minted for it",
+   "rules": [
+    "at-cascade"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-user-1",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "retire_device",
+     "device": "dev-1",
+     "actor": "u-admin"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {},
+       {
+        "action": "token_revoked",
+        "actor_id": "u-admin",
+        "reason": "device_retired"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "bridge-11",
+   "title": "A bridge token bound to a fleet: the device must be in it at the mint and at every use",
+   "rules": [
+    "at-fleet-bound",
+    "at-live-check"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "fleet_id": "fl-b"
+     },
+     "expect": {
+      "status": 422,
+      "code": "fleet_mismatch",
+      "fixture": "error-fleet-mismatch"
+     }
+    },
+    {
+     "do": "mint",
+     "actor": "u-admin",
+     "body": {
+      "class": "bridge",
+      "label": "bridge for dev-1",
+      "binding": {
+       "device_id": "dev-1"
+      },
+      "fleet_id": "fl-a"
+     },
+     "as": "t1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "token": {
+        "fleet_id": "fl-a"
+       }
+      }
+     }
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 101
+     }
+    },
+    {
+     "do": "world",
+     "op": "move_device",
+     "device": "dev-1",
+     "fleet": "fl-b"
+    },
+    {
+     "do": "use",
+     "via": "hold",
+     "token": "$t1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403
+     }
+    }
+   ]
+  }
+ ]
+}

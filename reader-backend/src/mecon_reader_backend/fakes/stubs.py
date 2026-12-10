@@ -41,6 +41,8 @@ def caller_wire(c: Caller) -> dict[str, Any]:
             "display_name": c.display_name, "capabilities": dict(c.capabilities), "expires_at": iso(c.expires_at)}
     if c.csrf_token is not None:
         body["csrf_token"] = c.csrf_token
+    if c.credential is not None:
+        body["credential"] = c.credential
     return body
 
 
@@ -164,7 +166,8 @@ class StubCore:
             self.served.append(("/lookup", 422))
             return await respond(send, 422, b'{"code":"invalid"}')
         answer = await self.lookup.resolve(req["credential"], req["purpose"], csrf_token=req.get("csrf_token"),
-                                           origin=req.get("origin"), sec_fetch_site=req.get("sec_fetch_site"))
+                                           origin=req.get("origin"), sec_fetch_site=req.get("sec_fetch_site"),
+                                           credential_kind=req.get("credential_kind", "cookie"))
         status, wire = answer_wire(answer)
         self.served.append(("/lookup", status))
         await respond(send, status, json.dumps(wire).encode())

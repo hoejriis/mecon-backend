@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:access-tokens:v1:cases",
+  "title": "Access tokens conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-access-tokens/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^at-[a-z-]+$"}},
+        "setup": {"type": "object", "description": "A patch of cases/world.json applied before the first step: objects merge, arrays are replaced."},
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["mint", "list", "revoke", "use", "lookup", "tick", "world", "peek"]},
+        "actor": {"type": ["string", "null"], "description": "The account whose browser session makes the request; null is a request with no session."},
+        "bearer": {"type": "string", "description": "A token presented as Authorization: Bearer: a made-up secret, or $name for the secret a mint step captured with `as`."},
+        "token": {"type": "string", "description": "On `use` and `lookup`, the secret presented; on `revoke`, the token id. $name names what a mint step captured."},
+        "via": {"enum": ["api", "hold", "dfu"], "description": "On `use`: a request to the facade's API, the upgrade of a device's hold socket, or a DFU package fetch."},
+        "schema_invalid": {"const": true, "description": "The request body is one the schema refuses; the reference answers it all the same, as a server that does not validate the schema would."},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

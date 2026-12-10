@@ -1,0 +1,6 @@
+{
+ "code": "token_cannot_mint",
+ "message": "token cannot mint",
+ "request_id": "req-1",
+ "retryable": false
+}

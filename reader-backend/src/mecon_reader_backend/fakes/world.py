@@ -57,6 +57,18 @@ class Session:
 
 
 @dataclass
+class AgentToken:
+    """An agent token of contracts/access-tokens/v1, as session lookup draft 9 sees it: its areas, read or write."""
+    id: str
+    credential: str
+    user: str
+    areas: tuple[str, ...]
+    access: str
+    expires_at: datetime
+    revoked: bool = False
+
+
+@dataclass
 class LoginRequest:
     id: str
     user: str | None  # None: no account (no mail was sent)
@@ -141,6 +153,7 @@ class World:
     switches: dict[str, str]
     ids: dict[tuple, str] = field(default_factory=dict)  # (kind, name) -> opaque id
     sessions: dict[str, Session] = field(default_factory=dict)  # by credential
+    agent_tokens: dict[str, AgentToken] = field(default_factory=dict)  # by credential (session lookup draft 9)
     logins: dict[str, LoginRequest] = field(default_factory=dict)
     links: dict[str, Link] = field(default_factory=dict)  # by approve token
     conversations: dict[tuple, Conversation] = field(default_factory=dict)
@@ -378,6 +391,18 @@ class World:
     def push_on(self) -> bool:
         """The world serves Web Push and the operator has not switched it off."""
         return self.push and self.switches.get("web_push", "on") == "on"
+
+    def mint_agent_token(self, user: str, areas: list[str], access: str,
+                         lifetime: timedelta = timedelta(days=30)) -> AgentToken:
+        cred = "mtk_" + secrets.token_hex(32)
+        t = AgentToken("tok-" + secrets.token_hex(4), cred, user, tuple(areas), access, now() + lifetime)
+        self.agent_tokens[cred] = t
+        return t
+
+    def revoke_agent_token(self, token: AgentToken) -> None:
+        token.revoked = True
+        for q in self.revocation_queues:
+            q.put_nowait(Revocation(token.id, "revoked"))
 
     def session_by_ref(self, session_ref: str) -> Session | None:
         return next((s for s in self.sessions.values() if self.session_ref(s) == session_ref), None)

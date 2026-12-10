@@ -450,12 +450,15 @@ MUTANTS = [
        "        who = authorize.__dict__.setdefault('cache', {}).get(ref) or authorize.__dict__['cache'].setdefault(\n"
        "            ref, identity_api.live_caller(conn, ref.user_id, ref.session_ref, now))\n")]),
     # ---- readEvents (messaging/http.py, messaging/store.py) and the device_status producer ----
-    ("e1", "events filtered when written instead of when read: device_status addressed to the assignee of the moment",
+    ("e1", "events filtered only when written: device_status addressed to the account that held the device then",
      "devices/api.py",
-     [('    return messaging.append(conn, "device_status", device_id, "device", device_id, now)\n',
-       '    held = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? '
-       'AND principal = \'assigned_user\'", (device_id,)).fetchone()\n'
-       '    return messaging.append(conn, "device_status", device_id, "account", held[0] if held else "", now)\n')]),
+     [('    return messaging.append(conn, "device_status", device_id, "device", device_id, now, holder_id=held)\n',
+       '    return messaging.append(conn, "device_status", device_id, "account", held or "", now)\n')]),
+    ("e12", "events filtered only when read: a device_status reaches whoever holds the device at the read, even one "
+            "who did not hold it when it was recorded", "messaging/store.py",
+     [('"AND holder_id = ?)) "', '"AND (holder_id = ? OR 1))) "')]),
+    ("e13", "a device_status is recorded with no holder, so its assignee never gets it", "devices/api.py",
+     [("    held = live_holder(conn, device_id)\n", "    held = None\n")]),
     ("e2", "the feed is not filtered by the caller's devices", "messaging/store.py",
      [("AND audience_id IN ({device_scope_sql})", "AND (1 OR audience_id IN ({device_scope_sql}))")]),
     ("e3", "readEvents does not go through the resolver (a plain route)", "messaging/http.py",

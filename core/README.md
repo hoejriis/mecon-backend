@@ -30,7 +30,8 @@ The core is one process with six modules, each a subpackage of `mecon_core`:
   [Identity](#identity)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
-- `messaging` holds the event log, `messaging_events`, and serves it as reader-core `readEvents` (see
+- `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
+  serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)).
 - `observations` and `federation` are empty skeletons with no migration steps.
 
@@ -334,7 +335,7 @@ the device-management API is not built yet, so its capabilities are `unavailable
 - **Events.** Each assignment start and end, and each role change or removal, writes an `authorization_changed` row
   for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing in the
   core writes a `device_status` event yet (that comes with enrolment); `devices.api.record_device_status` writes one,
-  and the tests use it.
+  with the device's assignee at that moment as its holder, and the tests use it.
 - **Views.** `devices_v_principals` (who is the `assigned_user`, `fleet_owner` or `fleet_member` of each device, for
   active accounts only; an owner is not a device's assigned user unless an assignment says so) and
   `devices_v_fleet_principals` are the module's public SQL, which the resolver reads.
@@ -397,9 +398,13 @@ checked first, in that order, as reader-core says.
   nothing of a device the caller no longer holds. A device has no observations yet: `reachability` is `unknown`,
   `capability_evidence` is empty, `battery_pct` is null and `observed_at` is when its record last changed.
 - **`readEvents`** (`POST /reader/events/read`, capability `events.read`): the event log after a cursor, filtered
-  when it is read, never when it is written. A row reaches the caller when its audience is the caller's account
-  (`authorization_changed`) or a device assigned to the caller at the time of the read (`device_status`,
-  capability `events.device_status`); a former assignee's older cursor replays nothing about the device. Cursors and
+  in the read's query. A row reaches the caller when its audience is the caller's account (`authorization_changed`),
+  or when it is a device's `device_status` (capability `events.device_status`) and the caller held the device both
+  when the row was recorded and when it is read. The holder at write time is recorded with the row (`holder_id`,
+  messaging step 2: a time column cannot tell two assignments in one second apart); the holder at read time is the
+  caller's live assignment then. So a former assignee's older cursor replays nothing about the device, a new
+  assignee reading from a cursor of before the move gets no status of the former assignee's period, and a status of
+  a device no one held reaches no one. Cursors and
   event ids are global positions, `evc_<n>`: a null cursor starts from now; one this core never issued, or one whose
   rows have been pruned, is 410 `cursor_expired`. The read is a long poll of up to `wait_s` (at most 25 s): every
   0.5 s a round re-checks the session (an ended session is 403 `session_ended`) and the caller's scope, and the
@@ -422,7 +427,8 @@ or to no one for a device no one holds.
   their own devices' `device_status`; a missing device and a device the caller has a relation to but no permission on
   (an owner or member of its fleet, the Instance Admin) get the same 404, byte for byte; a reassignment moves the
   list on the next call, an older list cursor and an older event cursor give the former holder nothing of the device,
-  and only the two assignees get `authorization_changed`; disabling an account ends its sessions at once, its devices
+  the new holder reading from a cursor of before the move gets no status of the former holder's period, a status of
+  a device no one held reaches no one, and only the two assignees get `authorization_changed`; disabling an account ends its sessions at once, its devices
   are unassigned with the actor `system`, and no one else gains them. The same is run through the facade over HTTP and
   server-sent events (`reader-backend/tests/test_core_isolation.py`): `GET /devices`, `GET /events` with both
   assignees' streams open during a reassignment, a reconnect with an older `Last-Event-ID`, and a disable that ends
@@ -590,7 +596,8 @@ python scripts/mutation.py   # every mutant must make a test fail
   - `readEvents`: `device_status` filtered when it is written instead of when it is read; the feed not filtered by
     the caller's devices; the route not declared through the resolver; the session and scope read once per long poll
     instead of each round; a never-issued, above-newest, pruned or non-canonical cursor accepted; pruning the newest
-    row; no coalescing, or coalescing that keeps the oldest change;
+    row; no coalescing, or coalescing that keeps the oldest change; `device_status` filtered only when read (a new
+    holder gets the former holder's period); a status recorded with no holder;
   - isolation: the list scope reaching the devices of the caller's fleets; an admin route, declared as `listDevices`,
     that answers an Instance Admin every device's label; a new route under an operation the walker does not know; the
     event feed's device rows loosened to every device the caller has a relation to, or counting ended assignments;

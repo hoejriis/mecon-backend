@@ -364,6 +364,10 @@ MUTANTS = [
     ("rc27", "a device's status is filtered when it is recorded, not when it is read: a former assignee's older cursor "
              "replays it (fake core, reader-core draft 14)", "fakes/core.py",
      [('            held = [e for e in held if e.kind != "device_status" or e.resource in u.devices]\n', "")]),
+    ("rc29", "a device's status is filtered only when it is read: a new assignee gets a status of the former one's "
+             "period from an older cursor (fake world, reader-core draft 14)", "fakes/world.py",
+     [('        self.emit({u.name} if u is not None else set(), "device_status", device)',
+       '        self.emit(set(self.users), "device_status", device)')]),
     ("rc28", "a reassignment tells only the new assignee (fake world, reader-core draft 14)", "fakes/world.py",
      [('        self.emit({old.name, to}, "authorization_changed", None)', '        self.emit({to}, "authorization_changed", None)')]),
     ("rc11", "a degraded core answers anyway (fake core)", "fakes/core.py",

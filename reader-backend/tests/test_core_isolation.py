@@ -10,7 +10,8 @@ own loopback socket, as in the interop harness (facade_interop.py), and every re
   list and older cursor show nothing of the device.
 - `GET /events`: a device's status reaches its assignee's stream only; a reassignment while both assignees' streams
   are open tells each of them once, within 2 s, and the former holder's stream and a reconnect with her old
-  `Last-Event-ID` carry nothing of the device afterwards; disabling an account with a stream open sends
+  `Last-Event-ID` carry nothing of the device afterwards, while the new holder, reconnecting from a position below a
+  status of the former holder's period, gets nothing of it; disabling an account with a stream open sends
   `session_revoked` and ends the stream, and the system unassigns its devices.
 
 Every label is a random canary; no stream or answer for a caller may hold another caller's label or device id.
@@ -245,15 +246,18 @@ def test_sse_a_reassignment_with_both_streams_open_and_a_reconnect_with_an_old_l
                 await rig.driver.device_status("r")  # while alice holds it
                 assert await alice.wait_for(lambda: alice.kinds(devs) == [("device_status", "r")], 3)
                 old_id = alice.frames[-1]["id"]
-                # Events are filtered when read: a stream whose cursor is still below that status when the move
-                # commits would show it to the new holder. Let every stream read past it first (it polls every 0.25 s).
-                await asyncio.sleep(1.0)
                 started = asyncio.get_running_loop().time()
                 await rig.driver.reassign_device("r", "dora")
                 told = ("authorization_changed", None)
                 assert await alice.wait_for(lambda: told in alice.kinds(devs), 2), alice.frames
                 assert await dora.wait_for(lambda: told in dora.kinds(devs), 2), dora.frames
                 assert asyncio.get_running_loop().time() - started < 2.5
+                # dora, reconnecting from a position below alice's status, gets the change and nothing of alice's
+                # period: a status reaches only an account that held the device when it was recorded.
+                below = f"evc_{int(old_id[4:]) - 1}"
+                early = await Stream(rig.clients["dora"], last_event_id=below).open()
+                await early.close()
+                assert early.status == 200 and early.kinds(devs) == [told], early.frames
                 await rig.driver.device_status("r")  # now dora's
                 assert await dora.wait_for(lambda: ("device_status", "r") in dora.kinds(devs), 3)
                 await asyncio.sleep(1.0)

@@ -1278,7 +1278,7 @@
   },
   {
    "id": "events-09",
-   "title": "device_status reaches only the device's assignee, and nothing of it reaches a former assignee, older cursors included",
+   "title": "device_status reaches only an account that held the device when it was recorded and holds it when it is read: never the Fleet Owner, another member or the Instance Admin, nothing to a former assignee from older cursors, and nothing of the former assignee's period to the new one",
    "world": "two-fleets",
    "steps": [
     {
@@ -1602,6 +1602,40 @@
      "args": {
       "device": "alice_companion",
       "to": "dora"
+     }
+    },
+    {
+     "request": {
+      "operation": "readEvents",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "cursor": "${d_cur}",
+       "wait_s": 0
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EventBatch",
+      "match": [
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "device_status",
+         "/resource_id": "${a_dev}"
+        },
+        "count": 0
+       },
+       {
+        "at": "/events",
+        "where": {
+         "/kind": "authorization_changed"
+        },
+        "count": 1
+       }
+      ]
      }
     },
     {

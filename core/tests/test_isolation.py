@@ -153,6 +153,37 @@ def test_a_reassignment_tells_both_assignees_only_and_an_older_cursor_replays_no
     assert events(w, "alice", cur["alice"]) == [("authorization_changed", None)]
 
 
+def test_a_status_recorded_under_the_former_holder_never_reaches_the_new_holder(w):
+    """A device_status reaches an account that held the device when it was recorded and holds it when it is read: a
+    status of alice's period, read by dora after the move from a cursor below it, gives dora nothing of it."""
+    dora_old = cursor(w, "dora")
+    w.status("r")  # alice holds it
+    w.reassign("r", "dora")
+    assert events(w, "dora", dora_old) == [("authorization_changed", None)]
+    w.status("r")  # dora's period
+    assert events(w, "dora", dora_old) == [("authorization_changed", None), ("device_status", "r")]
+    # Moved back to alice: what was recorded in dora's period is not alice's, and alice's first-period status is
+    # hers again only because she held it when it was recorded and holds it now.
+    alice_old = dora_old
+    w.reassign("r", "alice")
+    got = events(w, "alice", alice_old)
+    assert ("device_status", "r") in got
+    r = w.rig.post(EVENTS, {"caller": w.ref["alice"], "cursor": alice_old, "wait_s": 0}).json()
+    seqs = [int(e["event_id"][4:]) for e in r["events"] if e["kind"] == "device_status"]
+    with w.rig.core.read() as c:
+        holders = dict(c.execute("SELECT seq, holder_id FROM messaging_events WHERE kind = 'device_status'"))
+    assert [holders[s] for s in seqs] == [w.id["alice"]]
+    assert events(w, "dora", dora_old) == [("authorization_changed", None)]
+
+
+def test_a_status_of_a_device_no_one_held_reaches_no_one_even_after_it_is_assigned(w):
+    cur = {who: cursor(w, who) for who in CALLERS}
+    w.status("n")  # the spare
+    w.assign("n", "bram")
+    got = {who: events(w, who, cur[who]) for who in CALLERS}
+    assert got == {**{who: [] for who in CALLERS}, "bram": [("authorization_changed", None)]}
+
+
 def test_a_device_moved_across_owners_view_is_never_the_owners(w):
     """The owner of north sees no device of north in their own list or feed, before or after a move inside it."""
     cur = cursor(w, "nora")

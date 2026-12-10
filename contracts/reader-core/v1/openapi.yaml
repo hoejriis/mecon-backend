@@ -229,12 +229,13 @@ info:
     most, each at its newest place.
 
     **Who an event reaches (draft 14).** Delivery is decided when a read is
-    answered, from the caller's scope at that moment, never when the event
-    was recorded. A `device_status` envelope reaches only the user the
-    device is assigned to when the read is answered: not the device's Fleet
-    Owner, not another member of its fleet, not an Instance Admin, and not
-    a former assignee, even one who presents a cursor from before the
-    reassignment. When a device is reassigned (unassigned from one user,
+    answered, from the caller's scope at that moment. A `device_status`
+    envelope reaches only a user who held the device both when the status
+    was recorded and when the read is answered: not the device's Fleet
+    Owner, not another member of its fleet, not an Instance Admin, not a
+    former assignee, even one who presents a cursor from before the
+    reassignment, and not a new assignee for a status recorded before the
+    device was assigned to them, even from a cursor below it. When a device is reassigned (unassigned from one user,
     then assigned to another), the former and the new assignee each get an
     `authorization_changed`, and nobody else does. A Fleet Owner's
     `listDevices` holds only the devices assigned to them; a fleet's

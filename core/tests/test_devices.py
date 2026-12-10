@@ -406,10 +406,13 @@ def test_the_devices_step_goes_down_and_up_again_to_the_same_schema(tmp_path):
     path = str(tmp_path / "core.sqlite3")
     conn = migrated(path)
     devices = next(m for m in MODULES if m.name == "devices")
+    tokens = next(m for m in MODULES if m.name == "tokens")  # it depends on devices: down first, up last
     first = schema(path)
+    M.down(conn, tokens, 0)
     M.down(conn, devices, 0)
     assert not [r for r in schema(path) if r[1].startswith("devices_")]
     M.up(conn, devices)
+    M.up(conn, tokens)
     assert schema(path) == first
     conn.close()
 
@@ -420,13 +423,16 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     core.check_start()
     core.migrate_up()
     for module in ("identity", "messaging"):
-        with pytest.raises(M.MigrationRefused, match=f"devices depends on {module}"):
+        with pytest.raises(M.MigrationRefused, match=f"devices.* depends on {module}"):
             core.migrate_down(module, to=0)
     assert core.schema_versions()["identity"] == 1
+    with pytest.raises(M.MigrationRefused, match="tokens depends on devices"):
+        core.migrate_down("devices")
+    core.migrate_down("tokens")
     core.migrate_down("devices")
     core.migrate_down("identity")
     assert core.schema_versions() == {"messaging": 2, "identity": 0, "devices": 0, "observations": 0,
-                                      "federation": 0, "operations": 1}
+                                      "federation": 0, "operations": 1, "tokens": 0}
     with pytest.raises(M.MigrationRefused, match="devices depends on identity, which is at step 0"):
         core.migrate_up("devices")
     core.migrate_up()

@@ -70,3 +70,38 @@ class RateLimit:
     def _drop_passed(self, now: float) -> None:
         for k in [k for k, (start, _) in self._keys.items() if now - start >= self.window_s]:
             del self._keys[k]
+
+
+class MinuteLimit:
+    """Per key, a limit given with each event, counted by clock minute (``floor(now / 60)``): the limit of an agent
+    token (contracts/access-tokens/v1). An event over the limit is not counted and answers the seconds to the next
+    minute. Bounded and fail closed like ``RateLimit``: a new key that finds the table full of keys counted in this
+    minute is refused."""
+
+    def __init__(self, *, max_keys: int = 10_000) -> None:
+        if max_keys < 1:
+            raise ValueError("a rate limit needs a positive table size")
+        self.max_keys = max_keys
+        self._keys: dict[str, list[int]] = {}  # key -> [minute, count]
+        self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        return len(self._keys)
+
+    def hit(self, key: str, limit: int, now: int) -> int:
+        minute, wait = now // 60, 60 - now % 60
+        with self._lock:
+            entry = self._keys.get(key)
+            if entry is None:
+                if len(self._keys) >= self.max_keys:
+                    for k in [k for k, (m, _) in self._keys.items() if m != minute]:
+                        del self._keys[k]
+                if len(self._keys) >= self.max_keys:
+                    return wait
+                entry = self._keys[key] = [minute, 0]
+            elif entry[0] != minute:
+                entry[0], entry[1] = minute, 0
+            if entry[1] >= limit:
+                return wait
+            entry[1] += 1
+            return 0

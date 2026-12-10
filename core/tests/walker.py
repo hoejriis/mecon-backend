@@ -20,19 +20,25 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.messaging import store as mstore
+from mecon_core.tokens import store as tstore
 
 # Each core_operation's class, by its operation name.
-OPERATIONS = {"listDevices": "list", "readEvents": "events"}
+OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "tokens", "listTokens": "tokens",
+              "revokeToken": "tokens"}
+# The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
+# needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
+ANY_SUCCESS = frozenset({"mintToken", "revokeToken"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "logout"})
+ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "tokens", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -130,6 +136,21 @@ class Walker:
                 oldest = c.execute("SELECT coalesce(min(seq), 1) FROM messaging_events").fetchone()[0]
             return [{"caller": ref, "cursor": None, "wait_s": 0},
                     {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]
+        if route.cls == "tokens":
+            # An agent token, then a bridge token for each device the caller holds now (its own device id is its
+            # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
+            # a list or a revoke answer that held another person's device id would be a leak.
+            if route.operation == "mintToken":
+                agent = {"class": "agent", "label": "walk", "binding": {"areas": ["devices", "events"],
+                                                                        "access": "read"}, "expires_in_s": 3600}
+                bridges = [{"class": "bridge", "label": "walk", "binding": {"device_id": self.w.dev[k]}}
+                           for k in sorted(self.w.dev) if self.w.holder(k) == who]
+                return [{"caller": ref, "token": t} for t in (agent, *bridges)]
+            if route.operation == "revokeToken":
+                minted = self.state.get((who, "/tokens/mint"), {}).get("token", {}).get("id", "tok-1")
+                others = [t for owner, ids in self.w.tokens.items() if owner != who for t in ids]
+                return [{"caller": ref, "token_id": t} for t in (minted, *others)]
+            return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
@@ -193,7 +214,10 @@ class Walker:
             mine = [c for c in rep.calls if (c.path, c.method) == (route.path, route.method)]
             if not mine:
                 rep.problems.append(f"{route.method} {route.path}: never called")
-            if route.cls in SCOPED_CLASSES:
+            if route.cls in SCOPED_CLASSES and route.operation in ANY_SUCCESS:
+                if not any(c.status in (200, 201) for c in mine):
+                    rep.problems.append(f"{route.method} {route.path}: never answered a success to anyone")
+            elif route.cls in SCOPED_CLASSES:
                 for who in CALLERS:
                     if not any(c.who == who and c.status == 200 for c in mine):
                         rep.problems.append(f"{route.method} {route.path}: never answered 200 to {who}")
@@ -201,12 +225,24 @@ class Walker:
 
 
 def prepare(w: World) -> None:
-    """The world as the walk sees it: a device status of every device (spares included), then alice's dev_r moved to
-    dora and its status again, so the log holds rows of every device and an older holder."""
+    """The world as the walk sees it: a device status of every device (spares included), and a bridge token minted by
+    each device's holder for it (``w.tokens``); then alice's dev_r moved to dora (which revokes alice's token for it:
+    her list keeps it with no device id), its status again and dora's token for it, so the log holds rows of every
+    device and an older holder, and the token table holds device tokens of several people."""
+    w.tokens = {}
+
+    def bridge(key: str) -> None:
+        who = w.holder(key)
+        row, _ = tx(w.c, tstore.mint, w.id[who], {"class": "bridge", "label": "world", "binding": {
+            "device_id": w.dev[key]}}, int(w.rig.clock()))
+        w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
         w.status(key)
+        if w.holder(key) is not None:
+            bridge(key)
     w.reassign("r", "dora")
     w.status("r")
+    bridge("r")
 
 
 def describe(report: Report) -> str:

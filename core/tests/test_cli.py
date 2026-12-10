@@ -108,4 +108,5 @@ def test_status_prints_the_detail_the_health_routes_leave_out(cfg, tmp_path, cap
     assert s["instance_id"] == core.instance["instance_id"] and s["behind_head"] == []
     from mecon_core import __version__
     assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 1
-    assert set(s["schema"]) == {"messaging", "identity", "devices", "observations", "federation", "operations"}
+    assert set(s["schema"]) == {"messaging", "identity", "devices", "observations", "federation", "operations",
+                                "tokens"}

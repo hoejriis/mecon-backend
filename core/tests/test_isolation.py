@@ -210,3 +210,27 @@ def test_a_disabled_account_is_session_ended_its_devices_unassigned_by_the_syste
     for who in set(CALLERS) - {"alice"}:
         assert not {"a", "b", "r"} & keys(w, listed(w, who)), who
         assert events(w, who, cur[who]) == [], who
+
+
+# -- an agent token (contracts/access-tokens/v1) is its Instance Admin, narrowed, and never more ----------------------
+
+def test_an_agent_token_sees_what_its_instance_admin_sees_and_nothing_of_anyone_else(w):
+    """root's agent token, unbound and bound to north, through listDevices and readEvents: the Instance Admin holds no
+    device, so the token lists none and reads no device's status, whatever its fleet; no canary of anyone else."""
+    for key in w.dev:
+        w.status(key)
+    tokens = []
+    for extra in ({}, {"fleet_id": w.north}):
+        r = w.rig.post("/tokens/mint", {"caller": w.ref["root"], "token": {
+            "class": "agent", "label": "isolation", "binding": {"areas": ["devices", "events"], "access": "read"},
+            **extra}})
+        assert r.status_code == 201, r.text
+        tokens.append({"user_id": w.id["root"], "session_ref": r.json()["token"]["id"]})
+    forbidden = w.forbidden("root")
+    from isolation_world import leaked
+    for ref in tokens:
+        r = w.rig.post(LIST, {"caller": ref})
+        assert r.status_code == 200 and r.json()["items"] == []
+        e = w.rig.post(EVENTS, {"caller": ref, "cursor": "evc_0", "wait_s": 0})
+        assert e.status_code == 200 and not [x for x in e.json()["events"] if x["kind"] == "device_status"]
+        assert not leaked(r.text + e.text, forbidden)

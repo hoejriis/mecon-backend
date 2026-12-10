@@ -117,9 +117,13 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
 READER_ROWS = {"devices.list", "events.read", "events.device_status"}
 
 
+# The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.
+TOKEN_ROWS = {"tokens.manage"}
+
+
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
-    assert {k for k, v in access.CAPABILITIES.items() if v.served} == READER_ROWS
-    for name in set(access.CAPABILITIES) - READER_ROWS:
+    assert {k for k, v in access.CAPABILITIES.items() if v.served} == READER_ROWS | TOKEN_ROWS
+    for name in set(access.CAPABILITIES) - READER_ROWS - TOKEN_ROWS:
         for who in ("alice", "nora", "root"):
             assert outcome(conn, world["ref"][who], name, world["dev_a"]) == ("unavailable", None), name
             assert outcome(conn, world["ref"][who], name) == ("unavailable", None), name

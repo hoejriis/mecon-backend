@@ -8,6 +8,8 @@
 - ``find_account``: an account id from an id or an address, for another module's operator commands.
 - ``live_caller`` and ``active_account``: who a caller reference or an account id is now (``Standing``), read from the
   tables on every call, for the capability resolver (``mecon_core.access``).
+- ``announce_revocation``: a row on the revocation feed for a credential another module holds (an agent token).
+- ``display_name``: an account's display name, for a lookup answered for another kind of credential.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from .http import routes
 from .limits import RateLimit
 from .migrations import STEPS
 from .service import Identity, Limits
+from . import store as _store
 from .store import IdentityRefused, Standing, resolve_account
 from .store import active_account as _active_account
 from .store import live_caller as _live_caller
@@ -42,5 +45,16 @@ def active_account(conn: sqlite3.Connection, account_id: str) -> Standing | None
     return _active_account(conn, account_id)
 
 
+def announce_revocation(conn: sqlite3.Connection, session_ref: str, reason: str, now: int) -> None:
+    """Put ``session_ref`` on the revocation feed with ``reason`` (``revoked`` or ``expired``), in the caller's write
+    transaction."""
+    _store.announce(conn, session_ref, reason, now)
+
+
+def display_name(conn: sqlite3.Connection, account_id: str) -> str | None:
+    acct = _store.account_by_id(conn, account_id)
+    return None if acct is None else acct.display_name
+
+
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "commands", "IdentityRefused", "find_account",
-           "Standing", "live_caller", "active_account"]
+           "Standing", "live_caller", "active_account", "announce_revocation", "display_name"]

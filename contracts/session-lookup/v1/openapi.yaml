@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.7
+  version: 1.0.0-draft.8
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -252,7 +252,7 @@ components:
     Capability:
       type: string
       enum: [available, unavailable, forbidden]
-      description: '`forbidden` is reserved: a core does not send it in this version. A facade that receives it answers as the area''s own API says (for example 403 on the observation API, where `unavailable` is a 503), never as `unavailable`.'
+      description: '`available`: the area is on offer to this account. `unavailable`: the core cannot serve it now. `forbidden`: this account may not use the area at all. From draft 8 a core sends `forbidden` for `observations` when the account does not hold the observations grant (an account holds it by default and an Instance Admin can withhold it); no other area defines when a core sends it in this version. A facade that receives `forbidden` for any area answers as that area''s own API says (403 `forbidden` on every operation of the observation API, where `unavailable` is a 503), never as `unavailable`.'
 
     Caller:
       type: object
@@ -284,7 +284,10 @@ components:
             messaging: { $ref: '#/components/schemas/Capability' }
             send: { $ref: '#/components/schemas/Capability' }
             events: { $ref: '#/components/schemas/Capability' }
-            observations: { $ref: '#/components/schemas/Capability' }
+            observations:
+              allOf:
+                - $ref: '#/components/schemas/Capability'
+              description: 'The Reader API''s `capabilities.observations`. `forbidden` (draft 8) when the account does not hold the observations grant, whether or not the core serves observations; otherwise `available` or `unavailable`. The facade answers 403 `forbidden` on every observation API operation for a session whose lookup says `forbidden`.'
             fleet:
               allOf:
                 - $ref: '#/components/schemas/Capability'

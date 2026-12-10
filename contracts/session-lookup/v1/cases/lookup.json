@@ -1,5 +1,5 @@
 {
- "contract": "mecon-session-lookup/1.0.0-draft.7",
+ "contract": "mecon-session-lookup/1.0.0-draft.8",
  "synthetic": true,
  "group": "lookup",
  "cases": [
@@ -762,6 +762,40 @@
       "schema": "ServiceError",
       "body": {
        "/code": "service_unauthorized"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lookup-21",
+   "title": "An account without the observations grant is a Caller whose observations capability is forbidden",
+   "world": "basic",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "bob"
+     },
+     "capture": "cookie"
+    },
+    {
+     "request": {
+      "operation": "lookupCaller",
+      "body": {
+       "credential": "${cookie}",
+       "purpose": "read",
+       "origin": null,
+       "sec_fetch_site": "same-origin"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Caller",
+      "body": {
+       "/role": "user",
+       "/display_name": "Bob (synthetic)",
+       "/capabilities/observations": "forbidden"
       }
      }
     }

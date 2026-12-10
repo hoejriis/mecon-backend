@@ -18,7 +18,10 @@ class FakeSessionLookup:
         w = self.world
         return {"devices": "available", "messaging": "available",
                 "send": "available" if w.switches.get("sending") == "on" else "unavailable",
-                "events": "available", "observations": user.observations if w.observes else "unavailable",
+                "events": "available",
+                # a withheld grant is forbidden whether or not the world serves observations (session lookup draft 8)
+                "observations": "forbidden" if user.observations == "forbidden"
+                else user.observations if w.observes else "unavailable",
                 # the session roles, only where the world says who holds them (a core that omits them is valid)
                 **({"fleet": "available" if user.owns else "unavailable",
                     "admin": "available" if user.role == "instance_admin" else "unavailable"} if w.reports_roles else {}),

@@ -276,6 +276,9 @@ MUTANTS = [
      [('if purpose == "session" and answer.csrf_token is None:', "if False:")]),
     ("a4", "GET /session answers from a cached Caller that carries no token", "sessions.py",
      [('if hit is not None and purpose == "session" and hit.caller.csrf_token is None:', "if False:")]),
+    ("a5", "a withheld observations grant is reported as unavailable, not forbidden (fake lookup)", "fakes/lookup.py",
+     [('"observations": "forbidden" if user.observations == "forbidden"',
+       '"observations": "unavailable" if user.observations == "forbidden"')]),
     # ---- the HTTP session-lookup adapter (contracts/session-lookup/v1) ----
     ("hl1", "a 503 is read as a Caller", "http_lookup.py",
      [("        if status == 200:\n", "        if status in (200, 503):\n")]),

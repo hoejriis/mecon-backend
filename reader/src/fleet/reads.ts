@@ -258,6 +258,7 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   device_id_contested: 'Device id claimed by another device: contested',
   device_contest_kept: 'Contest resolved: device kept',
   device_contest_retired: 'Contest resolved: device retired',
+  health_policy_changed: 'Fleet health policy changed',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */

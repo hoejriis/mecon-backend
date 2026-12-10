@@ -515,7 +515,7 @@ describe('device page: audit and refusals', () => {
 
   it('on the inventory path, a page opened offline reads the capabilities once it is online, and a failed read can be tried again', async () => {
     const b = createBackend();
-    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1 };
+    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1, health_policy: { every_s: 86400 } };
     route(b, 'GET', '/fleets', json({ items: [fleet] }));
     route(b, 'GET', '/fleets/fl-a/devices?limit=200', json({ items: [fleetInventory.items[0]], next_cursor: null }));
     route(b, 'GET', '/capabilities?device_id=dev-1', err(503, 'unavailable', 'Capabilities busy'), json(capsOf([devCaps()])));
@@ -550,7 +550,7 @@ describe('device page: audit and refusals', () => {
 
   it('on the inventory path reads the device\'s capabilities once; their refusal leaves the reads unknown and the jobs listed', async () => {
     const b = createBackend();
-    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1 };
+    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1, health_policy: { every_s: 86400 } };
     route(b, 'GET', '/fleets', json({ items: [fleet] }));
     route(b, 'GET', '/fleets/fl-a/devices?limit=200', json({ items: [fleetInventory.items[0]], next_cursor: null }));
     route(b, 'GET', '/capabilities?device_id=dev-1', err(404, 'not_found', 'No such device'));

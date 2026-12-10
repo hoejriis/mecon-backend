@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.14",
+ "contract": "mecon-device-management/1.0.0-draft.15",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -161,7 +161,14 @@
        "role": "companion",
        "assigned_user_id": "u-owner-a",
        "firmware_version": "0.3.18",
-       "online": true
+       "online": true,
+       "health": null,
+       "presence": {
+        "state": "online",
+        "reason": null,
+        "mode": null,
+        "since": 1000000
+       }
       }
      }
     },

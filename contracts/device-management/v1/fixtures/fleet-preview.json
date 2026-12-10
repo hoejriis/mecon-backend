@@ -1,0 +1,12 @@
+{
+ "preview_id": "prv-1",
+ "fleet_id": "fl-a",
+ "operation": "fleet.health_policy",
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_1ec4ad6ff53eee043f2b0058426e1c3c",
+ "change": {
+  "every_s_before": 86400,
+  "every_s_after": 172800
+ }
+}

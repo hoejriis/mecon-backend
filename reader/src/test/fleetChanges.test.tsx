@@ -266,7 +266,7 @@ describe('device page: assignment', () => {
 
   it('on the inventory path, an applied assignment shows in the device list at once', async () => {
     const b = createBackend();
-    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1 };
+    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1, health_policy: { every_s: 86400 } };
     const item = { ...fleetInventory.items[0], assigned_user_id: null, device_rev: 0 };
     route(b, 'GET', '/fleets', json({ items: [fleet] }));
     route(b, 'GET', '/fleets/fl-a/devices?limit=200', json({ items: [item], next_cursor: null }));

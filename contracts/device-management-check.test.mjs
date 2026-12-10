@@ -18,7 +18,7 @@ import {
   Backend, SYSTEM, SYSTEM_OPERATIONS, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
   MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
   syntheticKey, syntheticUid, signDeviceId, verifyDeviceId, signResult, signEnvelope, unlockSecretFor, FIRMWARE_VECTOR_SEEDS, openSignedResult, nonceFor, fingerprintOf, PROVISION_MAX_BYTES, deviceIdMessage, resultMessage,
-  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS,
+  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS, FLEET_CHANGES, HEALTH_EVERY_MIN_S, HEALTH_EVERY_DEFAULT_S, HEALTH_GRACE_S, PRESENCE_STATES,
   CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, LOCATION_KEYS, configValueOk,
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, AUDIT_ACTIONS, JOB_OPERATIONS,
   CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_OUTCOMES, consoleLineOk,
@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 250 cases', () => {
+test('the Device Management API contract validates, with 267 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 250);
+  assert.equal(r.cases, 267);
   assert.ok(r.cases >= 40);
 });
 
@@ -1078,8 +1078,8 @@ test('the replay checks every answer and every audit entry against its schema, a
   stub('AuditEntry', /does not match AuditEntry/, 'assign', 'asg-01');
   stub('AuditStandalone', /does not match schemas\/audit-entry/, 'audit', 'aud-01');
   stub('FederationAssignment', /does not match the assignment entity/, 'assign', 'asg-01');
-  for (const [name, file, id] of [['Capabilities', 'discovery', 'cap-01'], ['DeviceView', 'access', 'acc-04'], ['ReleaseList', 'update', 'upd-02'], ['EnrolmentResult', 'enrol', 'enr-01'], ['EnrolmentState', 'enrol', 'enr-26'], ['AccountList', 'fleets', 'fac-01'], ['BindResult', 'enrol', 'enr-01'], ['Preview', 'assign', 'asg-01'], ['ApplyResult', 'assign', 'asg-01'], ['ReadResult', 'reads', 'rd-01'], ['Job', 'reads', 'rd-01'], ['JobList', 'jobs', 'job-01'], ['AuditPage', 'audit', 'aud-01']]) stub(name, /answer does not match/, file, id);
-  for (const [name, file, id] of [['CreateEnrolmentRequest', 'enrol', 'enr-01'], ['BindRequest', 'enrol', 'enr-01'], ['ConfirmRequest', 'enrol', 'enr-01'], ['PreviewRequest', 'assign', 'asg-01'], ['ApplyRequest', 'assign', 'asg-01'], ['StartReadRequest', 'reads', 'rd-01']]) stub(name, /request body does not match/, file, id);
+  for (const [name, file, id] of [['Capabilities', 'discovery', 'cap-01'], ['DeviceView', 'access', 'acc-04'], ['ReleaseList', 'update', 'upd-02'], ['EnrolmentResult', 'enrol', 'enr-01'], ['EnrolmentState', 'enrol', 'enr-26'], ['AccountList', 'fleets', 'fac-01'], ['BindResult', 'enrol', 'enr-01'], ['Preview', 'assign', 'asg-01'], ['AppliedChange', 'assign', 'asg-01'], ['FleetPreview', 'health', 'hlt-08'], ['ReadResult', 'reads', 'rd-01'], ['Job', 'reads', 'rd-01'], ['JobList', 'jobs', 'job-01'], ['AuditPage', 'audit', 'aud-01']]) stub(name, /answer does not match/, file, id);
+  for (const [name, file, id] of [['CreateEnrolmentRequest', 'enrol', 'enr-01'], ['BindRequest', 'enrol', 'enr-01'], ['ConfirmRequest', 'enrol', 'enr-01'], ['PreviewRequest', 'assign', 'asg-01'], ['FleetPreviewRequest', 'health', 'hlt-08'], ['ApplyRequest', 'assign', 'asg-01'], ['StartReadRequest', 'reads', 'rd-01']]) stub(name, /request body does not match/, file, id);
   // the device list, the device map and the feature map a case may assert
   const ctx = buildContext();
   const c = clone(findCase(doc('discovery'), 'cap-01'));
@@ -1281,7 +1281,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.14', 'version: 1.0.0-draft.15')), /version 1\.0\.0-draft\.15 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.15', 'version: 1.0.0-draft.16')), /version 1\.0\.0-draft\.16 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1385,15 +1385,15 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
 test('no choice is open; twelve questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log; one on 8 December: a reassignment is an unassignment, then an offer), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.equal(profile.open_choices.length, 0);
-  assert.equal(profile.decided.length, 48);
+  assert.equal(profile.decided.length, 52);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 13);
-  assert.equal(coder.length, 35);
+  assert.equal(owner.length, 14);
+  assert.equal(coder.length, 38);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
-  for (const d of owner) { assert.match(d.date, /^2026-(12-0[368]|11-19)$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
+  for (const d of owner) { assert.match(d.date, /^2026-(12-0[368]|12-10|11-19)$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
   assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-console-runs-when-sent', 'Runs when sent'], ['dd-config-location-narrow', 'Repeater only'], ['dd-revoked-key-new-only', 'New key only']]);
@@ -1416,7 +1416,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-hardware-display-name', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-health-overdue-grace', 'dd-presence-state-names', 'dd-health-policy-fleet-change']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1451,10 +1451,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and fifty cases, in fifteen files', () => {
+test('the case files are what the README says: two hundred and sixty-seven cases, in sixteen files', () => {
   const ctx = buildContext();
-  assert.equal(ctx.caseFiles.length, 15);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 250);
+  assert.equal(ctx.caseFiles.length, 16);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 267);
+  assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);
@@ -1980,9 +1981,9 @@ test('for every account, the fleets listed are exactly the ones it owns, with th
     if (actor === null || actor === 'u-nobody' || FLEET_WORLD.users[actor].disabled) { assert.equal(r.status, 401, String(actor)); assert.equal(r.error.code, 'unauthenticated'); continue; }
     assert.equal(r.status, 200, actor);
     const want = Object.entries(FLEET_WORLD.fleets).filter(([, f]) => f.owners.includes(actor))
-      .map(([id, f]) => ({ fleet_id: id, name: f.name, device_count: Object.values(FLEET_WORLD.devices).filter((d) => d.fleet === id).length, owner_count: f.owners.length })).sort(byNameThenId);
+      .map(([id, f]) => ({ fleet_id: id, name: f.name, device_count: Object.values(FLEET_WORLD.devices).filter((d) => d.fleet === id).length, owner_count: f.owners.length, health_policy: { every_s: 86400 } })).sort(byNameThenId);
     assert.deepEqual(r.body, { items: want }, actor);
-    for (const it of r.body.items) assert.deepEqual(Object.keys(it).sort(), ['device_count', 'fleet_id', 'name', 'owner_count'], `${actor}: only the four members`);
+    for (const it of r.body.items) assert.deepEqual(Object.keys(it).sort(), ['device_count', 'fleet_id', 'health_policy', 'name', 'owner_count'], `${actor}: only the five members`);
     assert.deepEqual(w.fleetListProblems(actor, r.body), [], actor);
     combos++;
   }
@@ -2938,7 +2939,7 @@ test('the capabilities and the requests agree on a device whose credentials are 
     const w = world({ fleets: { 'fl-e': WEST_FLEET } });
     lifecycleChange(w, dev, LC_BODIES[op]);
     const listed = w.capabilities('u-owner-a', { device_id: dev }).body.devices[0].operations;
-    assert.deepEqual(listed.map((x) => x.operation), Object.keys(OPERATIONS).filter((o) => OPERATIONS[o].kind !== 'enrol' && !FLEET_OPERATIONS.includes(o)), dev);
+    assert.deepEqual(listed.map((x) => x.operation), Object.keys(OPERATIONS).filter((o) => OPERATIONS[o].kind !== 'enrol' && !FLEET_OPERATIONS.includes(o) && !FLEET_CHANGES.includes(o)), dev);
     const ask = {
       'device.read': () => w.getDevice('u-owner-a', dev), 'releases.list': () => w.listReleases('u-owner-a', { device_id: dev }), 'audit.read': () => w.readAudit('u-owner-a', { device_id: dev }), 'config.read': () => w.getConfiguration('u-owner-a', dev),
       'health.read': () => w.startRead('u-owner-a', dev, { operation: 'health.read' }, { idempotency_key: 'h' }), 'diagnostics.read': () => w.startRead('u-owner-a', dev, { operation: 'diagnostics.read' }, { idempotency_key: 'd' }), 'logs.read': () => w.startRead('u-owner-a', dev, { operation: 'logs.read' }, { idempotency_key: 'l' }),
@@ -4911,4 +4912,187 @@ test('the replay compares two answers but for their ids and address, takes an in
     g.seen.triggers.delete(t);
     assert.ok(coverageGaps(g).some((x) => x === `no case shows ${t.replace(/_/g, ' ')}`), t);
   }
+});
+
+// ---- health checks, presence and the fleet health policy
+const POLICY_PREVIEW = (w, actor, fleet, every_s) => w.previewFleetOperation(actor, fleet, { operation: 'fleet.health_policy', every_s });
+const POLICY_APPLY = (w, actor, p, key) => w.applyPreview(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
+
+test('the numbers of the health policy: the floor and the default are 24 hours and the grace is an hour', () => {
+  assert.equal(HEALTH_EVERY_MIN_S, 86400);
+  assert.equal(HEALTH_EVERY_DEFAULT_S, 86400);
+  assert.equal(HEALTH_GRACE_S, 3600);
+  assert.deepEqual(PRESENCE_STATES, ['online', 'offline', 'on_bluetooth']);
+  assert.deepEqual(FLEET_CHANGES, ['fleet.health_policy']);
+  assert.deepEqual(OPERATIONS['fleet.health_policy'], { allow: ['fleet_owner'], kind: 'change' });
+});
+
+test('a health check: null until one is received, the interval of the fleet in force, overdue only past the interval and the grace, and the latest kept', () => {
+  const w = world();
+  const view = (id = 'dev-1') => w.getDevice('u-owner-a', id).body;
+  assert.equal(view().health, null);
+  assert.deepEqual(w.healthReceived('dev-1', { at: 999000 }), { recorded: true });
+  assert.deepEqual(view().health, { at: 999000, every_s: 86400, overdue: false });
+  // a check with no time is received now
+  w.healthReceived('dev-2');
+  assert.deepEqual(view('dev-2').health, { at: 1000000, every_s: 86400, overdue: false });
+  // the edge: exactly the interval and the grace is not overdue, a second more is
+  for (const [at, overdue] of [[910000, false], [909999, true], [1000000 - 86400, false], [1000000 - 86400 - 3600 - 1, true]]) { w.devices['dev-3'].health = undefined; w.healthReceived('dev-3', { at }); assert.equal(view('dev-3').health.overdue, overdue, String(at)); }
+  // the interval is the fleet's now, so a longer one clears an overdue check and a shorter does not exist
+  w.healthReceived('dev-4', { at: 900000 });
+  assert.equal(view('dev-4').health.overdue, true);
+  w.fleets['fl-a'].health_policy = { every_s: 172800 };
+  assert.deepEqual(view('dev-4').health, { at: 900000, every_s: 172800, overdue: false });
+  // an older check that arrives late does not replace a newer one
+  w.healthReceived('dev-1', { at: 500000 });
+  assert.equal(view().health.at, 999000);
+  // nothing is recorded for a device that is not live, or does not exist
+  assert.deepEqual(w.healthReceived('dev-nobody', { at: 1 }), { recorded: false });
+  w.devices['dev-5'].lifecycle = 'revoked';
+  assert.deepEqual(w.healthReceived('dev-5', { at: 1 }), { recorded: false });
+  assert.equal(w.devices['dev-5'].health, undefined);
+  // no location is ever in a health block
+  assert.deepEqual(Object.keys(view().health).sort(), ['at', 'every_s', 'overdue']);
+  // the inventory shows the same
+  assert.deepEqual(w.listFleetDevices('u-owner-a', 'fl-a', { limit: 1 }).body.items[0].health, view().health);
+});
+
+test('presence: on_bluetooth only for the reason connectivity-mode with the mode ble, an unknown reason is passed through offline, an unclean drop has none, and online clears both', () => {
+  const w = world();
+  const say = (dev, o) => w.devicePresence(dev, o).presence;
+  assert.deepEqual(say('dev-1', { state: 'offline', reason: 'connectivity-mode', mode: 'ble' }), { state: 'on_bluetooth', reason: 'connectivity-mode', mode: 'ble', since: 1000000 });
+  assert.equal(w.getDevice('u-owner-a', 'dev-1').body.online, false);
+  for (const [i, o] of [{ reason: 'connectivity-mode', mode: 'wifi' }, { reason: 'connectivity-mode' }, { reason: 'other', mode: 'ble' }, { mode: 'ble' }, { reason: 'Connectivity-Mode', mode: 'BLE' }].entries()) assert.equal(say(['dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7'][i], { state: 'offline', ...o }).state, 'offline', JSON.stringify(o));
+  assert.deepEqual(say('dev-2', { state: 'offline', reason: 'connectivity-mode', mode: 'wifi' }), { state: 'offline', reason: 'connectivity-mode', mode: 'wifi', since: 1000000 });
+  // an unclean drop: no word at all
+  assert.deepEqual(say('dev-8', { state: 'offline' }), { state: 'offline', reason: null, mode: null, since: 995000 });
+  // an unknown reason, and a reason that is not kept
+  assert.deepEqual(say('dev-3', { state: 'offline', reason: 'brand-new-reason', mode: 'x y' }), { state: 'offline', reason: 'brand-new-reason', mode: 'x y', since: 1000000 });
+  for (const bad of ['', 'x'.repeat(65), 'a\tb', 'café', 7, null, {}]) assert.deepEqual([say('dev-4', { state: 'offline', reason: bad, mode: bad }).reason, w.devices['dev-4'].presence.mode], [null, null], String(bad));
+  assert.equal(say('dev-4', { state: 'offline', reason: 'x'.repeat(64) }).reason, 'x'.repeat(64));
+  // since moves with the state and not with the reason
+  w.now += 60;
+  assert.equal(say('dev-1', { state: 'offline', reason: 'power-loss' }).since, 1000060);
+  assert.equal(say('dev-1', { state: 'offline', reason: 'again' }).since, 1000060);
+  // online clears the reason and the mode, whatever it stated
+  assert.deepEqual(say('dev-1', { state: 'online', reason: 'connectivity-mode', mode: 'ble' }), { state: 'online', reason: null, mode: null, since: 1000060 });
+  assert.equal(w.getDevice('u-owner-a', 'dev-1').body.online, true);
+  assert.equal(say('dev-1', { state: 'online' }).since, 1000060);
+  // a hello also brings a device back, and clears what it said
+  say('dev-2', { state: 'offline', reason: 'power-loss' });
+  w.now += 30;
+  w.deviceHello('dev-2', { firmware_version: '0.3.20' });
+  assert.deepEqual(w.getDevice('u-owner-a', 'dev-2').body.presence, { state: 'online', reason: null, mode: null, since: 1000090 });
+  // a device that the world made reachable or not, with no word of it, is shown as its flag says
+  w.devices['dev-9'].online = false;
+  assert.deepEqual(w.getDevice('u-both', 'dev-9').body.presence, { state: 'offline', reason: null, mode: null, since: 1000090 });
+  // nothing is recorded for a device that is not live, or does not exist
+  assert.deepEqual(w.devicePresence('dev-nobody', { state: 'offline' }), { recorded: false });
+  w.devices['dev-5'].lifecycle = 'revoked';
+  assert.deepEqual(w.devicePresence('dev-5', { state: 'offline' }), { recorded: false });
+  assert.equal(w.getDevice('u-owner-b', 'dev-5').body.presence.state, 'online');
+});
+
+test('the fleet health policy: the floor, the owner alone, a preview that writes nothing, an apply that is checked in order and read back in every fleet', () => {
+  const w = world(COOWNERS_A);
+  const policyOf = (actor, fleet) => w.listFleets(actor).body.items.find((f) => f.fleet_id === fleet)?.health_policy;
+  assert.deepEqual(policyOf('u-owner-a', 'fl-a'), { every_s: 86400 });
+  // the floor: 86400 is the least, anything below it, a fraction, a string, a missing value or another operation is invalid_value
+  for (const v of [86399, 0, -1, 3600, 86400.5, '86400', null, undefined, NaN, Infinity]) assert.equal(POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', v).error?.code, 'invalid_value', String(v));
+  assert.equal(w.previewFleetOperation('u-owner-a', 'fl-a', { operation: 'device.reboot', every_s: 172800 }).error.code, 'invalid_value');
+  assert.equal(w.previewFleetOperation('u-owner-a', 'fl-a', undefined).error.code, 'invalid_value');
+  assert.equal(w.previews.size, 0);
+  assert.equal(POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', 86400).status, 200);
+  // who: a member and an Instance Admin are forbidden, a stranger and a fleet that does not exist are not_found, no session is unauthenticated
+  assert.deepEqual([['u-user-1', 'fl-a'], ['u-admin', 'fl-a'], ['u-outsider', 'fl-a'], ['u-owner-b', 'fl-a'], ['u-owner-a', 'fl-nobody'], ['u-gone', 'fl-a'], [null, 'fl-a']].map(([a, f]) => POLICY_PREVIEW(w, a, f, 172800).error.code), ['forbidden', 'forbidden', 'not_found', 'not_found', 'not_found', 'unauthenticated', 'unauthenticated']);
+  // the preview writes nothing and shows the two intervals; the apply is the change
+  const p = POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', 172800);
+  assert.deepEqual(p.body.change, { every_s_before: 86400, every_s_after: 172800 });
+  assert.equal(policyOf('u-owner-a', 'fl-a').every_s, 86400);
+  assert.equal(w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k-1' }).error.code, 'confirmation_required');
+  assert.equal(w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k-1', confirm_token: 'ct_00000000000000000000000000000000' }).error.code, 'confirmation_invalid');
+  assert.equal(w.applyPreview('u-owner-a', p.body.preview_id, { confirm_token: p.body.confirm_token }).error.code, 'bad_request');
+  assert.equal(w.applyPreview('u-owner-a2', p.body.preview_id, { idempotency_key: 'k-1', confirm_token: p.body.confirm_token }).error.code, 'preview_not_found');
+  assert.equal(policyOf('u-owner-a', 'fl-a').every_s, 86400);
+  assert.equal(w.audit.length, 0);
+  const done = POLICY_APPLY(w, 'u-owner-a', p, 'k-1');
+  assert.equal(done.status, 202);
+  assert.deepEqual([done.body.fleet_id, done.body.job, done.body.health_policy], ['fl-a', null, { every_s: 172800 }]);
+  assert.equal(w.jobs.length, 0);
+  assert.deepEqual(w.audit.map((a) => [a.action, a.fleet_id, a.preview_id, a.actor_id]), [['health_policy_changed', 'fl-a', p.body.preview_id, 'u-owner-a']]);
+  // read back in the fleet, for every owner of it, in the device views, and in no other fleet
+  assert.deepEqual([policyOf('u-owner-a', 'fl-a'), policyOf('u-owner-a2', 'fl-a'), policyOf('u-owner-b', 'fl-b')], [{ every_s: 172800 }, { every_s: 172800 }, { every_s: 86400 }]);
+  w.healthReceived('dev-1', { at: 900000 });
+  assert.deepEqual(w.getDevice('u-owner-a', 'dev-1').body.health, { at: 900000, every_s: 172800, overdue: false });
+  w.healthReceived('dev-5', { at: 900000 });
+  assert.deepEqual(w.getDevice('u-owner-b', 'dev-5').body.health, { at: 900000, every_s: 86400, overdue: true });
+  // a replay is the first answer, a new key on a used preview is consumed, another preview under the key is a conflict
+  assert.deepEqual(POLICY_APPLY(w, 'u-owner-a', p, 'k-1'), { status: 200, body: done.body });
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', p, 'k-2').error.code, 'preview_consumed');
+  const q = POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', 259200);
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', q, 'k-1').error.code, 'idempotency_conflict');
+  // stale once the interval moved under it, expired after 300 seconds, refused while the audit is down, and checked against the right as it is now
+  const r1 = POLICY_PREVIEW(w, 'u-owner-a2', 'fl-a', 345600);
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', q, 'k-3').status, 202);
+  assert.equal(POLICY_APPLY(w, 'u-owner-a2', r1, 'k-4').error.code, 'stale_preview');
+  const r2 = POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', 345600);
+  w.auditDown = true;
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', r2, 'k-5').error.code, 'unavailable');
+  w.auditDown = false;
+  assert.equal(policyOf('u-owner-a', 'fl-a').every_s, 259200);
+  w.now += 300;
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', r2, 'k-6').error.code, 'preview_expired');
+  const r3 = POLICY_PREVIEW(w, 'u-owner-a', 'fl-a', 345600);
+  w.fleets['fl-a'].owners = ['u-owner-a2']; w.fleets['fl-a'].members = ['u-owner-a'];
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', r3, 'k-7').error.code, 'forbidden');
+  w.fleets['fl-a'].members = [];
+  assert.equal(POLICY_APPLY(w, 'u-owner-a', r3, 'k-8').error.code, 'not_found');
+  assert.equal(policyOf('u-owner-a2', 'fl-a').every_s, 259200);
+  assert.equal(w.invariants([]).length, 0);
+  // no device lists the change among what it can be asked
+  for (const d of w.capabilities('u-owner-a').body.devices) assert.ok(!d.operations.some((x) => x.operation === 'fleet.health_policy'));
+});
+
+test('the validator refuses a document that differs from the reference on health checks, presence and the fleet policy', () => {
+  const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
+  refuses(yaml((t) => t.replace("every_s: { type: integer, minimum: 86400, description: 'The interval in seconds, at least 86400", "every_s: { type: integer, minimum: 3600, description: 'The interval in seconds, at least 86400")), /floor of the health policy differs/, 'the floor');
+  refuses(yaml((t) => t.replace('a grace of 3600 seconds', 'a grace of 600 seconds')), /grace of an overdue health check differs/, 'the grace');
+  refuses(yaml((t) => t.replace('state: { type: string, enum: [online, offline, on_bluetooth] }', 'state: { type: string, enum: [online, offline] }')), /presence states or the Bluetooth rule differ/, 'the states');
+  refuses(yaml((t) => t.replace('mode: { const: ble }', 'mode: { const: bt }')), /presence states or the Bluetooth rule differ/, 'the Bluetooth mode');
+  refuses(yaml((t) => t.replace('required: [state, reason, mode, since]', 'required: [state, since]')), /presence or a health check may carry more/, 'a presence that need not carry a reason');
+  refuses(yaml((t) => t.replace('identity_sync, update, health, presence, device_rev]', 'identity_sync, update, device_rev]')), /DeviceView does not require health and presence/, 'a device view without health');
+  refuses(yaml((t) => t.replace('required: [fleet_id, name, device_count, owner_count, health_policy]', 'required: [fleet_id, name, device_count, owner_count]')), /the fleet's policy differs/, 'a fleet without its policy');
+  refuses((read, write) => { const p = read('profile.json'); p.health.grace_s = 60; write('profile.json', p); }, /profile\.json health differs from the reference/, 'a profile with another grace');
+});
+
+test('the validator refuses what the cases of health, presence and the policy must show and assert', () => {
+  // a word of a device, or a health check, that asserts nothing is refused
+  const noExpect = clone(findCase(doc('health'), 'hlt-13'));
+  assert.deepEqual(replayCase(noExpect, buildContext()), []);
+  delete noExpect.steps[0].expect;
+  assert.ok(replayCase(noExpect, buildContext()).some((m) => /a word of a device \(presence\) that asserts nothing/.test(m)));
+  const noCheck = clone(findCase(doc('health'), 'hlt-02'));
+  delete noCheck.steps[0].expect;
+  assert.ok(replayCase(noCheck, buildContext()).some((m) => /a word of a device \(health\) that asserts nothing/.test(m)));
+  // a world step that is neither is refused, and a request body of a fleet preview is checked against its schema
+  const wrong = clone(findCase(doc('health'), 'hlt-07'));
+  wrong.steps.find((x) => x.schema_invalid).schema_invalid = false;
+  assert.ok(replayCase(wrong, buildContext()).some((m) => /request body does not match FleetPreviewRequest/.test(m)));
+  const accepted = clone(findCase(doc('health'), 'hlt-07'));
+  accepted.steps[0].schema_invalid = true;
+  assert.ok(replayCase(accepted, buildContext()).some((m) => /marked schema_invalid, and the schema accepts it/.test(m)));
+  // the cases must show every state of presence, an overdue check, a check never received, and a fleet with another policy than the default
+  const ctx = buildContext();
+  for (const f of Object.values(ctx.files)) for (const k of f.cases) replayCase(k, ctx);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  const gaps = (drop) => {
+    const g = { seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] };
+    drop(g.seen);
+    return coverageGaps(g);
+  };
+  assert.deepEqual(gaps(() => {}), []);
+  for (const s of PRESENCE_STATES) assert.ok(gaps((seen) => seen.presence.delete(s)).includes(`no case shows a device ${s}`), s);
+  for (const s of ['null', 'fresh', 'overdue']) assert.ok(gaps((seen) => seen.health.delete(s)).includes(`no case shows a device with a ${s} health check`), s);
+  assert.ok(gaps((seen) => { for (const n of [...seen.policies]) if (n !== 86400) seen.policies.delete(n); }).some((x) => /default health policy and one with another/.test(x)));
+  assert.ok(gaps((seen) => seen.policies.delete(86400)).some((x) => /default health policy and one with another/.test(x)));
 });

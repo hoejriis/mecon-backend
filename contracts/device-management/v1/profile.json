@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.14",
+ "version": "1.0.0-draft.15",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -227,6 +227,13 @@
     "fleet_owner"
    ],
    "kind": "direct"
+  },
+  {
+   "operation": "fleet.health_policy",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
   }
  ],
  "system_operations": [
@@ -410,7 +417,8 @@
   "offer_declined",
   "device_id_contested",
   "device_contest_kept",
-  "device_contest_retired"
+  "device_contest_retired",
+  "health_policy_changed"
  ],
  "errors": {
   "bad_request": 400,
@@ -902,6 +910,18 @@
   {
    "id": "dm-offer-invitation",
    "text": "When the address of an offer has no account the Backend issues the invitation the offer is made with, at the apply and as the identity module does (a single-use link that makes the account active and signs nobody in; its life is 604800 seconds, seven days, from its issue, the identity module's own). The reference records that an invitation was issued and sends nothing. The offer expires with the invitation: its `expires_at` is the least of its own lifetime and the invitation's, and an offer never outlives it. An invitation issued again for an address (another offer to it) replaces the earlier one, as the identity module invites an address again. No answer, read or audit entry says that an invitation was issued, so the Fleet Owner sees the same thing for an address with an account. When the person opens the invitation before it has run out and the account is made, the offer is the account's own, pending until its own expiry; an invitation that has run out makes no account."
+  },
+  {
+   "id": "dm-health",
+   "text": "The device view and every item of the inventory carry `health`, always: null until the Backend has received a first health check from the device on the fleet management channel, otherwise `{ at, every_s, overdue }`. `at` is when the latest check was received (Unix epoch seconds on the Backend's clock), `every_s` is the interval of the fleet's health policy in force now, and `overdue` is true when the Backend's clock is more than `every_s` plus a grace of 3600 seconds past `at`: exactly that much is not yet overdue, and a device that never sent a check is not overdue, it has none. The Backend stores every check it receives and shows the latest. A health check is never a location, and nothing a device reports in it appears in an audit entry or an error."
+  },
+  {
+   "id": "dm-presence",
+   "text": "The device view and every item of the inventory carry `presence`, always: `{ state, reason, mode, since }`. `state` is `online`, `offline` or `on_bluetooth`, and `online` is true exactly when it is `online`. `reason` and `mode` are what the device stated when it dropped (1 to 64 printable ASCII characters each; null when it stated none, or something that is not that). It is `on_bluetooth` only when the reason is `connectivity-mode` and the mode is `ble`: a device that left the network for Bluetooth on purpose is not lost and raises no offline alert. Any other drop is `offline`, an unknown reason passed through as given and a drop with no word (an unclean one) with a null reason; the Backend reads nothing into a reason it does not know. Going online clears the reason and the mode. `since` is when the state began and moves only when the state does."
+  },
+  {
+   "id": "dm-health-policy",
+   "text": "A fleet's health policy is `{ every_s }`, read in every fleet of `listFleets` as `health_policy` (86400, 24 hours, for a fleet that never set one), and changed by a Fleet Owner of the fleet through the preview and the apply of any change: `previewFleetOperation` (`POST /fleets/{fleet_id}/previews`, `fleet.health_policy`, with `every_s`) and `applyPreview`, under the token, an `Idempotency-Key` and the order of an apply. `every_s` below 86400, or not a whole number, is `invalid_value`; the Backend enforces the floor. A member or an Instance Admin who does not own the fleet is `forbidden`, anyone with no relation `not_found`; a preview is stale when the fleet's interval is no longer the one it showed. The apply makes no job and writes one audit entry, `health_policy_changed`, of ids only. The policy applies to every enrolled device of the fleet: a Backend puts a standing instruction on the fleet management channel on each device at its enrolment and after each change, which is its own step and not an operation of this contract."
   }
  ],
  "decisions": [
@@ -1854,6 +1874,38 @@
    "question": "How is a device given to a person whose account is not in the fleet, or does not exist?",
    "answer": "An offer to an address that the person accepts",
    "effect": "Decided by the owner, 2026-11-19, for the reference Backend, and written into this contract as draft.13. Assigning by address is an offer the person accepts; the answer is the same whether or not the address has an account, so that nobody probes for accounts; an address with no account is sent an invitation that carries the offer, and the offer expires with it; the Fleet Owner sees the address the offer is made to until it is accepted or expires (`dm-offer-address`, `dm-offer-invitation`). The invitation lasts seven days, the identity module's own, a draft value chosen by the coder."
+  },
+  {
+   "by": "owner",
+   "id": "dd-health-policy-by-fleet-owner",
+   "date": "2026-12-10",
+   "question": "Who sets the fleet's health check policy, how often may a device be asked, and where do the checks go?",
+   "answer": "The fleet owner, at least 24 hours apart, on the fleet management channel",
+   "effect": "Decided by the owner, 2026-12-10, in these words: \"The fleet owner sets the health check policy, which has a minimum of 24 hours spacing. The health check in is sent in the fleet management channel, and the backend stores all the received health checks and displays it in relevant interfaces. It applies to any enrolled devices, and the check itself is triggered by the fw.\" The destination is always the fleet management channel. `every_s` is at least 86400 and 86400 by default from enrolment; a Fleet Owner changes it by a preview and an apply (`dm-health-policy`); every received check is stored and the latest shown with its age (`dm-health`); the policy applies to every enrolled device of the fleet."
+  },
+  {
+   "by": "coder",
+   "id": "dd-health-overdue-grace",
+   "date": "2026-12-10",
+   "question": "How long after the interval is a health check overdue?",
+   "answer": "3600 seconds after `every_s`",
+   "effect": "Decided by the coder, 2026-12-10, not asked of the owner. The issue asks for \"within `every_s` plus a stated grace\" and names no value; a device sends each check on its own schedule, and a check that is late by the time a report takes to reach the Backend must not be an alert, so a draft value of one hour is stated in the schema and in `profile.json` (`health.grace_s`). Exactly `every_s` plus the grace past the last check is not yet overdue; one second more is (`dm-health`). A device that never sent a check is shown with `health: null` and is not overdue."
+  },
+  {
+   "by": "coder",
+   "id": "dd-presence-state-names",
+   "date": "2026-12-10",
+   "question": "What are the states of a device's presence called, and what makes one `on_bluetooth`?",
+   "answer": "`online`, `offline` and `on_bluetooth`; the reason `connectivity-mode` with the mode `ble`",
+   "effect": "Decided by the coder, 2026-12-10, not asked of the owner, from the issue (\"`online`, `offline` or `on_bluetooth`\") and the reference Backend's wording \"On Bluetooth\". A device is `on_bluetooth` only when it stated both the reason `connectivity-mode` and the mode `ble`; the reason alone, or another mode, is `offline` with what it stated. Bounded to 1 to 64 printable ASCII characters, a reason or a mode that is not is null, and an unknown reason is passed through as given (`dm-presence`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-health-policy-fleet-change",
+   "date": "2026-12-10",
+   "question": "How does a Fleet Owner change a policy that belongs to a fleet, when every change of this contract names a device?",
+   "answer": "A preview of the fleet (`POST /fleets/{fleet_id}/previews`) and the existing apply",
+   "effect": "Decided by the coder, 2026-12-10, not asked of the owner, because the contract had no change of a fleet, and its previews are of one device. The change follows the same pattern (a preview that writes nothing and carries a token, then `applyPreview` under an `Idempotency-Key`), so that a Reader and a Backend build one flow; the operation is `fleet.health_policy`, in the allowlist for the Fleet Owner alone, and it is listed in no device's capabilities. It makes no job and is audited as `health_policy_changed`. `every_s` is only typed as an integer in the request schema, so that a value below the floor is the preview's `invalid_value` and not a malformed request (`dm-health-policy`)."
   }
  ],
  "open_choices": [],
@@ -1986,6 +2038,23 @@
    "device.revoke": "credentials_revoked",
    "device.report_lost": "device_reported_lost"
   }
+ },
+ "health": {
+  "every_min_s": 86400,
+  "every_default_s": 86400,
+  "grace_s": 3600,
+  "presence_states": [
+   "online",
+   "offline",
+   "on_bluetooth"
+  ],
+  "presence_bluetooth": {
+   "reason": "connectivity-mode",
+   "mode": "ble"
+  },
+  "fleet_changes": [
+   "fleet.health_policy"
+  ]
  },
  "contests": {
   "operations": [

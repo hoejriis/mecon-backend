@@ -24,6 +24,7 @@ import {
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, PREVIEW_OPERATIONS,
   CONSOLE_CAPABILITY, CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_CLASSES, CONSOLE_STATUSES, CONSOLE_OUTCOMES,
   LOGTAIL_CAPABILITY, LOGTAIL_LEASE_S, LOGTAIL_MAX_PER_DEVICE, LOGTAIL_MAX_PER_CALLER, LOGTAIL_BUFFER, LOG_EVENTS, LOG_CALLERS, LOGTAIL_END_REASONS,
+  FLEET_CHANGES, HEALTH_EVERY_MIN_S, HEALTH_EVERY_DEFAULT_S, HEALTH_GRACE_S, PRESENCE_STATES, PRESENCE_BLUETOOTH,
   CONTEST_OPERATIONS, CONTEST_OUTCOMES, OFFER_OPERATIONS, OFFER_STATES, OFFER_TTL_DEFAULT_S, OFFER_TTL_MIN_S, OFFER_TTL_MAX_S, OFFER_ACTIONS, OFFER_CLOSED, ACCEPT_REFUSALS,
 } from './device-management-reference.mjs';
 
@@ -37,9 +38,9 @@ export function subset(want, have) {
 /** A body with every id, the confirmation token and the address asked about replaced, so that two answers can be compared for what they say. */
 const MASKED = /(^|_)id$|^confirm_token$|^offered_to$|^offer_address$/;
 const maskIds = (v) => (Array.isArray(v) ? v.map(maskIds) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, MASKED.test(k) ? '<masked>' : maskIds(x)])) : v);
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts', offers: 'listDeviceAssignmentOffers', contests: 'listContests', resolve: 'resolveContest' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList', listDeviceAssignmentOffers: 'DeviceAssignmentOfferList', listContests: 'ContestList', resolveContest: 'ResolveContestResult' };
-const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest', resolveContest: 'ResolveContestRequest' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts', offers: 'listDeviceAssignmentOffers', contests: 'listContests', resolve: 'resolveContest', fleet_preview: 'previewFleetOperation' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'AppliedChange', previewFleetOperation: 'FleetPreview', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList', listDeviceAssignmentOffers: 'DeviceAssignmentOfferList', listContests: 'ContestList', resolveContest: 'ResolveContestResult' };
+const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest', resolveContest: 'ResolveContestRequest', previewFleetOperation: 'FleetPreviewRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
@@ -98,6 +99,7 @@ export function replayCase(c, ctx) {
       case 'bind': op = 'bindEnrolment'; r = d.bindEnrolment(st.actor, st.enrolment, st.body); break;
       case 'confirm': op = 'confirmEnrolment'; r = d.confirmEnrolment(st.actor, st.enrolment, st.body); break;
       case 'preview': op = 'previewOperation'; r = d.previewOperation(st.actor, st.device, st.body); if (st.as && r.body) vars[st.as] = { id: r.body.preview_id, token: r.body.confirm_token }; break;
+      case 'fleet_preview': op = 'previewFleetOperation'; r = d.previewFleetOperation(st.actor, st.fleet, st.body); if (st.as && r.body) vars[st.as] = { id: r.body.preview_id, token: r.body.confirm_token }; break;
       case 'apply': op = 'applyPreview'; r = d.applyPreview(st.actor, val(st.preview), { idempotency_key: st.idem, confirm_token: token(st.confirm) }); break;
       case 'read': op = 'startRead'; r = d.startRead(st.actor, st.device, st.body, { idempotency_key: st.idem }); break;
       case 'job': op = 'getJob'; r = d.getJob(st.actor, st.job); break;
@@ -144,6 +146,12 @@ export function replayCase(c, ctx) {
         else if (st.op === 'route') Object.assign(d.devices[st.device], st.set); else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
         else if (st.op === 'catalogue') d.catalogueDown = st.down === true;
         else if (st.op === 'report') d.deviceReport(st.device, st.config);
+        else if (st.op === 'presence' || st.op === 'health') {
+          // the device's own word about its connection, or a health check received on the fleet management channel
+          const got = st.op === 'presence' ? d.devicePresence(st.device, st.set) : d.healthReceived(st.device, st.set);
+          if (!st.expect) errors.push(`${where}: a word of a device (${st.op}) that asserts nothing`);
+          else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+        }
         else if (st.op === 'log') {
           const got = d.deviceLog(st.device, st.ev, st.stream);
           if (!st.expect) errors.push(`${where}: a log line that asserts nothing`);
@@ -219,6 +227,9 @@ export function replayCase(c, ctx) {
         if (op === 'readAudit') for (const x of r.body.entries) { if (!check.AuditStandalone(x)) errors.push(`${where}: audit entry does not match schemas/audit-entry.schema.json`); seen.actions.add(x.action); }
         for (const job of [r.body.job, r.body.state && r.body.operation ? r.body : null, ...(r.body.jobs ?? [])]) noteJob(job);
         if (op === 'previewOperation') for (const ch of r.body.change?.changes ?? []) seen.validity.add(ch.validity);
+        // what the device views showed of presence and of the last health check; and each interval a fleet was shown with
+        for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) { seen.presence.add(v.presence.state); seen.health.add(v.health === null ? 'null' : v.health.overdue ? 'overdue' : 'fresh'); }
+        if (op === 'listFleets') for (const f of r.body.items) seen.policies.add(f.health_policy?.every_s);
         for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) seen.lifecycle.add(v.lifecycle);
         // a version that was not reported is null and is not said to be reported
         for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) { if (v.firmware_version === null && v.reported.includes('firmware_version')) errors.push(`${where}: ${v.device_id} reports no version and lists firmware_version as reported`); if (v.firmware_version === null) seen.noVersion = true; }
@@ -257,7 +268,7 @@ export function replayCase(c, ctx) {
       if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail', 'listDeviceAssignmentOffers', 'getEnrolment', 'confirmEnrolment'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
-      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, console: st.body, resolve: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
+      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, fleet_preview: st.body, read: st.body, console: st.body, resolve: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
       if (bodyOf !== undefined && REQUEST_SCHEMA[op]) {
         const valid = check[REQUEST_SCHEMA[op]](bodyOf);
         if (st.schema_invalid && valid) errors.push(`${where}: marked schema_invalid, and the schema accepts it`);
@@ -285,6 +296,7 @@ export const CEILING = {
   'config.read': ['fleet_owner'], 'config.apply': ['fleet_owner'], 'region.set': ['fleet_owner'], 'power.saving': ['fleet_owner'], 'device.reboot': ['fleet_owner'],
   'console.run': ['fleet_owner'], 'logtail.subscribe': ['fleet_owner'],
   'device.offer': ['fleet_owner'], 'device.offer_withdraw': ['fleet_owner'], 'offers.list': ['fleet_owner'],
+  'fleet.health_policy': ['fleet_owner'],
 };
 /** Rules about the allowlist that keep a permission from widening, checked on the data and not through the cases. */
 export function allowlistProblems(ops = OPERATIONS) {
@@ -362,6 +374,9 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const t of ['invitation_activated', 'invitation_refused:invitation_expired']) if (!seen.triggers.has(t)) gaps.push(`no case shows ${t.replace(/_/g, ' ')}`);
   for (const a of ['accept:ok', 'decline:ok']) if (!seen.answers.has(a)) gaps.push(`no case shows an offer answered ${a.split(':')[0]}`);
   for (const o of Object.values(SYSTEM_OPERATIONS)) if (!seen.triggers.has(o.trigger)) gaps.push(`no case shows the system operation triggered by ${o.trigger}`);
+  for (const s of PRESENCE_STATES) if (!seen.presence.has(s)) gaps.push(`no case shows a device ${s}`);
+  for (const s of ['null', 'fresh', 'overdue']) if (!seen.health.has(s)) gaps.push(`no case shows a device with a ${s} health check`);
+  if (!seen.policies.has(HEALTH_EVERY_DEFAULT_S) || ![...seen.policies].some((n) => n !== HEALTH_EVERY_DEFAULT_S)) gaps.push('no case shows a fleet with the default health policy and one with another');
   if (new Set(planted).size < 1) gaps.push('no literal a device reported is planted');
   return gaps;
 }
@@ -390,7 +405,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'event') for (const line of st.ev?.data?.lines ?? []) if (typeof line === 'string' && line.includes('PLANTED')) planted.push(line);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, stepKinds: new Set(), console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false, offerStates: new Set(), acceptRefusals: new Set(), answers: new Set(), triggers: new Set() };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, stepKinds: new Set(), console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false, offerStates: new Set(), acceptRefusals: new Set(), answers: new Set(), triggers: new Set(), presence: new Set(), health: new Set(), policies: new Set() };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
@@ -466,6 +481,13 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const marked = (schema, key) => schema?.properties?.[key]?.['x-secret'] === true;
   for (const [kind, fields] of Object.entries(SECRET_STEP_FIELDS)) for (const f of fields) if (!marked(kind === 'broker_profile' ? S.BrokerProfileKeys : stepSchemas[kind], f)) fail(`openapi.yaml: the secret ${f} of a ${kind} step is not marked x-secret`);
   for (const [name, schema] of Object.entries({ BrokerProfileKeys: S.BrokerProfileKeys, ...Object.fromEntries(Object.entries(stepSchemas).map(([k, v]) => [k, v])) })) for (const [f, def] of Object.entries(schema?.properties ?? {})) if ((def['x-secret'] === true) !== (SECRET_STEP_FIELDS[name === 'BrokerProfileKeys' ? 'broker_profile' : name] ?? []).includes(f)) fail(`openapi.yaml: ${name}.${f} is marked secret, or not, against the reference`);
+  // health checks and presence: the floor and the grace are the reference's, the states are its states, and a device view and its inventory item both carry them
+  if (S.HealthPolicy?.properties?.every_s?.minimum !== HEALTH_EVERY_MIN_S || S.HealthCheck?.properties?.every_s?.minimum !== HEALTH_EVERY_MIN_S || S.FleetPreview?.properties?.change?.properties?.every_s_after?.minimum !== HEALTH_EVERY_MIN_S) fail('openapi.yaml: the floor of the health policy differs from the reference');
+  if (!String(S.HealthCheck?.properties?.overdue?.description ?? '').includes(`a grace of ${HEALTH_GRACE_S} seconds`)) fail('openapi.yaml: the grace of an overdue health check differs from the reference');
+  if (!same(S.Presence?.properties?.state?.enum, PRESENCE_STATES) || S.Presence?.then?.properties?.reason?.type !== 'null' || S.Presence?.else?.then?.properties?.reason?.const !== PRESENCE_BLUETOOTH.reason || S.Presence?.else?.then?.properties?.mode?.const !== PRESENCE_BLUETOOTH.mode) fail('openapi.yaml: the presence states or the Bluetooth rule differ from the reference');
+  if (!same(S.Presence?.required, ['state', 'reason', 'mode', 'since']) || S.Presence?.additionalProperties !== false || S.HealthCheck?.additionalProperties !== false || !same(S.HealthCheck?.required, ['at', 'every_s', 'overdue'])) fail('openapi.yaml: a presence or a health check may carry more than the contract names');
+  for (const [n, sch] of [['DeviceView', S.DeviceView], ['InventoryItem', S.InventoryItem]]) if (!sch.required.includes('health') || !sch.required.includes('presence')) fail(`openapi.yaml: ${n} does not require health and presence`);
+  if (!same(S.FleetPreviewRequest?.properties?.operation?.const, FLEET_CHANGES[0]) || !S.FleetSummary.required.includes('health_policy')) fail('openapi.yaml: the fleet change or the fleet\'s policy differs from the reference');
   // the lifecycle: the states a device view shows and a preview names, and the operations that change it
   if (!same(S.DeviceView.properties.lifecycle?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states of a device differ from the reference');
   if (!same(S.Preview.properties.change.properties.lifecycle_after?.enum, LIFECYCLE_STATES) || !same(S.Preview.properties.change.properties.lifecycle_before?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states a preview names differ from the reference');
@@ -488,6 +510,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const cfg = profile.configuration ?? {};
   if (!same(cfg.keys, Object.entries(CONFIG_KEYS).map(([key, d]) => ({ key, ...d })))) fail('profile.json configuration keys differ from the reference');
   if (!same(cfg.kinds, Object.entries(CONFIG_KINDS).map(([kind, d]) => ({ kind, ...d })))) fail('profile.json configuration kinds differ from the reference');
+  if (!same(profile.health, { every_min_s: HEALTH_EVERY_MIN_S, every_default_s: HEALTH_EVERY_DEFAULT_S, grace_s: HEALTH_GRACE_S, presence_states: PRESENCE_STATES, presence_bluetooth: PRESENCE_BLUETOOTH, fleet_changes: FLEET_CHANGES })) fail('profile.json health differs from the reference');
   if (!same(profile.lifecycle, { states: LIFECYCLE_STATES, operations: LIFECYCLE_OPERATIONS, audit_actions: LIFECYCLE_ACTIONS })) fail('profile.json lifecycle differs from the reference');
   if (cfg.reboot_capability !== REBOOT_CAPABILITY || !same(cfg.reboot_phases, REBOOT_PHASES) || !same(cfg.validity, CONFIG_VALIDITY) || !same(cfg.outcomes, CONFIG_OUTCOMES)) fail('profile.json configuration states differ from the reference');
   if (!same(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })))) fail('profile.json system_operations differ from the reference');

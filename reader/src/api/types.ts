@@ -28,6 +28,9 @@ export type ContactAdd = S['ContactAdd'];
 export type ContactUpdate = S['ContactUpdate'];
 export type ContactWrite = S['ContactWrite'];
 export type DeviceWrite = S['DeviceWrite'];
+// M8 (draft): device assignment offers made to the caller.
+export type AssignmentOffer = S['AssignmentOffer'];
+export type AssignmentOfferList = S['AssignmentOfferList'];
 // M5 (draft): channel writes.
 export type ChannelSource = S['ChannelSource'];
 export type ChannelAdd = S['ChannelAdd'];

@@ -6,6 +6,7 @@ import { BUILD_COMMIT } from '../buildInfo';
 import { hasRole } from '../tabs';
 import { OfflineSettings } from '../offline/OfflineSettings';
 import { PushSettings } from '../push/PushSettings';
+import { AssignmentOffers } from '../devices/AssignmentOffers';
 import { ManagedDevices } from '../devices/ManagedDevices';
 import { connectedDevices, connectedLinks, type ConnectedDevices } from '../devices/connected';
 import { useDevices } from '../device/DeviceContext';
@@ -139,6 +140,8 @@ function DeviceSettings() {
   return (
     <section aria-labelledby="h-your-devices">
       <h2 id="h-your-devices">Your devices</h2>
+      {/* Offers made to this account; shown only with the `assignment_offers` capability and an open offer. */}
+      <AssignmentOffers />
       {/* Gated by the session's `devices` capability, which outlived the Nodes tab. */}
       <DevicesBody state={session.capabilities.devices ?? 'unavailable'} />
     </section>

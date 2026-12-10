@@ -30,7 +30,8 @@ The core is one process with six modules, each a subpackage of `mecon_core`:
   [Identity](#identity)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
-- `messaging` holds the event log, `messaging_events`, and serves it as reader-core `readEvents` (see
+- `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
+  serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)).
 - `observations` and `federation` are empty skeletons with no migration steps.
 
@@ -334,7 +335,7 @@ the device-management API is not built yet, so its capabilities are `unavailable
 - **Events.** Each assignment start and end, and each role change or removal, writes an `authorization_changed` row
   for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing in the
   core writes a `device_status` event yet (that comes with enrolment); `devices.api.record_device_status` writes one,
-  and the tests use it.
+  with the device's assignee at that moment as its holder, and the tests use it.
 - **Views.** `devices_v_principals` (who is the `assigned_user`, `fleet_owner` or `fleet_member` of each device, for
   active accounts only; an owner is not a device's assigned user unless an assignment says so) and
   `devices_v_fleet_principals` are the module's public SQL, which the resolver reads.
@@ -397,9 +398,13 @@ checked first, in that order, as reader-core says.
   nothing of a device the caller no longer holds. A device has no observations yet: `reachability` is `unknown`,
   `capability_evidence` is empty, `battery_pct` is null and `observed_at` is when its record last changed.
 - **`readEvents`** (`POST /reader/events/read`, capability `events.read`): the event log after a cursor, filtered
-  when it is read, never when it is written. A row reaches the caller when its audience is the caller's account
-  (`authorization_changed`) or a device assigned to the caller at the time of the read (`device_status`,
-  capability `events.device_status`); a former assignee's older cursor replays nothing about the device. Cursors and
+  in the read's query. A row reaches the caller when its audience is the caller's account (`authorization_changed`),
+  or when it is a device's `device_status` (capability `events.device_status`) and the caller held the device both
+  when the row was recorded and when it is read. The holder at write time is recorded with the row (`holder_id`,
+  messaging step 2: a time column cannot tell two assignments in one second apart); the holder at read time is the
+  caller's live assignment then. So a former assignee's older cursor replays nothing about the device, a new
+  assignee reading from a cursor of before the move gets no status of the former assignee's period, and a status of
+  a device no one held reaches no one. Cursors and
   event ids are global positions, `evc_<n>`: a null cursor starts from now; one this core never issued, or one whose
   rows have been pruned, is 410 `cursor_expired`. The read is a long poll of up to `wait_s` (at most 25 s): every
   0.5 s a round re-checks the session (an ended session is 403 `session_ended`) and the caller's scope, and the
@@ -409,6 +414,40 @@ checked first, in that order, as reader-core says.
 - A reassignment (an unassignment, then an assignment) sends `authorization_changed` to the former and to the new
   assignee, written by the assignment triggers, and to nobody else. The core ends no session for it: scope is read
   from the tables on every call.
+
+### Isolation and the route walker
+
+The tests hold the access rules in a world of two fleets: north (an owner who holds no device; members alice, who
+holds devices, and dora and bram, who hold none) and south (an owner who holds no device; carol, who holds one), an
+Instance Admin in no fleet and a stranger in no fleet. Every account's address, display name and id, and every
+device's id and label, is a planted private value (a canary) that belongs to that account, to the device's assignee,
+or to no one for a device no one holds.
+
+- **Isolation** (`tests/test_isolation.py`): each caller lists only the devices assigned to them and receives only
+  their own devices' `device_status`; a missing device and a device the caller has a relation to but no permission on
+  (an owner or member of its fleet, the Instance Admin) get the same 404, byte for byte; a reassignment moves the
+  list on the next call, an older list cursor and an older event cursor give the former holder nothing of the device,
+  the new holder reading from a cursor of before the move gets no status of the former holder's period, a status of
+  a device no one held reaches no one, and only the two assignees get `authorization_changed`; disabling an account ends its sessions at once, its devices
+  are unassigned with the actor `system`, and no one else gains them. The same is run through the facade over HTTP and
+  server-sent events (`reader-backend/tests/test_core_isolation.py`): `GET /devices`, `GET /events` with both
+  assignees' streams open during a reassignment, a reconnect with an older `Last-Event-ID`, and a disable that ends
+  an open stream with `session_revoked`.
+- **The route walker** (`tests/walker.py`, `tests/test_walker.py`) reads the app's route table and classifies each
+  route: a `core_operation` by its operation name, any other route by its path. It calls every route as each caller
+  (the Instance Admin, both owners, the members, the device users and the stranger): health and the revocation feed
+  once, `/lookup` with the caller's own credential, the sign-in routes through a whole sign-in, `listDevices` with
+  every page followed, `readEvents` from now and from the start of the log, and sign-out last. It fails when an
+  answer or an event holds a canary that is not the caller's (in clear or inside a base64url value such as a cursor),
+  when a route was never called, when a `core_operation` answered no caller 200, and when a route exists that it
+  cannot classify. A new operation is therefore walked from its first commit, and its author adds its class and its
+  requests to the walker before it can pass. Today's routes and their classes: `/healthz` and `/readyz` (health),
+  `/revocations` (the service feed), `/lookup` (session lookup), the four sign-in routes, `listDevices` (a list),
+  `readEvents` (events) and `/reader/logout` (sign-out).
+- **No export route exists.** A future export is a `core_operation` like any other list, and the walker covers it.
+- No Admin API exists yet; when it comes its routes are `core_operation`s, walked the same way. The capability table
+  test (no content row allows a Fleet Owner, a member or an Instance Admin) is also checked for every capability a
+  walked route uses.
 
 ### Operator commands
 
@@ -506,6 +545,10 @@ python scripts/mutation.py   # every mutant must make a test fail
   the former and the new assignee only; an older cursor after a reassignment; coalescing; never-issued, pruned and
   aged-out cursors; the long poll answering early, waiting, re-reading the scope each round and ending on a session
   that ends during it.
+- `tests/test_isolation.py` and `tests/test_walker.py` are the isolation suite and the route walker (see
+  [Isolation and the route walker](#isolation-and-the-route-walker)); the walker's self-tests show it fails on a route
+  it cannot classify, a route that leaks a label, an event route that leaks a device, a device id hidden in a cursor,
+  and a scoped route that answers no one.
 - `tests/interop_driver.py` drives this core for the facade's tests: it seeds a case's world (accounts, an Instance
   Admin, fleets with their owners and members, devices and their assignments) and maps the runner actions. The
   facade's `tests/test_core_interop.py` runs the Reader API session cases through the facade against it over HTTP,
@@ -553,7 +596,17 @@ python scripts/mutation.py   # every mutant must make a test fail
   - `readEvents`: `device_status` filtered when it is written instead of when it is read; the feed not filtered by
     the caller's devices; the route not declared through the resolver; the session and scope read once per long poll
     instead of each round; a never-issued, above-newest, pruned or non-canonical cursor accepted; pruning the newest
-    row; no coalescing, or coalescing that keeps the oldest change.
+    row; no coalescing, or coalescing that keeps the oldest change; `device_status` filtered only when read (a new
+    holder gets the former holder's period); a status recorded with no holder;
+  - isolation: the list scope reaching the devices of the caller's fleets; an admin route, declared as `listDevices`,
+    that answers an Instance Admin every device's label; a new route under an operation the walker does not know; the
+    event feed's device rows loosened to every device the caller has a relation to, or counting ended assignments;
+    `authorization_changed` reaching every account; the list scope counting ended assignments; `forbidden` a 404 with
+    a different body; an Instance Admin's relation read as a permission; the unassignment's `authorization_changed`
+    naming the device;
+  - the walker itself (its helpers, killed by its self-tests): an unknown route or operation walked under a default
+    class; the Instance Admin skipped; list cursors not followed; events read from now only; a scoped route that
+    answers no one passing; base64url values not decoded; every owned canary allowed.
 
 CI (`.github/workflows/core.yml`) runs both commands. It then builds the image and checks that the image:
 

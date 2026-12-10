@@ -421,11 +421,11 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     core.migrate_up()
     for module in ("identity", "messaging"):
         with pytest.raises(M.MigrationRefused, match=f"devices depends on {module}"):
-            core.migrate_down(module)
+            core.migrate_down(module, to=0)
     assert core.schema_versions()["identity"] == 1
     core.migrate_down("devices")
     core.migrate_down("identity")
-    assert core.schema_versions() == {"messaging": 1, "identity": 0, "devices": 0, "observations": 0,
+    assert core.schema_versions() == {"messaging": 2, "identity": 0, "devices": 0, "observations": 0,
                                       "federation": 0, "operations": 1}
     with pytest.raises(M.MigrationRefused, match="devices depends on identity, which is at step 0"):
         core.migrate_up("devices")

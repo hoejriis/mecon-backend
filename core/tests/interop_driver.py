@@ -13,7 +13,8 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
 ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
-``device-status`` (reader-core draft 14). Every other action is missing here on purpose, so the harness reports the
+``device-status`` (reader-core draft 14). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
+also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
 cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
 core yet, so the cases that need them fail and say why.
 
@@ -271,6 +272,13 @@ class CoreDriver:
     async def device_status(self, device: str) -> None:
         device_id, now = self._device(device), self.identity.now()
         await self.identity.write(lambda c: devices_api.record_device_status(c, device_id, now))
+
+    async def disable_account(self, user: str) -> None:
+        """Disable the user's account, as the operator's ``disable`` does: its sessions end and its devices are
+        unassigned by the system, in one transaction (the isolation suite, reader-backend/tests/test_core_isolation.py;
+        no published case uses it)."""
+        account_id, now = self._account(user), self.identity.now()
+        await self.identity.write(lambda c: store.disable(c, account_id, now))
 
     async def core_degraded(self, degraded: bool) -> None:
         await self.session_authority(not degraded)

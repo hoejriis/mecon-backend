@@ -621,7 +621,8 @@ class FakeReaderCore(WritesMixin, PushMixin):
         deadline = loop.time() + wait_s
         while True:
             held = [e for e in w.events if e.seq > start and u.name in e.users]
-            # A device's status reaches its assignee as of this read: a former assignee's older cursor replays none.
+            # A device's status reaches a user who held the device when it was recorded (e.users) and holds it at
+            # this read: a former assignee's older cursor replays none, and a new assignee gets none of the former's.
             held = [e for e in held if e.kind != "device_status" or e.resource in u.devices]
             if held or loop.time() >= deadline:
                 return EventBatch([self._envelope(u, e) for e in held], w.cursor(w.event_seq))

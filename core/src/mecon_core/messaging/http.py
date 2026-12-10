@@ -6,7 +6,8 @@ Declared through ``access.core_operation``, so the service token, the body, the 
 session are checked first. Then the cursor: null starts from now; one this core never issued, or one whose rows have
 been pruned, is 410 ``cursor_expired``. The read is a long poll: each round re-checks the session and reads the
 caller's scope from the tables (``events.read`` for the caller's own account, ``events.device_status`` for the devices
-assigned to the caller now), filters the log in its query, and answers as soon as a round finds an event, or with an
+assigned to the caller now), filters the log in its query (a device's status only when the caller also held the
+device when it was recorded), and answers as soon as a round finds an event, or with an
 empty batch once ``wait_s`` has passed. A batch holds at most one envelope per (kind, resource), the newest.
 """
 from __future__ import annotations

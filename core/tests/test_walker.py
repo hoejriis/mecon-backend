@@ -1,0 +1,192 @@
+"""The route walker (walker.py) over the core app in the two-fleet world: every route, called as the Instance Admin,
+both Fleet Owners, a member who holds nothing, the device users and a stranger, holds no canary of anyone else in an
+answer or an event. Then the walker's own guarantees: a route it cannot classify fails the walk, and a route that
+leaks a label, an account id or a device in an event or a cursor is caught."""
+import base64
+import json
+
+import pytest
+from starlette.routing import Route
+
+from boundary import UNSCOPED_ROUTES
+from identity_helpers import rig  # noqa: F401
+from isolation_world import CALLERS, World, leaked
+from mecon_core import access
+from walker import UNSCOPED, Walker, classify, describe, prepare
+
+
+@pytest.fixture
+def w(rig):  # noqa: F811
+    world = World(rig)
+    prepare(world)
+    yield world
+    world.close()
+
+
+# Every route of the core today and the class the walker gives it. A new route fails the walk until it is classified.
+ROUTES = {
+    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/revocations", "GET", "feed"),
+    ("/lookup", "POST", "lookup"), ("/reader/login/start", "POST", "sign_in"), ("/reader/login/poll", "POST", "sign_in"),
+    ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
+    ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
+    ("/reader/logout", "POST", "logout"),
+}
+
+
+def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_callers_canary(w):
+    rep = Walker(w).walk(w.rig.client.app)
+    assert rep.problems == [] and rep.leaks == [], describe(rep)
+    assert {(r.path, r.method, r.cls) for r in rep.routes} == ROUTES
+    assert {c.who for c in rep.calls} == {None, *CALLERS}
+    by = {(c.path, c.who): [] for c in rep.calls}
+    for c in rep.calls:
+        by[(c.path, c.who)].append(c)
+    # The walk is not a walk of refusals: each caller signs in, looks up, lists, reads and signs out.
+    for who in CALLERS:
+        assert [c.status for c in by[("/reader/login/confirm", who)]] == [200], who
+        assert {c.status for c in by[("/lookup", who)]} == {200}, who
+        assert {c.status for c in by[("/reader/devices/list", who)]} == {200}, who
+        assert {c.status for c in by[("/reader/events/read", who)]} == {200}, who
+        assert [c.status for c in by[("/reader/logout", who)]] == [204], who
+    # The detector sees what a caller may see: their own device's label in the list and its id in the events.
+    text = {(path, who): "".join(c.text for c in calls) for (path, who), calls in by.items()}
+    assert w.label["a"] in text[("/reader/devices/list", "alice")]
+    assert w.label["r"] in text[("/reader/devices/list", "dora")]
+    assert w.dev["r"] in text[("/reader/events/read", "dora")] and w.dev["c"] in text[("/reader/events/read", "carol")]
+    # dev_r was alice's when its first status was recorded: the read after the move shows her nothing of it.
+    assert w.dev["r"] not in text[("/reader/events/read", "alice")]
+    assert w.dev["a"] in text[("/reader/events/read", "alice")]
+    # Each list's pages were followed: limit 1 gives alice two pages, the first with a cursor of her own.
+    assert len(by[("/reader/devices/list", "alice")]) == 1 + 2
+
+
+def test_the_walk_of_each_scoped_route_answers_each_caller_only_their_own_devices(w):
+    rep = Walker(w).walk(w.rig.client.app)
+    seen = {who: set() for who in CALLERS}
+    for c in rep.calls:
+        if c.path == "/reader/devices/list" and c.status == 200:
+            seen[c.who] |= {d["label"] for d in json.loads(c.text)["items"]}
+    assert seen == {**{who: set() for who in CALLERS}, "alice": {w.label["a"], w.label["b"]}, "dora": {w.label["r"]},
+                    "carol": {w.label["c"]}}
+
+
+# -- the walker's own guarantees --------------------------------------------------------------------------------------
+
+def test_a_route_the_walker_cannot_classify_fails_the_walk(w):
+    app = w.rig.client.app
+    assert classify(app)[1] == []
+
+    async def plain(request):
+        return None
+    app.router.routes.append(Route("/admin/accounts", plain, methods=["GET"]))
+    app.router.routes.append(access.core_operation(w.rig.identity, "/reader/identities/list", "listIdentities",
+                                                   capability="devices.list", request=dict, answer=None))
+    _, problems = classify(app)
+    assert len(problems) == 2, problems
+    assert "/admin/accounts: a route the walker cannot classify" in problems[0]
+    assert "operation listIdentities is not classified" in problems[1]
+    rep = Walker(w).walk(app)
+    assert rep.problems[:2] == problems
+
+
+def test_the_walkers_unscoped_paths_are_the_boundary_tests_list():
+    """The routes that are not caller-scoped are one list in two places: the boundary test's (no resolver call) and
+    the walker's (how each is reached). Either one growing alone fails here."""
+    assert set(UNSCOPED) == UNSCOPED_ROUTES
+
+
+def test_a_scoped_route_that_answers_no_caller_200_is_a_problem_not_a_clean_walk(w):
+    async def answer(allowed, body):
+        return 404, {"code": "not_found", "retryable": False}
+    from mecon_core.devices.http import page_request
+    w.rig.client.app.router.routes.append(access.core_operation(
+        w.rig.identity, "/reader/devices/refused", "listDevices", capability="devices.list", request=page_request,
+        answer=answer))
+    rep = Walker(w).walk(w.rig.client.app)
+    assert rep.leaks == []
+    assert rep.problems == [f"POST /reader/devices/refused: never answered 200 to {who}" for who in CALLERS]
+
+
+def leaky_list(w, path="/admin/devices"):
+    """An admin-style route declared as listDevices whose answer ignores the scope: every device's label."""
+    async def answer(allowed, body):
+        rows = await w.rig.identity.read(lambda c: c.execute(
+            "SELECT device_id, label FROM devices_devices ORDER BY device_id").fetchall())
+        return 200, {"items": [{"id": d, "label": lab} for d, lab in rows], "next_cursor": None, "as_of": "x"}
+    from mecon_core.devices.http import page_request
+    w.rig.client.app.router.routes.append(access.core_operation(
+        w.rig.identity, path, "listDevices", capability="devices.list", request=page_request, answer=answer))
+
+
+def test_a_route_that_leaks_another_users_label_is_caught_for_every_caller_it_leaks_to(w):
+    leaky_list(w)
+    rep = Walker(w).walk(w.rig.client.app)
+    leaks = [x for x in rep.leaks if "/admin/devices" in x]
+    assert {x.split(" as ")[1].split(":")[0] for x in leaks} == set(CALLERS), rep.leaks
+    assert not [x for x in rep.leaks if "/admin/devices" not in x]
+
+
+def test_an_event_route_that_leaks_another_users_device_is_caught(w):
+    async def answer(allowed, body):
+        rows = await w.rig.identity.read(lambda c: c.execute(
+            "SELECT seq, resource_id FROM messaging_events WHERE kind = 'device_status'").fetchall())
+        return 200, {"events": [{"event_id": f"evc_{s}", "kind": "device_status", "resource_id": r} for s, r in rows],
+                     "cursor": "evc_0"}
+    from mecon_core.messaging.http import events_request
+    w.rig.client.app.router.routes.append(access.core_operation(
+        w.rig.identity, "/reader/events/unfiltered", "readEvents", capability="events.read", request=events_request,
+        answer=answer))
+    rep = Walker(w).walk(w.rig.client.app)
+    who = {x.split(" as ")[1].split(":")[0] for x in rep.leaks if "/reader/events/unfiltered" in x}
+    assert who == set(CALLERS), rep.leaks
+
+
+def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
+    def b64(s):
+        return base64.urlsafe_b64encode(s.encode()).rstrip(b"=").decode()
+
+    async def answer(allowed, body):
+        hidden = b64(json.dumps({"list": "listDevices", "last_key": w.dev["c"]}))
+        return 200, {"items": [], "next_cursor": None, "as_of": "x", "debug": f"{hidden}.{b64('mac' * 8)}"}
+    from mecon_core.devices.http import page_request
+    w.rig.client.app.router.routes.append(access.core_operation(
+        w.rig.identity, "/reader/devices/cursor-leak", "listDevices", capability="devices.list",
+        request=page_request, answer=answer))
+    rep = Walker(w).walk(w.rig.client.app)
+    who = {x.split(" as ")[1].split(":")[0] for x in rep.leaks if "/cursor-leak" in x}
+    assert who == set(CALLERS) - {"carol"}, rep.leaks
+    assert leaked(json.dumps({"owner": w.id["nora"]}), w.forbidden("bram")) == {w.id["nora"]}
+    assert leaked(json.dumps({"owner": w.id["nora"]}), w.forbidden("nora")) == set()
+
+
+def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
+    canaries = w.canaries()
+    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev)
+    assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
+    assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
+    for who in CALLERS:
+        assert w.forbidden(who) == {v for v, o in canaries.items() if o != who}  # spare devices included
+    assert w.forbidden(None) == set(canaries)
+
+
+# -- no inheritance of private content, on every walked route ---------------------------------------------------------
+
+def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_instance_admin(w):
+    """The table test (test_access.py) on every route the walker reaches: a core_operation's capability, and the
+    capabilities its answer reads (readEvents's device rows), never let a Fleet Owner, a member or an Instance Admin
+    use a content row; and every capability a walked route serves allows only the assignee or the caller."""
+    routes, _ = classify(w.rig.client.app)
+    caps = set()
+    for r in w.rig.client.app.routes:
+        op = getattr(getattr(r, "endpoint", None), "core_operation", None)
+        if op is not None:
+            caps.add(op[1])
+    assert caps == {"devices.list", "events.read"}
+    caps.add("events.device_status")  # what readEvents reads for its device rows
+    for name in caps:
+        row = access.CAPABILITIES[name]
+        assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
+        assert row.allow <= {"assigned_user", "self"}, name
+    for row in access.CAPABILITIES.values():
+        if row.content:
+            assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, row.name

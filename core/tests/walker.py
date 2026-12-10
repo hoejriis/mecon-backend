@@ -1,0 +1,213 @@
+"""The route walker (core/README.md, "Devices and access"): every route of the core app, called as each caller of the
+two-fleet world, with no answer and no event holding a planted private value (a canary) of anyone else.
+
+The walker reads the app's route table, not a list in the test, so a route is walked from its first commit. Each route
+is classified first:
+
+- a ``core_operation`` by its operation name (``OPERATIONS``), which says how its requests are built;
+- any other route by its path (``UNSCOPED``): health, the revocation feed, the session lookup, sign-in and sign-out.
+
+A route the walker cannot classify is a problem, and the walk fails: a new operation (Issues #13, #14, #16, #18) adds
+its class and its request builder here before its route can pass. Every route classified must be called, every
+``core_operation`` must answer 200 to every caller at least once (so a clean walk is never a walk of refusals), and a
+list's ``next_cursor`` and an event batch's ``cursor`` are followed to the end.
+
+What may appear in an answer: the caller's own canaries only (``isolation_world.World.forbidden``). A route with no
+caller (health, the feed) may hold none. Cursors and other base64url values are decoded and searched too.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+from identity_helpers import ORIGIN
+from isolation_world import CALLERS, World, leaked
+from mecon_core.messaging import store as mstore
+
+# Each core_operation's class, by its operation name.
+OPERATIONS = {"listDevices": "list", "readEvents": "events"}
+# Each route that is not a core_operation, by its path.
+UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
+            "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
+            "/reader/login/confirm": "sign_in", "/reader/logout": "logout"}
+# The order of a caller's walk: sign-out last, so every other route sees a live session.
+ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "logout"})
+SCOPED_CLASSES = frozenset(OPERATIONS.values())
+FOLLOW_MAX = 50
+
+
+@dataclass(frozen=True)
+class Walked:
+    path: str
+    method: str
+    cls: str
+    operation: str | None
+
+
+@dataclass
+class Call:
+    path: str
+    method: str
+    who: str | None
+    body: object
+    status: int
+    text: str
+
+
+@dataclass
+class Report:
+    routes: list[Walked] = field(default_factory=list)
+    calls: list[Call] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    leaks: list[str] = field(default_factory=list)
+
+
+def classify(app) -> tuple[list[Walked], list[str]]:
+    """Every route of ``app`` with its class, in walking order, and a problem for each route it cannot classify."""
+    out, problems = [], []
+    for r in app.routes:
+        path = getattr(r, "path", repr(r))
+        endpoint = getattr(r, "endpoint", None)
+        op = getattr(endpoint, "core_operation", None)
+        if op is not None:
+            cls = OPERATIONS.get(op[0])
+            if cls is None:
+                problems.append(f"{path}: operation {op[0]} is not classified by the walker (add it to OPERATIONS)")
+                continue
+        else:
+            cls = UNSCOPED.get(path)
+            if cls is None:
+                problems.append(f"{path}: a route the walker cannot classify (a core_operation, or add it to UNSCOPED)")
+                continue
+        for method in sorted(set(getattr(r, "methods", None) or ()) - {"HEAD"}):
+            out.append(Walked(path, method, cls, op[0] if op else None))
+    out.sort(key=lambda w: ORDER.index(w.cls))
+    return out, problems
+
+
+class Walker:
+    def __init__(self, world: World) -> None:
+        self.w = world
+        self.rig = world.rig
+        self.state: dict[tuple[str, str], dict] = {}
+
+    # ---- the requests of each class ----
+
+    def _client_address(self, who: str) -> str:
+        return f"192.0.2.{10 + CALLERS.index(who)}"
+
+    def _mailed_token(self, who: str) -> str:
+        self.rig.identity.mail.join()
+        for mail in reversed(self.rig.mailer.sent):
+            if mail.to == self.w.address[who]:
+                return mail.body.split("token=", 1)[1].split()[0]
+        return "synthetic-token-never-mailed-" + "x" * 16
+
+    def bodies(self, route: Walked, who: str) -> list[dict]:
+        w, ref = self.w, self.w.ref.get(who)
+        if route.cls == "lookup":
+            cred = w.credential(who)
+            return [{"credential": cred, "purpose": p, "origin": ORIGIN, "sec_fetch_site": "same-origin"}
+                    for p in ("read", "session", "stream")]
+        if route.cls == "sign_in":
+            addr = self._client_address(who)
+            if route.path.endswith("/start"):
+                return [{"email": w.address[who], "origin": ORIGIN, "sec_fetch_site": "same-origin",
+                         "client_address": addr}]
+            rid = self.state.get((who, "/reader/login/start"), {}).get("request_id", "synthetic_request_id_0001")
+            if route.path.endswith("/poll"):
+                return [{"request_id": rid, "client_address": addr}]
+            if route.path.endswith("/approve"):
+                return [{"token": self._mailed_token(who), "origin": ORIGIN, "sec_fetch_site": "same-origin",
+                         "client_address": addr}]
+            code = self.state.get((who, "/reader/login/approve"), {}).get("code", "K7M3QX9P")
+            return [{"request_id": rid, "code": code, "client_address": addr}]
+        if route.cls == "list":
+            return [{"caller": ref, "limit": 200}, {"caller": ref, "limit": 1}]
+        if route.cls == "events":
+            with self.rig.core.read() as c:
+                oldest = c.execute("SELECT coalesce(min(seq), 1) FROM messaging_events").fetchone()[0]
+            return [{"caller": ref, "cursor": None, "wait_s": 0},
+                    {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]
+        if route.cls == "logout":
+            return [{"caller": ref}]
+        raise AssertionError(f"no requests for class {route.cls}")
+
+    # ---- sending ----
+
+    def _get(self, route: Walked) -> Call:
+        if route.cls == "feed":
+            chunks = b""
+            with self.rig.client.stream("GET", route.path, headers=self.rig.auth()) as r:
+                status = r.status_code
+                for chunk in r.iter_bytes():
+                    chunks += chunk
+                    if b"subscribed" in chunks or len(chunks) > 4096:
+                        break
+            return Call(route.path, route.method, None, None, status, chunks.decode("utf-8", "replace"))
+        r = self.rig.client.get(route.path, headers=self.rig.auth())
+        return Call(route.path, route.method, None, None, r.status_code, r.text)
+
+    def _post(self, route: Walked, who: str, body: dict) -> list[Call]:
+        out = []
+        for _ in range(FOLLOW_MAX):
+            r = self.rig.post(route.path, body)
+            out.append(Call(route.path, route.method, who, body, r.status_code, r.text))
+            try:
+                answer = r.json()
+            except ValueError:
+                answer = None
+            if isinstance(answer, dict):
+                self.state[(who, route.path)] = answer
+            # Follow a list's pages and an event batch's cursor to the end.
+            if r.status_code != 200 or not isinstance(answer, dict):
+                break
+            if route.cls == "list" and answer.get("next_cursor"):
+                body = {**body, "cursor": answer["next_cursor"]}
+            elif route.cls == "events" and answer.get("events"):
+                body = {**body, "cursor": answer["cursor"]}
+            else:
+                break
+        return out
+
+    def walk(self, app) -> Report:
+        rep = Report()
+        rep.routes, rep.problems = classify(app)
+        forbidden = {who: self.w.forbidden(who) for who in (None, *CALLERS)}
+        for route in rep.routes:
+            if route.cls not in CALLER_CLASSES:
+                rep.calls.append(self._get(route) if route.method == "GET" else
+                                 self._post(route, None, {})[0])
+        for who in CALLERS:
+            for route in rep.routes:
+                if route.cls in CALLER_CLASSES:
+                    for body in self.bodies(route, who):
+                        rep.calls.extend(self._post(route, who, body))
+        for call in rep.calls:
+            found = leaked(call.text, forbidden[call.who])
+            if found:
+                rep.leaks.append(f"{call.method} {call.path} as {call.who}: {len(found)} canar"
+                                 f"{'y' if len(found) == 1 else 'ies'} of others ({call.status})")
+        for route in rep.routes:
+            mine = [c for c in rep.calls if (c.path, c.method) == (route.path, route.method)]
+            if not mine:
+                rep.problems.append(f"{route.method} {route.path}: never called")
+            if route.cls in SCOPED_CLASSES:
+                for who in CALLERS:
+                    if not any(c.who == who and c.status == 200 for c in mine):
+                        rep.problems.append(f"{route.method} {route.path}: never answered 200 to {who}")
+        return rep
+
+
+def prepare(w: World) -> None:
+    """The world as the walk sees it: a device status of every device (spares included), then alice's dev_r moved to
+    dora and its status again, so the log holds rows of every device and an older holder."""
+    for key in w.dev:
+        w.status(key)
+    w.reassign("r", "dora")
+    w.status("r")
+
+
+def describe(report: Report) -> str:
+    return json.dumps({"problems": report.problems, "leaks": report.leaks}, indent=1)

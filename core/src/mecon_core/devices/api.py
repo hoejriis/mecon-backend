@@ -19,7 +19,7 @@ from ..migrations import ModuleSpec
 from . import commands
 from .http import routes
 from .migrations import STEPS
-from .store import DEVICE_ROLES, FLEET_ROLES, DevicesRefused, device_exists, fleets_without_owner
+from .store import DEVICE_ROLES, FLEET_ROLES, DevicesRefused, device_exists, fleets_without_owner, live_holder
 
 
 def check(conn: sqlite3.Connection) -> list[str]:
@@ -28,11 +28,13 @@ def check(conn: sqlite3.Connection) -> list[str]:
 
 
 def record_device_status(conn: sqlite3.Connection, device_id: str, now: int) -> int:
-    """A ``device_status`` event whose audience is the device: whoever is its assignee when the log is read sees it,
+    """A ``device_status`` event whose audience is the device, recorded with its assignee now (``holder_id``): an
+    account sees it only if it held the device when the event was recorded and still holds it when the log is read,
     nobody else. Runs in the caller's write transaction; returns the event's position."""
     if not device_exists(conn, device_id):
         raise DevicesRefused("not_found")
-    return messaging.append(conn, "device_status", device_id, "device", device_id, now)
+    held = live_holder(conn, device_id)
+    return messaging.append(conn, "device_status", device_id, "device", device_id, now, holder_id=held)
 
 
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)

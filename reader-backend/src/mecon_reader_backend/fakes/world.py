@@ -412,8 +412,9 @@ class World:
         self.emit({old.name, to}, "authorization_changed", None)
 
     def device_status(self, device: str) -> None:
-        """A status change of ``device`` (reader-core draft 14, ``device-status``), for its assignee. Who sees it is
-        decided again when a read is answered (``FakeReaderCore.read_events``)."""
+        """A status change of ``device`` (reader-core draft 14, ``device-status``), recorded for its assignee now. It
+        reaches a user who held the device when it was recorded (here) and still holds it when a read is answered
+        (``FakeReaderCore.read_events``): never a new assignee for a status of the former one's period."""
         u = self.holder(device)
         self.emit({u.name} if u is not None else set(), "device_status", device)
 

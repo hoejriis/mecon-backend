@@ -70,5 +70,5 @@ def test_the_core_replay_fails_a_case_whose_expectation_is_not_met():
     step = next(s for s in reversed(case["steps"]) if s.get("expect", {}).get("match")
                 and s["request"]["body"]["cursor"] == "${a_cur}")
     step["expect"]["match"][0]["count"] = 1
-    with pytest.raises(AssertionError, match=r"events-09 \[core\] step 25: match .* counts 0, expected 1"):
+    with pytest.raises(AssertionError, match=r"events-09 \[core\] step 26: match .* counts 0, expected 1"):
         asyncio.run(asyncio.wait_for(DriverReplay(case, interop_driver.make_driver()).run(), 60))

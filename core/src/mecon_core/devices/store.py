@@ -251,3 +251,10 @@ def devices_page(conn: sqlite3.Connection, scope_sql: str, scope_params: tuple, 
 
 def device_exists(conn: sqlite3.Connection, device_id: str) -> bool:
     return conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone() is not None
+
+
+def live_holder(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """The account the device is assigned to now (a live assignment), or None."""
+    row = conn.execute("SELECT account_id FROM devices_assignments WHERE device_id = ? AND ended_at IS NULL",
+                       (device_id,)).fetchone()
+    return None if row is None else row[0]

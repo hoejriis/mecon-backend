@@ -540,6 +540,21 @@ describe('device management: changes', () => {
     expect(b.calls).toHaveLength(0);
   });
 
+  it('previews an offer to an address with the normalised address, and refuses an offer that names both targets, neither or a bad address', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewOffer));
+    await dm.previewOperation('dev-1', { operation: 'device.offer', address: ' New@Example.org ', expires_in_s: 3600 } as never);
+    await dm.previewOperation('dev-1', { operation: 'device.offer', address: 'a@b' } as never);
+    expect(b.callsTo(`POST ${DM_BASE}/devices/dev-1/previews`).map((c) => JSON.parse(c.body!))).toEqual([
+      { operation: 'device.offer', address: 'new@example.org', expires_in_s: 3600 },
+      { operation: 'device.offer', address: 'a@b' },
+    ]);
+    for (const bad of [{ address: 'a@b.c', account_id: 'u-user-1' }, {}, { address: 'plain' }, { address: 'a b@c' }, { address: 7 }]) {
+      await expect(dm.previewOperation('dev-1', { operation: 'device.offer', ...bad } as never)).rejects.toBeInstanceOf(DmArgumentError);
+    }
+    expect(b.callsTo(`POST ${DM_BASE}/devices/dev-1/previews`)).toHaveLength(2);
+  });
+
   it('previews an offer and its withdrawal with exactly the contract\'s body', async () => {
     const { b, dm } = setup();
     route(b, 'POST', '/devices/dev-1/previews', json(previewOffer));

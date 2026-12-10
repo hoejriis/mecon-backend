@@ -1,6 +1,6 @@
 import { AmbiguousSendError, ApiError } from '../api/client';
 import { DmNotServedError, type DmDevice, type DmJob, type DmPreview, type DmReleaseList } from '../api/deviceManagement';
-import { changeFailure, compareVersions, isAccountId, needsRecovery, offeredReleases, phaseOf, previewIsStale, updateOutcome } from './changes';
+import { changeFailure, compareVersions, isAccountId, normalizeAddress, offerRequest, needsRecovery, offeredReleases, phaseOf, previewIsStale, updateOutcome } from './changes';
 import releases from '../../../contracts/device-management/v1/fixtures/releases.json';
 import previewUpdate from '../../../contracts/device-management/v1/fixtures/preview-update.json';
 import jobRunning from '../../../contracts/device-management/v1/fixtures/job-update-running.json';
@@ -85,5 +85,24 @@ describe('fleet changes: update jobs', () => {
     expect(needsRecovery({ ...v, needs_recovery: true }, false, null)).toBe(true);
     expect(needsRecovery(v, true, null)).toBe(true);
     expect(needsRecovery(null, undefined, jobRecovery as DmJob)).toBe(true);
+  });
+});
+
+describe('fleet changes: the offer request', () => {
+  it('normalises an address as the contract does', () => {
+    expect(normalizeAddress('  A.B@Example.ORG ')).toBe('a.b@example.org');
+    expect(normalizeAddress('a@b')).toBe('a@b');
+    for (const bad of ['', ' ', 'plain', 'a@@b', '@b', 'a@', 'a b@c', 'a@b c', `${'x'.repeat(251)}@b.c`]) expect(normalizeAddress(bad)).toBeNull();
+    expect(normalizeAddress(`${'x'.repeat(250)}@b.c`)).toHaveLength(254);
+    expect(normalizeAddress(5)).toBeNull();
+  });
+
+  it('sends address when an address is typed and account_id when an id is, never both, and nothing while it is not valid', () => {
+    expect(offerRequest('address', ' New@Example.org ', 3600)).toEqual({ operation: 'device.offer', address: 'new@example.org', expires_in_s: 3600 });
+    expect(offerRequest('account', ' u-user-1 ', 3600)).toEqual({ operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 3600 });
+    expect(offerRequest('address', 'u-user-1', 3600)).toBeNull();
+    expect(offerRequest('account', 'a@b.c', 3600)).toBeNull();
+    expect(offerRequest('account', '', 3600)).toBeNull();
+    expect(offerRequest('address', '', 3600)).toBeNull();
   });
 });

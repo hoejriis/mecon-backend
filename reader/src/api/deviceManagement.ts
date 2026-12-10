@@ -63,6 +63,15 @@ const CHANGE_OPERATIONS: ReadonlySet<string> = new Set(['firmware.update', 'devi
 /** The contract's bounds on an offer's lifetime in seconds (dm-offer-lifetime). */
 export const OFFER_TTL_MIN = 300;
 export const OFFER_TTL_MAX = 604800;
+/**
+ * A login address as the contract normalises it (the identity module's): trimmed and lower-cased, one at sign with
+ * something on each side and no space, at most 254 characters. Null when it is not one.
+ */
+export function normalizeAddress(s: unknown): string | null {
+  if (typeof s !== 'string') return null;
+  const n = s.trim().toLowerCase();
+  return n.length >= 1 && n.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(n) ? n : null;
+}
 const UPDATE_METHODS: ReadonlySet<string> = new Set(['ota', 'serial_dfu']);
 const READ_OPERATIONS: ReadonlySet<string> = new Set(['health.read', 'diagnostics.read', 'logs.read']);
 /** The contract's bounds on the lines of a log read. */
@@ -178,6 +187,10 @@ function checkId(value: string, re: RegExp, what: string): string {
   return encodeURIComponent(value);
 }
 
+function fail(what: string): never {
+  throw new DmArgumentError(what);
+}
+
 function checkKey(key: string): void {
   if (typeof key !== 'string' || key.length < 1 || key.length > 64) throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
 }
@@ -188,15 +201,20 @@ function previewBody(req: DmPreviewRequest): DmPreviewRequest {
   if (typeof r?.operation !== 'string' || !CHANGE_OPERATIONS.has(r.operation)) throw new DmArgumentError('not a change operation');
   if (r.operation === 'device.unassign') return { operation: 'device.unassign' };
   if (r.operation === 'device.offer') {
-    const o = req as { account_id?: unknown; expires_in_s?: unknown };
-    checkId(o.account_id as string, ID, 'account_id');
+    const o = req as { account_id?: unknown; address?: unknown; expires_in_s?: unknown };
+    // Exactly one target: an account of the fleet, or an address (dm-offer-address).
+    if ((o.account_id === undefined) === (o.address === undefined)) throw new DmArgumentError('an offer names an account id or an address, one of them');
+    const target =
+      o.address !== undefined
+        ? { address: normalizeAddress(o.address) ?? fail('address is not an email address') }
+        : { account_id: (checkId(o.account_id as string, ID, 'account_id'), o.account_id as string) };
     const ttl = o.expires_in_s;
     // The contract's default lifetime applies when none is sent.
-    if (ttl === undefined) return { operation: 'device.offer', account_id: o.account_id as string } as DmPreviewRequest;
+    if (ttl === undefined) return { operation: 'device.offer', ...target } as DmPreviewRequest;
     if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < OFFER_TTL_MIN || ttl > OFFER_TTL_MAX) {
       throw new DmArgumentError(`expires_in_s must be a whole number from ${OFFER_TTL_MIN} to ${OFFER_TTL_MAX}`);
     }
-    return { operation: 'device.offer', account_id: o.account_id as string, expires_in_s: ttl };
+    return { operation: 'device.offer', ...target, expires_in_s: ttl } as DmPreviewRequest;
   }
   if (r.operation === 'device.offer_withdraw') {
     const o = req as { offer_id?: unknown };

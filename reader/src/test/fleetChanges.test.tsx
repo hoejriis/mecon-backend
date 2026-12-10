@@ -825,6 +825,50 @@ describe('device page: assignment offers', () => {
     expect(region('Assignment').getByText('No offer of this device is pending: there is nothing to withdraw.')).toBeInTheDocument();
   });
 
+  it('offers the device to an email address: the address is normalised, no account is named, and the wording says nothing of whether it has one', async () => {
+    const byAddress = { ...pendingOne, account_id: undefined, offered_to: 'new.person@example.org' };
+    const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]) });
+    route(b, 'GET', '/devices/dev-1/assignment-offers', json({ device_id: 'dev-1', items: [] }), json({ device_id: 'dev-1', items: [byAddress] }));
+    route(b, 'POST', '/devices/dev-1/previews', json({ ...previewOffer, device_id: 'dev-1', change: { offer_address: 'new.person@example.org', offer_expires_at: T0 + 3600, withdraws_offer_id: null } }));
+    route(b, 'POST', '/previews/prv-1/apply', json({ ...applyOffer, offer: byAddress }, 202));
+    mount(b);
+    await settle();
+    const assignment = region('Assignment');
+    const previewButton = () => assignment.getByRole('button', { name: 'Preview the offer' });
+    fireEvent.change(assignment.getByRole('combobox', { name: 'Offer to' }), { target: { value: 'address' } });
+    expect(assignment.queryByRole('textbox', { name: 'Offer to account id' })).toBeNull();
+    const input = assignment.getByRole('textbox', { name: 'Offer to email address' });
+    expect(assignment.getByText(/If this address has no account yet, an invitation is sent with the offer\./)).toBeInTheDocument();
+    expect(assignment.queryByText(/does not have an account|has an account\b(?! yet)/)).toBeNull();
+    for (const bad of ['u-user-1', 'a@b c', '@b.c', 'a@', 'a@@b', `${'x'.repeat(251)}@b.c`]) {
+      fireEvent.change(input, { target: { value: bad } });
+      expect(previewButton()).toBeDisabled();
+      expect(assignment.getByRole('alert').textContent).toBe('An email address is a name, an at sign and a domain, with no spaces, and at most 254 characters.');
+    }
+    fireEvent.change(input, { target: { value: '  New.Person@Example.ORG ' } });
+    expect(assignment.queryByRole('alert')).toBeNull();
+    fireEvent.click(previewButton());
+    await settle();
+    expect(calls(b, PREVIEWS).map((c) => JSON.parse(c.body!))).toEqual([{ operation: 'device.offer', address: 'new.person@example.org', expires_in_s: 604800 }]);
+    expect(within(assignment.getByRole('list', { name: 'What the offer does' })).getAllByRole('listitem')[0]!.textContent).toBe('Offered to new.person@example.org');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the offer' })).getByRole('button', { name: 'Apply the offer' }));
+    await settle();
+    expect(offerList().getByText(/to new\.person@example\.org, by u-owner-a/).closest('li')!.textContent).toContain('Pending: waiting for an answer');
+    expect(assignment.getByText('Withdraws aoff-1, to new.person@example.org.')).toBeInTheDocument();
+  });
+
+  it('offers by account id as before, and the id of an account is not taken for an address', async () => {
+    const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]) });
+    route(b, 'GET', '/devices/dev-1/assignment-offers', json({ device_id: 'dev-1', items: [] }));
+    mount(b);
+    await settle();
+    const assignment = region('Assignment');
+    expect((assignment.getByRole('combobox', { name: 'Offer to' }) as HTMLSelectElement).value).toBe('account');
+    fireEvent.change(assignment.getByRole('textbox', { name: 'Offer to account id' }), { target: { value: 'a@b.c' } });
+    expect(assignment.getByRole('button', { name: 'Preview the offer' })).toBeDisabled();
+    expect(assignment.getByRole('alert').textContent).toBe('An account id is 1 to 64 letters, digits, dots, hyphens or underscores.');
+  });
+
   it('offers no device that has an assignee: it is unassigned first', async () => {
     const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]), device: view({ assigned_user_id: 'u-user-2' }) });
     route(b, 'GET', '/devices/dev-1/assignment-offers', json({ device_id: 'dev-1', items: [] }));

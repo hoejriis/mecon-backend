@@ -404,6 +404,9 @@ class World:
         for q in self.revocation_queues:
             q.put_nowait(Revocation(token.id, "revoked"))
 
+    def agent_token_by_id(self, token_id: str) -> AgentToken | None:
+        return next((t for t in self.agent_tokens.values() if t.id == token_id), None)
+
     def session_by_ref(self, session_ref: str) -> Session | None:
         return next((s for s in self.sessions.values() if self.session_ref(s) == session_ref), None)
 

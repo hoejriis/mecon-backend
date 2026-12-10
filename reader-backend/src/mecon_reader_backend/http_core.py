@@ -89,8 +89,16 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
 }
 
 
+# reader-core draft 15: an agent-token caller over its per-minute rate is answered 429 `rate_limited` (`retryable` true,
+# `retry_after_s`) on every caller-scoped operation but logout. Health and the login operations carry no caller (their
+# own 429s are above), and an agent token never logs out (the facade refuses that itself).
+AGENT_RATE_OPS = frozenset(OPERATIONS) - {"getHealth", "startLogin", "pollLogin", "approveLogin", "confirmLogin",
+                                          "logout"}
+
+
 def refusal_codes(op: str, status: int) -> set[str]:
-    return OPERATION_CODES.get((op, status), STATUS_CODES.get(status, set()))
+    codes = OPERATION_CODES.get((op, status), STATUS_CODES.get(status, set()))
+    return codes | {"rate_limited"} if status == 429 and op in AGENT_RATE_OPS else codes
 
 
 class _Malformed(Exception):
@@ -217,7 +225,8 @@ class HttpReaderCore:
             # A core that sends the wait only in the Retry-After header: the body's own value wins when present.
             body["retry_after_s"] = int(retry_after)
         if schema is None or body is _NOT_JSON or not valid(schema, body) \
-                or body["code"] not in refusal_codes(op, status):
+                or body["code"] not in refusal_codes(op, status) \
+                or (body["code"] == "rate_limited" and body["retryable"] is not True):  # rate_limited is retryable
             log.warning("reader core %s answered %s with a refusal the contract does not declare there", op, status)
             raise _unavailable()
         self._set_refused(False)

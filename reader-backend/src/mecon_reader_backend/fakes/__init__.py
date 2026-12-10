@@ -1,10 +1,11 @@
-"""Fake adapters for tests and local runs: an in-memory world behind both ports. Never production."""
+"""Fake adapters for tests and local runs: an in-memory world behind the ports. Never production."""
 from .core import FakeReaderCore
 from .lookup import FakeSessionLookup
 from .observations import FakeObservationScope, FakeReceptionStore
+from .tokens import FakeTokenCore
 from .world import World
 
-__all__ = ["FakeObservationScope", "FakeReaderCore", "FakeReceptionStore", "FakeSessionLookup", "World", "build",
+__all__ = ["FakeObservationScope", "FakeReaderCore", "FakeReceptionStore", "FakeSessionLookup", "FakeTokenCore", "World", "build",
            "build_observations"]
 
 

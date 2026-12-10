@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.19`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.20`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -14,6 +14,7 @@ This public contract defines the interface between the MECON Reader and an autho
 - Login (`POST /login`) is throttled silently: over a limit it answers the same 202 and sends no mail, so throttling never reveals which addresses have accounts. It never answers 429.
 - The two list reads (`GET /conversations` and `GET /conversations/{id}/messages`) may be limited per session: past a Backend's limit on reads in flight it answers 429 `throttled` with `Retry-After` at once. It says nothing about the data; a client keeps what it shows and reads again after the wait.
 - Public contract schema uses OpenAPI 3.1 with synthetic, non-sensitive fixtures.
+- A script or agent may present an **agent token** instead of the cookie; see [Agent tokens](#agent-tokens-draft-20).
 
 ## REST resources
 
@@ -490,6 +491,17 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 - **Session lifetime.** A session lives 30 days from sign-in, absolute: there is no idle expiry and no renewal. Renewal waits for its own contract.
 - **Executed.** The cases `session-06`, `-07` and `session-19` to `session-29`, with the actions `approve-login` (which captures the code the page shows), `login-link`, `sign-in-link`, `invite-link` and `unissued-request-id` (a well-formed request id never issued: `session-28` pins that, while young, its poll reads `pending` and its code is 409 `not_approved`, as for an address with no account, so no answer is an account oracle; `session-29` that a malformed or too old one reads `expired` and its code is 404).
 
+## Agent tokens (draft 20)
+
+**Draft, additive.** Version `1.0.0-draft.20`. A script or agent may present an agent token, minted through the access-tokens API ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/openapi.yaml)), as `Authorization: Bearer <token>` on any operation that takes the session, instead of the cookie. A browser never holds one, and a Reader that signs in with the cookie sees no change.
+
+- **One credential.** A request with both a cookie and an agent token is 401 `unauthenticated`. A token that is unknown, expired or revoked is 401 `unauthenticated`; the Backend sets and clears no cookie for a token request and never logs the token.
+- **No CSRF or Origin check.** A request with a token carries no `X-CSRF-Token` and is not judged by its `Origin`: a token is not sent by a browser on its own, so the cross-site attacks those checks stop do not apply.
+- **Scope.** A token names the areas it may use and whether it may write. A write with a token whose scope does not cover it is 403 `forbidden`. `POST /logout` with a token is 403 `forbidden` and changes nothing: a token ends when its minter revokes it, or when it expires.
+- **`GET /session`.** With a token it answers `credential: agent_token` and **no** `csrf_token`; with the cookie it answers `csrf_token` and no `credential`. The `Session` schema states this: `csrf_token` is required exactly when `credential` is absent.
+- **Rate.** A token has a per-minute rate. Every operation that reads or writes data through the session may answer **429 `rate_limited`** (`retryable: true`) with `Retry-After` when the token is over it; the request changed nothing. A cookie session never gets it. Operations that already answered 429 `throttled` keep that code for their own limit.
+- **Executed.** Case `session-30` (the action `agent-token`): the token's session has no CSRF token and reads like the cookie session of the same user, and its logout is refused.
+
 ## Device assignment offers (M8 draft)
 
 **Draft, additive, target, not built.** Added in version `1.0.0-draft.16` of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
@@ -567,7 +579,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.19`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.20`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

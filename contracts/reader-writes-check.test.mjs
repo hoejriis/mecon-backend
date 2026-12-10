@@ -82,8 +82,8 @@ test('the Reader API cases and the shared schemas of reader-core validate static
 
 test('every write case file names the document version, ids are unique and carry their group, and every case runs in the writes world', () => {
   assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
-  assert.equal(doc.info.version, '1.0.0-draft.19');
-  assert.equal(core.info.version, '1.0.0-draft.14');
+  assert.equal(doc.info.version, '1.0.0-draft.20');
+  assert.equal(core.info.version, '1.0.0-draft.15');
   const ids = new Set();
   for (const g of GROUPS) {
     const f = caseFile(g);
@@ -670,7 +670,9 @@ test('the existing schemas keep their required members and only gain optional on
   const s = doc.components.schemas;
   assert.deepEqual(s.Contact.required, ['id', 'display_name', 'public_key_prefix', 'last_heard_at']);
   assert.deepEqual(s.Channel.required, ['id', 'name', 'visibility']);
-  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'csrf_token', 'expires_at']);
+  // draft 20: csrf_token is required exactly when credential is absent (a cookie session), so a cookie session keeps it
+  assert.deepEqual(s.Session.required, ['user', 'capabilities', 'contract_version', 'expires_at']);
+  assert.deepEqual([s.Session.if, s.Session.then, s.Session.else], [{ required: ['credential'] }, { not: { required: ['csrf_token'] } }, { required: ['csrf_token'] }]);
   assert.deepEqual(s.Session.properties.capabilities.required, ['devices', 'messaging', 'send', 'events', 'observations']);
   for (const [schema, names] of [['Contact', ['label', 'revision', 'favourite']], ['Channel', ['can_share', 'hash', 'favourite']]]) for (const n of names) { assert.ok(s[schema].properties[n], `${schema}.${n}`); assert.ok(!s[schema].required.includes(n)); }
   assert.ok(s.Session.properties.capabilities.properties.contact_channel_writes);
@@ -683,7 +685,7 @@ test('the existing schemas keep their required members and only gain optional on
   assert.equal(Object.keys(byOp).length, 42); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18 and the confirm step and link script of draft 19
   // the reader-core copies of the shared schemas carry the same additions
   for (const n of ['Contact', 'Channel']) assert.deepEqual(core.components.schemas[n], s[n]);
-  assert.equal(core.info.version, '1.0.0-draft.14');
+  assert.equal(core.info.version, '1.0.0-draft.15');
 });
 
 test('every new write operation takes the CSRF token, an idempotency key where it creates a device write, and declares the refusals it answers', () => {
@@ -841,7 +843,7 @@ test('the validator fails below the minimum number of cases, for a wrong version
   assert.ok(few.messages.some((m) => m.includes('at least')));
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/contacts.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/contacts.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.20', 'version: 1.0.0-draft.21')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/channels.json'); const s = f.cases.find((c) => c.id === 'channels-04').steps.find((x) => x.expect?.body?.['/device_write/slot']); s.expect.body['/device_write/slot'] = 5; wr('cases/channels.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('/device_write/slot')), tampered.messages.slice(0, 3).join('|'));

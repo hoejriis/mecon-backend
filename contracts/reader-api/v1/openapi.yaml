@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.19
+  version: 1.0.0-draft.20
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -64,14 +64,31 @@ info:
       step with the right code, so approving a link signs in only the
       client the code is typed into. See the "Sign-in links" section of
       docs/READER_API_CONTRACT.md.
+    * **Agent tokens** (draft 20) are additive: a script or agent may present
+      an agent token, `Authorization: Bearer <token>`, on any operation that
+      takes the session, instead of the cookie. Such a request carries no
+      `X-CSRF-Token` and is not checked for `Origin`; the Backend sets and
+      clears no cookie for it, and never logs the token. A request that
+      carries both a cookie and an agent token is 401 `unauthenticated`. A
+      token that is unknown, expired or revoked is 401 `unauthenticated`; a
+      write with a token whose scope does not cover it is 403 `forbidden`;
+      `POST /logout` with a token is 403 `forbidden` (a token is revoked
+      through the access-tokens API, never logged out). `GET /session` with
+      a token answers `credential: agent_token` and no `csrf_token`; with
+      the cookie it answers `csrf_token` and no `credential`. Every
+      operation that reads or writes data through the session may answer
+      **429 `rate_limited`** (`retryable: true`, `Retry-After`) when the
+      token is over its per-minute rate. Tokens are minted, listed and
+      revoked through `contracts/access-tokens/v1`, never through this API.
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
     host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` session
     cookie named `__Host-mecon_session` (no `Domain` attribute). A Backend
     never sets it without `Secure`: one that is configured to (outside a
-    local test) refuses to start. No bearer tokens, no CORS. State-changing requests carry `X-CSRF-Token`
-    (from `GET /session`) and an `Origin` header the Backend allowlists.
+    local test) refuses to start. No CORS. State-changing requests with the cookie carry `X-CSRF-Token`
+    (from `GET /session`) and an `Origin` header the Backend allowlists. The one bearer credential is an agent
+    token (see above); a browser never holds one.
 
     **When the session cannot be resolved.** Every operation that takes the
     session cookie first establishes who the session belongs to. A Backend
@@ -94,6 +111,7 @@ servers:
     description: Same origin as the Reader
 security:
   - sessionCookie: []
+  - agentToken: []
 tags:
   - name: session
     description: M1. Login, session, logout and health.
@@ -404,6 +422,10 @@ paths:
       tags: [session]
       operationId: getSession
       summary: Current user, capabilities, contract version and CSRF token
+      description: |
+        With the cookie the answer carries `csrf_token` and no `credential`.
+        With an agent token (draft 20) it carries `credential: agent_token`
+        and no `csrf_token`: a request with a token sends none.
       responses:
         '200':
           description: Signed in
@@ -415,6 +437,7 @@ paths:
               examples:
                 deviceUser: { externalValue: fixtures/session-device-user.json }
                 noDevices: { externalValue: fixtures/session-no-devices.json }
+                agentToken: { externalValue: fixtures/session-agent-token.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -429,7 +452,9 @@ paths:
         On 503, or no answer at all, the Reader signs out locally and retries
         the server-side logout later; until then it does not use the session.
         It keeps the user signed in only on 403 (`csrf_failed` after one token
-        refetch and retry, or `origin_rejected`).
+        refetch and retry, or `origin_rejected`). With an agent token it is
+        403 `forbidden` and nothing changes (draft 20): a token is revoked
+        through the access-tokens API.
       responses:
         '204':
           description: Session revoked; cookie cleared
@@ -457,6 +482,7 @@ paths:
                 one: { externalValue: fixtures/devices-one.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /identities:
@@ -473,6 +499,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/IdentityList' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /conversations:
@@ -547,6 +574,7 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
               examples:
                 notVisible: { externalValue: fixtures/error-404-conversation.json }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /conversations/{conversation_id}/read:
@@ -589,6 +617,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /conversations/{conversation_id}/messages:
@@ -661,6 +690,7 @@ paths:
               schema: { $ref: '#/components/schemas/ContactList' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
     post:
       tags: [writes]
@@ -728,6 +758,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /contacts/{contact_id}:
@@ -773,6 +804,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
     delete:
       tags: [writes]
@@ -824,6 +856,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /channels:
@@ -843,6 +876,7 @@ paths:
                 withHash: { externalValue: fixtures/channels-list.json }
                 hashUnknown: { externalValue: fixtures/channels-list-no-hash.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
     post:
       tags: [writes]
@@ -903,6 +937,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /channel-catalogue:
@@ -928,6 +963,7 @@ paths:
                 catalogue: { externalValue: fixtures/channel-catalogue.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /channels/{channel_id}:
@@ -978,6 +1014,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /channels/{channel_id}/invites:
@@ -1069,6 +1106,7 @@ paths:
                 failed: { externalValue: fixtures/device-write-failed.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /push/key:
@@ -1097,6 +1135,7 @@ paths:
                 key: { externalValue: fixtures/push-key.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /push/subscriptions:
@@ -1120,6 +1159,7 @@ paths:
               schema: { $ref: '#/components/schemas/PushSubscriptionList' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
     post:
       tags: [push]
@@ -1176,6 +1216,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /push/subscriptions/{subscription_id}:
@@ -1201,6 +1242,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /push/subscriptions/{subscription_id}/test:
@@ -1251,6 +1293,7 @@ paths:
               schema: { $ref: '#/components/schemas/PushPreferences' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
     patch:
       tags: [push]
@@ -1283,6 +1326,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /assignment-offers:
@@ -1313,6 +1357,7 @@ paths:
                 one: { externalValue: fixtures/assignment-offers.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /assignment-offers/{offer_id}/accept:
@@ -1373,6 +1418,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/OfferConflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /assignment-offers/{offer_id}/decline:
@@ -1412,6 +1458,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/OfferConflict' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /send-attempts:
@@ -1559,6 +1606,7 @@ paths:
               schema: { $ref: '#/components/schemas/SendAttempt' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /send-options:
@@ -1626,6 +1674,7 @@ paths:
             `scope_id` that is not listed for this identity and target (code
             `scope_not_available`). Neither is retryable.
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /local-send-reports:
@@ -1804,6 +1853,7 @@ paths:
               examples:
                 expired: { externalValue: fixtures/error-410-events.json }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /leases:
@@ -1883,6 +1933,7 @@ paths:
                 keys: { externalValue: fixtures/lease-keys.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 components:
@@ -1895,6 +1946,14 @@ components:
         Host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Its
         value is the session credential; it lives 30 days from sign-in, with
         no renewal.
+    agentToken:
+      type: http
+      scheme: bearer
+      description: >-
+        An agent token (draft 20), minted through the access-tokens API, sent
+        as `Authorization: Bearer <token>` instead of the cookie. Never
+        together with the cookie (401). No CSRF token and no Origin check;
+        no cookie is set or cleared.
 
   headers:
     NoStore:
@@ -1907,7 +1966,7 @@ components:
       name: X-CSRF-Token
       in: header
       required: true
-      description: Value of `csrf_token` from `GET /session`.
+      description: Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none.
       schema: { type: string, minLength: 16 }
     Cursor:
       name: cursor
@@ -1973,7 +2032,10 @@ components:
         not 422.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Throttled:
-      description: Rate limited
+      description: |
+        Rate limited, with `Retry-After` in seconds: `throttled` (the
+        operation's own limit), or `rate_limited` (`retryable: true`) when
+        the request's agent token is over its per-minute rate (draft 20).
       headers:
         Retry-After: { schema: { type: integer } }
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -2002,7 +2064,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
@@ -2074,7 +2136,14 @@ components:
 
     Session:
       type: object
-      required: [user, capabilities, contract_version, csrf_token, expires_at]
+      required: [user, capabilities, contract_version, expires_at]
+      description: |
+        `csrf_token` is required for a cookie session and absent for an agent
+        token (draft 20); `credential` is present, as `agent_token`, only for
+        an agent token.
+      if: { required: [credential] }
+      then: { not: { required: [csrf_token] } }
+      else: { required: [csrf_token] }
       properties:
         user:
           type: object
@@ -2166,7 +2235,11 @@ components:
           type: string
           pattern: '^1\.[0-9]+$'
           description: Major is fixed by the URL prefix; minor advertises additions.
-        csrf_token: { type: string, minLength: 16 }
+        csrf_token: { type: string, minLength: 16, description: 'Only with the cookie (draft 20).' }
+        credential:
+          type: string
+          enum: [agent_token]
+          description: Only with an agent token (draft 20); a cookie session has no such member.
         expires_at: { $ref: '#/components/schemas/Timestamp' }
 
     ListMeta:

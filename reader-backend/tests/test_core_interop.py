@@ -72,3 +72,71 @@ def test_the_core_replay_fails_a_case_whose_expectation_is_not_met():
     step["expect"]["match"][0]["count"] = 1
     with pytest.raises(AssertionError, match=r"events-09 \[core\] step 26: match .* counts 0, expected 1"):
         asyncio.run(asyncio.wait_for(DriverReplay(case, interop_driver.make_driver()).run(), 60))
+
+
+# ---- agent tokens end to end: the facade's token routes and a bearer read, against the core over HTTP ----
+
+@pytest.mark.interop
+def test_an_agent_token_minted_through_the_token_routes_reads_until_it_is_revoked():
+    """dora (an Instance Admin in `fleet-roles`) signs in, mints an agent token through the facade's token routes with
+    her session, reads with it as a bearer, and revokes it with her session: the next bearer read is 401."""
+    import httpx
+    from facade_interop import COOKIE_DOMAIN, SocketTransport
+    from mecon_reader_backend import FacadeConfig, create_app
+    from mecon_reader_backend.app import COOKIE
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.http_lookup import HttpSessionLookup
+    from mecon_reader_backend.http_tokens import HttpTokenCore
+    from replay import BASE, PREFIX, READER, SAME_ORIGIN
+    from stub_core import serve
+
+    async def go():
+        driver = interop_driver.make_driver()
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=2.0),
+                             HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0, events_margin_s=5.0),
+                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=2.5, core_timeout_s=11.0),
+                             token_core=HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0))
+            async with serve(app) as url:
+                def client(**headers):
+                    return httpx.AsyncClient(transport=SocketTransport(url), base_url=BASE,
+                                             headers={"Origin": SAME_ORIGIN, **headers})
+                async with client() as person:
+                    person.cookies.set(COOKIE, await driver.sign_in("dora"), domain=COOKIE_DOMAIN, path="/")
+                    s = await person.get(PREFIX + "/session")
+                    assert s.status_code == 200 and s.json()["csrf_token"] and "credential" not in s.json()
+                    csrf = {"X-CSRF-Token": s.json()["csrf_token"]}
+                    minted = await person.post("/api/tokens/v1/tokens", headers=csrf, json={
+                        "class": "agent", "label": "interop agent",
+                        "binding": {"areas": ["devices", "events"], "access": "read"}})
+                    assert minted.status_code == 201, minted.text
+                    token_id, secret = minted.json()["token"]["id"], minted.json()["secret"]
+                    assert "set-cookie" not in minted.headers
+                    async with client(Authorization="Bearer " + secret) as agent:
+                        devices = await agent.get(PREFIX + "/devices")
+                        assert devices.status_code == 200, devices.text
+                        assert "set-cookie" not in devices.headers
+                        mine = await agent.get(PREFIX + "/session")
+                        assert mine.status_code == 200 and mine.json()["credential"] == "agent_token"
+                        assert "csrf_token" not in mine.json()
+                        assert mine.json()["user"]["id"] == s.json()["user"]["id"]
+                        # a token mints, lists and revokes nothing, and the core is not asked
+                        no = await agent.get("/api/tokens/v1/tokens")
+                        assert no.status_code == 403 and no.json()["code"] == "token_cannot_mint"
+                        listed = await person.get("/api/tokens/v1/tokens")
+                        assert listed.status_code == 200 and [t["id"] for t in listed.json()["tokens"]] == [token_id]
+                        revoked = await person.post(f"/api/tokens/v1/tokens/{token_id}/revoke", headers=csrf)
+                        assert revoked.status_code == 200 and revoked.json()["revoked_at"], revoked.text
+                        after = await agent.get(PREFIX + "/devices")
+                        assert after.status_code == 401 and after.json()["code"] == "unauthenticated", after.text
+                        assert "set-cookie" not in after.headers
+                        assert (await agent.get(PREFIX + "/session")).status_code == 401
+                    # the session that minted and revoked it is untouched
+                    assert (await person.get(PREFIX + "/devices")).status_code == 200
+            feed = app.state.sessions._feed_task
+            if feed is not None:
+                feed.cancel()
+                with __import__("contextlib").suppress(asyncio.CancelledError, Exception):
+                    await feed
+
+    asyncio.run(asyncio.wait_for(go(), 60))

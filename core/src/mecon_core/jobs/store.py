@@ -1,9 +1,10 @@
 """The job store: contracts/job-lifecycle/v1 on SQLite. Internal to the jobs module.
 
-Every operation is one ``BEGIN IMMEDIATE`` transaction on the store's connection: expiry and the abandon deadline
-are swept, the operation runs, the sweep runs again, and every job it touched is written back, with ``updated_at``
-moved when anything in its creator's view moved. An answer is returned only after the commit, so a ``created`` job is
-committed in state ``accepted``, and a delivery is counted before it is handed to a transport.
+Every operation is one ``BEGIN IMMEDIATE`` transaction on the store's connection (or, when the connection is already
+inside one, the caller's: the core's writer runs every job inside its own transaction, ``_unit``): expiry and the
+abandon deadline are swept, the operation runs, the sweep runs again, and every job it touched is written back, with
+``updated_at`` moved when anything in its creator's view moved. An answer is returned only after the commit, so a
+``created`` job is committed in state ``accepted``, and a delivery is counted before it is handed to a transport.
 
 Send safety, held here and by the schema's triggers:
 - An attempt's signed bytes are stored before its first delivery and are never signed again; a re-delivery hands over
@@ -29,6 +30,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -40,6 +43,11 @@ from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
 @dataclass(frozen=True)
 class Settings:
+    """The lifecycle's intervals (section 7). ``redeliver_unanswered``: a dispatched job that no device answer has
+    opened is re-delivered on the ``redeliver_s`` cadence. A transport that must never publish the same request again
+    by itself (contracts/broker/v1, "Commands") turns it off: then only a job the device answered with a plain
+    ``busy`` (nothing ran, try later) is delivered again, and an unanswered one is read when quiet and otherwise ends
+    ``unknown`` at the abandon deadline."""
     lease_s: int = 30
     redeliver_s: int = 60
     read_first_s: int = 900
@@ -47,6 +55,7 @@ class Settings:
     abandon_s: int = 3600
     ttl_s: int = 600
     ttl_max_s: int = 86400
+    redeliver_unanswered: bool = True
 
 
 DEFAULTS = Settings()
@@ -86,6 +95,23 @@ def error(code: str) -> dict:
 
 def _is_int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+@contextmanager
+def _unit(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """One operation's transaction: its own, or the caller's when the connection is already inside one (a job of the
+    core's writer). Either way the answer is returned only after the commit of the transaction it ran in."""
+    if conn.in_transaction:
+        yield conn
+    else:
+        with transaction(conn):
+            yield conn
+
+
+def _asked_again(a: dict) -> bool:
+    """The device's latest answer to the attempt is a plain ``busy``: nothing ran, and it asks for a later try."""
+    answer = a["dispositions"]["device_answered"]
+    return answer is not None and answer["status"] == "busy" and answer["error"] is None
 
 
 @dataclass
@@ -165,7 +191,7 @@ class JobStore:
                  routes: RouteSettings = ROUTE_DEFAULTS) -> None:
         self.conn, self.clock, self.authority, self.signer, self.settings = conn, clock, authority, signer, settings
         self.reach, self.routes = reach, routes
-        with transaction(conn):
+        with _unit(conn):
             self.boot = _bump(conn, "boot")
 
     # -- the operations ---------------------------------------------------------------------------------------------
@@ -218,8 +244,13 @@ class JobStore:
     def ignored_results(self) -> int:
         return self.conn.execute("SELECT value FROM jobs_counters WHERE name = 'ignored'").fetchone()[0]
 
+    def open_jobs(self) -> list[tuple[str, str]]:
+        """(job id, device) of every job not yet terminal, in id order: what a deliverer looks at each round."""
+        return [(f"job_{s}", d) for s, d in self.conn.execute(
+            "SELECT seq, device FROM jobs_jobs WHERE state IN ('accepted', 'dispatched', 'running') ORDER BY seq")]
+
     def _run(self, op) -> Answer:
-        with transaction(self.conn):
+        with _unit(self.conn):
             tx = _Tx(self)
             tx.sweep()
             response = op(tx)
@@ -635,12 +666,15 @@ class _Tx:
             return r
         # A transport retry of the identical bytes: only while no answer opened the job or may mean it ran.
         if j.state == "dispatched" and not cur["read_only"] \
-                and self.now - cur["last_delivery_at"] >= self.cfg.redeliver_s:
+                and self.now - cur["last_delivery_at"] >= self.cfg.redeliver_s \
+                and (self.cfg.redeliver_unanswered or _asked_again(cur)):
             held = self.send_attempt(j, cur)
             if held is not None:
                 return held
             return {"outcome": "redelivered", "attempt": f"att_{cur['seq']}", "delivery": cur["deliveries"]}
-        return {"outcome": "too_soon" if j.state == "dispatched" and not cur["read_only"] else "idle"}
+        later = j.state == "dispatched" and not cur["read_only"] \
+            and (self.cfg.redeliver_unanswered or _asked_again(cur))
+        return {"outcome": "too_soon" if later else "idle"}
 
     def transport_ack(self, job_id: str, target: str) -> dict:
         j = self.find(job_id)

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "MECON public Backend core: the foundation (storage, migrations, integrity, backup, config, health)"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-dependencies = ["starlette==1.10.0", "uvicorn==0.54.0"]
+dependencies = ["paho-mqtt==2.2.0", "starlette==1.10.0", "uvicorn==0.54.0"]
 
 [project.scripts]
 mecon-core = "mecon_core.cli:main"

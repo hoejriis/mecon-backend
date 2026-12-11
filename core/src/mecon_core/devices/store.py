@@ -305,6 +305,17 @@ def online_now(conn: sqlite3.Connection, device_id: str, now: int) -> bool:
     return row[1] == "connector" or now - row[2] <= PRESENCE_STALE_S
 
 
+def presence(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
+    """The last live status held for the device, or None when there is none: ``online`` by the presence rule now,
+    ``said_online`` (what the status said), ``source``, ``broker`` (the one it came on) and ``live_at``."""
+    row = conn.execute("SELECT online, source, broker, live_at FROM devices_presence WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    if row is None:
+        return None
+    return {"online": online_now(conn, device_id, now), "said_online": row[0] == 1, "source": row[1],
+            "broker": row[2], "live_at": row[3]}
+
+
 def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
     """What the device is now, read in one place: its ``fleet``, ``role`` and ``lifecycle`` from its record,
     ``online`` by the presence rule, the fleet's ``owners`` and its ``assigned`` user (active accounts only, through

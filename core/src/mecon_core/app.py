@@ -15,6 +15,10 @@ access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``to
 ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
+With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
+stopped before the files close. It needs the device-request ``Envelopes``, which this core does not hold yet: without
+them the start is refused. Without ``[broker]`` nothing of it is built and the core runs exactly as before.
+
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
 """
@@ -37,6 +41,7 @@ from .config import ConfigError
 from .devices import api as devices_api
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
+from .jobs import api as jobs_api
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
@@ -61,12 +66,34 @@ def build_identity(core: Core) -> "identity_api.Identity | None":
         raise StartRefused(str(e)) from None
 
 
+def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
+                 **kw) -> "jobs_api.BrokerService | None":
+    """The broker worker when ``[broker]`` is configured, else None. Refuses the start (``StartRefused``) without
+    ``envelopes``, with the jobs or devices module behind its head, or with an unusable credential file; the reason
+    never carries the credential."""
+    cfg = core.cfg.broker
+    if cfg is None:
+        return None
+    behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name)]
+    if behind:
+        raise StartRefused(f"[broker] needs the {' and '.join(behind)} module(s) at their head")
+    writer = core.writers[jobs_api.MODULE.file]
+    try:
+        return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, **kw)
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
-               identity: "identity_api.Identity | None" = None) -> Starlette:
-    """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it)."""
+               identity: "identity_api.Identity | None" = None,
+               broker: "jobs_api.BrokerService | None" = None) -> Starlette:
+    """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
+    ``[broker]`` configures (none without it, and a refused start with it, until the core holds ``Envelopes``)."""
     if identity is None:
         identity = build_identity(core)
+    if broker is None:
+        broker = build_broker(core)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
@@ -120,9 +147,13 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     async def lifespan(app: Starlette):
         tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
             if identity is not None else []
+        if broker is not None:
+            await run_in_threadpool(broker.start)
         try:
             yield
         finally:
+            if broker is not None:
+                await run_in_threadpool(broker.stop)
             for t in tasks:
                 t.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -141,4 +172,5 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity
+    app.state.broker = broker
     return app

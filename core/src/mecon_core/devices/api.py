@@ -14,8 +14,11 @@
 - ``device_facts``: a device's fleet, role, lifecycle, presence, fleet owners and assigned user, read now, for the
   jobs module's ``Authority`` and ``Reach`` ports.
 - ``record_presence`` and ``PRESENCE_STALE_S``: a live status the Backend received for a device (contracts/broker/v1,
-  "Presence"), and the age after which a device's own status no longer counts it online. Nothing in the core
-  receives a status yet (the broker transport is a later step); the tests call it.
+  "Presence"), and the age after which a device's own status no longer counts it online. The jobs module's broker
+  transport records each live status it receives (``[broker]`` in the config); a retained copy is never recorded.
+- ``presence``: the last live status held for a device (its broker, its source, its receipt time and whether it
+  counts the device online now), for the jobs module's broker transport, which publishes a request only on the broker
+  the device was last seen online on.
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from . import commands
 from .http import routes
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, PRESENCE_STALE_S, DevicesRefused, device_exists, device_facts,
-                    fleets_without_owner, live_holder, record_presence)
+                    fleets_without_owner, live_holder, presence, record_presence)
 from .store import fleet_exists as _fleet_exists
 
 
@@ -66,4 +69,4 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
-           "PRESENCE_STALE_S"]
+           "PRESENCE_STALE_S", "presence"]

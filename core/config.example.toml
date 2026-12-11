@@ -31,3 +31,13 @@ port = 8080
 # username = "signin"
 # password_file = "/run/secrets/smtp-password"
 # tls = "starttls"
+
+# The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
+# This core holds no device-request signing keys yet, so a core with [broker] refuses to start and says why.
+# [broker]
+# urls = ["mqtts://broker-a.example.org:8883", "wss://broker-b.example.org/mqtt"]
+# login = "backend-a"                                # the Backend's login and client id on every broker
+# credential_file = "/run/secrets/broker-credential" # mode 600
+# ca_file = "/etc/mecon-core/broker-ca.pem"          # optional; the system's trust anchors by default
+# keepalive_s = 30
+# poll_s = 1

@@ -28,6 +28,8 @@ jobs:
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
+      - name: Jobs mutation check (send safety, unknown, late answers, lease, cancel, authority)
+        run: python scripts/mutation-jobs.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

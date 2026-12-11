@@ -83,6 +83,10 @@ const MUTANTS = [
   m('s12', "another user's subscription can be deleted", R, ['return s && s.user === user ? s : null;', 'return s ?? null;']),
   m('s13', 'a stale key id is accepted', R, ["if (b.key_id !== undefined && b.key_id !== this.keyId()) return err(422, 'invalid');", '']),
   m('s14', 'an auth secret of any length is accepted', R, ['const B64_22 = /^[A-Za-z0-9_-]{22}$/;', 'const B64_22 = /^[A-Za-z0-9_-]{1,64}$/;']),
+  m('s19', 'a p256dh with another prefix than 0x04 is accepted', R, ["if (raw.length !== 65 || raw[0] !== 0x04) return false;", 'if (raw.length !== 65) return false;']),
+  m('s20', 'a p256dh coordinate at or above the field prime is accepted', R, ['  if (x >= P256_P || y >= P256_P) return false;\n', '']),
+  m('s21', 'a p256dh off the curve is accepted', R, ['  return (y * y - (x * x * x - 3n * x + P256_B)) % P256_P === 0n;', '  return true;']),
+  m('s22', 'a registration checks only the shape of the p256dh', R, ["    if (!isP256Point(b.keys.p256dh)) return err(422, 'invalid');\n", '']),
   m('s15', 'a subscription carries its keys in the answer', R, ['return { id: s.id, endpoint_origin: s.origin,', 'return { id: s.id, keys: s.keys, endpoint_origin: s.origin,']),
   m('s16', 'the key rotation changes nothing', R, ["if (name === 'rotate-push-key') { this.keyN += 1; return; }", "if (name === 'rotate-push-key') return;"]),
   // the test push and the throttle
@@ -132,7 +136,7 @@ const MUTANTS = [
   m('o5', 'the static validator accepts a lone count 0', SV, ["if (ms.some((m) => m.count === 0) && !(s.expect.count >= 1 || ms.some((m) => m.at_least >= 1 || m.count >= 1))) fail(", "if (false) fail("]),
   m('o6', 'the static validator does not check captures used by an observe step', SV, ["          use(s.expect, 'expect');\n          return;\n        }\n        if (s.action) {", "          return;\n        }\n        if (s.action) {"]),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.20', 'version: 1.0.0-draft.21']),
+  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.21', 'version: 1.0.0-draft.22']),
   m('d2', 'the auth secret is not write-only', API, ["description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }", "description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291).' }"]),
   m('d3', 'the endpoint is unbounded', API, ['          minLength: 9\n          maxLength: 2048\n', '          minLength: 9\n']),
   m('d4', 'a test payload may carry text', API, ["            kind: { type: string, const: test }\n            sent_at: { $ref: '#/components/schemas/Timestamp' }", "            kind: { type: string, const: test }\n            text: { type: string }\n            sent_at: { $ref: '#/components/schemas/Timestamp' }"]),
@@ -144,6 +148,7 @@ const MUTANTS = [
   m('k1', 'the allowlist also names an outside host', WORLDS, ['"push_hosts": [\n        "push.example.test",', '"push_hosts": [\n        "push.example.invalid",\n        "push.example.test",']),
   m('k2', 'the world declares one push field fewer', WORLDS, ['        "/bytes"\n      ],', '      ],']),
   m('k3', 'the direct message case expects no text', CASES, ['"/text":"new from bob (synthetic)","/truncated":false', '"/truncated":false']),
+  m('k4', 'the key case refuses a real point instead of one off the curve', CASES, ['"p256dh":"BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gg"', '"p256dh":"BKB6tuTh-DtgJq9ILu_ildvHJvNIobYU25IltCsKAKQm34LdxKKcHHK4CRA34RYVG6-xxYU57411Gm8hdbHXjqI"']),
 ];
 
 // On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.

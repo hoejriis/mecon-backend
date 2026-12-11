@@ -351,13 +351,13 @@ class World:
         out = []
         for n, c in self.contacts.items():
             if (c.get("public") or any(self.device_fleet(d) == user.fleet for d in self.holders(n, effective=True))
-                    or (self.writes_on and user.fleet in c.get("heard_by_fleets", []))):
+                    or user.fleet in c.get("heard_by_fleets", [])):
                 out.append(n)
-        if not self.writes:
-            # The peers of a caller's own conversations stay listed; a world with removals lists what Companions hold.
-            for key in self.conversations:
-                if key[0] == "contact" and key[1] in user.identities and key[2] not in out:
-                    out.append(key[2])
+        # The peers of a caller's own conversations stay listed whoever holds them (the listing rule of 2026-11-18),
+        # in a world with removals too.
+        for key in self.conversations:
+            if key[0] == "contact" and key[1] in user.identities and key[2] not in out:
+                out.append(key[2])
         return out
 
     def user_conversations(self, user: User) -> list[Conversation]:

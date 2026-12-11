@@ -93,7 +93,7 @@ export function validateReaderWrites(dir = 'reader-api/v1') {
   }
   if (!headersSeen.has('retry-after')) fail('no case asserts Retry-After on a throttled answer');
   for (const sw of ['contact_channel_writes', 'invite_max_uses', 'invite_throttle']) if (!switchesUsed.has(sw)) fail(`no case uses the switch ${sw}`);
-  for (const a of ['set-reachability', 'expire-device-writes', 'expire-invites', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
+  for (const a of ['set-reachability', 'read-inventory', 'expire-device-writes', 'expire-invites', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   return { checked, failures };
 }
 

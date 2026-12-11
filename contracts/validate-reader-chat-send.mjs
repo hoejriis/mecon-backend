@@ -75,6 +75,7 @@ export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBacken
         if (want === 'present' ? got === undefined : want === 'absent' ? got !== undefined : got !== want) errors.push(`${at(i)}: header ${h} is ${JSON.stringify(got)}, expected ${want}`);
       }
       for (const [p, want] of Object.entries(e.body ?? {})) if (!deep(ptr(res.body, p), want)) errors.push(`${at(i)}: ${p} is ${JSON.stringify(ptr(res.body, p))}, expected ${JSON.stringify(want)}`);
+      for (const [p, whole] of Object.entries(e.prefix_of ?? {})) { const got = ptr(res.body, p); if (typeof got !== 'string' || got.length === 0 || !whole.startsWith(got)) errors.push(`${at(i)}: ${p} is ${JSON.stringify(got)}, expected a prefix of ${JSON.stringify(whole)}`); }
       for (const m of e.match ?? []) {
         const arr = ptr(res.body, m.at);
         const n = Array.isArray(arr) ? arr.filter((it) => matches(it, m.where)).length : -1;

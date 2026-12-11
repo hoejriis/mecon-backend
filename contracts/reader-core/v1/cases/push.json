@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.15",
+ "contract": "mecon-reader-core/1.0.0-draft.16",
  "synthetic": true,
  "group": "push",
  "cases": [
@@ -76,7 +76,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -241,7 +241,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -364,7 +364,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -437,7 +437,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -462,7 +462,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "p256dh": "BKB6tuTh-DtgJq9ILu_ildvHJvNIobYU25IltCsKAKQm34LdxKKcHHK4CRA34RYVG6-xxYU57411Gm8hdbHXjqI",
          "auth": "TTTTTTTTTTTTTTTTTTTTTT"
         }
        }
@@ -546,7 +546,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -571,7 +571,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -635,7 +635,7 @@
        "request": {
         "endpoint": "http://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -699,7 +699,7 @@
        "request": {
         "endpoint": "https://push.example.invalid/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -763,7 +763,7 @@
        "request": {
         "endpoint": "https://127.0.0.1/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -827,7 +827,7 @@
        "request": {
         "endpoint": "https://user@push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -891,7 +891,7 @@
        "request": {
         "endpoint": "https://push.example.test:8443/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -955,7 +955,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1#x",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1019,7 +1019,7 @@
        "request": {
         "endpoint": "https://push.example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1067,7 +1067,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "short"
         }
        }
@@ -1080,6 +1080,74 @@
       "body": {
        "/code": "malformed_request",
        "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gg",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BXNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
       }
      }
     }
@@ -1137,7 +1205,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         },
         "key_id": "${kid}"
@@ -1181,7 +1249,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         },
         "key_id": "${kid2}"
@@ -1225,7 +1293,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1338,7 +1406,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1464,7 +1532,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1489,7 +1557,7 @@
        "request": {
         "endpoint": "https://updates.example.test/v2/alice-2",
         "keys": {
-         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "p256dh": "BKB6tuTh-DtgJq9ILu_ildvHJvNIobYU25IltCsKAKQm34LdxKKcHHK4CRA34RYVG6-xxYU57411Gm8hdbHXjqI",
          "auth": "TTTTTTTTTTTTTTTTTTTTTT"
         }
        }
@@ -1590,7 +1658,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -1991,7 +2059,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -2098,7 +2166,7 @@
        "request": {
         "endpoint": "https://push.example.test/send/alice-1",
         "keys": {
-         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "p256dh": "BHNjNJgPWxZTziLOOZ0f2tinUnw0cYcR7mIY5-LAAhHwzu08Pd8tdalBcTFF7-YJvL2UprYsK_ALGrYbwOrW0Gk",
          "auth": "SSSSSSSSSSSSSSSSSSSSSS"
         }
        }
@@ -2123,7 +2191,7 @@
        "request": {
         "endpoint": "https://updates.example.test/v2/alice-2",
         "keys": {
-         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "p256dh": "BKB6tuTh-DtgJq9ILu_ildvHJvNIobYU25IltCsKAKQm34LdxKKcHHK4CRA34RYVG6-xxYU57411Gm8hdbHXjqI",
          "auth": "TTTTTTTTTTTTTTTTTTTTTT"
         }
        }

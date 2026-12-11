@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.15
+  version: 1.0.0-draft.16
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -353,7 +353,10 @@ info:
     **Accepted, then maybe failed.** `addContact`, `removeContact`, `addChannel` and `leaveChannel` each create one
     device write. Everything the core can judge before a write exists is a refusal with nothing recorded. Otherwise the
     answer is 201 with a `DeviceWrite` that is `queued`, `applied` or `failed`, whatever happens on the Companion
-    afterwards; `getDeviceWrite` reads the outcome. A failed write leaves the contact or channel where it was.
+    afterwards; `getDeviceWrite` reads the outcome. A failed write leaves the contact or channel where it was. A core
+    never writes a Companion it has not read (draft 16): until it has read the Companion's contacts and channel slots,
+    every write to it stays `queued`, and it is applied or fails only once the inventory is read and the Companion is
+    reachable.
 
     **Idempotency.** The four creating operations carry `idempotency_key`, the value of the Reader API's
     `Idempotency-Key` header, scoped to the caller. The same key with the same request answers **200** with the
@@ -408,7 +411,9 @@ info:
     `invalid` names no part of the endpoint.
 
     **Checks.** After the session, in this order, and the first that applies answers. `createPushSubscription`: (a) 422
-    `invalid` for a `key_id` that is not the core's current VAPID key id (the browser subscribes again), (b) 422
+    `invalid` for a `keys.p256dh` that matches the schema's pattern and is not an uncompressed P-256 point (65 bytes,
+    the prefix 0x04, both coordinates below the field prime, on the curve; draft 16), a key no push service can encrypt
+    to, (b) 422 `invalid` for a `key_id` that is not the core's current VAPID key id (the browser subscribes again), (c) 422
     `push_endpoint_rejected` for an endpoint that is not `https`, names a host outside the core's allowlist, carries user
     information, a port other than 443 or a fragment; then 201 for a new subscription or 200 for the caller's existing
     one for this endpoint (keys replaced, bound to `caller.session_ref`). An endpoint another user holds moves to the
@@ -1466,8 +1471,8 @@ paths:
       description: |
         See "Web Push" above. Idempotent by endpoint, with no idempotency key: the caller's existing subscription for
         the endpoint answers 200 with its keys replaced. 403 is `session_ended`. 422 is `malformed_request` for a broken
-        envelope (including keys that are not a P-256 key and a 16-byte secret), `invalid` for a `key_id` that is not the
-        current one, or `push_endpoint_rejected`. The endpoint and keys are never echoed.
+        envelope (including keys that break the schema's patterns), `invalid` for a `keys.p256dh` that is not an
+        uncompressed P-256 point (draft 16) or a `key_id` that is not the current one, or `push_endpoint_rejected`. The endpoint and keys are never echoed.
       requestBody:
         required: true
         content:
@@ -3150,8 +3155,9 @@ components:
         What a contact or channel write did on the identity's Companion. A
         write is accepted before it reaches the Companion (the Backend cannot
         know the Companion's state beforehand), so its outcome is read here:
-        `queued` (the Companion is offline; the write waits and is never lost
-        silently), `applied`, or `failed`. A `failed` write has left the
+        `queued` (the Companion is offline, or its contacts and channel slots
+        have not been read yet; the write waits and is never lost silently),
+        `applied`, or `failed`. A `failed` write has left the
         contact or channel as it was. `detail` starts with the reason code
         and a colon (`device_full: <contact name>`, `no_free_slot: <channel
         name>`, `queue_expired: <name>`), and never carries a key. `slot` is
@@ -3314,7 +3320,7 @@ components:
           required: [p256dh, auth]
           additionalProperties: false
           properties:
-            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291)." }
+            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291): an uncompressed point, 65 bytes with the prefix 0x04, on the curve. Any other key is 422 `invalid` (Reader API draft 21)." }
             auth: { type: string, pattern: '^[A-Za-z0-9_-]{22}$', description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }
         expiration_time:
           type: [integer, 'null']

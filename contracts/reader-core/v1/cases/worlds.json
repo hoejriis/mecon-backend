@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.15",
+ "contract": "mecon-reader-core/1.0.0-draft.16",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -62,7 +62,13 @@
     "device",
     "value"
    ],
-   "description": "`value` is `online` or `offline`: whether the core takes `device` (a Companion of the world) to be reachable now. How a core comes to judge a Companion offline is its own. A Companion that is offline holds every write for it as `queued`; when it comes online the waiting writes are applied in the order they were made, each one succeeding or failing as the Companion's room allows."
+   "description": "`value` is `online` or `offline`: whether the core takes `device` (a Companion of the world) to be reachable now. How a core comes to judge a Companion offline is its own. A Companion that is offline, or whose inventory has not been read (`read-inventory`), holds every write for it as `queued`; once it is online and read the waiting writes are applied in the order they were made, each one succeeding or failing as the Companion's room allows."
+  },
+  "read-inventory": {
+   "args": [
+    "device"
+   ],
+   "description": "The core reads the contacts and channel slots of `device`, a Companion of the world whose inventory has not been read (`inventory_read: false`), and finds what the world lists for it. From then on it holds those contacts for the holder rule, and the writes waiting for it are applied in the order they were made if it is online (draft 16). A core never writes a Companion it has not read: a contact or channel write to one is accepted and stays `queued` until this action, and `expire-device-writes` fails it as any waiting write."
   },
   "expire-device-writes": {
    "args": [],
@@ -571,7 +577,7 @@
    "origin_allow_list": [
     "https://reader.example.test"
    ],
-   "description": "The chat-send world of reader-core with contact and channel writes, as the Reader API's world of the same name (its description follows). The chat-send world with contact and channel writes. Alice has four identities as in chat-send: `alice_id` and `alice_alt` may send (each on its own Companion), `alice_rx` only receives and `alice_nodev` has no device. A Companion holds contacts and carries channel slots. Slot 0 of every Companion is the public channel and is never written. `alice_companion` carries Ops and Desk in slots 1 and 2 and holds Bob and Cara; `alice_companion_2` carries only the public channel, has room for two channels in all (so one more fits and a second does not) and holds exactly two contacts, Bob and Dan, which is all it has room for; `dora_companion` and `carol_companion` have room for eight. Contacts Alice can see are those a Companion of her fleet holds (Bob, Cara, Dan) and Fay, a repeater the north fleet's observers heard and no Companion holds; Erin and Gus belong to the south fleet and are invisible to her. Each contact has a synthetic full public key. Channels: Public (both fleets), Ops (north, Alice may share it), Desk (north, held, nobody may share it), Social (north, in the catalogue and carried by nobody), and Ops and Club of the south fleet, which Alice cannot see (Club is Carol's to share). A channel's `fleets` are the fleets whose catalogue lists it; membership is the slots of the Companions. Private channels have a synthetic 16-byte `secret` (32 hex digits) the Backend holds and no case ever sees; `sharers` are the users the Backend grants sharing. Every Companion starts online. `set-reachability` takes a Companion offline, so a write to it waits, and online, which applies the waiting writes in order; `expire-device-writes` ends the lifetime of every waiting write; `expire-invites` ends every invite's lifetime. Each case starts from a fresh copy with the capability on. Alice and Dora are north, Carol is south. An invite lives 86400 seconds and is redeemed once (`invite_limits`); the `invite_max_uses` switch changes the number of uses, and `expire-invites` ends every invite's life.",
+   "description": "The chat-send world of reader-core with contact and channel writes, as the Reader API's world of the same name (its description follows). The chat-send world with contact and channel writes. Alice has four identities as in chat-send: `alice_id` and `alice_alt` may send (each on its own Companion), `alice_rx` only receives and `alice_nodev` has no device. A Companion holds contacts and carries channel slots. Slot 0 of every Companion is the public channel and is never written. `alice_companion` carries Ops and Desk in slots 1 and 2 and holds Bob and Cara; `alice_companion_2` carries only the public channel, has room for two channels in all (so one more fits and a second does not) and holds exactly two contacts, Bob and Dan, which is all it has room for; `dora_companion` and `carol_companion` have room for eight. `dora_companion` is fresh: its inventory has not been read (`inventory_read: false`), so a write to it stays `queued` until the `read-inventory` action reads it (draft 16); the cases that join Dora to a channel read it first. Contacts Alice can see are those a Companion of her fleet holds (Bob, Cara, Dan) and Fay, a repeater the north fleet's observers heard and no Companion holds; Erin and Gus belong to the south fleet and are invisible to her. Each contact has a synthetic full public key. Channels: Public (both fleets), Ops (north, Alice may share it), Desk (north, held, nobody may share it), Social (north, in the catalogue and carried by nobody), and Ops and Club of the south fleet, which Alice cannot see (Club is Carol's to share). A channel's `fleets` are the fleets whose catalogue lists it; membership is the slots of the Companions. The public channel's `secret` is the well-known key of the public channel every Companion carries in slot 0 (`8b3387e9c5cdea6ac9e5edbaa115cd72`, not a secret), so its `hash` is `11` (draft 21). Private channels have a synthetic 16-byte `secret` (32 hex digits) the Backend holds and no case ever sees; `sharers` are the users the Backend grants sharing. Every Companion starts online. `set-reachability` takes a Companion offline, so a write to it waits, and online, which applies the waiting writes in order; `expire-device-writes` ends the lifetime of every waiting write; `expire-invites` ends every invite's lifetime. Each case starts from a fresh copy with the capability on. Alice and Dora are north, Carol is south. An invite lives 86400 seconds and is redeemed once (`invite_limits`); the `invite_max_uses` switch changes the number of uses, and `expire-invites` ends every invite's life.",
    "fleets": [
     "north",
     "south"
@@ -774,7 +780,7 @@
       "north",
       "south"
      ],
-     "secret": null,
+     "secret": "8b3387e9c5cdea6ac9e5edbaa115cd72",
      "sharers": []
     },
     "north_ops": {

@@ -123,7 +123,7 @@ class CoreReplay:
             self.core.exhaust_login_limit(args["client_address"])
         elif name == "set-switch":
             set_switch(w, args["switch"], args["value"])
-        elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
+        elif name in ("set-reachability", "read-inventory", "expire-device-writes", "expire-invites"):
             apply_write_action(self.core, w, name, args)
         elif name == "rotate-push-key":
             apply_push_action(self.core, w, name, args)

@@ -2,8 +2,8 @@
 
 The model follows the Reader API's cases: a Companion holds contacts and carries channel slots (slot 0 is the public
 channel and is never written); a write is accepted once the core can judge it, then ends `queued` (the Companion is
-offline), `applied` or `failed`; the lists show what a Companion carries as if its waiting writes were applied. The
-facade never decides any of it.
+offline, or its inventory has not been read), `applied` or `failed`; the lists show what a Companion carries as if its
+waiting writes were applied. The facade never decides any of it.
 """
 from __future__ import annotations
 
@@ -148,11 +148,17 @@ class WritesMixin:
               "slot": None, "created_at": t, "updated_at": t}
         w.device_writes[wr["id"]] = wr
         w.write_keys[(u.name, key)] = (fingerprint, wr["id"])
-        if w.devices[device].get("reachable", True):
+        if self._writable(device):
             self._dispatch(wr)
         else:
             w.pending.append(wr["id"])
         return wr
+
+    def _writable(self, device: str) -> bool:
+        """A write reaches a Companion that is online and whose inventory the core has read: a Companion never read is
+        never written (Reader API draft 21, reader-core draft 16), so a slot the core has not seen is never overwritten."""
+        dev = self.world.devices[device]
+        return dev.get("reachable", True) and dev.get("inventory_read", True)
 
     def _label(self, wr: dict) -> str:
         w = self.world
@@ -197,7 +203,16 @@ class WritesMixin:
         """The world action: a Companion goes offline, or online and takes its waiting writes in the order made."""
         w = self.world
         w.devices[device]["reachable"] = online
-        if online:
+        self._drain(device)
+
+    def read_inventory(self, device: str) -> None:
+        """The world action: the core reads the Companion's contacts and slots; its waiting writes go out if it is online."""
+        self.world.devices[device]["inventory_read"] = True
+        self._drain(device)
+
+    def _drain(self, device: str) -> None:
+        w = self.world
+        if self._writable(device):
             waiting = [i for i in w.pending if w.device_writes[i]["device"] == device]
             w.pending = [i for i in w.pending if i not in waiting]
             for wid in waiting:

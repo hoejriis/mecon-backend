@@ -1,7 +1,8 @@
 // A reference model of the Reader API's contact and channel writes (reader-api/v1, draft 13): the fake Backend the
 // extension's cases are executed against in contracts/. It is not an implementation of the Backend and proves only that
 // the written rules and the cases agree. It models: contacts added from a node, a key or a link and removed per identity,
-// each through a device write that is queued while the Companion is offline and applied or failed when it is reached;
+// each through a device write that is queued while the Companion is offline or its inventory has not been read (draft
+// 21), and applied or failed once it is reached and read;
 // the caller's own label and favourite with a revision; channels joined from a catalogue, added by name and key (the key
 // is write-only) or from an invite, shared as an invite that carries no key, and left, through the Companion's channel
 // slots (slot 0 is the public channel and is never written); and the refusals that record nothing. It extends the chat
@@ -10,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.20';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.21';
 /** Refusal codes the writes add (or reuse), each with the status it is answered with. */
 export const REFUSALS = {
   invalid_link: 422,
@@ -127,8 +128,10 @@ export class WritesBackend extends ChatBackend {
     if (!c) return null;
     const f = this.fleetOf(user);
     const held = Object.values(this.world.users).some((u) => u.fleet === f && this.holders(name).some((d) => u.devices.includes(d)));
-    return held || (this.writesOn() && c.heard_by_fleets?.includes(f)) ? c : null;
+    return held || c.heard_by_fleets?.includes(f) || this.isPeer(user, name) ? c : null;
   }
+  /** The peer of one of the caller's own conversations stays listed, whoever holds it (the listing rule of 2026-11-18). */
+  isPeer(user, name) { return [...this.conversations.values()].some((v) => v.user === user && v.kind === 'contact' && v.targetName === name); }
   carries(device, name) { return this.desiredSlots(device).includes(name); }
   visibleChannel(user, name) {
     const c = this.world.channels[name];
@@ -196,11 +199,14 @@ export class WritesBackend extends ChatBackend {
     }
     w.status = 'applied';
   }
-  /** A write reaches its Companion at once when it is online, and otherwise waits for it. */
+  /** Whether the Backend has read the Companion's contacts and channel slots (draft 21: never write what was not read). */
+  inventoryRead(device) { return this.world.devices[device]?.inventory_read !== false; }
+  /** A write reaches its Companion at once when it is online and its inventory has been read, and otherwise waits for it. */
   dispatch(w) {
-    if (this.online.get(w.device)) this.apply(w); else { w.status = 'queued'; this.queue.push(w); }
+    if (this.online.get(w.device) && this.inventoryRead(w.device)) this.apply(w); else { w.status = 'queued'; this.queue.push(w); }
   }
   drain(device) {
+    if (!this.online.get(device) || !this.inventoryRead(device)) return;
     const mine = this.queue.filter((w) => w.device === device);
     this.queue = this.queue.filter((w) => w.device !== device);
     for (const w of mine) this.apply(w);
@@ -224,6 +230,12 @@ export class WritesBackend extends ChatBackend {
     if (name === 'set-reachability') {
       super.action(name, args);
       if (args.value === 'online') this.drain(args.device);
+      return;
+    }
+    if (name === 'read-inventory') {
+      if (!this.world.devices[args.device]) throw new Error(`unknown device ${args.device}`);
+      this.world.devices[args.device].inventory_read = true;
+      this.drain(args.device);
       return;
     }
     if (name === 'expire-device-writes') { this.expireWrites(); return; }
@@ -483,7 +495,7 @@ export class WritesBackend extends ChatBackend {
       const n = [...this.held].filter(([, ds]) => ds.has(d)).length;
       if (n > dev.contact_capacity) out.push(`${d}: ${n} contacts, room for ${dev.contact_capacity}`);
     }
-    for (const w of this.queue) if (this.online.get(w.device)) out.push(`${w.id} waits for ${w.device}, which is online`);
+    for (const w of this.queue) if (this.online.get(w.device) && this.inventoryRead(w.device)) out.push(`${w.id} waits for ${w.device}, which is online and read`);
     for (const w of this.deviceWrites.values()) if (w.status === 'queued' && !this.queue.includes(w)) out.push(`${w.id} is queued and not waiting`);
     return out;
   }

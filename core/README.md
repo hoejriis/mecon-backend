@@ -601,7 +601,8 @@ handed.
   the creator's only; any other id is `not_found`.
 - **In the schema.** Triggers refuse a move outside the transition table, any change to a terminal job's state or
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
-  that does not increase for its device, and a third attempt.
+  that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
+  that is not the attempt's latest or comes after a transport acceptance or a device answer.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
@@ -656,6 +657,15 @@ poll_s = 1                    # how often the worker looks for due jobs
   `unknown` at the abandon deadline. The transport refuses a request id it has published unless the caller marks an
   explicit retry, which the worker does only after the device's plain `busy`. A publish whose acceptance had not come
   back when its broker dropped is logged as uncertain and never resent, on reconnect or on another broker.
+- **A handover refused before it went out.** When the transport refuses a handover without publishing anything (the
+  device's presence changed between the worker's route check and the send, the route is not `direct`, the device has
+  no topic id, or the link refused the publish), the worker settles it with the store as never
+  transmitted (`JobStore.handover_refused`). The delivery count stays; the refusal is recorded beside it and the route
+  delivery is settled `ineligible`. An attempt whose every handover was refused counts as not yet delivered: a later
+  round hands over the identical stored bytes once a broker sees the device online, or the job ends `refused`
+  (nothing ran) at its expiry, not `unknown`, and a cancel ends it at once. A handover a transport accepted or a
+  device answered is never settled so (a trigger refuses the record too), a publish lost in flight stays uncertain,
+  and the transport's guard against publishing a request id twice is never read as "not sent": the bytes went out.
 - **What comes in.** Per device id (a Backend login has no wildcard device level), `resp`, `status` and `ev/+` of the
   devices the `DeviceIds` port names. A live `status` is recorded by `devices.record_presence` (only its `online`
   member is read; one naming a `profile` is the firmware's own, republished every 300 s and stale after 600 s, one
@@ -678,7 +688,9 @@ poll_s = 1                    # how often the worker looks for due jobs
   contract's ACL, retained and will semantics and an injected clock: the identical bytes, one broker, QoS 0 and not
   retained; acceptance never a device answer; a `resp` ending the job; a forged answer dropped; a retained online
   that is not a sighting; two brokers with a stale offline; online on both; presence stale after 600 s; a Connector's
-  status; a lost broker; a disconnect with no automatic resend; the one retry after `busy`; an event stream with
+  status; a lost broker; a disconnect with no automatic resend; the one retry after `busy`; a handover refused before
+  it went out (deliverable again, identical bytes, no false `unknown`, never after an acceptance, an answer or a
+  publish lost in flight); an event stream with
   duplicates; per-device subscriptions; no credential in any log line; and the worker off without `[broker]`.
   `tests/test_jobs_broker_mosquitto.py` runs one job end to end through a real mosquitto with the contract's ACLs
   (skipped without a `mosquitto` binary; CI installs it). `scripts/mutation-jobs.py` breaks the transport's rules one

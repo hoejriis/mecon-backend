@@ -12,10 +12,18 @@ Issue #213 can slot in here). The store reaches the world only through them.
   is up; the Reader sessions and the node key each one's link proved by its hello; and the gateways to try for a
   target, in the order to try them. ``device_ports`` fills both from the devices module (``api.open_store``); the
   fixture tests fill them from the fixtures.
+- ``Verifier`` and ``DeviceIds``: what the broker transport (``broker``) needs besides the ``Signer``: a device-signed
+  envelope opened and its signature checked against the device's own key, and the device's own id on the broker
+  topics. ``Envelopes`` carries the three together.
+
+**No signing key custody exists in this core yet.** Nothing here signs a device request, verifies a device's ``usig``
+or knows a device's own 16-byte id (enrolment stores none). The three are injected; the tests use clearly named test
+stand-ins, and the core refuses to start its broker worker without them (``jobs.service``).
 """
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -59,3 +67,27 @@ class Reach(Protocol):
         """The devices to try as a ``lora_relay`` gateway for ``device``, in the order to try them (a seeded order in
         the tests, a random one in service). Eligibility is checked by the dispatcher, not here."""
         ...
+
+
+class Verifier(Protocol):
+    def open(self, device: str, payload: bytes) -> dict | None:
+        """A ``resp`` or ``ev`` envelope as the broker delivered it, opened: the device dispatch result it carries
+        (``result.schema.json``), with ``signed_by`` set to ``device`` only when the envelope's signature verifies
+        against that device's own key. None for anything that does not verify or does not parse. An event's result
+        keeps the envelope's ``epoch`` and ``seq`` when it has them (the broker's duplicate rule reads them)."""
+        ...
+
+
+class DeviceIds(Protocol):
+    def topic_ids(self) -> dict[str, str]:
+        """The Deployment's devices this Backend serves on the broker, read now: the core's device id to the device's
+        own id on the topics (32 lowercase hex digits, contracts/broker/v1)."""
+        ...
+
+
+@dataclass(frozen=True)
+class Envelopes:
+    """The signer of the requests, the verifier of the answers and the device ids: what the broker worker needs."""
+    signer: Signer
+    verifier: Verifier
+    device_ids: DeviceIds

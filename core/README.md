@@ -6,7 +6,7 @@ magic-link sign-in, sessions and their revocation. The `devices` module holds fl
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
 `messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
-contract (see [Jobs](#jobs)), with no HTTP route yet.
+contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet.
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; no route serves messages, sends, identities, observations or federation
@@ -134,6 +134,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity
   route.
+- The optional `[broker]` table attaches the jobs module's broker worker (see
+  [The broker transport](#the-broker-transport)). Without it nothing of the worker is built.
 
 ## Health
 
@@ -570,8 +572,9 @@ of token, each minted by a person at a browser session, never by a token.
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
 device run one typed command, from its committed acceptance to its outcome. It also holds the device dispatcher of
 `contracts/device-dispatch/v1`: over which route each delivery of a signed request goes, and what the transports, the
-gateways and the device report back. Neither has an HTTP route or a transport yet: `jobs.api.JobStore` and
-`jobs.api.Dispatcher` run over one SQLite connection, and the rest of the Backend reaches them through four ports,
+gateways and the device report back. Neither has an HTTP route yet, and only the `direct` route has a transport (see
+[The broker transport](#the-broker-transport)): `jobs.api.JobStore` and `jobs.api.Dispatcher` run over one SQLite
+connection, and the rest of the Backend reaches them through four ports,
 `Clock` (UNIX seconds), `Authority` (the caller's right on the device, the device's fleet and its blocked flag, and the
 device's role), `Signer` (the signed bytes of one request, opaque to the store) and `Reach` (the world a route needs:
 each device's fleet, role, node key, enrolment state and own link, the Reader sessions and the node key each one's link
@@ -619,9 +622,67 @@ transaction: every check is the database's state at that moment, and nothing is 
   is unknown); `online` is the presence rule above. The gateway order is the other devices of the target's fleet in a
   random order; the route rules decide eligibility at each delivery.
 - **Not yet real.** No node key is stored until enrolment, and no Reader session is linked to a device, so
-  `reader_bridge` is never eligible; until the broker transport records a status, no device is online and every
-  delivery waits `no_route`. Nothing in the running service opens a job store yet: the transport that hands the
-  deliveries over comes next.
+  `reader_bridge` is never eligible. Only the broker transport records a status (see below), so without `[broker]`
+  no device is online and every delivery waits `no_route`.
+
+### The broker transport
+
+The `direct` route over MQTT, following `contracts/broker/v1` (its topic and ACL tables and the Backend role, "A
+Backend on more than one broker"). `jobs.api.BrokerService` attaches to every configured broker at once, with one login
+and its own subscriptions on each, and runs a worker (`jobs/worker.py`) that delivers due jobs through the transport
+(`jobs/broker.py`), one session per broker over paho-mqtt (`jobs/mqtt.py`).
+
+```toml
+[broker]                      # optional; without it no broker is attached and no job is delivered
+urls = ["mqtts://broker-a.example.org:8883", "wss://broker-b.example.org/mqtt"]
+login = "backend-a"           # this Backend's login and client id on every broker
+credential_file = "/run/secrets/broker_credential"   # its password, mode 600; read at every connect, never logged
+ca_file = "/etc/mecon-core/broker-ca.pem"            # optional; the system's trust anchors by default
+keepalive_s = 30
+poll_s = 1                    # how often the worker looks for due jobs
+```
+
+- **Transports.** `mqtts` (TLS over TCP, 8883 by default) and `wss` (secure WebSocket, 443) verify the certificate and
+  host name, TLS 1.2 or later. Plain `mqtt` and `ws` are refused except on the loopback interface (the contract's
+  closed test profile). A broker is named `host:port`; presence records it under that name.
+- **What goes out.** A delivery's stored signed bytes, exactly as the store hands them over, on
+  `mecon/<device_id>/req`, QoS 0, never retained. A request goes to exactly one broker: the one the device's latest
+  live online status came on, while that status counts it online and the subscription on that broker has been
+  continuous since. Otherwise it is not sent, and the reason is named: `presence_unknown` when the device was seen
+  only through a retained online in the last 600 s, else `no_online_broker`. A job whose device no broker can reach is
+  not delivered at all, so nothing is counted for it.
+- **Never again by itself.** The worker's store runs with re-delivery of an unanswered request off
+  (`Settings.redeliver_unanswered`): an unanswered request is read with a status read when quiet and otherwise ends
+  `unknown` at the abandon deadline. The transport refuses a request id it has published unless the caller marks an
+  explicit retry, which the worker does only after the device's plain `busy`. A publish whose acceptance had not come
+  back when its broker dropped is logged as uncertain and never resent, on reconnect or on another broker.
+- **What comes in.** Per device id (a Backend login has no wildcard device level), `resp`, `status` and `ev/+` of the
+  devices the `DeviceIds` port names. A live `status` is recorded by `devices.record_presence` (only its `online`
+  member is read; one naming a `profile` is the firmware's own, republished every 300 s and stale after 600 s, one
+  without is a Connector's, held until its offline). A retained copy is never a sighting: a retained online makes the
+  device `unknown` for at most 600 s and nothing is sent to it. A late offline from a broker the device has left never
+  overrides its online on another. A lost broker session ends the sightings on that broker only. `resp` and `ev`
+  envelopes are opened by the `Verifier` port (the device's own signature) and handed to the store as a device answer
+  or event, each envelope once whichever broker delivered it (an event by device, stream, epoch and seq; an answer by
+  its exact bytes); anything that does not verify, an unknown device, a bad event name or a retained copy is dropped
+  and counted.
+- **Acceptance.** `transport_accepted` is recorded when the broker connection took the publish (for QoS 0, when the
+  client wrote it to the broker's connection), and is never a device answer.
+- **Storage.** Every store and presence write goes through the writer of the jobs module's file; the store's
+  operations join the writer's transaction.
+- **Not real yet: signing.** This core holds no signing key custody for device requests, no verifier of device
+  signatures and no device's own id on the topics (enrolment stores none). The three are the `Envelopes` ports
+  (`Signer`, `Verifier`, `DeviceIds`). Until a build supplies them, **a core with `[broker]` configured refuses to
+  start** and says why; the tests use a clearly named test-only stand-in.
+- **Tests.** `tests/test_jobs_broker.py` runs the transport and the worker in process against fake brokers with the
+  contract's ACL, retained and will semantics and an injected clock: the identical bytes, one broker, QoS 0 and not
+  retained; acceptance never a device answer; a `resp` ending the job; a forged answer dropped; a retained online
+  that is not a sighting; two brokers with a stale offline; online on both; presence stale after 600 s; a Connector's
+  status; a lost broker; a disconnect with no automatic resend; the one retry after `busy`; an event stream with
+  duplicates; per-device subscriptions; no credential in any log line; and the worker off without `[broker]`.
+  `tests/test_jobs_broker_mosquitto.py` runs one job end to end through a real mosquitto with the contract's ACLs
+  (skipped without a `mosquitto` binary; CI installs it). `scripts/mutation-jobs.py` breaks the transport's rules one
+  at a time too.
 
 ### Device dispatch
 

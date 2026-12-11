@@ -28,6 +28,14 @@
     password_file = "/run/secrets/smtp_password"       # optional
     tls = "starttls"              # starttls | implicit | none (none only for a relay on the loopback interface)
 
+    [broker]                      # optional; without it no broker is attached and no job is delivered
+    urls = ["mqtts://broker-a.example.org:8883", "wss://broker-b.example.org/mqtt"]   # each attached at once
+    login = "backend-a"           # this Backend's login and client id on every broker
+    credential_file = "/run/secrets/broker_credential"  # its password (mode 600)
+    ca_file = "/etc/mecon-core/broker-ca.pem"           # optional; the system's trust anchors by default
+    keepalive_s = 30              # optional
+    poll_s = 1                    # optional; how often the worker looks for due jobs
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
 it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
@@ -37,6 +45,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import tomllib
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -66,6 +75,14 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "token_file": (str, True, None),
         "hmac_key_file": (str, True, None),
     },
+    "broker": {
+        "urls": (list, True, (1, 8)),
+        "login": (str, True, None),
+        "credential_file": (str, True, None),
+        "ca_file": (str, False, None),
+        "keepalive_s": (int, False, (5, 600)),
+        "poll_s": (int, False, (1, 60)),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -75,9 +92,14 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "tls": (str, False, None),
     },
 }
-OPTIONAL_TABLES = ("identity", "identity.smtp")  # absent: the feature is off
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker")  # absent: the feature is off
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
+# contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
+# which this core allows on the loopback interface only.
+BROKER_SCHEMES = {"mqtts": (8883, True, False), "wss": (443, True, True), "mqtt": (1883, False, False),
+                  "ws": (80, False, True)}  # scheme -> (default port, TLS, WebSocket)
+LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 class ConfigError(Exception):
@@ -104,6 +126,27 @@ class IdentityConfig:
 
 
 @dataclass(frozen=True)
+class BrokerUrl:
+    """One broker: ``name`` (``host:port``, the name presence records it under), where and how to reach it."""
+    name: str
+    host: str
+    port: int
+    tls: bool
+    websocket: bool
+    path: str = "/"
+
+
+@dataclass(frozen=True)
+class BrokerConfig:
+    brokers: tuple[BrokerUrl, ...]
+    login: str
+    credential_file: str
+    ca_file: str | None = None
+    keepalive_s: int = 30
+    poll_s: int = 1
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -115,6 +158,7 @@ class Config:
     health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
     identity: IdentityConfig | None = None
+    broker: BrokerConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -196,6 +240,43 @@ def _identity(values: dict[str, dict[str, object]]) -> IdentityConfig | None:
                           smtp=smtp_cfg, hmac_key_file=str(ident["hmac_key_file"]))
 
 
+def _broker_url(where: str, value: str) -> BrokerUrl:
+    u = urlsplit(value)
+    scheme = BROKER_SCHEMES.get(u.scheme)
+    try:
+        port = u.port
+    except ValueError:
+        port = None
+        scheme = None
+    if scheme is None or not u.hostname or u.query or u.fragment or u.username or u.password:
+        raise ConfigError(f"{where}: {value!r} is not a broker URL (mqtts://host[:port] or wss://host[:port]/path)")
+    default_port, tls, websocket = scheme
+    if not websocket and u.path not in ("", "/"):
+        raise ConfigError(f"{where}: {value!r} has a path; only a WebSocket URL may")
+    if not tls and not _is_loopback(u.hostname):
+        raise ConfigError(f"{where}: {value!r} is plain; only a broker on the loopback interface may be")
+    port = port or default_port
+    name = f"{u.hostname}:{port}"
+    if len(name) > 64:
+        raise ConfigError(f"{where}: the broker's host:port is longer than 64 characters")
+    return BrokerUrl(name=name, host=u.hostname, port=port, tls=tls, websocket=websocket, path=u.path or "/")
+
+
+def _broker(values: dict[str, dict[str, object]]) -> BrokerConfig | None:
+    b = values.get("broker")
+    if b is None:
+        return None
+    urls = tuple(_broker_url(f"broker.urls[{i}]", str(v)) for i, v in enumerate(b["urls"]))  # type: ignore
+    if len({u.name for u in urls}) != len(urls):
+        raise ConfigError("broker.urls names one broker twice")
+    login = str(b["login"])
+    if not LOGIN.fullmatch(login):
+        raise ConfigError("broker.login is not 1 to 64 letters, digits, '.', '_' or '-'")
+    return BrokerConfig(brokers=urls, login=login, credential_file=str(b["credential_file"]),
+                        ca_file=b.get("ca_file"), keepalive_s=int(b.get("keepalive_s", 30)),  # type: ignore
+                        poll_s=int(b.get("poll_s", 1)))  # type: ignore
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -232,9 +313,11 @@ def parse(data: dict) -> Config:
         else:
             values.update(got)
     identity = _identity(tables)
+    broker = _broker(tables)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
-    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, **values)  # type: ignore[arg-type]
+    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker,
+                  **values)  # type: ignore[arg-type]
 
 
 def _present(data: dict, table: str) -> bool:

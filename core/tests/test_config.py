@@ -72,3 +72,45 @@ def test_check_config_answers_0_or_1_with_the_reason(tmp_path, capsys, monkeypat
     assert "surprise" in capsys.readouterr().err
     monkeypatch.setenv(C.CONFIG_ENV, str(good))
     assert main(["--check-config"]) == 0
+
+
+BROKER = 'config_version = 1\n[storage]\ndata_dir = "/d"\n[broker]\nlogin = "backend-a"\ncredential_file = "/s/c"\n'
+
+
+def test_without_broker_there_is_no_broker_config(tmp_path):
+    assert parse('config_version = 1\n[storage]\ndata_dir = "/d"\n', tmp_path).broker is None
+
+
+def test_the_broker_table_is_read(tmp_path):
+    cfg = parse(BROKER + 'urls = ["mqtts://a.example.org", "wss://b.example.org/mqtt", "mqtt://127.0.0.1:1884"]\n'
+                'ca_file = "/s/ca.pem"\nkeepalive_s = 20\npoll_s = 2\n', tmp_path)
+    b = cfg.broker
+    assert [(u.name, u.tls, u.websocket, u.path) for u in b.brokers] == [
+        ("a.example.org:8883", True, False, "/"), ("b.example.org:443", True, True, "/mqtt"),
+        ("127.0.0.1:1884", False, False, "/")]
+    assert (b.login, b.credential_file, b.ca_file, b.keepalive_s, b.poll_s) == \
+        ("backend-a", "/s/c", "/s/ca.pem", 20, 2)
+
+
+@pytest.mark.parametrize("extra, reason", [
+    ('urls = ["mqtt://broker.example.org"]\n', "is plain; only a broker on the loopback interface may be"),
+    ('urls = ["ws://broker.example.org/mqtt"]\n', "is plain"),
+    ('urls = ["https://broker.example.org"]\n', "is not a broker URL"),
+    ('urls = ["mqtts://user:pw@broker.example.org"]\n', "is not a broker URL"),
+    ('urls = ["mqtts://broker.example.org/path"]\n', "has a path"),
+    ('urls = ["mqtts://a.example.org", "mqtts://a.example.org:8883"]\n', "names one broker twice"),
+    ('urls = []\n', "broker.urls holds 0 entries"),
+    ('urls = ["mqtts://a.example.org"]\ncredential = "x"\n', "unknown config keys in [broker]: ['credential']"),
+    ('urls = ["mqtts://a.example.org"]\npoll_s = 0\n', "broker.poll_s is outside"),
+])
+def test_a_bad_broker_table_is_refused(tmp_path, extra, reason):
+    with pytest.raises(C.ConfigError) as e:
+        parse(BROKER + extra, tmp_path)
+    assert reason in str(e.value)
+
+
+def test_a_bad_broker_login_is_refused(tmp_path):
+    text = 'config_version = 1\n[storage]\ndata_dir = "/d"\n[broker]\nurls = ["mqtts://a.example.org"]\n' \
+           'login = "a b"\ncredential_file = "/s/c"\n'
+    with pytest.raises(C.ConfigError, match="broker.login"):
+        parse(text, tmp_path)

@@ -18,6 +18,10 @@ then name the route and the delivery each handover went out on.
 - ``open_store`` and ``open_dispatcher``: the store and the dispatcher as the running core builds them, with the
   ``Authority`` and ``Reach`` ports read from the devices module (``device_ports``) on the same connection, so every
   check is the database's state at that moment. ``BACKEND`` is the caller id of the Backend's own jobs.
+- ``BrokerService``: the ``direct`` route's broker transport and the worker that delivers due jobs through it
+  (``[broker]`` in the config; ``broker``, ``worker``, ``mqtt``, ``service``). It needs ``Envelopes`` (the ``Signer``,
+  a ``Verifier`` of device signatures and the ``DeviceIds`` on the topics), which this core does not hold yet, so the
+  core refuses to start with ``[broker]`` configured. ``BrokerTransport`` and ``BrokerWorker`` are its parts.
 """
 from __future__ import annotations
 
@@ -26,7 +30,10 @@ from .catalogue import CATALOGUE
 from .device_ports import BACKEND, DeviceAuthority, DeviceReach
 from .dispatcher import Dispatcher, Sent
 from .migrations import STEPS
-from .ports import Authority, Clock, Reach, Signer, wall_clock
+from .broker import BrokerTransport, LinkDown
+from .ports import Authority, Clock, DeviceIds, Envelopes, Reach, Signer, Verifier, wall_clock
+from .service import BrokerService
+from .worker import WORKER_SETTINGS, BrokerWorker
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .store import DEFAULTS, ERRORS, STATES, TERMINAL, TRANSITIONS, Answer, JobStore, Settings
 
@@ -48,4 +55,5 @@ def open_dispatcher(conn, *, signer: Signer, clock: Clock = wall_clock, routes: 
 
 __all__ = ["MODULE", "JobStore", "Answer", "Settings", "DEFAULTS", "Authority", "Clock", "Signer", "wall_clock",
            "CATALOGUE", "ERRORS", "STATES", "TERMINAL", "TRANSITIONS", "Dispatcher", "Sent", "Reach",
-           "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND"]
+           "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
+           "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds"]

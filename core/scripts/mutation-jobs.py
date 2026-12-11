@@ -10,7 +10,10 @@ identical bytes on a route change, eligibility per delivery (fleet, state, onlin
 Reader's account and node key), the named gateway never replaced, relay ops only, the relay wait and the hourly budget,
 deadlines and the ineligible settlement, correlation, the origin profile, and the store's routed deliveries. And the
 ports read from the devices module: who has a right, the blocked flag, the fleet read live at every delivery, a
-revoked or offline gateway, and the presence rule.
+revoked or offline gateway, and the presence rule. And the broker transport of the ``direct`` route
+(contracts/broker/v1): a retained status never a sighting, acceptance never a device answer, a publish never retained,
+never published again by itself, one broker per request (the one the device is online on), a lost broker ending only
+its own sightings, the unknown state, duplicates counted once, nothing counted for a device no broker can reach.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -28,10 +31,12 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
-TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py"]
+TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
+         "tests/test_jobs_broker.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
+B, W = "jobs/broker.py", "jobs/worker.py"
 
 MUTANTS = [
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
@@ -42,7 +47,7 @@ MUTANTS = [
      [('            a["read_only"] = True\n            j.read_wanted = True\n        elif kind == "replay":',
        '            j.read_wanted = True\n        elif kind == "replay":')]),
     ("d3", "re-delivery ignores the 60 s cadence", S,
-     [('>= self.cfg.redeliver_s:', '>= 0:')]),
+     [('>= self.cfg.redeliver_s \\\n', '>= 0 \\\n')]),
     ("d4", "a re-delivery signs new bytes", S,
      [('            held = self.send_attempt(j, cur)\n', '            cur = self.make_attempt(j)\n            held = self.send_attempt(j, cur)\n')]),
     ("d5", "a replay to an attempt delivered twice makes a new attempt", S,
@@ -336,6 +341,52 @@ MUTANTS = [
        '                        "\'assigned_user\'"',
        '"SELECT account_id FROM devices_assignments WHERE device_id = ? AND "\n'
        '                        "account_id IS NOT NULL"')]),
+    # ---- the broker transport of the direct route (contracts/broker/v1) ----
+    ("b1", "a retained status is counted as a sighting", B,
+     [('        if retained:\n            # Rule retained-not-fresh', '        if False:\n            # Rule retained-not-fresh')]),
+    ("b2", "the broker's acceptance is counted as a device answer", W,
+     [('        self._store(lambda s: s.transport_ack(job_id, target))',
+       '        def both(s):\n'
+       '            s.transport_ack(job_id, target)\n'
+       '            v = next(x for x in s.views() if x["id"] == job_id)\n'
+       '            a = v["attempts"][-1]\n'
+       '            s.device_answer({"signed_by": v["device"], "request_id": a["request_id"],\n'
+       '                             "job_number": a["job_number"], "status": "ok", "state": "accepted"})\n'
+       '        self._store(both)')]),
+    ("b3", "a request is published retained", B,
+     [('qos=REQ_QOS, retain=False)', 'qos=REQ_QOS, retain=True)')]),
+    ("b4", "an unanswered request is re-sent by itself (after a reconnect, on the store's cadence)", W,
+     [('WORKER_SETTINGS = Settings(redeliver_unanswered=False)', 'WORKER_SETTINGS = Settings(redeliver_unanswered=True)')]),
+    ("b5", "the transport publishes a request id again with no explicit retry", B,
+     [('            if request_id in self.sent and not retry:', '            if False:')]),
+    ("b6", "a lost broker ends the device's online on another broker", W,
+     [('                if row is not None and row["said_online"] and row["broker"] == broker:\n'
+       '                    devices_api.record_presence(c, d, False, row["source"], broker, now)',
+       '                if row is not None and row["said_online"]:\n'
+       '                    devices_api.record_presence(c, d, False, row["source"], row["broker"], now)')]),
+    ("b7", "a request is sent to every attached broker", B,
+     [('            mid = self.links[broker].publish(f"mecon/{topic_id}/req", payload, qos=REQ_QOS, retain=False)',
+       '            for other in sorted(self.attached):\n'
+       '                if other != broker:\n'
+       '                    self.links[other].publish(f"mecon/{topic_id}/req", payload, qos=REQ_QOS, retain=False)\n'
+       '            mid = self.links[broker].publish(f"mecon/{topic_id}/req", payload, qos=REQ_QOS, retain=False)')]),
+    ("b8", "the request goes to any attached broker, not the one the device is online on", B,
+     [('                    return row["broker"], None', '                    return sorted(self.attached)[0], None')]),
+    ("b9", "a device seen only through a retained online is refused as offline, not unknown", B,
+     [('            unknown = any(d == device', '            unknown = False and any(d == device')]),
+    ("b10", "a duplicate envelope is applied again", B,
+     [('            if key in self.seen:', '            if False:')]),
+    ("b11", "the worker delivers to a device no broker can reach (a delivery counted that never leaves)", W,
+     [('            if broker is None:\n                if self.held', '            if False:\n                if self.held')]),
+    ("b12", "acceptance is recorded at publish, before the broker took it", B,
+     [('            taken = mid in self.early.get(broker, set())', '            taken = True')]),
+    ("b13", "the store re-delivers an unanswered request even when told not to", S,
+     [('                and (self.cfg.redeliver_unanswered or _asked_again(cur)):', '                and True:')]),
+    ("b14", "a plain busy does not bring the identical bytes out again", S,
+     [('    return answer is not None and answer["status"] == "busy" and answer["error"] is None',
+       '    return False')]),
+    ("b15", "a retained online is not cleared by the link loss (unknown outlives the subscription)", B,
+     [('            for key in [k for k in self.retained if k[1] == broker]:\n                del self.retained[key]\n', '')]),
 ]
 
 

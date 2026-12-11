@@ -26,9 +26,19 @@ jobs:
           cache-dependency-path: core/requirements-dev.lock
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
+      - name: Install mosquitto (the jobs broker transport's integration test)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mosquitto
+          # The default broker service is not wanted; the test starts its own on a free port.
+          sudo systemctl disable --now mosquitto || true
+          # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
+          # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
+          sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
+          command -v mosquitto && mosquitto -h | head -1
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
-      - name: Jobs mutation check (send safety, unknown, late answers, lease, cancel, authority, routes)
+      - name: Jobs mutation check (send safety, unknown, late answers, lease, cancel, authority, routes, broker)
         run: python scripts/mutation-jobs.py
       - uses: actions/upload-artifact@v4
         if: always()

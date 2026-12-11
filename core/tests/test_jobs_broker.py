@@ -311,7 +311,7 @@ def test_a_refused_handover_stays_deliverable_and_the_identical_bytes_go_out_lat
     assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
 
 
-@pytest.mark.parametrize("reason", ["no_online_broker", "presence_unknown", "already_published"])
+@pytest.mark.parametrize("reason", ["no_online_broker", "presence_unknown", "unknown_device", "link_down"])
 def test_a_refused_handover_never_ends_a_false_unknown(w, reason):
     online_on(w, "cloud")
     job = w.job()
@@ -324,6 +324,20 @@ def test_a_refused_handover_never_ends_a_false_unknown(w, reason):
     assert w.reqs() == []
     assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran"  # nothing ran, not unknown
     assert len(v["attempts"]) == 1 and len(w.env.signed) == 1
+
+
+def test_a_second_publish_refused_by_the_guard_is_never_settled_as_never_sent(w):
+    # The guard refuses because the bytes already went out: that handover may have run, so it stays uncertain.
+    online_on(w, "cloud")
+    job = w.job()
+    real = w.transport.send
+    w.transport.send = lambda *a, **kw: {"outcome": "refused", "reason": "already_published"}
+    assert w.worker.step() == [{"outcome": "refused", "reason": "already_published"}]
+    run_rounds(w, 65, online=True)
+    w.transport.send = real
+    v = w.view(job)
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+    assert len(v["attempts"]) == 1 and w.env.signed.count(v["attempts"][0]["request_id"]) == 1  # status reads only
 
 
 def test_a_handover_on_a_route_the_broker_does_not_carry_stays_deliverable(w):
@@ -374,6 +388,8 @@ def test_a_lost_in_flight_publish_stays_uncertain_and_ends_unknown(w):
     v = w.view(job)
     assert attempt_publishes(w, job) == 1 and len(v["attempts"]) == 1
     assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+    # The store itself never records it as untransmitted (not only the transport's guard holding a second publish).
+    assert w.store.conn.execute("SELECT COUNT(*) FROM jobs_untransmitted").fetchone()[0] == 0
 
 
 def test_a_cancel_after_a_refused_handover_ends_the_job_with_nothing_sent(w):

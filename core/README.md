@@ -658,14 +658,14 @@ poll_s = 1                    # how often the worker looks for due jobs
   explicit retry, which the worker does only after the device's plain `busy`. A publish whose acceptance had not come
   back when its broker dropped is logged as uncertain and never resent, on reconnect or on another broker.
 - **A handover refused before it went out.** When the transport refuses a handover without publishing anything (the
-  device's presence changed between the worker's route check and the send, the route is not `direct`, or the
-  transport's own guard refuses a request id it already published), the worker settles it with the store as never
+  device's presence changed between the worker's route check and the send, the route is not `direct`, the device has
+  no topic id, or the link refused the publish), the worker settles it with the store as never
   transmitted (`JobStore.handover_refused`). The delivery count stays; the refusal is recorded beside it and the route
   delivery is settled `ineligible`. An attempt whose every handover was refused counts as not yet delivered: a later
   round hands over the identical stored bytes once a broker sees the device online, or the job ends `refused`
   (nothing ran) at its expiry, not `unknown`, and a cancel ends it at once. A handover a transport accepted or a
-  device answered is never settled so (a trigger refuses the record too), and a publish lost in flight stays
-  uncertain.
+  device answered is never settled so (a trigger refuses the record too), a publish lost in flight stays uncertain,
+  and the transport's guard against publishing a request id twice is never read as "not sent": the bytes went out.
 - **What comes in.** Per device id (a Backend login has no wildcard device level), `resp`, `status` and `ev/+` of the
   devices the `DeviceIds` port names. A live `status` is recorded by `devices.record_presence` (only its `online`
   member is read; one naming a `profile` is the firmware's own, republished every 300 s and stale after 600 s, one

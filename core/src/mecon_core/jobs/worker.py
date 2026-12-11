@@ -19,8 +19,8 @@ bytes out again, as an explicit retry. A delivery on a route this transport does
 ``lora_relay``) is not sent and is logged.
 
 A handover the transport refused before publishing anything (``NEVER_SENT``: no broker counts the device online any
-more, its presence is unknown, the route is not ``direct``, or the transport's own guard against a second publish of a
-request id) is settled with the store as never transmitted (``handover_refused``): the job stays deliverable, and a
+more, its presence is unknown, the route is not ``direct``, the device has no topic id, or the link refused the publish)
+is settled with the store as never transmitted (``handover_refused``): the job stays deliverable, and a
 later round hands the identical stored bytes over once a broker sees the device online. A publish that may have
 reached a broker (one whose acceptance had not come back when its link dropped) is never settled so: it stays
 uncertain and ends ``unknown`` at the abandon deadline.
@@ -46,7 +46,7 @@ from .store import Answer, JobStore, Settings
 LOG = logging.getLogger("mecon_core.jobs.worker")
 WORKER_NAME = "broker-worker"
 WORKER_SETTINGS = Settings(redeliver_unanswered=False)
-NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "already_published"))
+NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "unknown_device", "link_down"))
 T = TypeVar("T")
 Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 

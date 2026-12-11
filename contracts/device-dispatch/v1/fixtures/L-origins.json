@@ -2,7 +2,7 @@
  "fixture": "L",
  "title": "Origin rules for a multi-gateway send of a packet with fixed bytes",
  "kind": "origin",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "runs": [
   {
    "note": "The Companion first; no transmission within 120 s, so a Repeater; rounds continue until every eligible gateway has heard or transmitted the packet",

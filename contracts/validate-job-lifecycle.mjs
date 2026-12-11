@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { checkReadme } from './validate-common.mjs';
-import { CONTRACT_VERSION, CATALOGUE, ANSWER_STATUSES, ERROR_CODES } from './device-dispatch-reference.mjs';
-import { replayLifecycle, STEP_KINDS, STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, ERRORS } from './job-lifecycle-reference.mjs';
+import { CATALOGUE, ANSWER_STATUSES, ERROR_CODES } from './device-dispatch-reference.mjs';
+import { CONTRACT_VERSION, replayLifecycle, STEP_KINDS, STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, ERRORS } from './job-lifecycle-reference.mjs';
 
 const SCHEMAS = ['job', 'attempt', 'control', 'outcome', 'error', 'response', 'delivery', 'create-request'];
 const DEVICE_SCHEMAS = ['command', 'result', 'dispositions'];
@@ -41,8 +41,7 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
 
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');
   const version = /version `([^`]+)`/.exec(readme)?.[1];
-  const dispatchVersion = /version `([^`]+)`/.exec(readFileSync('device-dispatch/v1/README.md', 'utf8'))?.[1];
-  if (version !== CONTRACT_VERSION || dispatchVersion !== version) fail(`versions differ: job lifecycle ${version}, device dispatch ${dispatchVersion}, reference ${CONTRACT_VERSION}`);
+  if (version !== CONTRACT_VERSION) fail(`README version ${version} is not the reference's ${CONTRACT_VERSION}`);
   for (const s of STATES) if (!readme.includes(`\`${s}\``)) fail(`README.md does not name the state ${s}`);
 
   const docs = {};

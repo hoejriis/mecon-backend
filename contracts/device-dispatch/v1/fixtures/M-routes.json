@@ -1,0 +1,7992 @@
+{
+ "fixture": "M",
+ "title": "Routes: direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery, relay answers that are never device results, no second route while a delivery is open",
+ "kind": "route",
+ "contract_version": "1.0.0-draft.2",
+ "runs": [
+  {
+   "note": "1. The target is online: the route is direct, even with a Reader bridge and gateways present",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "status.get",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "direct",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 2,
+     "delivery": "dlv_1",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 3,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:03Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "2. The target is offline and a Reader session of its assigned user holds a link that proved its node key: the route is reader_bridge (a stranger's session and a session linked to another device are not)",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "reader_bridge",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 2,
+     "delivery": "dlv_1",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 30,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:30Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "3. No Reader bridge: lora_relay through the first eligible gateway of the seeded order, past the target itself, a gateway of another fleet, a Repeater, a revoked gateway and an offline one; the target's signed answer is applied",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 29,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:29Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "4. The caller names a gateway (via): it is used, not the first of the order; a named gateway of another fleet is refused ineligible and nothing is sent",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "via": "gw_2",
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 40,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:40Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "create",
+     "t": 41,
+     "device": "tgt_1",
+     "command": {
+      "op": "status.get",
+      "args": {}
+     },
+     "via": "gw_other",
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_2"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:40Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_other",
+        "request_id": "rq_2",
+        "job_number": 2,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:41Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 42,
+     "job": "job_2",
+     "expect": {
+      "response": {
+       "outcome": "refused",
+       "reason": "ineligible"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:40Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_other",
+        "request_id": "rq_2",
+        "job_number": 2,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:41Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "create",
+     "t": 43,
+     "device": "tgt_1",
+     "command": {
+      "op": "status.get",
+      "args": {}
+     },
+     "via": "gw_revoked",
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_3"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:40Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_other",
+        "request_id": "rq_2",
+        "job_number": 2,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:41Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       },
+       "job_3": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_revoked",
+        "request_id": "rq_3",
+        "job_number": 3,
+        "bytes": "bytes_3",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:43Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 44,
+     "job": "job_3",
+     "expect": {
+      "response": {
+       "outcome": "refused",
+       "reason": "ineligible"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "gw_2",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:40Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_other",
+        "request_id": "rq_2",
+        "job_number": 2,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:41Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       },
+       "job_3": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": "gw_revoked",
+        "request_id": "rq_3",
+        "job_number": 3,
+        "bytes": "bytes_3",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:43Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "5. A Repeater named as the gateway is refused ineligible while the relay roles are Companions only",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "via": "rep_1",
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "rep_1",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "refused",
+       "reason": "ineligible"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": "rep_1",
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "6. An op that is not relayable is never offered a lora_relay route: refused not_relayable when a gateway is named, before anything is signed; no_route when only relays exist",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "contact.put",
+      "args": {
+       "contact_ref": "ctc_1",
+       "name": "Synthetic One"
+      }
+     },
+     "via": "gw_1",
+     "expect": {
+      "response": {
+       "outcome": "refused",
+       "reason": "not_relayable"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {}
+     }
+    },
+    {
+     "step": "create",
+     "t": 1,
+     "device": "tgt_1",
+     "command": {
+      "op": "message.send",
+      "args": {
+       "kind": "direct",
+       "target": "ctc_2",
+       "text": "synthetic hello"
+      }
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "message.send",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 2,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "no_route"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "message.send",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 3,
+     "reader": "rdr_user",
+     "set": {
+      "online": true
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "message.send",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 4,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "reader_bridge",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "message.send",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:04Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:01:04Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 5,
+     "delivery": "dlv_1",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "message.send",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:01Z",
+         "transport_accepted": "2026-01-01T00:00:05Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:04Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:05Z",
+          "deadline": "2026-01-01T00:01:04Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "7. relay_busy with wait_s: nothing was transmitted; another eligible gateway at once, and the busy gateway not asked again before its wait ends",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_busy",
+     "wait_s": 30,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 3,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 4,
+     "delivery": "dlv_2",
+     "answer": "relay_busy",
+     "wait_s": 30,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 31,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "no_route"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 32,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_3",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:32Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:32Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 33,
+     "delivery": "dlv_3",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:33Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:32Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:33Z",
+          "deadline": "2026-01-01T00:02:32Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 60,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:33Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:01:00Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:03Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 30,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:03Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:32Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:33Z",
+          "deadline": "2026-01-01T00:02:32Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "8. relay_refused: the gateway did not take it, and another route is used at once; when the target comes online, direct",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_refused",
+     "code": "too-large",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 2,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 3,
+     "delivery": "dlv_2",
+     "answer": "relay_refused",
+     "code": "not-eligible",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 4,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "no_route"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 5,
+     "device": "tgt_1",
+     "set": {
+      "online": true
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 6,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_3",
+        "route": {
+         "kind": "direct",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:01:06Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 7,
+     "delivery": "dlv_3",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:07Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:07Z",
+          "deadline": "2026-01-01T00:01:06Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 8,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:07Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:08Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "too-large"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:02Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "not-eligible"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:02Z",
+          "settled": "relay_refused"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:07Z",
+          "deadline": "2026-01-01T00:01:06Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "9. No second route while a delivery is open, even when its gateway goes offline after taking it; after its deadline the identical bytes go over another route with the same request id and job number, and the target answers its stored result; the late answer over the first route changes nothing",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 0,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 1,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 2,
+     "device": "gw_1",
+     "set": {
+      "online": false
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 60,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "delivery_open"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 61,
+     "reader": "rdr_user",
+     "set": {
+      "online": true
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 62,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "delivery_open"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 119,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "delivery_open"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 120,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "reader_bridge",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:02:00Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:03:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 121,
+     "delivery": "dlv_2",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:02:00Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:02:01Z",
+          "deadline": "2026-01-01T00:03:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 122,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:02:02Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:02:00Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:02:01Z",
+          "deadline": "2026-01-01T00:03:00Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 130,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:02:10Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "reader_bridge",
+           "via": null
+          },
+          "at": "2026-01-01T00:02:00Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:02:01Z",
+          "deadline": "2026-01-01T00:03:00Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "10. A reply signed by the gateway, not the target, is ignored and counted; so is one naming another job number; the target's own reply is applied",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 20,
+     "result": {
+      "signed_by": "gw_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 1,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 21,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 2,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 2,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 25,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 2,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:25Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "11. A relay answer never ends the job and never sets device_answered: relay_accepted, then relay_refused on the next delivery after the deadline",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "status.get",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 0,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 1,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "tick",
+     "t": 120,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 121,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 122,
+     "delivery": "dlv_2",
+     "answer": "relay_refused",
+     "code": "unknown-op",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "unknown-op"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "tick",
+     "t": 300,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": {
+           "answer": "relay_refused",
+           "wait_s": null,
+           "code": "unknown-op"
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": "relay_refused"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "12. A gateway that left the fleet between two deliveries is not used; a gateway that went offline before it took a delivery settles it ineligible",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 2,
+     "delivery": "dlv_1",
+     "answer": "relay_busy",
+     "wait_s": 10,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 5,
+     "device": "gw_1",
+     "set": {
+      "fleet": "flt_2"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 12,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:12Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:12Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 13,
+     "device": "gw_2",
+     "set": {
+      "online": false
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:12Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:12Z",
+          "settled": "ineligible"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 14,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "no_route"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:12Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:12Z",
+          "settled": "ineligible"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "world",
+     "t": 15,
+     "device": "gw_offline",
+     "set": {
+      "online": true
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:12Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:12Z",
+          "settled": "ineligible"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 16,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_3",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_offline"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 10,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:01Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:12Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:12Z",
+          "settled": "ineligible"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_offline"
+          },
+          "at": "2026-01-01T00:00:16Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:16Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "13. The target answers refused with replay and a mark: the attempt ends as nothing ran, as on its own link",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "status.get",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 1,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "direct",
+         "via": null
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "transport_accept",
+     "t": 2,
+     "delivery": "dlv_1",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 3,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "refused",
+      "error": "replay",
+      "mark": 9
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "status.get",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:02Z",
+         "device_answered": {
+          "status": "refused",
+          "error": "replay",
+          "state": null,
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:00:03Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "nothing_ran",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "direct",
+           "via": null
+          },
+          "at": "2026-01-01T00:00:01Z",
+          "relay": null,
+          "transport_accepted": "2026-01-01T00:00:02Z",
+          "deadline": "2026-01-01T00:01:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "14. The hourly relay budget: a gateway that has carried its budget in the last hour is skipped for the next eligible one, and the delivery waits when none is left",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 2,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 0,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 1,
+     "delivery": "dlv_1",
+     "answer": "relay_busy",
+     "wait_s": 5,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 6,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 7,
+     "delivery": "dlv_2",
+     "answer": "relay_busy",
+     "wait_s": 1,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 8,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_3",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 9,
+     "delivery": "dlv_3",
+     "answer": "relay_busy",
+     "wait_s": 1,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 10,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_4",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_2"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 11,
+     "delivery": "dlv_4",
+     "answer": "relay_busy",
+     "wait_s": 1,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 12,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "waiting",
+       "reason": "no_route"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": "relay_busy"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 3601,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_5",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_5",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T01:00:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T01:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 3602,
+     "delivery": "dlv_5",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T01:00:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_5",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T01:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T01:00:02Z",
+          "deadline": "2026-01-01T01:02:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 3630,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_1",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T01:00:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T01:00:30Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 5,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:06Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:06Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_3",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:08Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:08Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_4",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_2"
+          },
+          "at": "2026-01-01T00:00:10Z",
+          "relay": {
+           "answer": "relay_busy",
+           "wait_s": 1,
+           "code": null
+          },
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:10Z",
+          "settled": "relay_busy"
+         },
+         {
+          "id": "dlv_5",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T01:00:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T01:00:02Z",
+          "deadline": "2026-01-01T01:02:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "note": "15. A relayed device.reboot whose reply is lost: its deadline passes with no answer, and its status read (job.get, signed by the Backend, with no job number of its own) goes over the same relay and is answered with the job's state",
+   "setup": {
+    "start": "2026-01-01T00:00:00Z",
+    "deadlines_s": {
+     "direct": 60,
+     "reader_bridge": 60,
+     "lora_relay": 120
+    },
+    "relay_budget_per_hour": 6,
+    "devices": {
+     "tgt_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_tgt_1",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": "acc_user"
+     },
+     "gw_other": {
+      "fleet": "flt_2",
+      "role": "companion",
+      "node_key": "nk_other",
+      "state": "active",
+      "online": true,
+      "owner": "acc_stranger",
+      "assigned": null
+     },
+     "rep_1": {
+      "fleet": "flt_1",
+      "role": "repeater",
+      "node_key": "nk_rep_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_revoked": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_revoked",
+      "state": "revoked",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_offline": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_offline",
+      "state": "active",
+      "online": false,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_1": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_1",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     },
+     "gw_2": {
+      "fleet": "flt_1",
+      "role": "companion",
+      "node_key": "nk_gw_2",
+      "state": "active",
+      "online": true,
+      "owner": "acc_owner",
+      "assigned": null
+     }
+    },
+    "readers": [
+     {
+      "session": "rdr_stranger",
+      "account": "acc_stranger",
+      "link_node_key": "nk_tgt_1",
+      "online": true
+     },
+     {
+      "session": "rdr_wrong_key",
+      "account": "acc_user",
+      "link_node_key": "nk_gw_1",
+      "online": true
+     },
+     {
+      "session": "rdr_user",
+      "account": "acc_user",
+      "link_node_key": "nk_tgt_1",
+      "online": false
+     }
+    ],
+    "order": [
+     "tgt_1",
+     "gw_other",
+     "rep_1",
+     "gw_revoked",
+     "gw_offline",
+     "gw_1",
+     "gw_2"
+    ]
+   },
+   "steps": [
+    {
+     "step": "create",
+     "t": 0,
+     "device": "tgt_1",
+     "command": {
+      "op": "device.reboot",
+      "args": {}
+     },
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_1"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 0,
+     "job": "job_1",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_1",
+        "delivery": "dlv_1",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 1,
+     "delivery": "dlv_1",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "tick",
+     "t": 120,
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "create",
+     "t": 121,
+     "device": "tgt_1",
+     "command": {
+      "op": "job.get",
+      "args": {
+       "target_job_number": 1
+      }
+     },
+     "by": "backend",
+     "expect": {
+      "response": {
+       "outcome": "created",
+       "reason": null,
+       "job": "job_2"
+      },
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "job.get",
+        "via": null,
+        "request_id": "rq_2",
+        "job_number": 1,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:02:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": []
+       }
+      }
+     }
+    },
+    {
+     "step": "deliver",
+     "t": 121,
+     "job": "job_2",
+     "expect": {
+      "response": {
+       "outcome": "sent",
+       "reason": null
+      },
+      "out": [
+       {
+        "job": "job_2",
+        "delivery": "dlv_2",
+        "route": {
+         "kind": "lora_relay",
+         "via": "gw_1"
+        },
+        "request_id": "rq_2",
+        "job_number": 1,
+        "bytes": "bytes_2"
+       }
+      ],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "job.get",
+        "via": null,
+        "request_id": "rq_2",
+        "job_number": 1,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:02:01Z",
+         "transport_accepted": null,
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": null,
+          "transport_accepted": null,
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "relay_answer",
+     "t": 122,
+     "delivery": "dlv_2",
+     "answer": "relay_accepted",
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "job.get",
+        "via": null,
+        "request_id": "rq_2",
+        "job_number": 1,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:02:01Z",
+         "transport_accepted": "2026-01-01T00:02:02Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:02:02Z",
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": null
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "step": "result",
+     "t": 150,
+     "result": {
+      "signed_by": "tgt_1",
+      "request_id": "rq_2",
+      "job_number": 1,
+      "status": "ok",
+      "state": "applied"
+     },
+     "expect": {
+      "response": null,
+      "out": [],
+      "ignored_results": 0,
+      "jobs": {
+       "job_1": {
+        "device": "tgt_1",
+        "op": "device.reboot",
+        "via": null,
+        "request_id": "rq_1",
+        "job_number": 1,
+        "bytes": "bytes_1",
+        "dispositions": {
+         "signed": "2026-01-01T00:00:00Z",
+         "transport_accepted": "2026-01-01T00:00:01Z",
+         "device_answered": null,
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": null,
+        "deliveries": [
+         {
+          "id": "dlv_1",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:00:00Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:00:01Z",
+          "deadline": "2026-01-01T00:02:00Z",
+          "settled": "deadline_passed"
+         }
+        ]
+       },
+       "job_2": {
+        "device": "tgt_1",
+        "op": "job.get",
+        "via": null,
+        "request_id": "rq_2",
+        "job_number": 1,
+        "bytes": "bytes_2",
+        "dispositions": {
+         "signed": "2026-01-01T00:02:01Z",
+         "transport_accepted": "2026-01-01T00:02:02Z",
+         "device_answered": {
+          "status": "ok",
+          "error": null,
+          "state": "applied",
+          "outcome": null,
+          "duty_held": false,
+          "at": "2026-01-01T00:02:30Z"
+         },
+         "rf_transmitted": null,
+         "acked": null
+        },
+        "ended": "device_final",
+        "deliveries": [
+         {
+          "id": "dlv_2",
+          "route": {
+           "kind": "lora_relay",
+           "via": "gw_1"
+          },
+          "at": "2026-01-01T00:02:01Z",
+          "relay": {
+           "answer": "relay_accepted",
+           "wait_s": null,
+           "code": null
+          },
+          "transport_accepted": "2026-01-01T00:02:02Z",
+          "deadline": "2026-01-01T00:04:01Z",
+          "settled": "device_answered"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

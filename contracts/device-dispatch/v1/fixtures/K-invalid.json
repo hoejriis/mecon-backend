@@ -2,7 +2,7 @@
  "fixture": "K",
  "title": "Documents the schemas reject",
  "kind": "invalid",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "cases": [
   {
    "schema": "command",
@@ -263,6 +263,145 @@
     "status": "ok",
     "state": "unknown",
     "epoch": -1
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a lora_relay delivery with no gateway",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": null
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": null,
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": null
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a direct delivery naming a gateway",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "direct",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": null,
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": null
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a route kind outside the list",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "broadcast",
+     "via": null
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": null,
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": null
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "relay_busy without wait_s",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": {
+     "answer": "relay_busy",
+     "wait_s": null,
+     "code": null
+    },
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": "relay_busy"
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "relay_refused without a code",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": {
+     "answer": "relay_refused",
+     "wait_s": null,
+     "code": null
+    },
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": "relay_refused"
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a relay answer that is a device status",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": {
+     "answer": "ok",
+     "wait_s": null,
+     "code": null
+    },
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": null
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a settle reason outside the list",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": null,
+    "transport_accepted": null,
+    "deadline": "2026-01-01T00:02:01Z",
+    "settled": "rerouted"
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "no deadline",
+   "value": {
+    "id": "dlv_1",
+    "route": {
+     "kind": "lora_relay",
+     "via": "gw_1"
+    },
+    "at": "2026-01-01T00:00:01Z",
+    "relay": null,
+    "transport_accepted": null,
+    "settled": null
    }
   }
  ]

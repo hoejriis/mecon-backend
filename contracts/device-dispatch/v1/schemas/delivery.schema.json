@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.test/mecon/device-dispatch/v1/delivery",
+  "title": "The facts kept about one delivery of an attempt",
+  "description": "A delivery hands an attempt's stored signed bytes to one route. route says how (direct, reader_bridge or lora_relay, via naming the gateway of a lora_relay); relay is the gateway's own answer to rf.request, never a device result; settled says how the delivery was settled, or null while it is open.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "route",
+    "at",
+    "relay",
+    "transport_accepted",
+    "deadline",
+    "settled"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^dlv_[1-9][0-9]*$"
+    },
+    "route": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "via"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct",
+                "reader_bridge"
+              ]
+            },
+            "via": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "via"
+          ],
+          "properties": {
+            "kind": {
+              "const": "lora_relay"
+            },
+            "via": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,64}$"
+            }
+          }
+        }
+      ]
+    },
+    "at": {
+      "$ref": "#/$defs/ts"
+    },
+    "relay": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "answer",
+            "wait_s",
+            "code"
+          ],
+          "properties": {
+            "answer": {
+              "enum": [
+                "relay_accepted",
+                "relay_busy",
+                "relay_refused"
+              ]
+            },
+            "wait_s": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "code": {
+              "enum": [
+                "too-large",
+                "unknown-op",
+                "not-eligible",
+                null
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "answer": {
+                    "const": "relay_busy"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "wait_s": {
+                    "type": "integer"
+                  },
+                  "code": {
+                    "const": null
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "answer": {
+                    "const": "relay_refused"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "wait_s": {
+                    "const": null
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "answer": {
+                    "const": "relay_accepted"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "wait_s": {
+                    "const": null
+                  },
+                  "code": {
+                    "const": null
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "transport_accepted": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/ts"
+        }
+      ]
+    },
+    "deadline": {
+      "$ref": "#/$defs/ts"
+    },
+    "settled": {
+      "enum": [
+        "device_answered",
+        "relay_busy",
+        "relay_refused",
+        "ineligible",
+        "deadline_passed",
+        null
+      ]
+    }
+  },
+  "$defs": {
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

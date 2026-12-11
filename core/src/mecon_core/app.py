@@ -87,9 +87,12 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
-               broker: "jobs_api.BrokerService | None" = None) -> Starlette:
+               broker: "jobs_api.BrokerService | None" = None,
+               enrolments: "devices_api.Enrolments | None" = None) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
-    ``[broker]`` configures (none without it, and a refused start with it, until the core holds ``Envelopes``)."""
+    ``[broker]`` configures (none without it, and a refused start with it, until the core holds ``Envelopes``).
+    ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
+    routes; nothing configures one yet, so a core started from its config serves no enrolment."""
     if identity is None:
         identity = build_identity(core)
     if broker is None:
@@ -169,6 +172,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += devices_api.routes(identity, cursors)
         routes += messaging_api.routes(identity)
         routes += tokens_api.routes(identity)
+        if enrolments is not None:
+            routes += devices_api.enrolment_routes(identity, enrolments)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

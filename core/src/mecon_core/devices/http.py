@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from .. import access
 from . import store
+from .enrolment import Refused, error
 
 PATH = "/reader/devices/list"
 LIST = "listDevices"
@@ -65,3 +66,96 @@ def routes(identity, cursors: access.Cursors) -> list[Route]:
 
     return [access.core_operation(identity, PATH, LIST, capability="devices.list", request=page_request,
                                   answer=answer)]
+
+
+# -- enrolment (contracts/device-management/v1) ----------------------------------------------------------------------
+#
+#     POST /device-management/enrolments/create   createEnrolment   {caller, fleet_id, idempotency_key, request}
+#     POST /device-management/enrolments/read     getEnrolment      {caller, enrolment_id}
+#     POST /device-management/enrolments/bind     bindEnrolment     {caller, enrolment_id, request}
+#     POST /device-management/enrolments/confirm  confirmEnrolment  {caller, enrolment_id, request}
+#     POST /device-management/enrolments/cancel   cancelJob         {caller, job_id}    (an enrolment's job only)
+#
+# Each is declared through ``access.core_operation``: the service token, the envelope and the core's availability,
+# then the caller's session (401 ``unauthenticated``). ``createEnrolment`` is decided by the resolver on the fleet
+# (``enrolment.create``: no relation is 404 ``not_found``, a relation without owning it 403 ``forbidden``); a request
+# without an ``Idempotency-Key`` is 400 ``bad_request`` before that. The other four are decided by the enrolment's own
+# rule (``enrolment.Enrolments``), which names whom an enrolment is visible to; the resolver checks the session (and
+# an agent token's area, access and fleet). The request itself (``request``) is judged by the operation, in the
+# contract's order, never by the envelope check. An answer is ``{code, retryable}``; the facade adds the rest.
+
+DM = "/device-management"
+
+
+def _envelope(*names: str):
+    def check(b: object) -> dict:
+        if not isinstance(b, dict) or "caller" not in b or not set(b) <= {"caller", *names}:
+            raise access.Malformed()
+        for n in names:
+            if n == "request":
+                if n not in b:
+                    raise access.Malformed()
+            elif n != "idempotency_key" and (not isinstance(b.get(n), str) or not 1 <= len(b[n]) <= 128):
+                raise access.Malformed()
+        return b
+    return check
+
+
+def _refused(r: access.Refused):
+    """A session that ended (or an account that is not enabled) is 401 ``unauthenticated``; no relation is 404
+    ``not_found``; a relation without the right is 403 ``forbidden``."""
+    code = {"session_ended": "unauthenticated", "forbidden": "forbidden"}.get(r.reason, "not_found")
+    return access.json_answer(*error(code))
+
+
+def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
+    k = body.get("idempotency_key")
+    if not isinstance(k, str) or not 1 <= len(k) <= 128:
+        return error("bad_request")
+    return None
+
+
+def enrolment_routes(identity, enrolments) -> list[Route]:
+    async def run(fn) -> tuple[int, dict]:
+        now = identity.now()
+        try:
+            return await identity.write(lambda c: fn(c, now))
+        except Refused as r:
+            return error(r.code)
+
+    def scope(allowed: access.Allowed) -> str | None:
+        return allowed.token.fleet_id if allowed.token is not None else None
+
+    async def create(allowed, body):
+        return await run(lambda c, now: enrolments.create(c, allowed.account_id, body["fleet_id"],
+                                                          body["idempotency_key"], body["request"], now))
+
+    async def read(allowed, body):
+        return await run(lambda c, now: enrolments.read(c, allowed.account_id, body["enrolment_id"], now,
+                                                        scope(allowed)))
+
+    async def bind(allowed, body):
+        return await run(lambda c, now: enrolments.bind(c, allowed.account_id, body["enrolment_id"], body["request"],
+                                                        now, scope(allowed)))
+
+    async def confirm(allowed, body):
+        return await run(lambda c, now: enrolments.confirm(c, allowed.account_id, body["enrolment_id"],
+                                                           body["request"], now, scope(allowed)))
+
+    async def cancel(allowed, body):
+        return await run(lambda c, now: enrolments.cancel(c, allowed.account_id, body["job_id"], now))
+
+    op = access.core_operation
+    return [
+        op(identity, f"{DM}/enrolments/create", "createEnrolment", capability="enrolment.create",
+           request=_envelope("fleet_id", "idempotency_key", "request"), answer=create,
+           resource=lambda b: b["fleet_id"], before=_no_key, refuse=_refused),
+        op(identity, f"{DM}/enrolments/read", "getEnrolment", capability="enrolment.read",
+           request=_envelope("enrolment_id"), answer=read, refuse=_refused),
+        op(identity, f"{DM}/enrolments/bind", "bindEnrolment", capability="enrolment.complete",
+           request=_envelope("enrolment_id", "request"), answer=bind, refuse=_refused),
+        op(identity, f"{DM}/enrolments/confirm", "confirmEnrolment", capability="enrolment.complete",
+           request=_envelope("enrolment_id", "request"), answer=confirm, refuse=_refused),
+        op(identity, f"{DM}/enrolments/cancel", "cancelJob", capability="enrolment.create",
+           request=_envelope("job_id"), answer=cancel, refuse=_refused),
+    ]

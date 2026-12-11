@@ -82,11 +82,15 @@ _DM_WRITES = frozenset({
 })
 
 
+# The device-management operations this core serves: enrolment (``devices.enrolment``). The others are not yet.
+_DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read"})
+
+
 def _dm(name: str, resource: str, *allow: str) -> Capability:
-    """A device-management row (contracts/device-management/v1/profile.json, ``operations``). None is served until
-    the device-management API is. Its area is ``fleet``."""
-    return Capability(name, resource, frozenset(allow), content=False, served=False, source="device-management",
-                      area="fleet", write=name in _DM_WRITES)
+    """A device-management row (contracts/device-management/v1/profile.json, ``operations``), served once its
+    operation is (``_DM_SERVED``). Its area is ``fleet``."""
+    return Capability(name, resource, frozenset(allow), content=False, served=name in _DM_SERVED,
+                      source="device-management", area="fleet", write=name in _DM_WRITES)
 
 
 CAPABILITIES: dict[str, Capability] = _rows(

@@ -19,6 +19,12 @@
 - ``presence``: the last live status held for a device (its broker, its source, its receipt time and whether it
   counts the device online now), for the jobs module's broker transport, which publishes a request only on the broker
   the device was last seen online on.
+- ``Enrolments`` and ``enrolment_routes``: enrolment (contracts/device-management/v1, ``enrolment``): open, bind,
+  confirm, read and cancel, served when the app is given an ``Enrolments`` (the Deployment's record and this peer's
+  id). An enrolled device's own id, node key and binding proof are stored once, at the confirmation.
+- ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
+  node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
+  result opened with a node key (``proofs``).
 """
 from __future__ import annotations
 
@@ -27,7 +33,9 @@ import sqlite3
 from ..messaging import api as messaging
 from ..migrations import ModuleSpec
 from . import commands
-from .http import routes
+from .enrolment import Enrolments
+from .http import enrolment_routes, routes
+from .proofs import open_signed_result
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, PRESENCE_STALE_S, DevicesRefused, device_exists, device_facts,
                     fleets_without_owner, live_holder, presence, record_presence)
@@ -65,8 +73,25 @@ def fleet_devices(conn: sqlite3.Connection, fleet_id: str) -> list[str]:
                                        (fleet_id,))]
 
 
+def device_identity(conn: sqlite3.Connection, device_id: str) -> dict | None:
+    """What an enrolled device proved at its enrolment: ``device_uid`` (its own id on the broker topics) and
+    ``node_key``, or None for a device with no enrolment on record."""
+    row = conn.execute("SELECT device_uid, node_key FROM devices_identities WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    return None if row is None else {"device_uid": row[0], "node_key": row[1]}
+
+
+def topic_ids(conn: sqlite3.Connection) -> dict[str, str]:
+    """Every enrolled device of the Deployment whose credentials are live (lifecycle ``active``): the core's device id
+    to the device's own id on the broker topics."""
+    return {r[0]: r[1] for r in conn.execute(
+        "SELECT i.device_id, i.device_uid FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "
+        "WHERE d.lifecycle = 'active' ORDER BY i.device_id")}
+
+
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
-           "PRESENCE_STALE_S", "presence"]
+           "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "device_identity", "topic_ids",
+           "open_signed_result"]

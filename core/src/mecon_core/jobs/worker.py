@@ -16,7 +16,14 @@ The store runs with ``redeliver_unanswered`` off (``WORKER_SETTINGS``): the brok
 same request again by itself, so an unanswered request is never re-sent; it is read with a status read when quiet and
 otherwise ends ``unknown`` at the abandon deadline. Only a device's plain ``busy`` (nothing ran) brings the identical
 bytes out again, as an explicit retry. A delivery on a route this transport does not carry (``reader_bridge``,
-``lora_relay``) is not sent and is logged; the store settles it at its deadline.
+``lora_relay``) is not sent and is logged.
+
+A handover the transport refused before publishing anything (``NEVER_SENT``: no broker counts the device online any
+more, its presence is unknown, the route is not ``direct``, or the transport's own guard against a second publish of a
+request id) is settled with the store as never transmitted (``handover_refused``): the job stays deliverable, and a
+later round hands the identical stored bytes over once a broker sees the device online. A publish that may have
+reached a broker (one whose acceptance had not come back when its link dropped) is never settled so: it stays
+uncertain and ends ``unknown`` at the abandon deadline.
 
 The sink side: a live status goes to ``devices.record_presence``; a lost broker ends the sightings on it; a device
 answer or event goes to the store; a broker's acceptance to ``transport_ack``. Nothing here logs a request's bytes
@@ -39,6 +46,7 @@ from .store import Answer, JobStore, Settings
 LOG = logging.getLogger("mecon_core.jobs.worker")
 WORKER_NAME = "broker-worker"
 WORKER_SETTINGS = Settings(redeliver_unanswered=False)
+NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "already_published"))
 T = TypeVar("T")
 Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 
@@ -92,11 +100,14 @@ class BrokerWorker:
         if route.get("kind") != "direct":
             self.log.warning("job %s: request %s went out on route %s, which this transport does not carry",
                              h["job"], h["request_id"], route.get("kind"))
-            return {"outcome": "refused", "reason": "route_not_carried"}
-        r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]),
-                                retry=retry)
-        if r["outcome"] != "published":
-            self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"])
+            r = {"outcome": "refused", "reason": "route_not_carried"}
+        else:
+            r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]),
+                                    retry=retry)
+            if r["outcome"] != "published":
+                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"])
+        if r["outcome"] == "refused" and r["reason"] in NEVER_SENT and h["kind"] == "attempt":
+            self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
         return r
 
     # -- the transport's sink -----------------------------------------------------------------------------------------

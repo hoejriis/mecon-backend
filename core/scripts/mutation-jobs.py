@@ -13,7 +13,9 @@ ports read from the devices module: who has a right, the blocked flag, the fleet
 revoked or offline gateway, and the presence rule. And the broker transport of the ``direct`` route
 (contracts/broker/v1): a retained status never a sighting, acceptance never a device answer, a publish never retained,
 never published again by itself, one broker per request (the one the device is online on), a lost broker ending only
-its own sightings, the unknown state, duplicates counted once, nothing counted for a device no broker can reach.
+its own sightings, the unknown state, duplicates counted once, nothing counted for a device no broker can reach. And a
+handover the transport refused before anything was transmitted: settled as never transmitted, only before any
+acceptance or answer, never for a publish lost in flight, and handed over again as the identical bytes.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -387,6 +389,24 @@ MUTANTS = [
        '    return False')]),
     ("b15", "a retained online is not cleared by the link loss (unknown outlives the subscription)", B,
      [('            for key in [k for k in self.retained if k[1] == broker]:\n                del self.retained[key]\n', '')]),
+    # ---- a handover the transport refused before anything was transmitted ----
+    ("h1", "a refusal is settled after a transport accepted the bytes", S,
+     [('        if a["dispositions"]["transport_accepted"] is not None or a["answered_at"] is not None \\\n'
+       '                or d is not None and (d["transport_accepted"] is not None or d["settled"] not in (None, "ineligible")):',
+       '        if a["answered_at"] is not None \\\n'
+       '                or d is not None and d["settled"] not in (None, "ineligible"):'),
+      ("  OR json_extract((SELECT dispositions FROM jobs_attempts WHERE seq = NEW.attempt_seq), '$.transport_accepted')\n"
+       "     IS NOT NULL\n", "", G)]),
+    ("h2", "a refused handover still counts as delivered (a false unknown)", S,
+     [('    return a["deliveries"] - a["untransmitted"]', '    return a["deliveries"]')]),
+    ("h3", "a publish lost in flight with its broker is settled as refused", B,
+     [('        for _, (request_id, _ack) in uncertain:\n            self.count("uncertain")\n',
+       '        for _, (request_id, _ack) in uncertain:\n'
+       '            self.sink._store(lambda s, a=_ack: s.handover_refused(\n'
+       '                a[0], a[1], next(x for x in s.views() if x["id"] == a[0])["attempts"][-1]["deliveries"]))\n'
+       '            self.count("uncertain")\n')]),
+    ("h4", "the second handover after a refusal signs new bytes", S,
+     [('            a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]', '            a = self.make_attempt(j)')]),
 ]
 
 

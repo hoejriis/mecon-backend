@@ -19,6 +19,13 @@ facts (``jobs_requests``), its deliveries per route (``jobs_deliveries``), the o
 - At most one delivery of a request is open (unsettled) at any time: no second route while a delivery is open.
 - A delivery's request, route, time and deadline never change; its relay answer, transport acceptance and settlement
   are set once and never change. A ``lora_relay`` delivery names its gateway and no other kind does.
+
+Step 3: handovers the transport refused before anything was transmitted (``jobs_untransmitted``), one row per refused
+delivery of an attempt, beside its delivery count, which never goes down. The schema holds:
+
+- Only the attempt's latest delivery is recorded, and only while no transport took the attempt's bytes and no device
+  answered it.
+- A record never changes and is recorded once.
 """
 from __future__ import annotations
 
@@ -306,4 +313,33 @@ DROP TABLE jobs_job_gateways;
 """,
 )
 
-STEPS = STEPS + (STEP_2,)
+STEP_3 = Step(
+    3,
+    up="""
+CREATE TABLE jobs_untransmitted (
+    attempt_seq INTEGER NOT NULL REFERENCES jobs_attempts (seq),
+    delivery    INTEGER NOT NULL CHECK (delivery >= 1),  -- the attempt's delivery number the transport refused
+    at          INTEGER NOT NULL,
+    PRIMARY KEY (attempt_seq, delivery)
+) WITHOUT ROWID;
+CREATE TRIGGER jobs_untransmitted_before_any_transmission BEFORE INSERT ON jobs_untransmitted
+WHEN NEW.delivery IS NOT (SELECT deliveries FROM jobs_attempts WHERE seq = NEW.attempt_seq)
+  OR (SELECT answered_at FROM jobs_attempts WHERE seq = NEW.attempt_seq) IS NOT NULL
+  OR json_extract((SELECT dispositions FROM jobs_attempts WHERE seq = NEW.attempt_seq), '$.transport_accepted')
+     IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_untransmitted_after_transmission');
+END;
+CREATE TRIGGER jobs_untransmitted_is_fixed BEFORE UPDATE ON jobs_untransmitted
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_untransmitted_is_fixed');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_untransmitted_is_fixed;
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+DROP TABLE jobs_untransmitted;
+""",
+)
+
+STEPS = STEPS + (STEP_2, STEP_3)

@@ -5,12 +5,15 @@ ACL, retained and will semantics, the real job store and devices module on SQLit
 Covered: the stored bytes published as they are (QoS 0, never retained, on one broker); acceptance recorded only from
 the broker and never as a device answer; a ``resp`` applied and ending the job; a retained online that is not a
 sighting; two brokers with a stale offline; presence going stale after 600 s; a disconnect with no automatic resend;
-the one explicit retry after a plain ``busy``; an event stream with duplicates; per-device subscriptions; the service
+the one explicit retry after a plain ``busy``; a handover the transport refused before anything was transmitted (the job
+stays deliverable, the identical bytes go out later, never after an acceptance, an answer or a publish lost in flight,
+and a cancel then ends it at once); an event stream with duplicates; per-device subscriptions; the service
 refusing to start without envelopes; and the broker worker off without ``[broker]``.
 """
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 
 import pytest
@@ -252,6 +255,155 @@ def test_a_request_is_refused_naming_why_when_the_device_is_not_online(w):
     assert w.reqs() == [] and w.view(job)["state"] == "accepted"
     assert w.transport.send(w.dev, "rq_99", b"x", (job, "att_1")) == {"outcome": "refused",
                                                                      "reason": "no_online_broker"}
+
+
+# -- a handover the transport refused before anything was transmitted --------------------------------------------------
+
+def gone_before_send(w: World) -> None:
+    """Presence changes between the worker's route check and the transport's send: the device's link is lost and its
+    will (a live offline) arrives first."""
+    real = w.transport.send
+
+    def send(*args, **kw):
+        w.transport.send = real
+        w.devices[w.dev].vanish()
+        return real(*args, **kw)
+    w.transport.send = send
+
+
+def attempt_publishes(w: World, job: str) -> int:
+    """How often the attempt's own bytes were published (status reads go out on the same topic)."""
+    att = w.view(job)["attempts"][0]["bytes"].encode("utf-8")
+    return [m["payload"] for m in w.reqs()].count(att)
+
+
+def run_rounds(w: World, n: int, *, online: bool) -> None:
+    for _ in range(n):  # a round a minute
+        w.later(60)
+        if online:
+            w.devices[w.dev].status()
+        w.worker.step()
+
+
+def test_a_refused_handover_stays_deliverable_and_the_identical_bytes_go_out_later(w):
+    online_on(w, "cloud")
+    job = w.job()
+    gone_before_send(w)
+    assert w.worker.step() == [{"outcome": "refused", "reason": "no_online_broker"}]
+    assert w.reqs() == []
+    v = w.view(job)
+    att = v["attempts"][0]
+    assert v["state"] == "dispatched" and att["deliveries"] == 1  # the count never goes down
+    run_rounds(w, 3, online=False)  # no broker counts the device online: nothing is handed over
+    assert w.reqs() == [] and w.view(job)["attempts"][0]["deliveries"] == 1
+    w.devices[w.dev].connect("cloud")
+    assert w.worker.step() == [{"outcome": "published", "broker": "cloud"}]
+    [m] = w.reqs()
+    v = w.view(job)
+    assert m["payload"] == att["bytes"].encode("utf-8")  # the identical stored bytes, never signed again
+    assert len(v["attempts"]) == 1 and v["attempts"][0]["request_id"] == att["request_id"]
+    assert v["attempts"][0]["bytes"] == att["bytes"] and w.env.signed == [att["request_id"]]
+    assert v["attempts"][0]["deliveries"] == 2
+    w.links["cloud"].accept()
+    run_rounds(w, 65, online=True)  # transmitted once and unanswered: uncertain, never sent again
+    v = w.view(job)
+    assert attempt_publishes(w, job) == 1 and len(v["attempts"]) == 1
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+
+
+@pytest.mark.parametrize("reason", ["no_online_broker", "presence_unknown", "already_published"])
+def test_a_refused_handover_never_ends_a_false_unknown(w, reason):
+    online_on(w, "cloud")
+    job = w.job()
+    real = w.transport.send
+    w.transport.send = lambda *a, **kw: {"outcome": "refused", "reason": reason}
+    assert w.worker.step() == [{"outcome": "refused", "reason": reason}]
+    run_rounds(w, 65, online=True)  # every handover refused, past the time to live and the abandon deadline
+    w.transport.send = real
+    v = w.view(job)
+    assert w.reqs() == []
+    assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran"  # nothing ran, not unknown
+    assert len(v["attempts"]) == 1 and len(w.env.signed) == 1
+
+
+def test_a_handover_on_a_route_the_broker_does_not_carry_stays_deliverable(w):
+    online_on(w, "cloud")
+    job = w.job()
+    real = w.worker.hand
+    w.worker.hand = lambda dev, h, retry: real(dev, {**h, "route": {"kind": "reader_bridge", "via": None}}, retry)
+    assert w.worker.step() == [{"outcome": "refused", "reason": "route_not_carried"}]
+    w.worker.hand = real
+    w.later(60)
+    w.devices[w.dev].status()
+    assert w.worker.step() == [{"outcome": "published", "broker": "cloud"}]
+    assert w.reqs()[0]["payload"] == w.view(job)["attempts"][0]["bytes"].encode("utf-8")
+    assert len(w.env.signed) == 1
+
+
+def test_a_handover_the_broker_accepted_is_never_settled_as_refused(w):
+    online_on(w, "cloud")
+    job = w.job()
+    w.worker.step()
+    w.links["cloud"].accept()
+    assert w.store.handover_refused(job, "att_1", 1).response == {"outcome": "transmitted"}
+    with pytest.raises(sqlite3.IntegrityError, match="jobs_untransmitted_after_transmission"):
+        w.write(lambda c: c.execute("INSERT INTO jobs_untransmitted (attempt_seq, delivery, at) VALUES (1, 1, 0)"))
+    run_rounds(w, 65, online=True)
+    v = w.view(job)
+    assert attempt_publishes(w, job) == 1 and len(v["attempts"]) == 1
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+
+
+def test_an_answered_handover_and_an_earlier_one_are_never_settled_as_refused(w):
+    online_on(w, "cloud")
+    job = w.job()
+    w.worker.step()
+    assert w.store.handover_refused(job, "att_1", 0).response == {"outcome": "unknown_target"}
+    assert w.store.handover_refused(job, "att_2", 1).response == {"outcome": "unknown_target"}
+    w.devices[w.dev].send("resp", TestOnlyEnvelopes.answer(w.dev, w.result(job, status="busy")))
+    assert w.store.handover_refused(job, "att_1", 1).response == {"outcome": "transmitted"}
+
+
+def test_a_lost_in_flight_publish_stays_uncertain_and_ends_unknown(w):
+    online_on(w, "cloud")
+    job = w.job()
+    assert w.worker.step() == [{"outcome": "published", "broker": "cloud"}]
+    w.links["cloud"].lose()  # the broker may have taken it: never settled as refused
+    w.links["cloud"].start()
+    run_rounds(w, 65, online=True)
+    v = w.view(job)
+    assert attempt_publishes(w, job) == 1 and len(v["attempts"]) == 1
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+
+
+def test_a_cancel_after_a_refused_handover_ends_the_job_with_nothing_sent(w):
+    online_on(w, "cloud")
+    job = w.job()
+    gone_before_send(w)
+    w.worker.step()
+    assert w.store.cancel(w.owner, job).response == {"outcome": "cancelled"}
+    w.devices[w.dev].connect("cloud")
+    w.worker.step()
+    v = w.view(job)
+    assert w.reqs() == [] and v["state"] == "cancelled" and v["outcome"]["reason"] == "caller_before_dispatch"
+
+
+def test_a_cancel_while_the_handover_is_in_flight_ends_the_job_once_it_is_refused(w):
+    online_on(w, "cloud")
+    job = w.job()
+    real = w.transport.send
+
+    def send(*args, **kw):
+        assert w.store.cancel(w.owner, job).response == {"outcome": "cancel_requested"}
+        return {"outcome": "refused", "reason": "no_online_broker"}
+    w.transport.send = send
+    w.worker.step()
+    w.transport.send = real
+    w.later(60)
+    w.devices[w.dev].status()
+    w.worker.step()
+    v = w.view(job)
+    assert w.reqs() == [] and v["state"] == "cancelled" and v["outcome"]["reason"] == "caller_before_dispatch"
 
 
 # -- events ------------------------------------------------------------------------------------------------------------

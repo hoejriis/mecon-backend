@@ -10,6 +10,10 @@ Send safety, held here and by the schema's triggers:
 - An attempt's signed bytes are stored before its first delivery and are never signed again; a re-delivery hands over
   the same stored bytes, only while no device answer has opened the job, never after an answer that may mean it ran
   (``duplicate``, a ``message.get`` that found nothing), and at most every ``redeliver_s``.
+- A handover the transport refused before anything was transmitted (``handover_refused``) is settled as never
+  transmitted: the delivery count stays, the refusal is recorded beside it, and the attempt counts as not yet
+  delivered, so a later round hands over the identical stored bytes again. Never once a transport took the bytes or
+  any device answer arrived; a publish that may have reached a transport stays uncertain.
 - A job gets at most one new attempt, and only after a ``replay`` to an attempt delivered exactly once.
 - An uncertain outcome ends ``unknown`` (the abandon deadline, ``unknown-job``, a device-reported ``unknown``) and
   is never sent again or sent another way. ``failed`` is only ever the device's own word.
@@ -106,6 +110,12 @@ def _unit(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     else:
         with transaction(conn):
             yield conn
+
+
+def _sent(a: dict) -> int:
+    """The attempt's handovers that may have reached a device: every delivery counted, less those its transport refused
+    before anything was transmitted."""
+    return a["deliveries"] - a["untransmitted"]
 
 
 def _asked_again(a: dict) -> bool:
@@ -217,6 +227,13 @@ class JobStore:
     def transport_ack(self, job_id: str, target: str) -> Answer:
         return self._run(lambda tx: tx.transport_ack(job_id, target))
 
+    def handover_refused(self, job_id: str, target: str, delivery: int) -> Answer:
+        """The transport refused the attempt's latest handover before anything was transmitted
+        (contracts/device-dispatch/v1, section 7.6: a route that turned ineligible before a transport took it). Only the
+        deliverer calls it, and only for a refusal that means nothing was published; never for a publish that may have
+        reached a broker."""
+        return self._run(lambda tx: tx.handover_refused(job_id, target, delivery))
+
     def device_answer(self, result: object) -> Answer:
         return self._run(lambda tx: tx.result(result, is_event=False))
 
@@ -275,10 +292,12 @@ def _load(conn: sqlite3.Connection, seq: int) -> _Job | None:
     attempts = [{"seq": a[0], "request_seq": a[1], "job_number": a[2], "bytes": a[3], "deliveries": a[4],
                  "nothing_ran": bool(a[5]), "read_only": bool(a[6]), "dispositions": json.loads(a[7]),
                  "signed_at": a[8], "first_delivery_at": a[9], "last_delivery_at": a[10], "answered_at": a[11],
-                 "new": False}
+                 "untransmitted": a[12], "new": False}
                 for a in conn.execute(
                     "SELECT seq, request_seq, job_number, bytes, deliveries, nothing_ran, read_only, dispositions, "
-                    "signed_at, first_delivery_at, last_delivery_at, answered_at FROM jobs_attempts "
+                    "signed_at, first_delivery_at, last_delivery_at, answered_at, "
+                    "(SELECT count(*) FROM jobs_untransmitted u WHERE u.attempt_seq = jobs_attempts.seq) "
+                    "FROM jobs_attempts "
                     "WHERE job_seq = ? ORDER BY seq", (seq,))]
     controls = [{"seq": c[0], "op": c[1], "request_seq": c[2], "job_number": c[3], "target_job_number": c[4],
                  "attempt_seq": c[5], "bytes": c[6], "deliveries": c[7], "delivered_at": c[8],
@@ -436,7 +455,7 @@ class _Tx:
             if j is None or j.state in TERMINAL:
                 continue
             cur = j.attempts[-1] if j.attempts else None
-            undelivered = j.need_attempt or cur is None or cur["deliveries"] == 0
+            undelivered = j.need_attempt or cur is None or cur["deliveries"] == 0 or _sent(cur) == 0
             if undelivered and self.now >= j.expires_at:
                 if j.state == "accepted":
                     self.set_state(j, "expired", "expiry")
@@ -457,7 +476,7 @@ class _Tx:
         a = {"seq": seq, "request_seq": req, "job_number": number,
              "bytes": self.s.signer.sign(j.device, rid, number, j.command), "deliveries": 0, "nothing_ran": False,
              "read_only": False, "dispositions": disp, "signed_at": self.now, "first_delivery_at": None,
-             "last_delivery_at": None, "answered_at": None, "new": True}
+             "last_delivery_at": None, "answered_at": None, "untransmitted": 0, "new": True}
         j.attempts.append(a)
         j.need_attempt = False
         if self.rt is not None:  # the same request, with its own dispatch facts and deliveries
@@ -631,7 +650,7 @@ class _Tx:
             return {"outcome": "not_leased"}
         if j.halted:
             return {"outcome": "halted"}
-        first = j.need_attempt or j.attempts[-1]["deliveries"] == 0
+        first = j.need_attempt or _sent(j.attempts[-1]) == 0
         # Section 8: the authority check comes before every delivery, the first and each repeat, and a new signing.
         if not self.authority_ok(j):
             if first:
@@ -692,6 +711,33 @@ class _Tx:
                     self.route_accepted(c["request_seq"])
                     return {"outcome": "recorded"}
         return {"outcome": "unknown_target"}
+
+    def handover_refused(self, job_id: str, target: str, delivery: object) -> dict:
+        j = self.find(job_id)
+        a = None if j is None or not j.attempts else j.attempts[-1]
+        if (a is None or j.state in TERMINAL or target != f"att_{a['seq']}" or not _is_int(delivery)
+                or delivery != a["deliveries"] or delivery < 1):
+            return {"outcome": "unknown_target"}  # only the current attempt's latest handover
+        if self.c.execute("SELECT 1 FROM jobs_untransmitted WHERE attempt_seq = ? AND delivery = ?",
+                          (a["seq"], delivery)).fetchone() is not None:
+            return {"outcome": "settled", "attempt": target, "delivery": delivery}
+        ds = [] if self.rt is None else self.rt.deliveries(a["request_seq"])
+        d = ds[-1] if ds else None
+        if self.rt is not None and d is None:
+            return {"outcome": "unknown_target"}
+        # Send safety: once a transport took the bytes or a device answered, the handover is never undone.
+        if a["dispositions"]["transport_accepted"] is not None or a["answered_at"] is not None \
+                or d is not None and (d["transport_accepted"] is not None or d["settled"] not in (None, "ineligible")):
+            return {"outcome": "transmitted"}
+        if d is not None and d["settled"] is None:
+            self.rt.settle(d, "ineligible")  # section 7.6: its route went before a transport took it; nothing was sent
+        self.flush()
+        self.c.execute("INSERT INTO jobs_untransmitted (attempt_seq, delivery, at) VALUES (?, ?, ?)",
+                       (a["seq"], delivery, self.now))
+        a["untransmitted"] += 1
+        if j.cancel_requested_at is not None and _sent(a) == 0:
+            self.set_state(j, "cancelled", "caller_before_dispatch")  # asked while the handover was in flight
+        return {"outcome": "settled", "attempt": target, "delivery": delivery}
 
     def route_accepted(self, request_seq: int) -> None:
         """The broker, the hold relay or the Reader took the open ``direct`` or ``reader_bridge`` delivery."""
@@ -823,6 +869,9 @@ class _Tx:
         if j.state in TERMINAL or j.cancel_requested_at is not None:
             return error("conflict")
         if j.state == "accepted" or j.need_attempt:
+            self.set_state(j, "cancelled", "caller_before_dispatch")
+            return {"outcome": "cancelled"}
+        if _sent(j.attempts[-1]) == 0:  # every handover was refused before anything was transmitted
             self.set_state(j, "cancelled", "caller_before_dispatch")
             return {"outcome": "cancelled"}
         j.cancel_requested_at = self.now  # recorded; the job moves only when the device reports

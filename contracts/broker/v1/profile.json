@@ -1,6 +1,6 @@
 {
   "contract": "mecon-broker",
-  "version": "1.0.0-draft.1",
+  "version": "1.0.0-draft.2",
   "status": "draft",
   "status_note": "Interface only. No broker implementation exists in this repository. The ACL tables restate the topic mapping the USB Connector already uses (connector/v1) for the device role; the Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. Fixtures and cases are synthetic. The device column restates the public firmware's MQTT controller as checked by its owner (v0.3.23); the Connector column is read from this repository's Connector.",
   "wire_compatibility": {
@@ -27,6 +27,16 @@
         "retain": false,
         "ev_name": "^[A-Za-z0-9_-]{1,32}$",
         "ev_name_enforced_by": "the sender and the receiving Backend, not the broker: an ACL matches levels, and a level pattern cannot express a name rule"
+      },
+      "probe": {
+        "template": "mecon/<device_id>/probe",
+        "publisher": "device",
+        "subscriber": "device (the same login only)",
+        "qos": 0,
+        "retain": false,
+        "purpose": "An upstream liveness echo. The device publishes a nonce on its own probe topic and, subscribed to it, receives it back from the broker. A session that is up but delivers nothing stops echoing, and the device can drop it and fail over. The device arms that watchdog only after its first echo, so a broker without this grant never trips it.",
+        "payload": "opaque to the broker and to every other role; no Backend reads it",
+        "published": "every 300 s by a device that uses the watchdog"
       },
       "status": {
         "template": "mecon/<device_id>/status",
@@ -66,10 +76,12 @@
       "publish": [
         "mecon/<device_id>/resp",
         "mecon/<device_id>/status",
+        "mecon/<device_id>/probe",
         "mecon/<device_id>/ev/+"
       ],
       "subscribe": [
-        "mecon/<device_id>/req"
+        "mecon/<device_id>/req",
+        "mecon/<device_id>/probe"
       ],
       "nothing_else": true
     },
@@ -183,11 +195,11 @@
   "rules": [
     {
       "id": "acl-device-publish",
-      "text": "A device login publishes only its own resp, status and ev/<name>."
+      "text": "A device login publishes only its own resp, status, probe and ev/<name>."
     },
     {
       "id": "acl-device-subscribe",
-      "text": "A device login subscribes only to its own req."
+      "text": "A device login subscribes only to its own req and its own probe."
     },
     {
       "id": "acl-device-isolated",
@@ -199,7 +211,7 @@
     },
     {
       "id": "acl-backend-subscribe",
-      "text": "A Backend login subscribes only to resp, status and ev/+ of the devices of its Deployment."
+      "text": "A Backend login subscribes only to resp, status and ev/+ of the devices of its Deployment; never to a probe."
     },
     {
       "id": "acl-backend-isolated",
@@ -330,6 +342,10 @@
     {
       "id": "presence-unknown",
       "text": "A device seen only through a retained online status is unknown, for at most 2 x 300 s from receipt, then offline; unknown is neither online nor offline."
+    },
+    {
+      "id": "probe-own-echo",
+      "text": "A device login that publishes on its own probe topic receives the message back. No Backend and no other device can publish on it or subscribe to it."
     }
   ],
   "open_items": [

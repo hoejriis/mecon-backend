@@ -4,7 +4,7 @@
   "status": "draft",
   "status_note": "Interface only; target, not built. No implementation of discovery, trust or failover to a discovered broker exists in this repository, and none in the firmware has been checked beyond firmware_facts and firmware_dependencies, which describe it as the firmware owner reports it. The Connector column of connector_today is read from this repository's Connector. Cases are synthetic and run against a fake selector, fake brokers, a fake device and a fake Backend. Every number under parameters is a reference value of the harness, not a decision.",
   "builds_on": {
-    "broker": "mecon-broker/1.0.0-draft.1: one active connection per device, the device versus Connector close, will and status behaviour, and the Backend's presence, duplicate and command rules. This contract adds nothing to them and the cases replay them through a switch.",
+    "broker": "mecon-broker/1.0.0-draft.2: one active connection per device, the device versus Connector close, will and status behaviour, and the Backend's presence, duplicate and command rules. This contract adds nothing to them and the cases replay them through a switch.",
     "proxy": "mecon-proxy/1.0.0-draft.1: the Proxy is the secondary broker's host. Nothing here uses its HTTPS tunnel.",
     "deployments": "The four deployment profiles keep the single device rule and the order trusted LAN, configured primary, configured secondary. Which brokers a profile gives a client is configuration."
   },

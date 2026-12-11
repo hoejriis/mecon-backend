@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-broker/1.0.0-draft.1",
+  "contract": "mecon-broker/1.0.0-draft.2",
   "synthetic": true,
   "kinds": "A device is a `device` (the firmware speaking MQTT itself) unless it says `connector`, a USB Connector bridging one device.",
   "note": "Every id, login and credential handle here is made up. A credential handle names a credential the fake broker knows; it is not a secret. The `tap` login exists only for the harness: it subscribes to everything so a case can show that a denied publish reached nobody. It is not a role of the contract.",

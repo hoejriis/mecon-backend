@@ -3,7 +3,7 @@
 // harness for replaying broker/v1/cases, not a broker: a future implementation replays the same cases against
 // itself. Everything is in memory, synchronous and deterministic.
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 const SYSTEM_PREFIX = '$';
 
 /** MQTT topic filter match (a `+` matches one level, `#` the rest; a `$` topic is not matched by a leading wildcard). */
@@ -37,7 +37,7 @@ export function expandAcl(role, login) {
   if (role === 'tap') return { publish: [], subscribe: ['mecon/#'] };
   if (role === 'device') {
     const root = `mecon/${login.device_id}`;
-    return { publish: [`${root}/resp`, `${root}/status`, `${root}/ev/+`], subscribe: [`${root}/req`] };
+    return { publish: [`${root}/resp`, `${root}/status`, `${root}/probe`, `${root}/ev/+`], subscribe: [`${root}/req`, `${root}/probe`] };
   }
   const ids = login.device_ids ?? [];
   return {

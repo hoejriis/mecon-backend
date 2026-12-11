@@ -313,9 +313,11 @@ MUTANTS = [
      [("        VALUES ('authorization_changed', NULL, 'account', OLD.account_id, CAST(strftime('%s', 'now') AS INTEGER));",
        "        SELECT 'authorization_changed', NULL, 'account', OLD.account_id, 0 WHERE 0;")]),
     ("v20", "a store-written audit entry (fleet, role, device) is not written", "devices/store.py",
-     [('    conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id) "\n'
-       '                 "VALUES (?, ?, ?, ?, ?, ?, ?)", (now, actor, action, fleet_id, device_id, account_id, assignment_id))\n',
-       "    pass\n")]),
+     [('    cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "\n'
+       '                       "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
+       '                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))\n'
+       '    return int(cur.lastrowid)\n',
+       "    return 0\n")]),
     ("v21", "a command's change and its audit entry are not one transaction", "devices/commands.py",
      [("        with transaction(conn):\n            return fn(conn)\n", "        return fn(conn)\n")]),
     # ---- devices: disable unassigns, the last owner, members holding devices ----

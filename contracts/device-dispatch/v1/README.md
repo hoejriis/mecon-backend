@@ -1,24 +1,26 @@
 # Device dispatch, version 1 (draft)
 
-How the Backend turns a request into a **typed command** for one device, which separate facts it keeps about each **attempt** to run it, when a device's answer counts, and why an uncertain attempt is never repeated by a different route. The job that wraps a command (its state, claim, restart and cancellation) is the [job lifecycle](../../job-lifecycle/v1/README.md) contract; this one is what that contract signs, sends and reads back.
+How the Backend turns a request into a **typed command** for one device, which separate facts it keeps about each **attempt** to run it, over which **route** an attempt's bytes reach the device, when a device's answer counts, and why an uncertain attempt is never sent a second way while its delivery is open. The job that wraps a command (its state, claim, restart and cancellation) is the [job lifecycle](../../job-lifecycle/v1/README.md) contract; this one is what that contract signs, sends and reads back.
 
-**Status: draft, version `1.0.0-draft.1`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
+**Status: draft, version `1.0.0-draft.2`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
 
 | File | What it is |
 | --- | --- |
 | `README.md` | This contract. |
-| `schemas/catalogue.json` | The catalogue: each op with a JSON Schema for its args, the roles it applies to, whether it changes state, and whether it is internal. |
+| `schemas/catalogue.json` | The catalogue: each op with a JSON Schema for its args, the roles it applies to, whether it changes state, whether it is internal and whether it may be relayed; and the roles that may relay. |
 | `schemas/command.schema.json` | JSON Schema for a command: an op and its args. |
 | `schemas/result.schema.json` | JSON Schema for a device result as the Backend receives it. |
 | `schemas/dispositions.schema.json` | JSON Schema for the dispositions of one attempt. |
 | `schemas/origin-state.schema.json` | JSON Schema for the origin scheduling state after one step. |
+| `schemas/delivery.schema.json` | JSON Schema for the facts kept about one delivery of an attempt: its route, the relay answer, the deadline and how it was settled. |
 | `fixtures.schema.json` | JSON Schema for the fixtures. |
 | `fixtures/I-dispositions.json` | Fixture I: dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK (`acked`) on a direct message and never on a channel message. |
 | `fixtures/J-typed-commands.json` | Fixture J: every catalogue op accepted, and invalid commands refused before anything is signed. |
 | `fixtures/K-invalid.json` | Fixture K: documents the schemas reject. |
 | `fixtures/L-origins.json` | Fixture L: the origin rules for a multi-gateway send of a packet whose bytes are fixed. |
+| `fixtures/M-routes.json` | Fixture M: routes. Direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery; relay answers that are never device results; no second route while a delivery is open; the relay wait and budget; a lost relayed reply followed by its status read over the same relay. |
 
-`npm test` in `contracts/` validates the catalogue, every schema and every fixture. It replays I, J and L through `device-dispatch-reference.mjs`, a reference model written from this README, and compares each step's expected output exactly. It fails when a fixture file or schema is not referenced here, when a fixture names another version than this one, and when no fixture covers a catalogue op, a step kind, a command refusal reason or an origin result. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the expected outputs of the scripted fixtures; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
+`npm test` in `contracts/` validates the catalogue, every schema and every fixture. It replays I, J, L and M through `device-dispatch-reference.mjs`, a reference model written from this README, and compares each step's expected output exactly; for M it also checks the rules of section 7 as properties of every step, apart from the replay. It fails when a fixture file or schema is not referenced here, when a fixture names another version than this one, and when no fixture covers a catalogue op, a step kind, a command refusal reason, an origin result, a route kind, a relay answer or refusal code, a settle reason, a route refusal or wait, or an attempt end. `scripts/mutation-device-dispatch.mjs` breaks the reference's route rules and the validator's route checks one at a time, and requires `device-dispatch-check.test.mjs` to fail for each. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the expected outputs of the scripted fixtures; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
 
 Fixture letters are per contract. The job lifecycle contract has its own fixtures A to H and K.
 
@@ -30,11 +32,12 @@ There is no door for "send any op". A command is `{ "op": ..., "args": {...} }` 
 - `roles`: the device roles the op applies to (`companion`, `repeater`);
 - `changes_state`: whether running it changes the device;
 - `internal`: whether only the Backend may request it;
+- `relay`: whether the op may be delivered over a `lora_relay` route (section 7.3);
 - `cancellable_states`: the device job states in which a `job.cancel` still has something to cancel (section 3);
 - `status_read`: the internal op the Backend uses to ask the device where a job of this op stands: `job.get` for the job ops and `message.get` for `message.send`; null for the internal ops;
 - `args`: a closed JSON Schema (`additionalProperties` is false, required args are listed).
 
-The synthetic catalogue holds `contact.put`, `contact.remove`, `message.send`, `packet.transmit`, `config.apply`, `job.cancel`, `job.get` and `message.get`. The last three are internal: the Backend signs them to manage a job it already has, and a caller cannot request them. A `job.cancel` is a signed request and takes a job number of its own. **A `job.get` is a plain read:** it carries no job number of its own and no signature-bound job id, it takes no place in the job number sequence, and `target_job_number` only names the job it reads.
+The synthetic catalogue holds `contact.put`, `contact.remove`, `message.send`, `packet.transmit`, `config.apply`, `device.reboot`, `status.get`, `link.reset`, `job.cancel`, `job.get` and `message.get`. Beside the ops it lists `relay_roles`, the device roles that may carry a relayed delivery as its gateway (section 7.2). The last three are internal: the Backend signs them to manage a job it already has, and a caller cannot request them. A `job.cancel` is a signed request and takes a job number of its own. **A `job.get` is a plain read:** it carries no job number of its own and no signature-bound job id, it takes no place in the job number sequence, and `target_job_number` only names the job it reads.
 
 **A message is not a job.** On the device `message.send` lives in a separate table of 8 slots held in RAM, and a `job.get` for it always answers `unknown-job`. Its status read is **`message.get`** with `{"message": <identity>}` (here `msg_<n>`, the attempt's job number). It is a plain read like `job.get`: no job number of its own. A Backend never reads a `message.send` with `job.get`.
 
@@ -116,7 +119,7 @@ A device state of `unknown` is the device saying it does not know how the job en
 
 The only repetition of an attempt is **a re-delivery of the identical stored bytes** (job lifecycle contract, section 7), which is safe because the device keeps one run per job number. For an attempt whose outcome is uncertain the Backend:
 - never signs it again;
-- never reroutes it to another transport or gateway;
+- never sends it by a second route while a delivery of it is open: a route change is a re-delivery of the identical bytes, and only once the current delivery is settled (section 7.6);
 - never picks another origin for it.
 
 A user's retry is a new job, with a new job number and a new signature. A Backend never turns an uncertain outcome into a certain one by sending again.
@@ -138,14 +141,96 @@ A message may be sent from more than one gateway: the user's own Companion, or R
 
 Results per origin: `queued` (the origin's job is `accepted`), `duty-held` (`accepted` with `duty_held`), `transmitted`, `refused`, `expired`, `failed`, `unknown`, and `cancelled` once a cancel was accepted; null before the first report. **"Silent" means no report at all,** and a silent Repeater is waited for until the send's lifetime ends. A Repeater that expires its own hold after 60 seconds reports `expired`, and that starts the next round at once. A result for a gateway that is not an origin, and a result after the first transmission or a final result, are ignored and counted; a result for an origin that is `queued`, `duty-held` or `cancelled` is recorded even after the scheduling closed.
 
-## 7. The fixtures' rules
+## 7. Routes
+
+An attempt is delivered over a **route**. No new frame is needed: a relayed delivery is the Companion op `rf.request` of the firmware contract, `{"to": <target node key>, "message": <the signed request, as text>, "slot"?, "xid"?}`, which carries the target's signed device-interface request verbatim; the reply comes back on the gateway's `rf` stream, `{"from", "xid", "message"}`, as it came. The gateway adds no authority: the target verifies the signature exactly as on its own link, keeps one run per job number, and answers a repeat with its stored result, `duplicate` or the job's current state. The job number watermark survives reboots and route changes.
+
+### 7.1 Route kinds
+
+| Kind | Path | Who carries it |
+| --- | --- | --- |
+| `direct` | The target's own link: its broker connection or its Connector hold. | The broker or the hold relay. |
+| `reader_bridge` | A Reader session holding a local BLE or USB link to the target itself. | The Reader. |
+| `lora_relay` | An online gateway of the same fleet, by `rf.request` over LoRa to the target. | The gateway; `via` is its device id. |
+
+A Reader holding a gateway that hears the target is a `lora_relay` whose gateway is reached through that Reader; `via` is still the gateway.
+
+### 7.2 Who may carry an attempt
+
+Eligibility is checked **before each delivery**, not once per job: a gateway that left the fleet, or went offline, since the last delivery is not used.
+- **`direct`:** the target's own link is up.
+- **`reader_bridge`:** the Reader session's account is the target's fleet owner or its assigned user, and the device on the session's link proved the target's node key by its hello.
+- **`lora_relay`:** the `via` gateway is a device of the **same fleet** as the target, enrolled and active (not revoked, contested or removed), online on its own link, and of a role the catalogue's `relay_roles` lists. The synthetic list is `companion` only; whether a Repeater may relay is an open point (below). A gateway of another fleet, or the target itself, is never a relay.
+
+A refusal by eligibility is the reason `ineligible`, never a device result, and nothing is sent.
+
+### 7.3 Which ops may be relayed
+
+An op may go over `lora_relay` only when its catalogue entry has `relay` true. The firmware relays only ops that opt into LoRa; never write-only settings, `secret`-class ops, `cli.run` or the sensitive ops of its authority rules. The synthetic catalogue marks `device.reboot` (it changes state; repeater and companion), `status.get` (a plain read) and `link.reset` (the connectivity reset that does not reboot; a placeholder name until the firmware names it) as relayable. `message.send` and `packet.transmit` are radio sends of their own and are not; `config.apply` is not either, because the synthetic catalogue cannot tell a write-only key apart. The Backend's own `job.get` and `job.cancel` are relayable too: the firmware's point-to-point list includes them, and a job's owed result is fetched with `job.get` over any path, so the status read of a relayed job can go the same way. `message.get` is not (a message is the Companion's own, and a message's Companion is not a relayed target here), and neither are `contact.put` and `contact.remove`.
+
+`direct` and `reader_bridge` carry every op the target's role takes. **An op that is not relayable is never offered a `lora_relay` route:** the route choice skips it, and a caller who names a gateway (`via`) for it is refused `not_relayable` at create, before anything is signed.
+
+### 7.4 Route choice
+
+The Backend picks, **per delivery**, the first eligible route in this order:
+1. `direct`;
+2. `reader_bridge`;
+3. `lora_relay`, through the caller's named gateway when one is named, else the first gateway of a seeded order that is eligible, not in its relay wait, within its hourly budget (section 7.7), and has not refused this attempt.
+
+A named gateway that is not eligible refuses the delivery `ineligible`; it is never replaced by another gateway. When no route is eligible the delivery waits as `no_route`, nothing is sent, and the job's own deadlines (job lifecycle contract) decide. The fixtures make the order deterministic, as the origin profile does.
+
+### 7.5 Relay answers are not device results
+
+The gateway's own answer to `rf.request` is a **relay answer**, kept on the delivery and apart from `device_answered`:
+
+| Relay answer | Means | Then |
+| --- | --- | --- |
+| `relay_accepted` | The gateway took the bytes for transmission. It sets `transport_accepted`. | Wait for the target's answer on the `rf` stream. |
+| `relay_busy` with `wait_s` | The gateway's duty window or queue holds it. Nothing was transmitted. | The same gateway again after `wait_s`, or another eligible route at once. |
+| `relay_refused` with a code (`too-large`, `unknown-op` at the gateway, `not-eligible`) | The gateway did not take it. Nothing was transmitted. | Another eligible route at once. |
+
+A relay answer **never** sets `device_answered`, never ends the job and never counts as "nothing ran" for the target. **The only result is the target's own:** its signed answer, carried back verbatim, is applied by section 3 exactly as a direct answer (signed by the target, naming its request id and its job number). A reply signed by the gateway, or by anyone else, is ignored and counted.
+
+### 7.6 Never sent twice while uncertain
+
+- **The bytes never change.** A route change is a **re-delivery of the identical stored bytes** (job lifecycle contract, section 7): never a re-sign, never a new job number.
+- **Another delivery is allowed only when the current one is settled:** it was never transmitted (`relay_busy`, `relay_refused`, or a route that turned ineligible before a transport took it), or its **deadline passed** with no device answer. Then a re-delivery is harmless: the target's replay guard answers the stored result, `duplicate` or the current state.
+- **While a delivery is open no other route is tried.** That is the "no silent re-send while uncertain" rule; the request waits as `delivery_open`.
+- **Deadlines** are a fixture parameter: 60 seconds for `direct` and `reader_bridge`, and 120 seconds for `lora_relay`, since the first answer after a boot is slow.
+- **The answer settles the attempt.** A device answer from any route settles the open delivery as `device_answered` and is applied as section 3 says. A later answer to the same bytes from another route is the device's stored result, applied as an ordinary later answer.
+- **A user's retry is still a new job,** with a new job number and a new signature.
+
+An answer that proves nothing ran (`refused`, `invalid`, `unknown-op`, `unsupported-version`, a `replay`, and `busy` with `job-open`) ends the attempt as `nothing_ran` on every route, as on the target's own link; an answer with a final state ends it as `device_final`. A plain `busy`, an open state, `duplicate` and `unknown-job` leave it standing, and the job lifecycle decides what follows. **A new attempt after `nothing_ran` is a new attempt, not a re-delivery:** a `replay` answered with its `mark` (as after a reboot, when the first signed job is refused) is followed, when the job lifecycle allows one, by an attempt signed above the mark, with new bytes and its own route choice by section 7.4, so it may go over the same relay route that carried the refused one.
+
+### 7.7 Duty cycle
+
+- `wait_s` is honoured: the same gateway is not asked again before it ends.
+- Every `lora_relay` delivery counts against its gateway's hourly budget, which the fixture states. A delivery that would exceed it is not sent through that gateway; the next eligible route is used, or the delivery waits.
+- No bulk and no flood: one `rf.request` per delivery, point to point.
+
+### 7.8 Facts kept per delivery
+
+`schemas/delivery.schema.json`: the delivery's `id`; its `route` (`kind` and `via`, null except for `lora_relay`); `at`; `relay`, the relay answer with its `wait_s` or `code`, or null; the `transport_accepted` time; the `deadline`; and `settled`, how it was settled (`device_answered`, `relay_busy`, `relay_refused`, `ineligible` or `deadline_passed`), or null while it is open. The attempt's dispositions stay as section 2 has them, one set per attempt: its `transport_accepted` is set by the first delivery a transport took.
+
+A fixture of kind `route` replays runs of steps: `create` (a job with one signed attempt, optionally naming `via`; `by` is `backend` for the Backend's own reads and cancels, and a `job.get` carries the job number of the job it reads), `deliver`, `transport_accept` (for `direct` and `reader_bridge`), `relay_answer`, `result`, `world` (a device or a Reader session changes) and `tick`. Each step's output is the response (`created`; `sent`; `refused` with `not_relayable`, `ineligible` or a section 1 reason; `waiting` with `no_route` or `delivery_open`), the handover to a transport, the ignored result count and every job with its attempt and deliveries.
+
+### 7.9 Open points
+
+Not decided by this draft:
+- whether a Repeater may relay (today `rf.request` is a Companion op);
+- the real name of the connectivity reset op, here `link.reset`, and whether `device.reboot` is on the firmware's LoRa list (it is not yet);
+- the deadlines and the hourly budget, to be measured on the slowest radio preset;
+- the relay answers here are what the Backend reads from the gateway; their wire form is the firmware contract's.
+
+## 8. The fixtures' rules
 
 The validator checks:
-- **Catalogue:** every op once, with a valid closed args schema, roles, `changes_state` and `internal`, and named in this README.
+- **Catalogue:** every op once, with a valid closed args schema, roles, `changes_state`, `internal` and `relay`, and named in this README; no radio send of its own is relayable; `relay_roles` lists device roles.
 - **I:** the replay equals `expect` at every step; every `dispositions` document fits its schema; broker acceptance never changes the device answer; a set disposition never changes; `acked` exists only for a direct message; a radio disposition exists only for a radio op; nothing is accepted by a transport before it is signed.
 - **J:** every case's verdict equals the replay, and every catalogue op is accepted by at least one case and every refusal reason is shown by one.
 - **K:** each case fails its schema.
 - **L:** each run's replay equals `expect`; origins never repeat and one round adds at most one; a further origin comes only after the previous one ended without transmitting, or when the window or the Companion's 120 seconds had run out; nothing is scheduled after the scheduling closed; a native ACK closes only a direct message and cancels only Repeater origins that had not transmitted, never the Companion; a cancel is given up only 300 seconds after the ACK; every origin result appears.
-- **Coverage:** every fixture file is referenced here and valid; every catalogue op, every step kind of kinds `dispatch` and `origin`, every refusal reason and every origin result is covered by at least one fixture.
+- **M:** each run's replay equals `expect`, and, as properties of every step apart from the replay: the deadlines are 60, 60 and 120 seconds and the order lists every device; every delivery fits its schema, its deadline is its route's, `via` goes with `lora_relay` only, and a delivery's route, time and deadline never change, nor its relay answer, `transport_accepted` or `settled` once set; the request id, job number and bytes of an attempt never change, and every handover carries them; a delivery goes out only on a `deliver` step and only when no other delivery of the attempt is open, and `delivery_open` is reported exactly then; the route is the first eligible one (`direct` only while the target's link is up, `reader_bridge` only while it is down and a Reader session of the owner or assigned user holds a link that proved the target's node key, `lora_relay` only when neither is eligible, for a relayable op, through an active, online gateway of the target's fleet and of a relay role, the named one when one is named, else the first of the order); no gateway is asked within its relay wait, beyond its hourly budget or after it refused the attempt; `not_relayable`, `ineligible` and `no_route` are given exactly when their conditions hold; a delivery is settled `deadline_passed` only at or after its deadline and is never open past it, `ineligible` only on a change of the world before a transport took it, `relay_busy` and `relay_refused` only on that relay answer; a relay answer never moves `device_answered` or the attempt's end; `device_answered` and the end move only on a result signed by the target that names its request id and job number, and any other result is ignored and counted; `nothing_ran` only after an answer that proves it; the attempt's `transport_accepted` is its first delivery's.
+- **Coverage:** every fixture file is referenced here and valid; every catalogue op, every step kind of kinds `dispatch`, `origin` and `route`, every refusal reason, every origin result, every route kind, relay answer, relay refusal code, settle reason, route refusal, route wait and attempt end is covered by at least one fixture.
 
 A Backend replaying these fixtures drives its own transport and clock. Output is compared exactly, in the order the fixtures use.

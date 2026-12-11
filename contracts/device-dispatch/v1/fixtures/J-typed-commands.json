@@ -2,7 +2,7 @@
  "fixture": "J",
  "title": "Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed",
  "kind": "commands",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "cases": [
   {
    "note": "contact.put by a caller to a companion",
@@ -157,7 +157,7 @@
    "by": "caller",
    "role": "companion",
    "command": {
-    "op": "device.reboot",
+    "op": "device.erase",
     "args": {}
    },
    "expect": {
@@ -353,6 +353,42 @@
    "expect": {
     "valid": false,
     "reason": "invalid_args"
+   }
+  },
+  {
+   "note": "device.reboot to a repeater",
+   "by": "caller",
+   "role": "repeater",
+   "command": {
+    "op": "device.reboot",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "status.get to a companion",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "status.get",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "link.reset to a repeater",
+   "by": "caller",
+   "role": "repeater",
+   "command": {
+    "op": "link.reset",
+    "args": {}
+   },
+   "expect": {
+    "valid": true
    }
   }
  ]

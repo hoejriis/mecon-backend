@@ -17,6 +17,12 @@ Send safety, held here and by the schema's triggers:
   and counted. A terminal job never changes.
 - The caller's right, the device's fleet and its blocked flag are asked of the ``Authority`` port before every
   delivery and every signing.
+
+Given a ``Reach`` port the store also routes (contracts/device-dispatch/v1, section 7, in ``routes``): each attempt and
+control is a request with its own dispatch facts and deliveries, a create may name a gateway (``via``), and every
+handover goes out on the first eligible route chosen at that delivery. A delivery the route rules hold back
+(``waiting`` with ``no_route`` or ``delivery_open``, ``route_refused`` with ``ineligible``) hands over nothing and
+counts nothing; every lifecycle rule above still applies on top. Without the port nothing of this runs.
 """
 from __future__ import annotations
 
@@ -28,7 +34,8 @@ from datetime import UTC, datetime
 
 from ..db import transaction
 from . import dispatch
-from .ports import Authority, Clock, Signer
+from .ports import Authority, Clock, Reach, Signer
+from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,7 @@ class Answer:
     response: dict
     deliveries: list[dict] = field(default_factory=list)
     job: dict | None = None
+    reason: str | None = None  # why a create was refused, for the Backend's own use: never in an error body
 
 
 @dataclass
@@ -111,6 +119,7 @@ class _Job:
     outcome_reason: str | None
     outcome_status: str | None
     outcome_at: int | None
+    via: str | None
     attempts: list[dict]
     controls: list[dict]
     events: list[dict]
@@ -152,8 +161,10 @@ class JobStore:
     void (its worker is gone), and nothing else in the persisted state changes."""
 
     def __init__(self, conn: sqlite3.Connection, *, clock: Clock, authority: Authority, signer: Signer,
-                 settings: Settings = DEFAULTS) -> None:
+                 settings: Settings = DEFAULTS, reach: Reach | None = None,
+                 routes: RouteSettings = ROUTE_DEFAULTS) -> None:
         self.conn, self.clock, self.authority, self.signer, self.settings = conn, clock, authority, signer, settings
+        self.reach, self.routes = reach, routes
         with transaction(conn):
             self.boot = _bump(conn, "boot")
 
@@ -189,6 +200,10 @@ class JobStore:
     def cancel(self, caller: str, job_id: str) -> Answer:
         return self._run(lambda tx: tx.cancel(caller, job_id))
 
+    def relay_answer(self, delivery_id: str, answer: object, *, wait_s: object = None, code: object = None) -> Answer:
+        """A gateway's own answer to a ``lora_relay`` delivery: never a device result (needs the ``Reach`` port)."""
+        return self._run(lambda tx: tx.relay_answer(delivery_id, answer, wait_s, code))
+
     def tick(self) -> Answer:
         """Expiry and the abandon deadline at the clock's time, with nothing else."""
         return self._run(lambda tx: {"outcome": "idle"})
@@ -211,7 +226,8 @@ class JobStore:
             tx.sweep()
             tx.commit()
         job = response.pop("_view", None) if isinstance(response, dict) else None
-        return Answer(response, tx.out, job)
+        reason = response.pop("_reason", None) if isinstance(response, dict) else None
+        return Answer(response, tx.out, job, reason)
 
 
 def _bump(conn: sqlite3.Connection, name: str) -> int:
@@ -244,9 +260,10 @@ def _load(conn: sqlite3.Connection, seq: int) -> _Job | None:
     events = [{"at": e[0], "status": e[1], "state": e[2], "data": e[3], "new": False}
               for e in conn.execute("SELECT at, status, state, data FROM jobs_events WHERE job_seq = ? ORDER BY seq",
                                     (seq,))]
+    via = conn.execute("SELECT via FROM jobs_job_gateways WHERE job_seq = ?", (seq,)).fetchone()
     return _Job(seq, caller, device, json.loads(command), key, state, created, updated, expires, cancel_at,
                 bool(halted), bool(need), bool(read_wanted), bool(retried), claimed_by, lease_until, lease_boot,
-                reason, status, outcome_at, attempts, controls, events)
+                reason, status, outcome_at, None if via is None else via[0], attempts, controls, events)
 
 
 class _Tx:
@@ -260,6 +277,7 @@ class _Tx:
         self.cache: dict[int, _Job] = {}
         self.before: dict[int, str] = {}
         self.out: list[dict] = []
+        self.rt = None if store.reach is None else RouteTx(self.c, self.now, store.reach, store.signer, store.routes)
 
     # -- loading and writing ----------------------------------------------------------------------------------------
 
@@ -377,7 +395,9 @@ class _Tx:
     def sweep(self) -> None:
         """Section 7: a job never delivered ends at ``expires_at`` (``expired``, or ``refused`` when only a new attempt
         was awaited); a delivered job that nothing settled ends ``unknown`` at the abandon deadline, counted from the
-        signing of its current attempt. Never ``failed``."""
+        signing of its current attempt. Never ``failed``. With routes, the route sweep runs first."""
+        if self.rt is not None:
+            self.rt.sweep()
         seqs = [r[0] for r in self.c.execute(
             "SELECT seq FROM jobs_jobs WHERE state IN ('accepted', 'dispatched', 'running') ORDER BY seq")]
         for seq in sorted(set(seqs) | {s for s, j in self.cache.items() if j.state not in TERMINAL}):
@@ -409,15 +429,38 @@ class _Tx:
              "last_delivery_at": None, "answered_at": None, "new": True}
         j.attempts.append(a)
         j.need_attempt = False
+        if self.rt is not None:  # the same request, with its own dispatch facts and deliveries
+            self.rt.declare(req, j.device, j.command, number, via=j.via, owner="attempt", job_seq=j.seq,
+                            bytes_=a["bytes"])
         return a
 
     def emit(self, j: _Job, target: str, kind: str, op: str, request_seq: int, job_number: int | None, data: str,
              delivery: int) -> None:
-        self.out.append({"job": j.id, "target": target, "kind": kind, "op": op, "job_number": job_number,
-                         "request_id": f"rq_{request_seq}", "bytes": data, "delivery": delivery})
+        h = {"job": j.id, "target": target, "kind": kind, "op": op, "job_number": job_number,
+             "request_id": f"rq_{request_seq}", "bytes": data, "delivery": delivery}
+        if self.rt is not None:  # the route this handover goes out on
+            routed = self.rt.out.pop()
+            assert routed["request_id"] == h["request_id"] and routed["bytes"] == data
+            h["route"], h["route_delivery"] = routed["route"], routed["delivery"]
+        self.out.append(h)
 
-    def send_attempt(self, j: _Job, a: dict) -> None:
-        """Hand the attempt's stored bytes to a transport: never new ones."""
+    def route(self, j: _Job, request_seq: int) -> dict | None:
+        """With routes: one delivery of the stored request over the first eligible route, or why none went out."""
+        if self.rt is None:
+            return None
+        r = self.rt.deliver(self.rt.request(request_seq), job=j.id)
+        if r["outcome"] == "sent":
+            return None
+        if r["outcome"] == "refused":
+            return {"outcome": "route_refused", "reason": r["reason"]}
+        return r
+
+    def send_attempt(self, j: _Job, a: dict) -> dict | None:
+        """Hand the attempt's stored bytes to a transport: never new ones. With routes, None when it went out, else
+        why the route rules held it back (nothing is counted then)."""
+        held = self.route(j, a["request_seq"])
+        if held is not None:
+            return held
         a["deliveries"] += 1
         if a["first_delivery_at"] is None:
             a["first_delivery_at"] = self.now
@@ -426,6 +469,7 @@ class _Tx:
                   a["deliveries"])
         if j.state == "accepted":
             self.set_state(j, "dispatched")
+        return None
 
     def send_control(self, j: _Job, a: dict, op: str) -> dict:
         """A ``job.get`` or ``message.get`` is a plain read with no job number; a ``job.cancel`` is a signed request
@@ -434,6 +478,13 @@ class _Tx:
         command = {"op": op, "args": args}
         if dispatch.validate_command(command, self.s.authority.role(j.device), "backend") is not None:
             raise RuntimeError(f"{j.id}: {op} is not a catalogue command for this device")
+        via = j.via if relayable(op) else None
+        if self.rt is not None:  # nothing is signed for a control no route can carry now
+            route, _, refusal = self.rt.choose({"request_seq": 0, "device": j.device, "command": command, "via": via})
+            if refusal is not None:
+                return {"outcome": "route_refused", "reason": refusal}
+            if route is None:
+                return {"outcome": "waiting", "reason": "no_route"}
         seq, req = self.next_id("ctl"), self.next_id("req")
         number = self.next_number(j.device) if op == "job.cancel" else None
         ctl = {"seq": seq, "op": op, "request_seq": req, "job_number": number, "target_job_number": a["job_number"],
@@ -441,6 +492,12 @@ class _Tx:
                "deliveries": 1, "delivered_at": self.now, "transport_accepted": None, "device_answered": None,
                "new": True}
         j.controls.append(ctl)
+        if self.rt is not None:
+            self.rt.declare(req, j.device, command, number if number is not None else a["job_number"], via=via,
+                            owner="control", job_seq=j.seq, bytes_=ctl["bytes"])
+            held = self.route(j, req)
+            if held is not None:
+                raise RuntimeError(f"{j.id}: the route of {op} went away inside one transaction")
         self.emit(j, f"ctl_{seq}", "control", op, req, number, ctl["bytes"], 1)
         return {"outcome": "sent", "control": f"ctl_{seq}", "op": op}
 
@@ -466,7 +523,11 @@ class _Tx:
             if prior is not None:  # a key already used is answered before anything else
                 return {"outcome": "replayed", "job_id": f"job_{prior[0]}"} if prior[1] == normal else error("conflict")
         device, command = body.get("device"), body.get("command")
-        if (not set(body) <= _BODY_KEYS or not isinstance(device, str) or not _NAME.fullmatch(device)
+        via = body.get("via")
+        keys = _BODY_KEYS | {"via"} if self.rt is not None else _BODY_KEYS
+        if "via" in body and not (isinstance(via, str) and _NAME.fullmatch(via)):
+            return error("invalid")
+        if (not set(body) <= keys or not isinstance(device, str) or not _NAME.fullmatch(device)
                 or not isinstance(command, dict) or set(command) != {"op", "args"}
                 or not isinstance(command["op"], str) or not _OP.fullmatch(command["op"])
                 or not isinstance(command["args"], dict)
@@ -475,13 +536,18 @@ class _Tx:
         role = self.s.authority.role(device)
         if role is None or not self.s.authority.allowed(caller, device):
             return error("not_found")  # authority first, the same answer as any other id
-        if dispatch.validate_command(command, role, "caller") is not None:
-            return error("invalid")
+        reason = dispatch.validate_command(command, role, "caller")
+        if reason is not None:
+            return {**error("invalid"), "_reason": reason}
+        if via is not None and not relayable(command["op"]):
+            return {**error("invalid"), "_reason": "not_relayable"}  # section 7.3: before anything is signed
         seq = self.next_id("job")
         self.c.execute(
             "INSERT INTO jobs_jobs (seq, caller, device, command, idempotency_key, request_body, state, created_at, "
             "updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?)",
             (seq, caller, device, canon(command), key, normal, self.now, self.now, self.now + ttl))
+        if via is not None:
+            self.c.execute("INSERT INTO jobs_job_gateways (job_seq, via) VALUES (?, ?)", (seq, via))
         self.load(seq)
         return {"outcome": "created", "job_id": f"job_{seq}"}
 
@@ -544,7 +610,9 @@ class _Tx:
             return {"outcome": "halted"}
         if first:
             a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]
-            self.send_attempt(j, a)
+            held = self.send_attempt(j, a)
+            if held is not None:
+                return held
             return {"outcome": "delivered", "attempt": f"att_{a['seq']}", "delivery": a["deliveries"]}
         cur = j.attempts[-1]
         answer = cur["dispositions"]["device_answered"]
@@ -561,12 +629,16 @@ class _Tx:
         due = (self.now - quiet_since >= self.cfg.read_first_s
                and all(self.now - c["delivered_at"] >= self.cfg.read_every_s for c in reads))
         if j.read_wanted or due:
-            j.read_wanted = False
-            return self.send_control(j, cur, dispatch.status_read(j.command["op"]))
+            r = self.send_control(j, cur, dispatch.status_read(j.command["op"]))
+            if r["outcome"] == "sent":
+                j.read_wanted = False
+            return r
         # A transport retry of the identical bytes: only while no answer opened the job or may mean it ran.
         if j.state == "dispatched" and not cur["read_only"] \
                 and self.now - cur["last_delivery_at"] >= self.cfg.redeliver_s:
-            self.send_attempt(j, cur)
+            held = self.send_attempt(j, cur)
+            if held is not None:
+                return held
             return {"outcome": "redelivered", "attempt": f"att_{cur['seq']}", "delivery": cur["deliveries"]}
         return {"outcome": "too_soon" if j.state == "dispatched" and not cur["read_only"] else "idle"}
 
@@ -577,13 +649,40 @@ class _Tx:
                 if f"att_{a['seq']}" == target and a["deliveries"] > 0:
                     if a["dispositions"]["transport_accepted"] is None:
                         a["dispositions"]["transport_accepted"] = iso(self.now)
+                    self.route_accepted(a["request_seq"])
                     return {"outcome": "recorded"}
             for c in j.controls:
                 if f"ctl_{c['seq']}" == target:
                     if c["transport_accepted"] is None:
                         c["transport_accepted"] = iso(self.now)
+                    self.route_accepted(c["request_seq"])
                     return {"outcome": "recorded"}
         return {"outcome": "unknown_target"}
+
+    def route_accepted(self, request_seq: int) -> None:
+        """The broker, the hold relay or the Reader took the open ``direct`` or ``reader_bridge`` delivery."""
+        if self.rt is not None:
+            d = self.rt.open_delivery(request_seq)
+            if d is not None and d["kind"] != "lora_relay":
+                self.rt.transport_accept(d)
+
+    def relay_answer(self, delivery_id: str, answer: object, wait_s: object, code: object) -> dict:
+        """Section 7.5: kept on the delivery; ``relay_accepted`` is the transport taking the attempt or control.
+        Nothing else of the job moves."""
+        if self.rt is None:
+            return {"outcome": "unknown_delivery"}
+        d = self.rt.delivery(delivery_id)
+        r = self.rt.relay_answer(d, answer, wait_s, code)
+        u = None if d is None else self.rt.request(d["request_seq"])
+        if r["outcome"] == "recorded" and answer == "relay_accepted" and u["job_seq"] is not None:
+            j = self.load(u["job_seq"])
+            for a in j.attempts:
+                if a["request_seq"] == u["request_seq"] and a["dispositions"]["transport_accepted"] is None:
+                    a["dispositions"]["transport_accepted"] = iso(self.now)
+            for c in j.controls:
+                if c["request_seq"] == u["request_seq"] and c["transport_accepted"] is None:
+                    c["transport_accepted"] = iso(self.now)
+        return r
 
     def _correlate(self, r: dict) -> tuple[_Job, dict, dict | None] | None:
         m = _REQ_ID.fullmatch(r["request_id"]) if isinstance(r.get("request_id"), str) else None
@@ -607,7 +706,13 @@ class _Tx:
         return (j, a, c) if ok else None
 
     def result(self, r: object, is_event: bool) -> dict:
-        """Sections 4 and 6: correlate, then let the device's answer move the job, never backwards."""
+        """Sections 4 and 6: correlate, then let the device's answer move the job, never backwards. With routes the
+        answer also settles the request's open delivery and is kept in its dispatch facts (``routes``)."""
+        if self.rt is not None:
+            self.rt.result(r)
+        return self.apply(r, is_event)
+
+    def apply(self, r: object, is_event: bool) -> dict:
         if not isinstance(r, dict):
             return self.ignore()
         hit = self._correlate(r)

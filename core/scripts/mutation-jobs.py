@@ -4,7 +4,11 @@ once and re-delivered only as a transport retry, never after an answer that may 
 a replay to one delivery), the ``unknown`` outcome (the abandon deadline, a lost job, a device-reported unknown: never
 ``failed``, never sent again), late and forged answers (ignored and counted, a terminal job never moves), the lease
 (void after a restart, a lapsed lease delivers nothing), cancel ordering, the authority re-check before every
-delivery and signing and the caller-scoped reads, idempotency, expiry, and the schema's own guards.
+delivery and signing and the caller-scoped reads, idempotency, expiry, and the schema's own guards. And the routes of
+contracts/device-dispatch/v1 (section 7): no second route while a delivery is open, relay answers never device results,
+identical bytes on a route change, eligibility per delivery (fleet, state, online, relay role, the target itself, the
+Reader's account and node key), the named gateway never replaced, relay ops only, the relay wait and the hourly budget,
+deadlines and the ineligible settlement, correlation, the origin profile, and the store's routed deliveries.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -22,8 +26,9 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
-TESTS = ["tests/test_jobs_lifecycle_cases.py"]
+TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
+R, O = "jobs/routes.py", "jobs/origins.py"
 
 MUTANTS = [
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
@@ -36,7 +41,7 @@ MUTANTS = [
     ("d3", "re-delivery ignores the 60 s cadence", S,
      [('>= self.cfg.redeliver_s:', '>= 0:')]),
     ("d4", "a re-delivery signs new bytes", S,
-     [('            self.send_attempt(j, cur)\n', '            cur = self.make_attempt(j)\n            self.send_attempt(j, cur)\n')]),
+     [('            held = self.send_attempt(j, cur)\n', '            cur = self.make_attempt(j)\n            held = self.send_attempt(j, cur)\n')]),
     ("d5", "a replay to an attempt delivered twice makes a new attempt", S,
      [('            if a["deliveries"] == 1 and not j.replay_retried:', '            if not j.replay_retried:')]),
     ("d6", "a second replay makes another new attempt", S,
@@ -163,6 +168,120 @@ MUTANTS = [
      [("WHEN NEW.state IS NOT OLD.state AND (OLD.state", "WHEN 0 AND (OLD.state")]),
     ("s5", "the schema lets a terminal job change", G,
      [("WHEN OLD.state IN ({_TERMINAL})\n AND", "WHEN 0\n AND")]),
+    # ---- routes (device-dispatch/v1, section 7) ----
+    ("t1", "a second route is tried while a delivery is open", R,
+     [('        if self.open_delivery(u["request_seq"]) is not None:\n            return {"outcome": "waiting", "reason": "delivery_open"}\n',
+       ''),
+      ("CREATE UNIQUE INDEX jobs_deliveries_one_open ON jobs_deliveries (request_seq) WHERE settled IS NULL;\n", "", G)]),
+    ("t2", "a relay answer is counted as a device result", R,
+     [('            self.accepted(self.request(d["request_seq"]))\n',
+       '            u = self.request(d["request_seq"])\n            u["dispositions"]["device_answered"] = {"status": "ok", "error": None, "state": "applied", "outcome": None, "duty_held": False, "at": iso(self.now)}\n            u["ended"] = "device_final"\n            self.save(u)\n            self.accepted(u)\n')]),
+    ("t3", "a relay_refused or relay_busy ends the request as nothing ran", R,
+     [('        else:\n            return {"outcome": "invalid"}\n        return {"outcome": "recorded"}',
+       '        else:\n            return {"outcome": "invalid"}\n        if answer != "relay_accepted":\n            u = self.request(d["request_seq"])\n            u["ended"] = "nothing_ran"\n            self.save(u)\n        return {"outcome": "recorded"}')]),
+    ("t4", "a route change re-signs the request", R,
+     [('        seq = _bump(self.c, "dlv")\n',
+       '        if self.deliveries(u["request_seq"]):\n            u["bytes"] = self.signer.sign(u["device"], f"rq_{u[\'request_seq\']}", u["job_number"], u["command"])\n            self.c.execute("UPDATE jobs_requests SET bytes = ? WHERE request_seq = ?", (u["bytes"], u["request_seq"]))\n        seq = _bump(self.c, "dlv")\n'),
+      ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G)]),
+    ("t5", "a gateway of another fleet is accepted", R,
+     [('    if gw.get("fleet") is None or gw.get("fleet") != d.get("fleet"):\n        return False\n', '')]),
+    ("t6", "a non-relayable op is relayed (route choice and create)", R,
+     [('        if not relayable(u["command"]["op"]):\n            return None, None, None\n', ''),
+      ('        if via is not None and not relayable(command["op"]):\n            return {"outcome": "refused", "reason": "not_relayable"}\n', '')]),
+    ("t7", "a non-relayable op is offered a relay route (route choice only)", R,
+     [('        if not relayable(u["command"]["op"]):\n            return None, None, None\n', '')]),
+    ("t8", "a named gateway is refused at create for nothing: not_relayable is not checked", R,
+     [('        if via is not None and not relayable(command["op"]):\n            return {"outcome": "refused", "reason": "not_relayable"}\n', '')]),
+    ("t9", "a named gateway that is not eligible is replaced by another", R,
+     [('            if not relay_eligible(self.reach, u["via"], device):\n                return None, None, "ineligible"\n            if self.relay_free(u["via"]) and u["via"] not in refused:\n                return {"kind": "lora_relay", "via": u["via"]}, None, None\n            return None, None, None\n',
+       '            if relay_eligible(self.reach, u["via"], device) and self.relay_free(u["via"]) and u["via"] not in refused:\n                return {"kind": "lora_relay", "via": u["via"]}, None, None\n')]),
+    ("t10", "a relay's wait_s is ignored", R,
+     [('        if until is not None and self.now < until:\n            return False\n', '')]),
+    ("t11", "the hourly relay budget is ignored", R,
+     [('        return used < self.cfg.relay_budget_per_hour', '        return True')]),
+    ("t12", "eligibility is checked once per job: a later delivery reuses the first route", R,
+     [('        device = u["device"]\n        if direct_up(self.reach, device):',
+       '        device = u["device"]\n        prev = self.deliveries(u["request_seq"])\n        if prev:\n            return {"kind": prev[0]["kind"], "via": prev[0]["via"]}, prev[0]["reader"], None\n        if direct_up(self.reach, device):')]),
+    ("t13", "a gateway that refused the request is asked again", R,
+     [(' and g not in refused:\n                return {"kind": "lora_relay", "via": g}', ':\n                return {"kind": "lora_relay", "via": g}')]),
+    ("t14", "a revoked gateway relays", R,
+     [('    if gw.get("state") != "active":\n        return False\n', '')]),
+    ("t15", "an offline gateway relays", R,
+     [('    if gw.get("online") is not True:\n        return False\n    return gw.get("role")', '    return gw.get("role")')]),
+    ("t16", "a Repeater relays though the relay roles are Companions only", R,
+     [('    return gw.get("role") in CATALOGUE["relay_roles"]', '    return True')]),
+    ("t17", "the target itself is its own relay", R,
+     [('    if gateway == device:\n        return False\n    gw, d', '    gw, d')]),
+    ("t18", "a stranger's Reader session is a bridge", R,
+     [('    if account is None or (account != d.get("owner")', '    if False and (account != d.get("owner")')]),
+    ("t19", "a Reader session whose link proved another node key is a bridge", R,
+     [('    return d.get("node_key") is not None and session.get("link_node_key") == d.get("node_key")', '    return True')]),
+    ("t20", "a relay is preferred to the target's own link", R,
+     [('        if direct_up(self.reach, device):\n            return {"kind": "direct"', '        if False:\n            return {"kind": "direct"')]),
+    ("t21", "a delivery is never settled at its deadline", R,
+     [("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline <= ? ", "SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline < 0 AND ? ")]),
+    ("t22", "a delivery is settled before its deadline", R,
+     [("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline <= ? ", "SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline - 1 <= ? ")]),
+    ("t23", "a route that turned ineligible before a transport took it stays open", R,
+     [('            if not self.still_eligible(d, self.request(d["request_seq"])):\n                self.settle(d, "ineligible")', '            pass')]),
+    ("t24", "a route that turned ineligible after a transport took it is settled", R,
+     [('"SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND transport_accepted IS NULL "', '"SELECT seq FROM jobs_deliveries WHERE settled IS NULL "')]),
+    ("t25", "the relay deadline is the direct one", R,
+     [('                "lora_relay": self.relay_deadline_s}[kind]', '                "lora_relay": self.direct_deadline_s}[kind]')]),
+    ("t26", "a device answer does not settle the open delivery", R,
+     [('            if d["settled"] is None:\n                self.settle(d, "device_answered")', '            pass')]),
+    ("t27", "a result signed by the gateway is applied", R,
+     [('                or not dispatch.correlates(u["device"], f"rq_{u[\'request_seq\']}", u["job_number"], r)):', '):')]),
+    ("t28", "a result out of range (rf_count 0, epoch below 0) is applied", R,
+     [('        if (u is None or u["bytes"] is None or not well_formed(r)\n', '        if (u is None or u["bytes"] is None\n')]),
+    ("t29", "a plain busy ends the request", R,
+     [('ENDS = {"nothing_ran": "nothing_ran",', 'ENDS = {"busy": "nothing_ran", "nothing_ran": "nothing_ran",')]),
+    ("t30", "a request is delivered again after an answer that may mean it ran", R,
+     [('        if self.closed(u):\n            return {"outcome": "closed", "reason": "answered"}\n', '')]),
+    ("t31", "relay_busy does not settle the delivery", R,
+     [('"settled = \'relay_busy\', settled_at = ? WHERE seq = ?",\n                           (answer, wait_s, self.now, self.now, d["seq"]))',
+       '"relay_at = relay_at WHERE seq = ? AND ? IS NOT NULL",\n                           (answer, wait_s, self.now, d["seq"], self.now))')]),
+    ("t32", "relay_accepted does not set transport_accepted", R,
+     [('            self.accepted(self.request(d["request_seq"]))\n', '')]),
+    ("t33", "the transport acceptance of a request is taken before it was signed", "jobs/dispatcher.py",
+     [('            if u is None or u["bytes"] is None:\n                return {"outcome": "not_signed"}', '            if u is None:\n                return {"outcome": "not_signed"}')]),
+    ("t34", "the first transport acceptance is overwritten by a later one", R,
+     [('        if u["dispositions"]["transport_accepted"] is None:\n            u["dispositions"]["transport_accepted"] = iso(self.now)',
+       '        if True:\n            u["dispositions"]["transport_accepted"] = iso(self.now)')]),
+    ("t35", "the first end of a request is overwritten by a later answer", R,
+     [('        if u["ended"] is None:\n            u["ended"] = ENDS.get(kind)', '        u["ended"] = ENDS.get(kind) or u["ended"]')]),
+    ("t36", "a job.get takes a job number of its own", R,
+     [('        if op == "job.get":\n            number = args["target_job_number"]', '        if False:\n            number = args["target_job_number"]')]),
+    # ---- the origin profile (section 6) ----
+    ("o1", "an origin is chosen twice", O,
+     [('        pick = next((n for n in setup["order"] if not any(o["gateway"] == n for o in origins)\n                     and not',
+       '        pick = next((n for n in setup["order"] if True\n                     and not')]),
+    ("o2", "a native ACK cancels the Companion", O,
+     [('if gws[o["gateway"]]["kind"] == "repeater" and o["result"] in CANCELLABLE)', 'if o["result"] in CANCELLABLE)')]),
+    ("o3", "a native ACK on a channel message closes the scheduling", O,
+     [('        if setup["message_kind"] != "direct" or not live():', '        if not live():')]),
+    ("o4", "a refused cancel is retried past 300 s", O,
+     [('        elif t < state["acked_at"] + CANCEL_RETRY_S:', '        elif True:')]),
+    ("o5", "the next round starts at once after a transmission (no window)", O,
+     [('                    state["next_round"] = t + setup["window_s"]', '                    state["next_round"] = t')]),
+    ("o6", "a gateway no longer authorised is chosen", O,
+     [('    return (g["eligible"] and g["reachable"] and g["authorized"]', '    return (g["eligible"] and g["reachable"]')]),
+    ("o7", "the send's lifetime is not enforced", O,
+     [('            if t >= state["begun"] + setup["lifetime_s"]:', '            if False:')]),
+    # ---- the job store with routes ----
+    ("q1", "the store counts and hands over a delivery the route rules held back", S,
+     [('        held = self.route(j, a["request_seq"])\n        if held is not None:\n            return held\n        a["deliveries"] += 1',
+       '        held = self.route(j, a["request_seq"])\n        a["deliveries"] += 1')]),
+    ("q2", "the store takes a named gateway for an op that is not relayable", S,
+     [('        if via is not None and not relayable(command["op"]):\n            return {**error("invalid"), "_reason": "not_relayable"}', '        if False:\n            return {**error("invalid"), "_reason": "not_relayable"}')]),
+    ("q3", "the store does not pass device answers to the routes", S,
+     [('        if self.rt is not None:\n            self.rt.result(r)\n', '')]),
+    ("q4", "the store's relay answer does not set the attempt's transport acceptance", S,
+     [('                if a["request_seq"] == u["request_seq"] and a["dispositions"]["transport_accepted"] is None:', '                if False:')]),
+    ("q5", "the store signs a status read no route can carry", S,
+     [('            if route is None:\n                return {"outcome": "waiting", "reason": "no_route"}\n        seq, req = self.next_id("ctl")', '        seq, req = self.next_id("ctl")')]),
+    ("q6", "the store's transport acknowledgement is not passed to the route", S,
+     [('            if d is not None and d["kind"] != "lora_relay":\n                self.rt.transport_accept(d)', '            pass')]),
 ]
 
 

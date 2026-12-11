@@ -9,6 +9,16 @@ events, the per-device job numbers and the module's counters. The schema holds t
 - Job numbers of one device strictly increase with the requests (attempts and ``job.cancel`` controls).
 - A job has at most one attempt marked ``nothing_ran``: the one new attempt a ``replay`` allows.
 - Every id (``job_``, ``att_``, ``rq_``, ``ctl_``) comes from ``jobs_counters``; nothing is ever deleted.
+
+Step 2: device dispatch (contracts/device-dispatch/v1): each signed request handed to routes with its own dispatch
+facts (``jobs_requests``), its deliveries per route (``jobs_deliveries``), the origin scheduling of multi-gateway sends
+(``jobs_origin_sends``) and a job's named gateway (``jobs_job_gateways``). The schema holds:
+
+- A request's device, command, job number, gateway and signed bytes never change once signed, and are signed once.
+- Job numbers of a device strictly increase over attempts, controls and the requests the dispatcher signs itself.
+- At most one delivery of a request is open (unsettled) at any time: no second route while a delivery is open.
+- A delivery's request, route, time and deadline never change; its relay answer, transport acceptance and settlement
+  are set once and never change. A ``lora_relay`` delivery names its gateway and no other kind does.
 """
 from __future__ import annotations
 
@@ -183,3 +193,117 @@ DROP TABLE jobs_counters;
 """,
     ),
 )
+
+_ROUTE_KINDS = "'direct', 'reader_bridge', 'lora_relay'"
+_SETTLED = "'device_answered', 'relay_busy', 'relay_refused', 'ineligible', 'deadline_passed'"
+
+STEP_2 = Step(
+    2,
+    up=f"""
+CREATE TABLE jobs_job_gateways (
+    job_seq INTEGER PRIMARY KEY REFERENCES jobs_jobs (seq),
+    via     TEXT    NOT NULL
+);
+CREATE TRIGGER jobs_job_gateway_is_fixed BEFORE UPDATE ON jobs_job_gateways
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_gateway_is_fixed');
+END;
+CREATE TABLE jobs_dispatch_counters (
+    name  TEXT    PRIMARY KEY CHECK (name IN ('dlv', 'ignored', 'origin')),
+    value INTEGER NOT NULL CHECK (value >= 0)
+) WITHOUT ROWID;
+INSERT INTO jobs_dispatch_counters (name, value) VALUES ('dlv', 0), ('ignored', 0), ('origin', 0);
+CREATE TABLE jobs_requests (
+    request_seq  INTEGER PRIMARY KEY,  -- 'rq_' || request_seq
+    device       TEXT    NOT NULL,
+    command      TEXT    NOT NULL,     -- JSON {{op, args}}
+    via          TEXT,                 -- the caller's named gateway, or NULL
+    job_number   INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295),
+    plain_read   INTEGER NOT NULL CHECK (plain_read IN (0, 1)),  -- job.get or message.get: names the job it reads
+    owner        TEXT    NOT NULL CHECK (owner IN ('dispatch', 'attempt', 'control')),
+    job_seq      INTEGER REFERENCES jobs_jobs (seq),  -- the lifecycle job, when the job store owns the request
+    bytes        TEXT    CHECK (bytes IS NULL OR length(bytes) >= 1),
+    signed_at    INTEGER,
+    dispositions TEXT    NOT NULL,     -- JSON, device-dispatch/v1 dispositions
+    ended        TEXT    CHECK (ended IN ('nothing_ran', 'device_final')),
+    CHECK ((bytes IS NULL) = (signed_at IS NULL)),
+    CHECK ((owner = 'dispatch') = (job_seq IS NULL))
+);
+CREATE TABLE jobs_deliveries (
+    seq                INTEGER PRIMARY KEY,  -- 'dlv_' || seq
+    request_seq        INTEGER NOT NULL REFERENCES jobs_requests (request_seq),
+    kind               TEXT    NOT NULL CHECK (kind IN ({_ROUTE_KINDS})),
+    via                TEXT,
+    reader             TEXT,
+    at                 INTEGER NOT NULL,
+    deadline           INTEGER NOT NULL CHECK (deadline > at),
+    relay_answer       TEXT    CHECK (relay_answer IN ('relay_accepted', 'relay_busy', 'relay_refused')),
+    relay_wait_s       INTEGER CHECK (relay_wait_s >= 1),
+    relay_code         TEXT    CHECK (relay_code IN ('too-large', 'unknown-op', 'not-eligible')),
+    relay_at           INTEGER,
+    transport_accepted INTEGER,
+    settled            TEXT    CHECK (settled IN ({_SETTLED})),
+    settled_at         INTEGER,
+    CHECK ((kind = 'lora_relay') = (via IS NOT NULL)),
+    CHECK ((kind = 'reader_bridge') = (reader IS NOT NULL)),
+    CHECK (relay_answer IS NULL OR kind = 'lora_relay'),
+    CHECK ((relay_answer = 'relay_busy') IS (relay_wait_s IS NOT NULL) OR relay_answer IS NULL),
+    CHECK ((relay_answer = 'relay_refused') IS (relay_code IS NOT NULL) OR relay_answer IS NULL),
+    CHECK ((relay_answer IS NULL) = (relay_at IS NULL)),
+    CHECK ((settled IS NULL) = (settled_at IS NULL)),
+    CHECK (relay_answer IS NULL OR relay_answer = 'relay_accepted' OR settled = relay_answer)
+);
+CREATE UNIQUE INDEX jobs_deliveries_one_open ON jobs_deliveries (request_seq) WHERE settled IS NULL;
+CREATE INDEX jobs_deliveries_request ON jobs_deliveries (request_seq, seq);
+CREATE INDEX jobs_deliveries_gateway ON jobs_deliveries (via, at) WHERE via IS NOT NULL;
+CREATE TABLE jobs_origin_sends (
+    seq   INTEGER PRIMARY KEY,
+    state TEXT    NOT NULL  -- JSON: the profile's setup, its gateways' facts and the scheduling state
+);
+CREATE TRIGGER jobs_request_is_fixed BEFORE UPDATE ON jobs_requests
+WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.device IS NOT OLD.device OR NEW.command IS NOT OLD.command
+  OR NEW.via IS NOT OLD.via OR NEW.job_number IS NOT OLD.job_number OR NEW.plain_read IS NOT OLD.plain_read
+  OR NEW.owner IS NOT OLD.owner OR NEW.job_seq IS NOT OLD.job_seq
+  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_request_is_fixed');
+END;
+CREATE TRIGGER jobs_request_numbers_increase BEFORE INSERT ON jobs_requests
+WHEN NEW.owner = 'dispatch' AND NEW.plain_read = 0
+ AND (NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_requests
+                                  WHERE device = NEW.device AND plain_read = 0), 0))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TRIGGER jobs_delivery_is_fixed BEFORE UPDATE ON jobs_deliveries
+WHEN NEW.seq IS NOT OLD.seq OR NEW.request_seq IS NOT OLD.request_seq OR NEW.kind IS NOT OLD.kind
+  OR NEW.via IS NOT OLD.via OR NEW.reader IS NOT OLD.reader OR NEW.at IS NOT OLD.at
+  OR NEW.deadline IS NOT OLD.deadline
+  OR (OLD.relay_answer IS NOT NULL AND (NEW.relay_answer IS NOT OLD.relay_answer
+      OR NEW.relay_wait_s IS NOT OLD.relay_wait_s OR NEW.relay_code IS NOT OLD.relay_code
+      OR NEW.relay_at IS NOT OLD.relay_at))
+  OR (OLD.transport_accepted IS NOT NULL AND NEW.transport_accepted IS NOT OLD.transport_accepted)
+  OR (OLD.settled IS NOT NULL AND (NEW.settled IS NOT OLD.settled OR NEW.settled_at IS NOT OLD.settled_at))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_delivery_is_fixed');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_delivery_is_fixed;
+DROP TRIGGER jobs_request_numbers_increase;
+DROP TRIGGER jobs_request_is_fixed;
+DROP TABLE jobs_origin_sends;
+DROP INDEX jobs_deliveries_gateway;
+DROP INDEX jobs_deliveries_request;
+DROP INDEX jobs_deliveries_one_open;
+DROP TABLE jobs_deliveries;
+DROP TABLE jobs_requests;
+DROP TABLE jobs_dispatch_counters;
+DROP TRIGGER jobs_job_gateway_is_fixed;
+DROP TABLE jobs_job_gateways;
+""",
+)
+
+STEPS = STEPS + (STEP_2,)

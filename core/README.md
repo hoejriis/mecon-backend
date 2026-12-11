@@ -5,7 +5,8 @@ integrity checks, backup, config and internal health routes, and the `identity` 
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
 `messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
-the `jobs` module holds the job store of the job lifecycle contract (see [Jobs](#jobs)), with no route yet.
+the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
+contract (see [Jobs](#jobs)), with no HTTP route yet.
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; no route serves messages, sends, identities, observations or federation
@@ -39,8 +40,9 @@ The core is one process with eight modules, each a subpackage of `mecon_core`:
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
-- `jobs` holds jobs, their attempts, controls and events, and each device's job numbers (see [Jobs](#jobs)). It
-  depends on no other module: a caller and a device are opaque ids to it.
+- `jobs` holds jobs, their attempts, controls and events, each device's job numbers, and the dispatcher's requests,
+  deliveries and multi-gateway sends (see [Jobs](#jobs)). It depends on no other module: a caller and a device are
+  opaque ids to it, and the facts a route needs come through a port.
 - `observations` and `federation` are empty skeletons with no migration steps.
 
 ## Storage
@@ -559,12 +561,15 @@ of token, each minted by a person at a browser session, never by a token.
 ## Jobs
 
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
-device run one typed command, from its committed acceptance to its outcome. It is a store with no route and no
-transport yet: `jobs.api.JobStore` runs over one SQLite connection, and the rest of the Backend reaches it through
-three ports, `Clock` (UNIX seconds), `Authority` (the caller's right on the device, the device's fleet and its blocked
-flag, and the device's role) and `Signer` (the signed bytes of one request, opaque to the store). The dispatcher that
-hands deliveries to a broker or a gateway (`contracts/device-dispatch/v1`) is a later slice; an operation's
-`Answer.deliveries` is what it will hand over.
+device run one typed command, from its committed acceptance to its outcome. It also holds the device dispatcher of
+`contracts/device-dispatch/v1`: over which route each delivery of a signed request goes, and what the transports, the
+gateways and the device report back. Neither has an HTTP route or a transport yet: `jobs.api.JobStore` and
+`jobs.api.Dispatcher` run over one SQLite connection, and the rest of the Backend reaches them through four ports,
+`Clock` (UNIX seconds), `Authority` (the caller's right on the device, the device's fleet and its blocked flag, and the
+device's role), `Signer` (the signed bytes of one request, opaque to the store) and `Reach` (the world a route needs:
+each device's fleet, role, node key, enrolment state and own link, the Reader sessions and the node key each one's link
+proved, and the gateways to try for a target, in order). An operation's `Answer.deliveries` is what a transport is
+handed.
 
 - **One transaction per operation.** Expiry and the abandon deadline are swept, the operation runs, the sweep runs
   again, and the jobs it touched are written back; `updated_at` moves when anything in the creator's view moved. An
@@ -590,6 +595,47 @@ hands deliveries to a broker or a gateway (`contracts/device-dispatch/v1`) is a 
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
+
+### Device dispatch
+
+- **Requests and their facts.** Every signed request (a job store attempt or control, or one the dispatcher numbers
+  and signs itself, such as the Backend's own `job.get`) has its own dispatch facts: the five dispositions, kept
+  apart (broker acceptance is never a device answer), how it ended (`nothing_ran` or `device_final`), and one
+  delivery per route used, with its route, time, deadline, relay answer, transport acceptance and settlement. A
+  command is checked against the catalogue and the target's role before anything is numbered or signed.
+- **Route choice, per delivery.** `direct` while the target's own link is up; else `reader_bridge` through a Reader
+  session of the target's owner or assigned user whose link proved the target's node key; else, for an op the
+  catalogue marks relayable, `lora_relay` through the caller's named gateway or the first gateway in the port's order
+  that is of the target's fleet, active, online, of a relay role (Companions in the catalogue), not the target
+  itself, out of its relay wait, within its hourly budget (6 by default) and has not refused this request.
+  Eligibility is asked of the port at every delivery and every sweep. A named gateway is never replaced: when it is
+  not eligible the delivery is refused `ineligible`. A gateway named for an op that is not relayable is refused
+  `not_relayable` at create. With no route the delivery waits `no_route` and nothing is sent.
+- **Never sent twice while uncertain.** While a delivery is open no other route is tried (`delivery_open`); the
+  schema holds at most one open delivery per request. A delivery is settled by the target's own correlated answer
+  from any route, by `relay_busy` or `relay_refused`, `ineligible` when its route turned ineligible before a transport
+  took it, or `deadline_passed` at its deadline (60 s `direct` and `reader_bridge`, 120 s `lora_relay`). Only then
+  may another delivery follow, and it hands over the identical stored bytes, request id and job number. A request is
+  not delivered again once it ended or once any answer other than a plain `busy` arrived.
+- **Relay answers are not device results.** `relay_accepted` sets the transport acceptance; `relay_busy` (with
+  `wait_s`, honoured for every request through that gateway) and `relay_refused` settle the delivery. None of them
+  sets the device answer or ends the request; a reply signed by the gateway, or naming another request id or job
+  number, is ignored and counted.
+- **The origin profile.** A multi-gateway send of a packet with fixed bytes is scheduled by the contract's origin
+  rules (the Companion first, rounds after its 120 s or each window, a native ACK cancelling only Repeater origins,
+  the send's lifetime); its state is kept in `jobs_origin_sends`.
+- **With the job store.** Given a `Reach` port, `JobStore` routes its own attempts and controls by these rules inside
+  its own transactions: a create may name a gateway (`via`), every handover names its route and delivery, a delivery
+  the route rules hold back hands over and counts nothing (`waiting` or `route_refused`), a status read is signed only
+  when a route can carry it, and `relay_answer` records a gateway's answer. Every lifecycle rule still applies on top,
+  so a re-delivery needs both the lifecycle's cadence and a settled delivery. Without the port the store behaves as
+  before and takes no gateway.
+- **In the schema.** Step 2's triggers keep a request's device, command, gateway, job number and signed bytes fixed,
+  job numbers increasing over attempts, controls and the dispatcher's own requests, and a delivery's route, time and
+  deadline fixed with its relay answer, transport acceptance and settlement set once.
+- **Tests.** `tests/test_jobs_dispatch_cases.py` replays the device dispatch fixtures I, J, L and M step by step
+  against a SQLite file and checks that every document of K fails its schema; `scripts/mutation-jobs.py` breaks the
+  route rules, the origin profile and the store's routing one at a time and requires the tests to fail for each.
 
 ## Commands
 

@@ -4,7 +4,8 @@ The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) 
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
-`messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens)).
+`messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
+the `jobs` module holds the job store of the job lifecycle contract (see [Jobs](#jobs)), with no route yet.
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; no route serves messages, sends, identities, observations or federation
@@ -14,8 +15,8 @@ yet.
 
 ## Modules
 
-The core is one process with seven modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation`, `operations` and `tokens`.
+The core is one process with eight modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens` and `jobs`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -38,6 +39,8 @@ The core is one process with seven modules, each a subpackage of `mecon_core`:
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
+- `jobs` holds jobs, their attempts, controls and events, and each device's job numbers (see [Jobs](#jobs)). It
+  depends on no other module: a caller and a device are opaque ids to it.
 - `observations` and `federation` are empty skeletons with no migration steps.
 
 ## Storage
@@ -553,6 +556,41 @@ of token, each minted by a person at a browser session, never by a token.
 - **The revocation feed.** A revoked agent token's id goes on the identity revocation feed as `revoked`; an expired
   one goes on it once as `expired`, put there by the minute's sweep.
 
+## Jobs
+
+The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
+device run one typed command, from its committed acceptance to its outcome. It is a store with no route and no
+transport yet: `jobs.api.JobStore` runs over one SQLite connection, and the rest of the Backend reaches it through
+three ports, `Clock` (UNIX seconds), `Authority` (the caller's right on the device, the device's fleet and its blocked
+flag, and the device's role) and `Signer` (the signed bytes of one request, opaque to the store). The dispatcher that
+hands deliveries to a broker or a gateway (`contracts/device-dispatch/v1`) is a later slice; an operation's
+`Answer.deliveries` is what it will hand over.
+
+- **One transaction per operation.** Expiry and the abandon deadline are swept, the operation runs, the sweep runs
+  again, and the jobs it touched are written back; `updated_at` moves when anything in the creator's view moved. An
+  answer is returned only after the commit, so a created job is committed in `accepted`, and a delivery is counted
+  before it is handed over.
+- **Claim and lease.** A worker claims a job for 30 s and signs and delivers only while its lease is live. Opening the
+  store is a boot: a lease taken before it is void, and nothing else in the persisted state changes.
+- **Send safety.** An attempt's signed bytes are stored before its first delivery and never signed again; a
+  re-delivery hands over the same bytes, at most every 60 s, only while no device answer has opened the job, and never
+  after an answer that may mean it ran (`duplicate`, a `message.get` that found nothing). A job has at most one new
+  attempt, after a `replay` to an attempt delivered exactly once, numbered above the device's mark. A job that nothing
+  settled ends `unknown` 3600 s after its current attempt was signed, and a lost job or a device-reported unknown
+  ends `unknown` too: never `failed`, never sent again. A result that does not correlate, or arrives for a terminal
+  job or a replaced attempt, is ignored and counted.
+- **Cancel and authority.** A cancel before dispatch ends the job at once; after dispatch it is recorded, and a signed
+  `job.cancel` goes out only once the device has acknowledged the job in a cancellable state with no other request to
+  it open. The authority is asked at create and before every signing and delivery; a refusal before the first
+  delivery ends the job `refused`, before a re-delivery it halts re-delivery for good. Reads, lists and cancels are
+  the creator's only; any other id is `not_found`.
+- **In the schema.** Triggers refuse a move outside the transition table, any change to a terminal job's state or
+  outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
+  that does not increase for its device, and a third attempt.
+- **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
+  `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
+  contract's file.
+
 ## Commands
 
 ```sh
@@ -588,6 +626,7 @@ pip install --require-hashes --no-deps -r requirements-dev.lock
 python -m pytest -q          # unit tests, migrations, backup, the module boundary, the real process
 python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
+python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
 ```
 
 - `tests/test_process.py` runs the real process:
@@ -641,6 +680,14 @@ MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutati
   live checks of bridge and connector tokens (a connector whose minter lost the role without a cascade included);
   the revocation feed. `tests/test_tokens_cases.py` replays every case of `contracts/access-tokens/v1/cases` against
   the core, with the holds and frames the core does not serve yet emulated by the test.
+- `tests/test_jobs_lifecycle_cases.py` replays every lifecycle fixture of `contracts/job-lifecycle/v1/fixtures`
+  (A to I) step by step against the job store on a SQLite file, comparing each step's response, deliveries, ignored
+  count and every job's view exactly and checking each against its schema; a restart closes and reopens the store
+  and must leave the persisted state unchanged. Every document of fixture K must fail its schema, and its create
+  requests must be refused by the store. Beyond the fixtures it covers expiry (no fixture reaches `expired`), the
+  lease across a restart, the re-delivery cadence and stored bytes, the abandon deadline counted from signing, and
+  the schema's triggers. `scripts/mutation-jobs.py` breaks the send-safety, `unknown`, late-answer, lease, cancel,
+  authority, idempotency and expiry rules and the triggers one at a time; every mutant must make a test fail.
 - `tests/interop_driver.py` drives this core for the facade's tests: it seeds a case's world (accounts, an Instance
   Admin, fleets with their owners and members, devices and their assignments) and maps the runner actions. The
   facade's `tests/test_core_interop.py` runs the Reader API session cases through the facade against it over HTTP,

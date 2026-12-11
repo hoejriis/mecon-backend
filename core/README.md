@@ -351,6 +351,13 @@ the device-management API is not built yet, so its capabilities are `unavailable
 - **Views.** `devices_v_principals` (who is the `assigned_user`, `fleet_owner` or `fleet_member` of each device, for
   active accounts only; an owner is not a device's assigned user unless an assignment says so) and
   `devices_v_fleet_principals` are the module's public SQL, which the resolver reads.
+- **Presence.** `devices_presence` (step 2) keeps the last live status the Backend received for each device, by the
+  broker contract's presence rule: who sent it (the device's own status, republished every 300 s, or a Connector's,
+  sent on connect and change), the broker and the receipt time. A device is online when that status said so and, for
+  its own status, arrived at most 600 s ago; with no status it is offline. A status older than the one held, and an
+  offline from another broker than the one the device was last online on, are ignored. A retained copy is never
+  recorded. Nothing in the core receives a status yet (that comes with the broker transport), so every device is
+  offline until then; `devices.api.record_presence` records one, and the tests use it.
 
 ### The capability resolver
 
@@ -596,6 +603,26 @@ handed.
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
 
+### The ports from the devices module
+
+`jobs.api.open_store` and `jobs.api.open_dispatcher` build the store and the dispatcher with the `Authority` and
+`Reach` ports read from the devices module (`jobs/device_ports.py`) on the same connection, inside each operation's
+transaction: every check is the database's state at that moment, and nothing is cached between two deliveries.
+
+- **Authority.** The caller has a right when it is the device's fleet owner or its assigned user now (active accounts
+  only, through `devices_v_principals`), or the Backend itself (`jobs.api.BACKEND`) for its own jobs. A member with no
+  assignment, an Instance Admin who does not own the fleet and anyone else have none. The right is read through the
+  device's fleet as it is now, so a device moved to another fleet leaves its old owner's reach at the next delivery.
+  A `revoked` or `lost` device is blocked for every caller, the Backend included.
+- **Reach.** A device's fleet, role and owners and its assigned user come from its records; its state is `active`, or
+  `revoked` for a `revoked` or `lost` record (this core has no contested or removed record: a device not in the table
+  is unknown); `online` is the presence rule above. The gateway order is the other devices of the target's fleet in a
+  random order; the route rules decide eligibility at each delivery.
+- **Not yet real.** No node key is stored until enrolment, and no Reader session is linked to a device, so
+  `reader_bridge` is never eligible; until the broker transport records a status, no device is online and every
+  delivery waits `no_route`. Nothing in the running service opens a job store yet: the transport that hands the
+  deliveries over comes next.
+
 ### Device dispatch
 
 - **Requests and their facts.** Every signed request (a job store attempt or control, or one the dispatcher numbers
@@ -636,6 +663,12 @@ handed.
 - **Tests.** `tests/test_jobs_dispatch_cases.py` replays the device dispatch fixtures I, J, L and M step by step
   against a SQLite file and checks that every document of K fails its schema; `scripts/mutation-jobs.py` breaks the
   route rules, the origin profile and the store's routing one at a time and requires the tests to fail for each.
+- **Tests of the ports.** `tests/test_jobs_device_ports.py` runs the store with the real ports against a core with
+  real fleets, roles, devices and assignments: each caller's right (owner, co-owner, assigned user, the Backend; not a
+  member, another fleet's owner, an Instance Admin, a stranger, a disabled or unassigned user), a revoked or lost
+  device and gateway, a device or a gateway moved to another fleet between two deliveries, a gateway of another fleet,
+  a blocked device halting re-delivery, the presence rule, and one job from create through signing, delivery and the
+  device's answer. `scripts/mutation-jobs.py` breaks the ports and the presence rule one at a time too.
 
 ## Commands
 

@@ -8,7 +8,9 @@ delivery and signing and the caller-scoped reads, idempotency, expiry, and the s
 contracts/device-dispatch/v1 (section 7): no second route while a delivery is open, relay answers never device results,
 identical bytes on a route change, eligibility per delivery (fleet, state, online, relay role, the target itself, the
 Reader's account and node key), the named gateway never replaced, relay ops only, the relay wait and the hourly budget,
-deadlines and the ineligible settlement, correlation, the origin profile, and the store's routed deliveries.
+deadlines and the ineligible settlement, correlation, the origin profile, and the store's routed deliveries. And the
+ports read from the devices module: who has a right, the blocked flag, the fleet read live at every delivery, a
+revoked or offline gateway, and the presence rule.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -26,9 +28,10 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
-TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py"]
+TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
+P, V = "jobs/device_ports.py", "devices/store.py"
 
 MUTANTS = [
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
@@ -213,7 +216,7 @@ MUTANTS = [
     ("t17", "the target itself is its own relay", R,
      [('    if gateway == device:\n        return False\n    gw, d', '    gw, d')]),
     ("t18", "a stranger's Reader session is a bridge", R,
-     [('    if account is None or (account != d.get("owner")', '    if False and (account != d.get("owner")')]),
+     [('    if account is None or (account not in owners', '    if False and (account not in owners')]),
     ("t19", "a Reader session whose link proved another node key is a bridge", R,
      [('    return d.get("node_key") is not None and session.get("link_node_key") == d.get("node_key")', '    return True')]),
     ("t20", "a relay is preferred to the target's own link", R,
@@ -282,6 +285,57 @@ MUTANTS = [
      [('            if route is None:\n                return {"outcome": "waiting", "reason": "no_route"}\n        seq, req = self.next_id("ctl")', '        seq, req = self.next_id("ctl")')]),
     ("q6", "the store's transport acknowledgement is not passed to the route", S,
      [('            if d is not None and d["kind"] != "lora_relay":\n                self.rt.transport_accept(d)', '            pass')]),
+    # ---- the Authority and Reach ports read from the devices module (device_ports) ----
+    ("p1", "a stranger has a right on the device", P,
+     [('        return self.conn.execute(\n            "SELECT 1 FROM devices_v_principals',
+       '        return True or self.conn.execute(\n            "SELECT 1 FROM devices_v_principals')]),
+    ("p2", "a fleet member with no assignment has a right", P,
+     [('AND principal IN (?, ?) "', 'AND principal IN (?, ?, \'fleet_member\') "')]),
+    ("p3", "a blocked (revoked or lost) device does not halt re-delivery", P,
+     [('        if rec is None or rec["lifecycle"] != "active":\n            return False',
+       '        if rec is None:\n            return False')]),
+    ("p4", "the Backend's own job reaches a blocked device", P,
+     [('        if rec is None or rec["lifecycle"] != "active":\n            return False\n        if caller == BACKEND:\n'
+       '            return True\n',
+       '        if caller == BACKEND and rec is not None:\n            return True\n'
+       '        if rec is None or rec["lifecycle"] != "active":\n            return False\n')]),
+    ("p5", "a fleet move is not seen by the authority (the right is read once and kept)", P,
+     [('        return self.conn.execute(\n            "SELECT 1 FROM devices_v_principals',
+       '        seen = self.__dict__.setdefault("_seen", {})\n        if (caller, device) in seen:\n'
+       '            return seen[caller, device]\n        seen[caller, device] = self.conn.execute(\n'
+       '            "SELECT 1 FROM devices_v_principals'),
+      ('"LIMIT 1", (caller, device, *RIGHTS)).fetchone() is not None',
+       '"LIMIT 1", (caller, device, *RIGHTS)).fetchone() is not None\n        return seen[caller, device]')]),
+    ("p6", "a fleet move is not seen by the reach (a device's facts are read once and kept)", P,
+     [('        rec = devices_api.device_facts(self.conn, device, int(self.clock()))\n        if rec is None:\n'
+       '            return None\n        owners',
+       '        rec = self.__dict__.setdefault("_kept", {}).setdefault(\n'
+       '            device, devices_api.device_facts(self.conn, device, int(self.clock())))\n        if rec is None:\n'
+       '            return None\n        owners')]),
+    ("p7", "a revoked or lost device is reported active (eligible as a gateway)", P,
+     [('"state": "active" if rec["lifecycle"] == "active" else "revoked"', '"state": "active"')]),
+    ("p8", "another fleet's gateway is eligible (every device reported in one fleet)", P,
+     [('        return {"fleet": rec["fleet"], "role"', '        return {"fleet": "one", "role"')]),
+    ("p9", "a device with no live status is reported online", P,
+     [('"online": rec["online"],', '"online": True,')]),
+    ("p10", "the gateway order includes the target itself", P,
+     [('if d != device]', ']')]),
+    ("p11", "a device's own status never goes stale", V,
+     [('    return row[1] == "connector" or now - row[2] <= PRESENCE_STALE_S', '    return True')]),
+    ("p12", "a Connector's status goes stale like a device's", V,
+     [('    return row[1] == "connector" or now - row[2] <= PRESENCE_STALE_S',
+       '    return now - row[2] <= PRESENCE_STALE_S')]),
+    ("p13", "a late offline from the old broker overrides the new online", V,
+     [('        if not online and held[0] == 1 and held[1] != broker:\n            return "ignored"\n', '')]),
+    ("p14", "an older status overrides a newer one", V,
+     [('        if now < held[2]:\n            return "ignored"\n', '')]),
+    ("p15", "the facts' fleet owners include members", V,
+     [("WHERE fleet_id = ? AND principal = 'fleet_owner' ", "WHERE fleet_id = ? ")]),
+    ("p16", "an ended assignment still names the assigned user", V,
+     [('"SELECT account_id FROM devices_v_principals WHERE device_id = ? AND principal = "\n'
+       '                        "\'assigned_user\'"',
+       '"SELECT account_id FROM devices_assignments WHERE device_id = ? AND "\n'
+       '                        "account_id IS NOT NULL"')]),
 ]
 
 

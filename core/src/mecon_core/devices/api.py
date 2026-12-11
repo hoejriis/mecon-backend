@@ -1,8 +1,8 @@
 """The devices module's public interface: the only part of it another module, or the framework, may import.
 
 - ``MODULE``: its schema steps (fleets, fleet roles, devices, assignments, their audit log and the two views
-  ``devices_v_principals`` and ``devices_v_fleet_principals``, the module's public SQL). It depends on the identity
-  and messaging steps. ``mecon-core check`` reports a fleet with no owner.
+  ``devices_v_principals`` and ``devices_v_fleet_principals``, the module's public SQL; and a device's presence). It
+  depends on the identity and messaging steps. ``mecon-core check`` reports a fleet with no owner.
 - ``routes``: reader-core ``listDevices``, the devices assigned to the caller, scoped in its query.
 - ``commands``: the operator commands ``fleet create|grant|remove``, ``device add``, ``assign``, ``unassign`` and
   ``access audit``.
@@ -11,6 +11,11 @@
 - ``DevicesRefused``: what a command raises when the rules refuse it; ``code`` is the reason.
 - ``device_record``, ``fleet_exists`` and ``fleet_devices``: a device's fleet and lifecycle, whether a fleet exists,
   and a fleet's devices, read now, for the tokens module's mint, live checks and cascades.
+- ``device_facts``: a device's fleet, role, lifecycle, presence, fleet owners and assigned user, read now, for the
+  jobs module's ``Authority`` and ``Reach`` ports.
+- ``record_presence`` and ``PRESENCE_STALE_S``: a live status the Backend received for a device (contracts/broker/v1,
+  "Presence"), and the age after which a device's own status no longer counts it online. Nothing in the core
+  receives a status yet (the broker transport is a later step); the tests call it.
 """
 from __future__ import annotations
 
@@ -21,7 +26,8 @@ from ..migrations import ModuleSpec
 from . import commands
 from .http import routes
 from .migrations import STEPS
-from .store import DEVICE_ROLES, FLEET_ROLES, DevicesRefused, device_exists, fleets_without_owner, live_holder
+from .store import (DEVICE_ROLES, FLEET_ROLES, PRESENCE_STALE_S, DevicesRefused, device_exists, device_facts,
+                    fleets_without_owner, live_holder, record_presence)
 from .store import fleet_exists as _fleet_exists
 
 
@@ -59,4 +65,5 @@ def fleet_devices(conn: sqlite3.Connection, fleet_id: str) -> list[str]:
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
-           "record_device_status", "device_record", "fleet_exists", "fleet_devices"]
+           "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
+           "PRESENCE_STALE_S"]

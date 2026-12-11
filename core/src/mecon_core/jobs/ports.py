@@ -10,7 +10,8 @@ Issue #213 can slot in here). The store reaches the world only through them.
 - ``Reach``: the facts of the world a route choice needs (contracts/device-dispatch/v1, section 7.2), asked live
   before every delivery and at every sweep: a device's fleet, role, node key, enrolment state and whether its own link
   is up; the Reader sessions and the node key each one's link proved by its hello; and the gateways to try for a
-  target, in the order to try them. The devices module fills it in later; the tests fill it from the fixtures.
+  target, in the order to try them. ``device_ports`` fills both from the devices module (``api.open_store``); the
+  fixture tests fill them from the fixtures.
 """
 from __future__ import annotations
 
@@ -45,7 +46,8 @@ class Reach(Protocol):
     def device(self, device: str) -> dict | None:
         """The device's facts, or None for a device the Backend does not know: ``fleet``, ``role``, ``node_key``,
         ``state`` (``active``, or ``revoked``, ``contested``, ``removed``), ``online`` (its own link, the broker
-        connection or the Connector hold, is up), ``owner`` and ``assigned`` (accounts; ``assigned`` may be None)."""
+        connection or the Connector hold, is up), ``owner`` and ``assigned`` (accounts; either may be None), and
+        optionally ``owners``, every owner of the device's fleet (when given, it is read in place of ``owner``)."""
         ...
 
     def sessions(self) -> list[dict]:

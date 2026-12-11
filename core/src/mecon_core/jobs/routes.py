@@ -116,8 +116,9 @@ def bridge_ok(reach: Reach, session: dict | None, device: str) -> bool:
     if session is None or d is None or session.get("online") is not True:
         return False
     account = session.get("account")
-    if account is None or (account != d.get("owner") and not (d.get("assigned") is not None
-                                                              and account == d.get("assigned"))):
+    owners = d.get("owners", [d.get("owner")])  # a fleet may have several owners; any of them qualifies
+    if account is None or (account not in owners and not (d.get("assigned") is not None
+                                                          and account == d.get("assigned"))):
         return False
     return d.get("node_key") is not None and session.get("link_node_key") == d.get("node_key")
 

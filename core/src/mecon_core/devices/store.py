@@ -258,3 +258,66 @@ def live_holder(conn: sqlite3.Connection, device_id: str) -> str | None:
     row = conn.execute("SELECT account_id FROM devices_assignments WHERE device_id = ? AND ended_at IS NULL",
                        (device_id,)).fetchone()
     return None if row is None else row[0]
+
+
+# -- presence and a device's facts -----------------------------------------------------------------------------------
+
+PRESENCE_SOURCES = ("device", "connector")
+# contracts/broker/v1, "Presence": a device republishes its live status every 300 s; with no live status for more than
+# twice that it is offline. A Connector sends its status on connect and change only, so its status does not go stale;
+# its will (``online: false``) ends it.
+PRESENCE_STALE_S = 600
+
+
+def record_presence(conn: sqlite3.Connection, device_id: str, online: bool, source: str, broker: str,
+                    now: int) -> str:
+    """Record a live status the Backend received now, in the caller's write transaction. Returns ``recorded`` or
+    ``ignored``: a status older than the one held, or an ``online: false`` from another broker than the one the device
+    was last seen online on (a late offline from the old broker never overrides the new online). A retained copy is
+    not a live status and is never passed here."""
+    if source not in PRESENCE_SOURCES:
+        raise ValueError(f"source must be one of {PRESENCE_SOURCES}")
+    if not isinstance(broker, str) or not 1 <= len(broker) <= NAME_MAX:
+        raise ValueError("a broker name is 1 to 64 characters")
+    if not device_exists(conn, device_id):
+        raise DevicesRefused("not_found")
+    held = conn.execute("SELECT online, broker, live_at FROM devices_presence WHERE device_id = ?",
+                        (device_id,)).fetchone()
+    if held is not None:
+        if now < held[2]:
+            return "ignored"
+        if not online and held[0] == 1 and held[1] != broker:
+            return "ignored"
+    conn.execute("INSERT INTO devices_presence (device_id, online, source, broker, live_at) VALUES (?, ?, ?, ?, ?) "
+                 "ON CONFLICT (device_id) DO UPDATE SET online = excluded.online, source = excluded.source, "
+                 "broker = excluded.broker, live_at = excluded.live_at",
+                 (device_id, int(bool(online)), source, broker, now))
+    return "recorded"
+
+
+def online_now(conn: sqlite3.Connection, device_id: str, now: int) -> bool:
+    """The device's own link is up now: its last live status said online, and, for the firmware's own status, it
+    arrived within ``PRESENCE_STALE_S``. No status at all is offline."""
+    row = conn.execute("SELECT online, source, live_at FROM devices_presence WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    if row is None or row[0] != 1:
+        return False
+    return row[1] == "connector" or now - row[2] <= PRESENCE_STALE_S
+
+
+def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
+    """What the device is now, read in one place: its ``fleet``, ``role`` and ``lifecycle`` from its record,
+    ``online`` by the presence rule, the fleet's ``owners`` and its ``assigned`` user (active accounts only, through
+    the module's principals view), or None when there is no such device."""
+    row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    if row is None:
+        return None
+    owners = [r[0] for r in conn.execute(
+        "SELECT account_id FROM devices_v_fleet_principals WHERE fleet_id = ? AND principal = 'fleet_owner' "
+        "ORDER BY account_id", (row[0],))]
+    held = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? AND principal = "
+                        "'assigned_user'", (device_id,)).fetchone()
+    return {"fleet": row[0], "role": row[1], "lifecycle": row[2], "online": online_now(conn, device_id, now),
+            "owners": owners, "assigned": None if held is None else held[0]}
+

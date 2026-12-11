@@ -15,6 +15,12 @@ live in the schema, so no code path can skip them:
 - A fleet keeps at least one owner (``last_owner``); a role row whose account holds a live assignment of a device of
   that fleet cannot be removed (``member_assigned``). A role change or removal writes ``authorization_changed``.
 - When an account becomes ``disabled``, every live assignment of it ends, by the system (``account_disabled``).
+
+Step 2: a device's presence (contracts/broker/v1, "Presence"), the last live status the Backend received for it, one
+row per device: ``online``, who sent it (``device``, the firmware's own status, republished every 300 s; or
+``connector``, a Connector's, sent on connect and change only), the broker it came on and the Backend's receipt time.
+A retained copy handed over on a (re)subscribe is never written here: it is not a live sighting. The staleness rule
+is read, not stored (``store.PRESENCE_STALE_S``).
 """
 from __future__ import annotations
 
@@ -237,6 +243,21 @@ DROP TABLE devices_devices;
 DROP INDEX devices_fleet_roles_account;
 DROP TABLE devices_fleet_roles;
 DROP TABLE devices_fleets;
+""",
+    ),
+    Step(
+        2,
+        up="""
+CREATE TABLE devices_presence (
+    device_id TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    online    INTEGER NOT NULL CHECK (online IN (0, 1)),
+    source    TEXT    NOT NULL CHECK (source IN ('device', 'connector')),
+    broker    TEXT    NOT NULL CHECK (length(broker) BETWEEN 1 AND 64),
+    live_at   INTEGER NOT NULL
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE devices_presence;
 """,
     ),
 )

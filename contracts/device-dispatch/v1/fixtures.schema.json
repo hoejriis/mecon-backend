@@ -18,13 +18,14 @@
       "type": "string"
     },
     "contract_version": {
-      "const": "1.0.0-draft.1"
+      "const": "1.0.0-draft.2"
     },
     "kind": {
       "enum": [
         "dispatch",
         "commands",
         "origin",
+        "route",
         "invalid"
       ]
     },
@@ -81,19 +82,7 @@
                 "t",
                 "expect"
               ],
-              "properties": {
-                "step": {
-                  "enum": [
-                    "start",
-                    "result",
-                    "heard",
-                    "authority",
-                    "native_ack",
-                    "cancel_result",
-                    "tick"
-                  ]
-                }
-              }
+              "properties": {}
             }
           }
         }
@@ -168,7 +157,201 @@
       "then": {
         "required": [
           "runs"
-        ]
+        ],
+        "properties": {
+          "runs": {
+            "items": {
+              "properties": {
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "step": {
+                        "enum": [
+                          "start",
+                          "result",
+                          "heard",
+                          "authority",
+                          "native_ack",
+                          "cancel_result",
+                          "tick"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "route"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "runs": {
+            "items": {
+              "properties": {
+                "setup": {
+                  "type": "object",
+                  "required": [
+                    "start",
+                    "deadlines_s",
+                    "relay_budget_per_hour",
+                    "devices",
+                    "readers",
+                    "order"
+                  ],
+                  "properties": {
+                    "deadlines_s": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "direct",
+                        "reader_bridge",
+                        "lora_relay"
+                      ],
+                      "properties": {
+                        "direct": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "reader_bridge": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "lora_relay": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    },
+                    "relay_budget_per_hour": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "devices": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "fleet",
+                          "role",
+                          "node_key",
+                          "state",
+                          "online",
+                          "owner",
+                          "assigned"
+                        ],
+                        "properties": {
+                          "fleet": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "enum": [
+                              "companion",
+                              "repeater"
+                            ]
+                          },
+                          "node_key": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "active",
+                              "revoked",
+                              "contested",
+                              "removed"
+                            ]
+                          },
+                          "online": {
+                            "type": "boolean"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "assigned": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "readers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "session",
+                          "account",
+                          "link_node_key",
+                          "online"
+                        ],
+                        "properties": {
+                          "session": {
+                            "type": "string"
+                          },
+                          "account": {
+                            "type": "string"
+                          },
+                          "link_node_key": {
+                            "type": "string"
+                          },
+                          "online": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "order": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "step": {
+                        "enum": [
+                          "create",
+                          "deliver",
+                          "transport_accept",
+                          "relay_answer",
+                          "result",
+                          "world",
+                          "tick"
+                        ]
+                      },
+                      "answer": {
+                        "enum": [
+                          "relay_accepted",
+                          "relay_busy",
+                          "relay_refused"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -197,7 +380,8 @@
                     "command",
                     "result",
                     "dispositions",
-                    "origin-state"
+                    "origin-state",
+                    "delivery"
                   ]
                 }
               }

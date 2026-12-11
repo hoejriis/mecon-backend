@@ -2,7 +2,7 @@
  "fixture": "I",
  "title": "Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message",
  "kind": "dispatch",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "attempts": [

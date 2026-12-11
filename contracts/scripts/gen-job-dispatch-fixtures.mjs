@@ -1,11 +1,11 @@
-// Writes the fixtures of contracts/job-lifecycle/v1 (A to H) and contracts/device-dispatch/v1 (I, J, L) from the
+// Writes the fixtures of contracts/job-lifecycle/v1 (A to I) and contracts/device-dispatch/v1 (I, J, L, M) from the
 // scripted steps below, with every step's expected output filled in by the reference models. Run from contracts/:
 //   node scripts/gen-job-dispatch-fixtures.mjs
 // Review the diff by hand: the references are specification aids, and a second implementation replaying the same
 // fixtures is what checks them. Fixture K of each contract (documents the schemas reject) is written by hand.
 import { writeFileSync } from 'node:fs';
-import { replayLifecycle } from '../job-lifecycle-reference.mjs';
-import { replayDispatch, replayCommands, replayOrigins, CONTRACT_VERSION } from '../device-dispatch-reference.mjs';
+import { replayLifecycle, CONTRACT_VERSION as LIFECYCLE_VERSION } from '../job-lifecycle-reference.mjs';
+import { replayDispatch, replayCommands, replayOrigins, replayRoutes, DEADLINES_S, CONTRACT_VERSION } from '../device-dispatch-reference.mjs';
 
 const START = '2026-01-01T00:00:00Z';
 const write = (dir, name, doc) => writeFileSync(`${dir}/fixtures/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
@@ -45,7 +45,7 @@ const dm = { op: 'message.send', args: { kind: 'direct', target: 'ctc_2', text: 
 const lifecycle = (fixture, title, steps) => {
   const s = setup();
   const got = replayLifecycle(s, steps);
-  return { fixture, title, kind: 'lifecycle', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) };
+  return { fixture, title, kind: 'lifecycle', contract_version: LIFECYCLE_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) };
 };
 
 
@@ -184,7 +184,7 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     { note: 'message.get signed by the Backend', by: 'backend', role: 'companion', command: { op: 'message.get', args: { message: 'msg_4' } } },
     { note: 'message.get requested by a caller', by: 'caller', role: 'companion', command: { op: 'message.get', args: { message: 'msg_4' } } },
     { note: 'message.get for a repeater', by: 'backend', role: 'repeater', command: { op: 'message.get', args: { message: 'msg_4' } } },
-    { note: 'an op the catalogue does not list', by: 'caller', role: 'companion', command: { op: 'device.reboot', args: {} } },
+    { note: 'an op the catalogue does not list', by: 'caller', role: 'companion', command: { op: 'device.erase', args: {} } },
     { note: 'job.get requested by a caller', by: 'caller', role: 'companion', command: { op: 'job.get', args: { target_job_number: 4 } } },
     { note: 'contact.put to a repeater: a known op for the wrong role', by: 'caller', role: 'repeater', command: put() },
     { note: 'message.send to a repeater', by: 'caller', role: 'repeater', command: dm },
@@ -198,6 +198,9 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     { note: 'an op that is not a string', by: 'caller', role: 'companion', command: { op: 7, args: {} } },
     { note: 'a command that is not an object', by: 'caller', role: 'companion', command: 'contact.put' },
     { note: 'job.cancel with job number 0, signed by the Backend', by: 'backend', role: 'companion', command: { op: 'job.cancel', args: { target_job_number: 0 } } },
+    { note: 'device.reboot to a repeater', by: 'caller', role: 'repeater', command: { op: 'device.reboot', args: {} } },
+    { note: 'status.get to a companion', by: 'caller', role: 'companion', command: { op: 'status.get', args: {} } },
+    { note: 'link.reset to a repeater', by: 'caller', role: 'repeater', command: { op: 'link.reset', args: {} } },
   ];
   const got = replayCommands(cases);
   write(DDIR, 'J-typed-commands', { fixture: 'J', title: 'Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed', kind: 'commands', contract_version: CONTRACT_VERSION, cases: cases.map((c, i) => ({ ...c, expect: got[i] })) });
@@ -243,4 +246,95 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
       [o('start', 0), o('result', 3, { gateway: 'rep_1', status: 'queued' }), o('tick', 599), o('tick', 600)]),
   ];
   write(DDIR, 'L-origins', { fixture: 'L', title: 'Origin rules for a multi-gateway send of a packet with fixed bytes', kind: 'origin', contract_version: CONTRACT_VERSION, runs });
+}
+{
+  // Fixture M: routes. One synthetic fleet (flt_1) with a target Companion, gateways of every kind the eligibility rules
+  // turn away, and Reader sessions that hold a link to the target or to something else. Each run starts from this world
+  // and changes only what its scenario needs.
+  const dev = (role, o = {}) => ({ fleet: 'flt_1', role, node_key: null, state: 'active', online: true, owner: 'acc_owner', assigned: null, ...o });
+  const world = (o = {}) => ({
+    start: START,
+    deadlines_s: { ...DEADLINES_S },
+    relay_budget_per_hour: 6,
+    devices: {
+      tgt_1: dev('companion', { node_key: 'nk_tgt_1', online: false, assigned: 'acc_user' }),
+      gw_other: dev('companion', { fleet: 'flt_2', node_key: 'nk_other', owner: 'acc_stranger' }),
+      rep_1: dev('repeater', { node_key: 'nk_rep_1' }),
+      gw_revoked: dev('companion', { node_key: 'nk_revoked', state: 'revoked' }),
+      gw_offline: dev('companion', { node_key: 'nk_offline', online: false }),
+      gw_1: dev('companion', { node_key: 'nk_gw_1' }),
+      gw_2: dev('companion', { node_key: 'nk_gw_2' }),
+      ...o.devices,
+    },
+    readers: o.readers ?? [
+      { session: 'rdr_stranger', account: 'acc_stranger', link_node_key: 'nk_tgt_1', online: true },
+      { session: 'rdr_wrong_key', account: 'acc_user', link_node_key: 'nk_gw_1', online: true },
+      { session: 'rdr_user', account: 'acc_user', link_node_key: 'nk_tgt_1', online: false },
+    ],
+    order: ['tgt_1', 'gw_other', 'rep_1', 'gw_revoked', 'gw_offline', 'gw_1', 'gw_2'],
+    ...(o.budget ? { relay_budget_per_hour: o.budget } : {}),
+  });
+  const r = (step, t, x = {}) => ({ step, t, ...x });
+  const reboot = { op: 'device.reboot', args: {} };
+  const status = { op: 'status.get', args: {} };
+  const create = (t, command, x = {}) => r('create', t, { device: 'tgt_1', command, ...x });
+  const deliver = (t, job = 'job_1') => r('deliver', t, { job });
+  const relay = (t, delivery, answer, x = {}) => r('relay_answer', t, { delivery, answer, ...x });
+  const accept = (t, delivery) => r('transport_accept', t, { delivery });
+  const from = (t, result, signed_by = 'tgt_1') => r('result', t, { result: { signed_by, ...result } });
+  const ok = (request_id, job_number, state = 'applied') => ({ request_id, job_number, status: 'ok', state });
+  const set = (t, device, s) => r('world', t, { device, set: s });
+  const setReader = (t, reader, s) => r('world', t, { reader, set: s });
+  const run = (note, setup, steps) => {
+    const got = replayRoutes(setup, steps);
+    return { note, setup, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) };
+  };
+  const runs = [
+    run('1. The target is online: the route is direct, even with a Reader bridge and gateways present', world({
+      devices: { tgt_1: dev('companion', { node_key: 'nk_tgt_1', assigned: 'acc_user' }) },
+      readers: [{ session: 'rdr_user', account: 'acc_user', link_node_key: 'nk_tgt_1', online: true }],
+    }),
+      [create(0, status), deliver(1), accept(2, 'dlv_1'), from(3, ok('rq_1', 1))]),
+    run('2. The target is offline and a Reader session of its assigned user holds a link that proved its node key: the route is reader_bridge (a stranger\'s session and a session linked to another device are not)', world({
+      readers: [
+        { session: 'rdr_stranger', account: 'acc_stranger', link_node_key: 'nk_tgt_1', online: true },
+        { session: 'rdr_wrong_key', account: 'acc_user', link_node_key: 'nk_gw_1', online: true },
+        { session: 'rdr_user', account: 'acc_user', link_node_key: 'nk_tgt_1', online: true },
+      ],
+    }), [create(0, reboot), deliver(1), accept(2, 'dlv_1'), from(30, ok('rq_1', 1))]),
+    run('3. No Reader bridge: lora_relay through the first eligible gateway of the seeded order, past the target itself, a gateway of another fleet, a Repeater, a revoked gateway and an offline one; the target\'s signed answer is applied', world(),
+      [create(0, reboot), deliver(1), relay(2, 'dlv_1', 'relay_accepted'), from(29, ok('rq_1', 1))]),
+    run('4. The caller names a gateway (via): it is used, not the first of the order; a named gateway of another fleet is refused ineligible and nothing is sent', world(),
+      [create(0, reboot, { via: 'gw_2' }), deliver(1), relay(2, 'dlv_1', 'relay_accepted'), from(40, ok('rq_1', 1)),
+        create(41, status, { via: 'gw_other' }), deliver(42, 'job_2'), create(43, status, { via: 'gw_revoked' }), deliver(44, 'job_3')]),
+    run('5. A Repeater named as the gateway is refused ineligible while the relay roles are Companions only', world(),
+      [create(0, reboot, { via: 'rep_1' }), deliver(1)]),
+    run('6. An op that is not relayable is never offered a lora_relay route: refused not_relayable when a gateway is named, before anything is signed; no_route when only relays exist', world(),
+      [create(0, { op: 'contact.put', args: { contact_ref: 'ctc_1', name: 'Synthetic One' } }, { via: 'gw_1' }),
+        create(1, { op: 'message.send', args: { kind: 'direct', target: 'ctc_2', text: 'synthetic hello' } }), deliver(2, 'job_1'),
+        setReader(3, 'rdr_user', { online: true }), deliver(4, 'job_1'), accept(5, 'dlv_1')]),
+    run('7. relay_busy with wait_s: nothing was transmitted; another eligible gateway at once, and the busy gateway not asked again before its wait ends', world(),
+      [create(0, reboot), deliver(1), relay(2, 'dlv_1', 'relay_busy', { wait_s: 30 }), deliver(3), relay(4, 'dlv_2', 'relay_busy', { wait_s: 30 }),
+        deliver(31), deliver(32), relay(33, 'dlv_3', 'relay_accepted'), from(60, ok('rq_1', 1))]),
+    run('8. relay_refused: the gateway did not take it, and another route is used at once; when the target comes online, direct', world(),
+      [create(0, reboot), deliver(1), relay(2, 'dlv_1', 'relay_refused', { code: 'too-large' }), deliver(2), relay(3, 'dlv_2', 'relay_refused', { code: 'not-eligible' }),
+        deliver(4), set(5, 'tgt_1', { online: true }), deliver(6), accept(7, 'dlv_3'), from(8, ok('rq_1', 1))]),
+    run('9. No second route while a delivery is open, even when its gateway goes offline after taking it; after its deadline the identical bytes go over another route with the same request id and job number, and the target answers its stored result; the late answer over the first route changes nothing', world(),
+      [create(0, reboot), deliver(0), relay(1, 'dlv_1', 'relay_accepted'), set(2, 'gw_1', { online: false }), deliver(60), setReader(61, 'rdr_user', { online: true }), deliver(62), deliver(119),
+        deliver(120), accept(121, 'dlv_2'), from(122, ok('rq_1', 1)), from(130, ok('rq_1', 1))]),
+    run('10. A reply signed by the gateway, not the target, is ignored and counted; so is one naming another job number; the target\'s own reply is applied', world(),
+      [create(0, reboot), deliver(1), relay(2, 'dlv_1', 'relay_accepted'), from(20, ok('rq_1', 1), 'gw_1'), from(21, ok('rq_1', 2)), from(25, ok('rq_1', 1))]),
+    run('11. A relay answer never ends the job and never sets device_answered: relay_accepted, then relay_refused on the next delivery after the deadline', world(),
+      [create(0, status), deliver(0), relay(1, 'dlv_1', 'relay_accepted'), r('tick', 120), deliver(121), relay(122, 'dlv_2', 'relay_refused', { code: 'unknown-op' }), r('tick', 300)]),
+    run('12. A gateway that left the fleet between two deliveries is not used; a gateway that went offline before it took a delivery settles it ineligible', world(),
+      [create(0, reboot), deliver(1), relay(2, 'dlv_1', 'relay_busy', { wait_s: 10 }), set(5, 'gw_1', { fleet: 'flt_2' }), deliver(12), set(13, 'gw_2', { online: false }),
+        deliver(14), set(15, 'gw_offline', { online: true }), deliver(16)]),
+    run('13. The target answers refused with replay and a mark: the attempt ends as nothing ran, as on its own link', world({ devices: { tgt_1: dev('companion', { node_key: 'nk_tgt_1', assigned: 'acc_user' }) } }),
+      [create(0, status), deliver(1), accept(2, 'dlv_1'), from(3, { request_id: 'rq_1', job_number: 1, status: 'refused', error: 'replay', mark: 9 })]),
+    run('14. The hourly relay budget: a gateway that has carried its budget in the last hour is skipped for the next eligible one, and the delivery waits when none is left', world({ budget: 2 }),
+      [create(0, reboot), deliver(0), relay(1, 'dlv_1', 'relay_busy', { wait_s: 5 }), deliver(6), relay(7, 'dlv_2', 'relay_busy', { wait_s: 1 }),
+        deliver(8), relay(9, 'dlv_3', 'relay_busy', { wait_s: 1 }), deliver(10), relay(11, 'dlv_4', 'relay_busy', { wait_s: 1 }),
+        deliver(12), deliver(3601), relay(3602, 'dlv_5', 'relay_accepted'), from(3630, ok('rq_1', 1))]),
+  ];
+  write(DDIR, 'M-routes', { fixture: 'M', title: 'Routes: direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery, relay answers that are never device results, no second route while a delivery is open', kind: 'route', contract_version: CONTRACT_VERSION, runs });
 }

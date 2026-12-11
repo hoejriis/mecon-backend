@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 export const CATALOGUE = JSON.parse(readFileSync(new URL('./device-dispatch/v1/schemas/catalogue.json', import.meta.url), 'utf8'));
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const argValidators = Object.fromEntries(CATALOGUE.ops.map((o) => [o.op, ajv.compile(o.args)]));
@@ -220,5 +220,163 @@ export function replayOrigins(setup, steps) {
       }
     } else throw new Error(`unknown step ${s.step}`);
     return view(scheduled, cancelSent, givenUp);
+  });
+}
+
+// Section 7: routes. How one attempt's stored bytes reach the device: `direct` (the target's own link), `reader_bridge`
+// (a Reader session holding a local link to the target) or `lora_relay` (an online gateway of the same fleet, by
+// rf.request over LoRa). A fixture of kind `route`: each run creates jobs (one signed attempt each), asks for
+// deliveries, and feeds transport acceptances, the gateways' relay answers, device results and changes of the world.
+export const ROUTE_KINDS = ['direct', 'reader_bridge', 'lora_relay'];
+export const RELAY_ANSWERS = ['relay_accepted', 'relay_busy', 'relay_refused'];
+export const RELAY_REFUSAL_CODES = ['too-large', 'unknown-op', 'not-eligible'];
+export const SETTLE_REASONS = ['device_answered', 'relay_busy', 'relay_refused', 'ineligible', 'deadline_passed'];
+export const ROUTE_REFUSALS = ['not_relayable', 'ineligible'];
+export const ROUTE_WAITS = ['no_route', 'delivery_open'];
+export const ATTEMPT_ENDS = ['nothing_ran', 'device_final'];
+export const ROUTE_STEPS = ['create', 'deliver', 'transport_accept', 'relay_answer', 'result', 'world', 'tick'];
+export const DEADLINES_S = { direct: 60, reader_bridge: 60, lora_relay: 120 };
+export const BUDGET_WINDOW_S = 3600;
+const opEntry = (op) => CATALOGUE.ops.find((o) => o.op === op);
+// Section 3 on one attempt: a device answer that proves nothing ran, or that ends the attempt with the device's word.
+// Any other answer (an open state, a plain busy, duplicate, unknown-job) leaves the attempt standing.
+const ENDS = { nothing_ran: 'nothing_ran', replay: 'nothing_ran', job_open: 'nothing_ran', final_success: 'device_final', final_failure: 'device_final', cancelled: 'device_final', unknown_state: 'device_final', failed: 'device_final' };
+
+export function replayRoutes(setup, steps) {
+  const devices = structuredClone(setup.devices);
+  const readers = structuredClone(setup.readers);
+  const jobs = {};
+  const deliveries = {}; // id to { job, view, reader, deadline_t }
+  const sentThrough = {}; // gateway to the times of the lora_relay deliveries it carried
+  const busyUntil = {}; // gateway to the time its relay_busy wait ends
+  const numbers = {};
+  let ignored = 0;
+  let jobCount = 0;
+  let deliveryCount = 0;
+
+  // Section 7.2: who may carry an attempt, checked before each delivery.
+  const directUp = (j) => devices[j.device].online === true;
+  const bridgeOk = (r, j) => {
+    const d = devices[j.device];
+    if (r.online !== true) return false;
+    if (r.account !== d.owner && !(d.assigned !== null && r.account === d.assigned)) return false;
+    return r.link_node_key === d.node_key;
+  };
+  const bridgeFor = (j) => readers.find((r) => bridgeOk(r, j));
+  const relayEligible = (g, j) => {
+    const gw = devices[g];
+    const d = devices[j.device];
+    if (!gw || g === j.device) return false;
+    if (gw.fleet !== d.fleet) return false;
+    if (gw.state !== 'active') return false;
+    if (gw.online !== true) return false;
+    return CATALOGUE.relay_roles.includes(gw.role);
+  };
+  // Section 7.7: a gateway in its relay_busy wait, or at its hourly budget, is not asked.
+  const relayFree = (g, t) => {
+    if (busyUntil[g] !== undefined && t < busyUntil[g]) return false;
+    const recent = (sentThrough[g] ?? []).filter((x) => x > t - BUDGET_WINDOW_S).length;
+    return recent < setup.relay_budget_per_hour;
+  };
+  const stillEligible = (dl) => {
+    const j = jobs[dl.job];
+    const kind = dl.view.route.kind;
+    if (kind === 'direct') return directUp(j);
+    if (kind === 'reader_bridge') return bridgeOk(readers.find((r) => r.session === dl.reader), j);
+    return relayEligible(dl.view.route.via, j);
+  };
+  const openOf = (j) => j.deliveries.map((id) => deliveries[id]).find((dl) => dl.view.settled === null);
+
+  return steps.map((s) => {
+    const at = iso(setup.start, s.t);
+    let response = null;
+    const out = [];
+    // Section 7.6: a delivery whose deadline has passed with no device answer is settled, and only then may another follow.
+    for (const dl of Object.values(deliveries)) if (dl.view.settled === null && s.t >= dl.deadline_t) dl.view.settled = 'deadline_passed';
+
+    if (s.step === 'create') {
+      const checked = validateCommand(s.command, devices[s.device].role, 'caller');
+      const via = s.via ?? null;
+      if (!checked.valid) response = { outcome: 'refused', reason: checked.reason };
+      else if (via !== null && !opEntry(s.command.op).relay) response = { outcome: 'refused', reason: 'not_relayable' };
+      else {
+        const id = `job_${++jobCount}`;
+        numbers[s.device] = (numbers[s.device] ?? 0) + 1;
+        jobs[id] = {
+          device: s.device, command: s.command, via, request_id: `rq_${jobCount}`, job_number: numbers[s.device], bytes: `bytes_${jobCount}`,
+          dispositions: { ...newDispositions(), signed: at }, ended: null, deliveries: [], refused_by: [],
+        };
+        response = { outcome: 'created', reason: null, job: id };
+      }
+    } else if (s.step === 'deliver') {
+      const j = jobs[s.job];
+      if (j.ended !== null) throw new Error(`${s.job}: an ended attempt is not delivered`);
+      let route = null;
+      let reader;
+      if (openOf(j)) response = { outcome: 'waiting', reason: 'delivery_open' };
+      else if (directUp(j)) route = { kind: 'direct', via: null };
+      else if (bridgeFor(j)) { route = { kind: 'reader_bridge', via: null }; reader = bridgeFor(j).session; }
+      else if (opEntry(j.command.op).relay) {
+        if (j.via !== null) {
+          if (!relayEligible(j.via, j)) response = { outcome: 'refused', reason: 'ineligible' };
+          else if (relayFree(j.via, s.t) && !j.refused_by.includes(j.via)) route = { kind: 'lora_relay', via: j.via };
+        } else {
+          // A gateway that refused this attempt is not asked for it again: another route is used at once.
+          const g = setup.order.find((x) => relayEligible(x, j) && relayFree(x, s.t) && !j.refused_by.includes(x));
+          if (g !== undefined) route = { kind: 'lora_relay', via: g };
+        }
+      }
+      if (route) {
+        const id = `dlv_${++deliveryCount}`;
+        const deadline_t = s.t + setup.deadlines_s[route.kind];
+        deliveries[id] = { job: s.job, reader, deadline_t, view: { id, route, at, relay: null, transport_accepted: null, deadline: iso(setup.start, deadline_t), settled: null } };
+        j.deliveries.push(id);
+        if (route.kind === 'lora_relay') (sentThrough[route.via] ??= []).push(s.t);
+        out.push({ job: s.job, delivery: id, route, request_id: j.request_id, job_number: j.job_number, bytes: j.bytes });
+        response = { outcome: 'sent', reason: null };
+      } else response ??= { outcome: 'waiting', reason: 'no_route' };
+    } else if (s.step === 'transport_accept') {
+      const dl = deliveries[s.delivery];
+      if (!dl || dl.view.settled !== null || dl.view.route.kind === 'lora_relay') throw new Error(`${s.delivery}: not an open direct or reader_bridge delivery`);
+      dl.view.transport_accepted ??= at;
+      jobs[dl.job].dispositions.transport_accepted ??= at;
+    } else if (s.step === 'relay_answer') {
+      // Section 7.5: the gateway's own answer is a relay disposition, never a device result.
+      const dl = deliveries[s.delivery];
+      if (!dl || dl.view.settled !== null || dl.view.route.kind !== 'lora_relay' || dl.view.relay !== null) throw new Error(`${s.delivery}: not an open lora_relay delivery awaiting its relay answer`);
+      dl.view.relay = { answer: s.answer, wait_s: s.answer === 'relay_busy' ? s.wait_s : null, code: s.answer === 'relay_refused' ? s.code : null };
+      if (s.answer === 'relay_accepted') {
+        dl.view.transport_accepted = at;
+        jobs[dl.job].dispositions.transport_accepted ??= at;
+      } else if (s.answer === 'relay_busy') {
+        dl.view.settled = 'relay_busy';
+        busyUntil[dl.view.route.via] = s.t + s.wait_s;
+      } else {
+        dl.view.settled = 'relay_refused';
+        jobs[dl.job].refused_by.push(dl.view.route.via);
+      }
+    } else if (s.step === 'result') {
+      // Section 7.5: the only result is the target's own, signed by the target and naming its request id and job number.
+      const j = Object.values(jobs).find((x) => correlates(x, s.result));
+      const applied = j ? applyResult(j, s.result, at).applied : false;
+      if (applied) {
+        for (const id of j.deliveries) if (deliveries[id].view.settled === null) deliveries[id].view.settled = 'device_answered';
+        j.ended ??= ENDS[classify(s.result, j.command).kind] ?? null;
+      } else ignored++;
+      response = null;
+    } else if (s.step === 'world') {
+      if (s.device !== undefined) Object.assign(devices[s.device], s.set);
+      else Object.assign(readers.find((r) => r.session === s.reader), s.set);
+      // Section 7.6: a route that turned ineligible before a transport took the delivery settles it; nothing was sent.
+      for (const dl of Object.values(deliveries)) if (dl.view.settled === null && dl.view.transport_accepted === null && !stillEligible(dl)) dl.view.settled = 'ineligible';
+    } else if (s.step !== 'tick') throw new Error(`unknown step ${s.step}`);
+
+    return {
+      response, out, ignored_results: ignored,
+      jobs: Object.fromEntries(Object.entries(jobs).map(([id, j]) => [id, {
+        device: j.device, op: j.command.op, via: j.via, request_id: j.request_id, job_number: j.job_number, bytes: j.bytes,
+        dispositions: structuredClone(j.dispositions), ended: j.ended, deliveries: j.deliveries.map((d) => structuredClone(deliveries[d].view)),
+      }])),
+    };
   });
 }

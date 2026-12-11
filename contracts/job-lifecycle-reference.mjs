@@ -5,6 +5,8 @@
 // reference.
 import { CATALOGUE, validateCommand, newDispositions, applyResult, correlates, classify, cancellable, iso } from './device-dispatch-reference.mjs';
 
+// The job lifecycle's own version. It moves with this contract's changes, not with the device dispatch contract's.
+export const CONTRACT_VERSION = '1.0.0-draft.1';
 export const DEFAULTS = { lease_s: 30, redeliver_s: 60, read_first_s: 900, read_every_s: 300, abandon_s: 3600, ttl_s: 600 };
 export const STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];

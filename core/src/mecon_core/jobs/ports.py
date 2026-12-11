@@ -7,6 +7,10 @@ Issue #213 can slot in here). The store reaches the world only through them.
   role, for the catalogue.
 - ``Signer``: the signed bytes of one request, an opaque string to the store. The store asks for them once per
   attempt or control and stores them before the first delivery; it never asks again for the same request.
+- ``Reach``: the facts of the world a route choice needs (contracts/device-dispatch/v1, section 7.2), asked live
+  before every delivery and at every sweep: a device's fleet, role, node key, enrolment state and whether its own link
+  is up; the Reader sessions and the node key each one's link proved by its hello; and the gateways to try for a
+  target, in the order to try them. The devices module fills it in later; the tests fill it from the fixtures.
 """
 from __future__ import annotations
 
@@ -35,3 +39,21 @@ class Signer(Protocol):
 
 def wall_clock() -> int:
     return int(time.time())
+
+
+class Reach(Protocol):
+    def device(self, device: str) -> dict | None:
+        """The device's facts, or None for a device the Backend does not know: ``fleet``, ``role``, ``node_key``,
+        ``state`` (``active``, or ``revoked``, ``contested``, ``removed``), ``online`` (its own link, the broker
+        connection or the Connector hold, is up), ``owner`` and ``assigned`` (accounts; ``assigned`` may be None)."""
+        ...
+
+    def sessions(self) -> list[dict]:
+        """The Reader sessions: ``session`` (its id), ``account``, ``link_node_key`` (the node key the device on the
+        session's local link proved by its hello, or None) and ``online``."""
+        ...
+
+    def gateways(self, device: str) -> list[str]:
+        """The devices to try as a ``lora_relay`` gateway for ``device``, in the order to try them (a seeded order in
+        the tests, a random one in service). Eligibility is checked by the dispatcher, not here."""
+        ...

@@ -1,6 +1,6 @@
 """The parts of the device dispatch contract (contracts/device-dispatch/v1) the job lifecycle needs: typed commands
 checked against the catalogue, correlation of a device result to a request, what an answer means for a command, and
-the dispositions of one attempt. A minimal stand-in until the dispatcher itself is built (Issue #301, later slice).
+the dispositions of one attempt. The job store and the dispatcher's routes (``routes``) both build on it.
 """
 from __future__ import annotations
 

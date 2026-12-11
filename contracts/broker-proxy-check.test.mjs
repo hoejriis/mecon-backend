@@ -36,10 +36,10 @@ const withCopy = (src, edit, run) => {
   } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
 };
 
-test('the broker contract validates, with 37 cases', () => {
+test('the broker contract validates, with 38 cases', () => {
   const r = quiet(() => validateBroker());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 37);
+  assert.equal(r.cases, 38);
 });
 
 test('the Proxy contract validates, with 41 cases', () => {
@@ -59,7 +59,7 @@ test('topic matching and ACL coverage follow MQTT', () => {
   assert.equal(aclCovers('a/b/req', 'a/+/req'), false);
   assert.equal(aclCovers('a/b/req', 'a/#'), false);
   assert.equal(aclCovers('a/b/req', 'a/b/req/x'), false);
-  assert.deepEqual(expandAcl('device', { device_id: 'x' }).subscribe, ['mecon/x/req']);
+  assert.deepEqual(expandAcl('device', { device_id: 'x' }).subscribe, ['mecon/x/req', 'mecon/x/probe']);
   assert.equal(expandAcl('backend', { device_ids: [] }).publish.length, 0);
 });
 

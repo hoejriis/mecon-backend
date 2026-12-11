@@ -27,6 +27,9 @@ const VP = 'validate-proxy.mjs';
 const MUTANTS = [
   { id: "bk2", description: "a wildcard device level is covered by a literal ACL level", file: B, edits: [["    if (r[i] !== a[i]) return false;\n  }\n  return a.length === r.length;", "  }\n  return a.length === r.length;"]] },
   { id: "bk3", description: "a device may publish ev/#", file: B, edits: [["`${root}/ev/+`],", "`${root}/ev/#`],"]] },
+  { id: "bk35", description: "a device may not subscribe to its own probe", file: B, edits: [["subscribe: [`\${root}/req`, `\${root}/probe`]", "subscribe: [`\${root}/req`]"]] },
+  { id: "bk36", description: "a device may subscribe to every probe", file: B, edits: [["subscribe: [`\${root}/req`, `\${root}/probe`]", "subscribe: [`\${root}/req`, 'mecon/+/probe']"]] },
+  { id: "bk37", description: "a Backend may subscribe to its devices' probes", file: B, edits: [["`mecon/\${d}/ev/+`])", "`mecon/\${d}/ev/+`, `mecon/\${d}/probe`])"]] },
   { id: "bk4", description: "a Backend publishes req of every device", file: B, edits: [["publish: ids.map((d) => `mecon/${d}/req`)", "publish: ids.map(() => 'mecon/+/req')"]] },
   { id: "bk5", description: "a Backend subscribes to every device", file: B, edits: [["subscribe: ids.flatMap((d) => [`mecon/${d}/resp`, `mecon/${d}/status`, `mecon/${d}/ev/+`])", "subscribe: ids.flatMap(() => ['mecon/+/resp', 'mecon/+/status', 'mecon/+/ev/+'])"]] },
   { id: "bk6", description: "TLS below 1.2 is accepted", file: B, edits: [["if (!plain && !tlsAtLeast(tlsVersion ?? '1.2', this.config.min_tls)) return", "if (false) return"]] },

@@ -1,6 +1,6 @@
 # Broker contract v1 (draft)
 
-The versioned interface of the MQTT broker: its topic and ACL tables per role, its transport and TLS requirements, the one-active-connection rules, and what a Backend that is attached to more than one broker sees when a device changes broker. Version `1.0.0-draft.1`.
+The versioned interface of the MQTT broker: its topic and ACL tables per role, its transport and TLS requirements, the one-active-connection rules, and what a Backend that is attached to more than one broker sees when a device changes broker. Version `1.0.0-draft.2`. Draft 2 adds the device's own `probe` topic, an upstream liveness echo that only the device itself can use.
 
 **Draft, interface only.** No broker implementation exists in this repository. The device role restates the topic mapping the [USB Connector contract](../../connector/v1/README.md) already uses, so the existing firmware and Connector stay wire compatible and nothing in a firmware or Connector contract changes. The Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. The cases are synthetic and run against a fake broker, device and Backend, never a real one.
 
@@ -10,7 +10,7 @@ The versioned interface of the MQTT broker: its topic and ACL tables per role, i
 | `profile.schema.json` | JSON Schema for `profile.json`. |
 | `fixtures/world.json` | The made-up world the cases run in: three devices, their logins, three Backend logins and one harness-only `tap` login. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/acl.json` | 8 cases: what each role may publish and subscribe, and what a denial delivers. |
+| `cases/acl.json` | 9 cases: what each role may publish and subscribe, and what a denial delivers. |
 | `cases/connection.json` | 14 cases: transport, TLS, login, client id, takeover, wills, payload limit, restart. |
 | `cases/backend-attach.json` | 15 cases: a Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
 
@@ -30,12 +30,14 @@ Standard MQTT 3.1.1 and standard Mosquitto ACL semantics, unchanged. The broker 
 | `mecon/<device_id>/ev/<ev>` | device | Backend | 1 | no |
 | `mecon/<device_id>/status` | device or Connector (and its last will) | Backend | 0 (will: 1 for a device, 0 for a Connector) | yes, see below |
 | `mecon/<device_id>/req` | Backend | device | 0 | never published retained |
+| `mecon/<device_id>/probe` | device | the same device login only | 0 | no |
 
 | Role | Publish | Subscribe |
 | --- | --- | --- |
-| Device, or a transparent Connector bridging one device (client id equal to the login; a device's login is `mecon-<node8>`, see below) | own `resp`, own `status`, own `ev/+` | own `req` |
+| Device, or a transparent Connector bridging one device (client id equal to the login; a device's login is `mecon-<node8>`, see below) | own `resp`, own `status`, own `probe`, own `ev/+` | own `req`, own `probe` |
 | Backend (one login per instance and broker) | `req` of the devices of its Deployment | `resp`, `status` and `ev/+` of those devices |
 
+- **The probe topic (draft 2).** A device that uses an upstream watchdog publishes a nonce on its own `probe` topic, QoS 0 and not retained, every 300 s. It is subscribed to that topic itself, so the broker echoes the nonce back to it. A session that is up but stops echoing is dropped, and the device fails over. The device arms the watchdog only after its first echo, so a broker without this grant never trips it. No Backend and no other device can publish on a probe topic or subscribe to one, and no Backend reads it.
 - A Backend's ACL is expanded to the device ids of its own Deployment. A broker that serves two Deployments carries no wildcard device level in either Backend's ACL, so neither can reach the other's devices.
 - A denied publish is delivered to nobody. Whether the broker acknowledges a denied QoS 1 publish is to be verified against a running broker; a client never treats an acknowledgement as evidence of delivery. A denied subscribe is refused and nothing, retained or live, reaches it. A subscription filter is allowed only when every topic it could match is inside an ACL pattern.
 - No role may reach `$SYS`, a wildcard device level, or another device.

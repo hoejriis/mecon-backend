@@ -22,17 +22,33 @@ unassigned between two deliveries is seen at the second.
 - ``online``: the devices module's presence rule (its last live status said online, and a device's own status is at
   most ``PRESENCE_STALE_S`` old). Nothing in the core receives a status yet, so until the broker transport records
   one every device is offline.
-- ``node_key``: None. The core stores no node key until enrolment does, so no Reader link can prove one and
-  ``reader_bridge`` is never eligible.
+- ``node_key``: the node key the device proved at its enrolment (``devices_identities``), or None for a device with
+  no enrolment on record. No Reader session is linked to a device yet, so ``reader_bridge`` is still never eligible.
 - ``owners`` (every active fleet owner), ``owner`` (the sole owner, or None when the fleet has several) and
   ``assigned`` (the active assigned user, or None).
 - ``sessions``: none. The core has no Reader session linked to a device yet.
 - ``gateways``: the other devices of the target's fleet now, in a random order (a given ``shuffle`` in the tests).
   Eligibility is the route rules', checked at each delivery.
+
+**DeviceIds** (contracts/broker/v1, "Topics and ACLs"): every enrolled device whose credentials are live, the core's
+device id to the device's own id on the topics, as its enrolment stored it (``devices.topic_ids``), read now.
+
+**Verifier**: a ``resp`` envelope opened with the node key the device proved at its enrolment. The signature is the
+firmware's result signature (contracts/device-management/v1: Ed25519 over ``MECON-UPLINK-v1``, 0x00, ``result``, 0x00
+and the envelope's bytes without its trailing ``usig`` member, exactly as received); anything that does not verify
+with that device's own key is None. The envelope's members are then read as the dispatch result
+(contracts/device-dispatch/v1, ``result.schema.json``): ``id`` is the request id, ``job_id`` the job number, ``status``
+the device's answer, ``error`` (beside ``status``) its error code, and ``state``, ``mark``, ``epoch``, ``outcome``,
+``duty_held``, ``rf_count`` and ``data`` are read from ``result``. **That mapping is this core's reading, not a
+contract's:** no contract in this repository says where a firmware answer carries its job state, its replay mark or
+its epoch. An event (``ev``) is not opened: the signed bytes of an event are not specified here either. Both are
+contract gaps to settle before the broker transport runs on real devices.
 """
 from __future__ import annotations
 
+import json
 import random
+import re
 import sqlite3
 from collections.abc import Callable
 
@@ -73,7 +89,8 @@ class DeviceReach:
         if rec is None:
             return None
         owners = rec["owners"]
-        return {"fleet": rec["fleet"], "role": rec["role"], "node_key": None,
+        ident = devices_api.device_identity(self.conn, device)
+        return {"fleet": rec["fleet"], "role": rec["role"], "node_key": None if ident is None else ident["node_key"],
                 "state": "active" if rec["lifecycle"] == "active" else "revoked", "online": rec["online"],
                 "owners": list(owners), "owner": owners[0] if len(owners) == 1 else None,
                 "assigned": rec["assigned"]}
@@ -88,3 +105,54 @@ class DeviceReach:
         order = [d for d in devices_api.fleet_devices(self.conn, rec[0]) if d != device]
         self.shuffle(order)
         return order
+
+
+Read = Callable[[Callable[[sqlite3.Connection], object]], object]
+
+
+class DeviceTopicIds:
+    """``DeviceIds`` from the devices module. ``read(fn)`` runs ``fn`` on a connection to the core file, now."""
+
+    def __init__(self, read: Read) -> None:
+        self.read = read
+
+    def topic_ids(self) -> dict[str, str]:
+        return dict(self.read(devices_api.topic_ids))  # type: ignore[call-overload]
+
+
+REQUEST_ID = re.compile(r"rq_[1-9][0-9]{0,18}")
+STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "busy", "failed")
+FROM_RESULT = ("state", "mark", "epoch", "outcome", "duty_held", "rf_count", "data")
+
+
+class DeviceVerifier:
+    """``Verifier`` from the devices module: a ``resp`` envelope opened with the device's own enrolled node key."""
+
+    def __init__(self, read: Read) -> None:
+        self.read = read
+
+    def open(self, device: str, payload: bytes) -> dict | None:
+        try:
+            raw = payload.decode("utf-8")
+        except (UnicodeDecodeError, AttributeError):
+            return None
+        ident = self.read(lambda c: devices_api.device_identity(c, device))
+        if not isinstance(ident, dict):
+            return None
+        env = devices_api.open_signed_result(raw, ident["node_key"])
+        if env is None or "ev" in env or env.get("v") != 1 or isinstance(env.get("v"), bool):
+            return None
+        rid, job, status = env.get("id"), env.get("job_id"), env.get("status")
+        if not (isinstance(rid, str) and REQUEST_ID.fullmatch(rid)) or isinstance(job, bool) \
+                or not isinstance(job, int) or not 1 <= job <= 0xFFFFFFFF or status not in STATUSES:
+            return None
+        out: dict = {"signed_by": device, "request_id": rid, "job_number": job, "status": status}
+        inner = env.get("result")
+        if isinstance(inner, dict):
+            out.update({k: inner[k] for k in FROM_RESULT if k in inner})
+        if "error" in env:
+            out["error"] = env["error"]
+        if (status == "ok") != ("state" in out) or (status == "ok" and "error" in out):
+            return None
+        json.dumps(out)  # only plain values leave here
+        return out

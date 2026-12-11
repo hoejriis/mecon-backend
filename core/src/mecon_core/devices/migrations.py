@@ -21,10 +21,27 @@ row per device: ``online``, who sent it (``device``, the firmware's own status, 
 ``connector``, a Connector's, sent on connect and change only), the broker it came on and the Backend's receipt time.
 A retained copy handed over on a (re)subscribe is never written here: it is not a live sighting. The staleness rule
 is read, not stored (``store.PRESENCE_STALE_S``).
+
+Step 3: enrolment (contracts/device-management/v1, "Enrolment and the first Companion").
+- ``devices_identities``: what an enrolled device proved, one row per device, written once at the confirmation: its
+  own id on the broker topics (``device_uid``, 32 lowercase hex), its Ed25519 node key (64 lowercase hex), and the
+  binding proof (the nonce it signed and its signature). Each id and each key is unique across the Deployment (one
+  device id, one enrolled key: the firmware's authority contract, section 3.5), and none of them changes afterwards.
+- ``devices_enrolments``: one row per enrolment, with its job: who opened it (``created_by``) and for whom
+  (``enrolee_id``), its nonce, its state and its job's, its times, and, once bound, the device it was bound to. A
+  bound enrolment holds its id and its key uniquely too (two partial unique indexes), so two binds cannot claim one
+  device at once. An enrolment that left ``open`` never goes back, and a ``bound`` one ends only as ``completed`` or
+  ``failed`` (``enrolment_state``): a nonce is spent by the one bind that uses it.
+- ``devices_audit`` gains ``enrolment_id`` and ``job_id``.
 """
 from __future__ import annotations
 
 from ..migrations import Step
+
+
+def _hex(column: str, n: int) -> str:
+    """A CHECK that ``column`` is exactly ``n`` lowercase hex digits."""
+    return f"(length({column}) = {n} AND NOT {column} GLOB '*[^0-9a-f]*')"
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -258,6 +275,92 @@ CREATE TABLE devices_presence (
 """,
         down="""
 DROP TABLE devices_presence;
+""",
+    ),
+    Step(
+        3,
+        up=f"""
+CREATE TABLE devices_identities (
+    device_id     TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    device_uid    TEXT    NOT NULL UNIQUE CHECK ({_hex("device_uid", 32)}),
+    node_key      TEXT    NOT NULL UNIQUE CHECK ({_hex("node_key", 64)}),
+    binding_nonce TEXT    NOT NULL CHECK ({_hex("binding_nonce", 32)}),
+    binding_sig   TEXT    NOT NULL CHECK (length(binding_sig) = 88),
+    enrolment_id  TEXT    NOT NULL UNIQUE,
+    usig_boot     INTEGER NOT NULL CHECK (usig_boot >= 0),
+    usig_seq      INTEGER NOT NULL CHECK (usig_seq >= 0),
+    enrolled_at   INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TRIGGER devices_identities_fixed BEFORE UPDATE OF device_id, device_uid, node_key, binding_nonce, binding_sig,
+    enrolment_id ON devices_identities
+BEGIN
+    SELECT RAISE(ABORT, 'identity_fixed');
+END;
+CREATE TABLE devices_enrolments (
+    seq                     INTEGER PRIMARY KEY,
+    enrolment_id            TEXT    NOT NULL UNIQUE,
+    job_id                  TEXT    NOT NULL UNIQUE,
+    fleet_id                TEXT    NOT NULL REFERENCES devices_fleets (fleet_id),
+    role                    TEXT    NOT NULL CHECK (role IN ('companion', 'repeater')),
+    enrolee_id              TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    created_by              TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    idem_key                TEXT    NOT NULL CHECK (length(idem_key) BETWEEN 1 AND 128),
+    request                 TEXT    NOT NULL,
+    nonce                   TEXT    NOT NULL UNIQUE CHECK ({_hex("nonce", 32)}),
+    state                   TEXT    NOT NULL DEFAULT 'open'
+                            CHECK (state IN ('open', 'bound', 'completed', 'failed', 'cancelled', 'expired')),
+    job_state               TEXT    NOT NULL DEFAULT 'accepted' CHECK (job_state IN ('accepted', 'dispatched',
+                            'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown')),
+    job_reason              TEXT,
+    job_ended_at            INTEGER,
+    device_status           TEXT,
+    created_audit           INTEGER NOT NULL,
+    created_at              INTEGER NOT NULL,
+    updated_at              INTEGER NOT NULL,
+    expires_at              INTEGER NOT NULL,
+    device_id               TEXT,
+    device_uid              TEXT    CHECK (device_uid IS NULL OR {_hex("device_uid", 32)}),
+    node_key                TEXT    CHECK (node_key IS NULL OR {_hex("node_key", 64)}),
+    binding_sig             TEXT,
+    hello                   TEXT,
+    bound_with              TEXT,
+    bound_audit             INTEGER,
+    dispatched_at           INTEGER,
+    provisioning_expires_at INTEGER,
+    refusal                 TEXT,
+    UNIQUE (created_by, idem_key),
+    CHECK ((state = 'open') = (device_id IS NULL)
+           OR state IN ('failed', 'cancelled', 'expired')),
+    CHECK ((device_id IS NULL) = (node_key IS NULL) AND (device_id IS NULL) = (device_uid IS NULL)
+           AND (device_id IS NULL) = (binding_sig IS NULL))
+);
+CREATE INDEX devices_enrolments_fleet ON devices_enrolments (fleet_id, seq);
+CREATE UNIQUE INDEX devices_enrolments_bound_key ON devices_enrolments (node_key) WHERE state = 'bound';
+CREATE UNIQUE INDEX devices_enrolments_bound_uid ON devices_enrolments (device_uid) WHERE state = 'bound';
+CREATE TRIGGER devices_enrolments_spent BEFORE UPDATE OF state ON devices_enrolments
+WHEN OLD.state != 'open' AND NOT (OLD.state = 'bound' AND NEW.state IN ('completed', 'failed'))
+BEGIN
+    SELECT RAISE(ABORT, 'enrolment_state');
+END;
+CREATE TRIGGER devices_enrolments_fixed BEFORE UPDATE OF enrolment_id, job_id, fleet_id, role, enrolee_id, created_by,
+    idem_key, request, nonce ON devices_enrolments
+BEGIN
+    SELECT RAISE(ABORT, 'enrolment_fixed');
+END;
+ALTER TABLE devices_audit ADD COLUMN enrolment_id TEXT;
+ALTER TABLE devices_audit ADD COLUMN job_id TEXT;
+""",
+        down="""
+ALTER TABLE devices_audit DROP COLUMN job_id;
+ALTER TABLE devices_audit DROP COLUMN enrolment_id;
+DROP TRIGGER devices_enrolments_fixed;
+DROP TRIGGER devices_enrolments_spent;
+DROP INDEX devices_enrolments_bound_uid;
+DROP INDEX devices_enrolments_bound_key;
+DROP INDEX devices_enrolments_fleet;
+DROP TABLE devices_enrolments;
+DROP TRIGGER devices_identities_fixed;
+DROP TABLE devices_identities;
 """,
     ),
 )

@@ -323,13 +323,15 @@ mecon-core [--config PATH] disable ACCOUNT
 
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
 operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
-caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations));
-the device-management API is not built yet, so its capabilities are `unavailable`.
+caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations)),
+and enrolment from the device-management API (see [Enrolment](#enrolment)); the rest of the device-management API is
+not built yet, so its capabilities are `unavailable`.
 
 - **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
   transaction, and the database refuses to remove or demote its last owner (`last_owner`). Co-owners are equal.
-- **Devices** are records only: a fleet, a role (`companion` or `repeater`), a label and a lifecycle. A device added
-  by `device add` has no node key, is not enrolled and cannot be reached. Enrolment comes later.
+- **Devices** are records: a fleet, a role (`companion` or `repeater`), a label and a lifecycle. A device added
+  by `device add` has no node key, is not enrolled and cannot be reached. An enrolled device also has its identity
+  (`devices_identities`, step 3): see [Enrolment](#enrolment).
 - **Assignments** give a Companion to one account. The database holds the rules, below any code path:
   - one live assignment per device and five per account, by two partial unique indexes: an assignment takes the
     lowest free slot (1 to 5) of its account in its own `INSERT`, and with five live ones the slot is NULL and refused;
@@ -344,7 +346,7 @@ the device-management API is not built yet, so its capabilities are `unavailable
   the reason `account_disabled`. Enabling it again restores none.
 - **Audit.** Every fleet creation, role grant, change and removal, device registration, assignment start and end
   writes one `devices_audit` entry: actor (an account id, `local operator` or `system`), action, fleet, device,
-  subject account, assignment and time. No label, address or name. Assignment entries are written by triggers, the
+  subject account, assignment, enrolment and job (step 3), and time. No label, address or name. Assignment entries are written by triggers, the
   others by the command, always in the same transaction: a change whose entry cannot be written does not happen.
 - **Events.** Each assignment start and end, and each role change or removal, writes an `authorization_changed` row
   for the account to `messaging_events`, and an assignment start or end raises the device's `revision`. Nothing in the
@@ -361,6 +363,57 @@ the device-management API is not built yet, so its capabilities are `unavailable
   recorded. Nothing in the core receives a status yet (that comes with the broker transport), so every device is
   offline until then; `devices.api.record_presence` records one, and the tests use it.
 
+### Enrolment
+
+`devices.enrolment` serves the enrolment of contracts/device-management/v1 (`createEnrolment`, `bindEnrolment`,
+`confirmEnrolment`, `getEnrolment`, and `cancelJob` for an enrolment's job), as core operations the facade calls:
+
+    POST /device-management/enrolments/create   {caller, fleet_id, idempotency_key, request}
+    POST /device-management/enrolments/read     {caller, enrolment_id}
+    POST /device-management/enrolments/bind     {caller, enrolment_id, request}
+    POST /device-management/enrolments/confirm  {caller, enrolment_id, request}
+    POST /device-management/enrolments/cancel   {caller, job_id}
+
+They are served when the app is given an `Enrolments` (this peer's id and the Deployment's record that every
+provisioning carries). **No config section sets one yet**, so a core started from its config serves no enrolment.
+
+- **Who.** A Fleet Owner of the fleet opens an enrolment (the resolver decides: no relation is `not_found`, a relation
+  without owning it `forbidden`), for a Companion of one account of the fleet (their own by default) or for a
+  Repeater. Only the account it names (the enrolee, while still of the fleet) binds and confirms it; anyone else, the
+  opener included, is `not_found`. The opener, every owner of the fleet and the enrolee read it. The opener cancels it
+  before the bind. If the opener no longer owns the fleet, or is disabled, the next bind or confirmation voids it:
+  its job is `refused` on authority and the answer is `forbidden`.
+- **The nonce** is 128 bits from the operating system's CSPRNG, drawn for that enrolment alone. Only the enrolee's
+  read carries it, and only while the enrolment is `open` and its opener still owns the fleet; a replay of the create
+  carries it to its caller while the enrolment is open. It is spent by the one bind that uses it: the schema refuses
+  an enrolment that leaves `open` going back, and a `bound` one ends only as `completed` or `failed`.
+- **The bind** verifies the device's Ed25519 binding: the node key's signature over `MECON-DEVID-v1`, 0x00, the
+  device id (16 bytes), the node key (32 bytes) and this enrolment's nonce. Another key, nonce or device id is
+  `binding_invalid`. One device id, one enrolled key: a node key already enrolled or bound, or a device id another
+  key holds, is `already_enrolled`; two partial unique indexes keep two bound enrolments from holding one id or one
+  key. A first provisioning goes over USB only (`cable_required`). The answer carries the provisioning: the broker
+  profile and its anchor as typed steps, then `deployment.provision` with its exact text.
+- **The confirmation** verifies the device's signed read-back with the bound node key: the firmware's result
+  envelope, its trailing `usig` stripped and checked over `MECON-UPLINK-v1`, 0x00, `result`, 0x00 and the bytes as
+  received; then `status` `ok` and a `result` that says `provisioned` for this Deployment, revision 1 and (for
+  `deployment.provision`) this device's id and key. Anything else is `proof_invalid`. The device then joins the
+  fleet, a Companion is assigned to the enrolee, and `devices_identities` keeps, once and unchangeable: the device's
+  own id on the broker topics (`device_uid`, 32 lowercase hex), its node key (64 lowercase hex) and the binding proof
+  (the nonce and the signature), each id and each key unique across the Deployment.
+- **Expiry.** An open enrolment past its time (900 s, or less if asked) is `expired`; a bound one not confirmed
+  within 900 s of the bind ends `failed` with its job `unknown`.
+- **The jobs module** reads the stored identity: `DeviceTopicIds` (every enrolled `active` device's own id on the
+  topics), `DeviceVerifier` (a `resp` envelope opened with the device's enrolled key) and the `Reach` port's
+  `node_key`.
+- **Not in this slice:** contests of a device id another key claims (the claim is refused and nothing is opened),
+  the local unlock secret, the federated assignment event, the job reads (`getJob`, `listJobs`) of an enrolment's job
+  (it lives on the enrolment's row), and a config section for the Deployment's record.
+- **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 35 enrolment cases (`cases/enrol.json`)
+  through the routes: 34 cases and 248 operation steps; `enr-33` (the unlock secret) is skipped, and so are the steps
+  of operations this core does not serve (`getDevice`, the job reads, `readAudit`, capabilities, previews and the
+  reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
+  guarantees below the code and the jobs ports.
+
 ### The capability resolver
 
 `mecon_core.access` is the one place the core decides what a caller may do. It is framework code: of the modules it
@@ -373,8 +426,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
   allowlist, principal for principal; a test compares them. No row allows `fleet_member`, which is a relation and
   never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. Each row also names
   the session-lookup area an agent token must hold to use it (none for `tokens.manage`: no token reaches it) and
-  whether it writes. The three reader rows and `tokens.manage` (the caller's own account) are served; no
-  device-management row is.
+  whether it writes. The three reader rows, `tokens.manage` (the caller's own account) and the three enrolment rows
+  (`enrolment.create`, `enrolment.complete`, `enrolment.read`) are served; no other device-management row is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused
@@ -622,8 +675,8 @@ transaction: every check is the database's state at that moment, and nothing is 
   `revoked` for a `revoked` or `lost` record (this core has no contested or removed record: a device not in the table
   is unknown); `online` is the presence rule above. The gateway order is the other devices of the target's fleet in a
   random order; the route rules decide eligibility at each delivery.
-- **Not yet real.** No node key is stored until enrolment, and no Reader session is linked to a device, so
-  `reader_bridge` is never eligible. Only the broker transport records a status (see below), so without `[broker]`
+- **Not yet real.** A device's node key is the one it proved at its enrolment, but no Reader session is linked to a
+  device, so `reader_bridge` is never eligible. Only the broker transport records a status (see below), so without `[broker]`
   no device is online and every delivery waits `no_route`.
 
 ### The broker transport
@@ -680,10 +733,15 @@ poll_s = 1                    # how often the worker looks for due jobs
   client wrote it to the broker's connection), and is never a device answer.
 - **Storage.** Every store and presence write goes through the writer of the jobs module's file; the store's
   operations join the writer's transaction.
-- **Not real yet: signing.** This core holds no signing key custody for device requests, no verifier of device
-  signatures and no device's own id on the topics (enrolment stores none). The three are the `Envelopes` ports
-  (`Signer`, `Verifier`, `DeviceIds`). Until a build supplies them, **a core with `[broker]` configured refuses to
-  start** and says why; the tests use a clearly named test-only stand-in.
+- **Not real yet: signing.** The three `Envelopes` ports are `Signer`, `Verifier` and `DeviceIds`. `DeviceIds`
+  (`jobs.api.DeviceTopicIds`) and `Verifier` (`jobs.api.DeviceVerifier`) read what each device proved at its
+  enrolment: its own id on the topics, and its node key, with which a `resp` envelope's `usig` is verified. The
+  verifier reads the envelope's members as the dispatch result (`id`, `job_id`, `status`, `error`, and `state`,
+  `mark`, `epoch`, `outcome`, `duty_held`, `rf_count` and `data` from `result`): that mapping is this core's reading,
+  as no contract here says where a firmware answer carries its job state or replay mark, and an event (`ev`) is not
+  opened, as its signed bytes are not specified here. This core holds no signing key custody for device requests, so
+  there is no `Signer`, and **a core with `[broker]` configured still refuses to start** and says why; the tests use a
+  clearly named test-only stand-in.
 - **Tests.** `tests/test_jobs_broker.py` runs the transport and the worker in process against fake brokers with the
   contract's ACL, retained and will semantics and an injected clock: the identical bytes, one broker, QoS 0 and not
   retained; acceptance never a device answer; a `resp` ending the job; a forged answer dropped; a retained online
@@ -781,6 +839,8 @@ MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutati
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
 ```
 
+A mutant may name its own test files (the enrolment mutants do), and then runs only those.
+
 - `tests/test_process.py` runs the real process:
   - a fresh directory starts, answers `/healthz` and `/readyz`, stops on SIGTERM, and starts again with the same
     instance id (read by `status`);
@@ -871,6 +931,14 @@ python scripts/mutation-jobs.py   # the jobs module's mutants, against its own t
     changed; the last-owner triggers, the fixed role keys and the member-assigned trigger dropped; the principals view
     counting an ended assignment, an inactive account or a fleet owner as `assigned_user`; the module dependency
     checks on migrate up and down; the no-owner check;
+  - enrolment (its own test files only): the binding not verified, verified over the presented nonce instead of the
+    enrolment's (a replayed proof), or passing for any key; a device id another key holds or a known node key
+    accepted; each unique id and key of `devices_identities`, and the bound enrolments' key index, made plain; a bound
+    enrolment bound again, and the schema's spent-nonce trigger dropped; the nonce in an owner's read, in the
+    enrolee's read after the bind or after its opener lost the fleet, or in a replay after the enrolment left open;
+    an account the enrolment does not name binding it; the read-back's signature or its Deployment not checked; the
+    opener's authority not checked; a BLE first provisioning; a revoked device in the topic ids; no node key in the
+    `Reach` port; the verifier opening an answer with no signature check;
   - the resolver: the route wrapper without its `authorize` call or its service token check; the session not
     re-checked, or an ended, expired, disabled or other account's session accepted; an unknown or unserved
     capability allowed; a row that allows no one, or a relation without permission, allowed; `forbidden` answered

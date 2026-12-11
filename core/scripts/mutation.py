@@ -15,13 +15,18 @@ ending the former holder's view, an admin route that leaks, a route the walker c
 rules: its classification, its callers, its paging and event reads, and its canary check), and the tokens module
 (each class's default and cap, refused never clamped, the bearer-first refusal, hash-only storage, each live check,
 the agent token's lookup, areas, fleet bound, rate limit, last use and write audit, the revocation feed and each
-cascade). The walker's mutants edit the test helpers (``../../tests/...``); its self-tests kill them.
+cascade). The walker's mutants edit the test helpers (``../../tests/...``); its self-tests kill them. And enrolment
+(contracts/device-management/v1): the binding verified for this enrolment's nonce, one device id and one node key
+(in the code and in the schema), a nonce spent by its bind, the nonce read by the enrolee only and only while open,
+the read-back's signature and its claims, the opener's authority, and the jobs ports that read an enrolled device's id
+and key. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
-MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run).
+MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
+with a fifth member runs those test files (and the control run includes them).
 """
 import filecmp
 import os
@@ -33,6 +38,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
+
+ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -306,9 +313,11 @@ MUTANTS = [
      [("        VALUES ('authorization_changed', NULL, 'account', OLD.account_id, CAST(strftime('%s', 'now') AS INTEGER));",
        "        SELECT 'authorization_changed', NULL, 'account', OLD.account_id, 0 WHERE 0;")]),
     ("v20", "a store-written audit entry (fleet, role, device) is not written", "devices/store.py",
-     [('    conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id) "\n'
-       '                 "VALUES (?, ?, ?, ?, ?, ?, ?)", (now, actor, action, fleet_id, device_id, account_id, assignment_id))\n',
-       "    pass\n")]),
+     [('    cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "\n'
+       '                       "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
+       '                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))\n'
+       '    return int(cur.lastrowid)\n',
+       "    return 0\n")]),
     ("v21", "a command's change and its audit entry are not one transaction", "devices/commands.py",
      [("        with transaction(conn):\n            return fn(conn)\n", "        return fn(conn)\n")]),
     # ---- devices: disable unassigns, the last owner, members holding devices ----
@@ -754,14 +763,75 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")]),
+    # ---- enrolment (contracts/device-management/v1): its own tests only ----
+    *[(mid, desc, f, edits, ENROL_TESTS) for mid, desc, f, edits in [
+        ("en1", "the bind does not verify the device's binding", "devices/enrolment.py",
+         [('        if body["binding_nonce"] != en["nonce"] \\\n'
+           '                or not proofs.binding_ok(d["device_uid"], d["node_key"], en["nonce"], d["device_id_sig_nonce"]):',
+           '        if body["binding_nonce"] != en["nonce"]:')]),
+        ("en2", "a binding over the nonce the Reader presented, not the enrolment's, is accepted (a replayed proof)",
+         "devices/enrolment.py",
+         [('        if body["binding_nonce"] != en["nonce"] \\\n'
+           '                or not proofs.binding_ok(d["device_uid"], d["node_key"], en["nonce"], d["device_id_sig_nonce"]):',
+           '        if not proofs.binding_ok(d["device_uid"], d["node_key"], body["binding_nonce"], '
+           'd["device_id_sig_nonce"]):')]),
+        ("en3", "a signature by any key passes the binding check (a foreign key)", "devices/proofs.py",
+         [("    except (InvalidSignature, ValueError, binascii.Error):\n        return False\n",
+           "    except (InvalidSignature, ValueError, binascii.Error):\n        return True\n")]),
+        ("en4", "a device id another node key holds is accepted (the foreign key's claim)", "devices/enrolment.py",
+         [('        if self._id_held(c, d["device_uid"], d["node_key"]):\n            raise Refused("already_enrolled")\n',
+           "")]),
+        ("en5", "a node key already enrolled or bound is accepted", "devices/enrolment.py",
+         [('        if d["deployment_state"] == "provisioned" or self._key_known(c, d["node_key"]):',
+           '        if d["deployment_state"] == "provisioned":')]),
+        ("en6", "the schema takes a second device with an enrolled device id", "devices/migrations.py",
+         [('    device_uid    TEXT    NOT NULL UNIQUE CHECK', '    device_uid    TEXT    NOT NULL CHECK')]),
+        ("en7", "the schema takes a second device with an enrolled node key", "devices/migrations.py",
+         [('    node_key      TEXT    NOT NULL UNIQUE CHECK', '    node_key      TEXT    NOT NULL CHECK')]),
+        ("en8", "two bound enrolments may hold one node key", "devices/migrations.py",
+         [("CREATE UNIQUE INDEX devices_enrolments_bound_key ON", "CREATE INDEX devices_enrolments_bound_key ON")]),
+        ("en9", "a bound enrolment is bound again (its nonce used twice)", "devices/enrolment.py",
+         [('        if en["state"] != "open" and not repeat:\n            raise Refused("enrolment_state")\n', "")]),
+        ("en10", "the schema lets a spent enrolment go back to open or bind again", "devices/migrations.py",
+         [("WHEN OLD.state != 'open' AND NOT (OLD.state = 'bound'", "WHEN 0 AND NOT (OLD.state = 'bound'")]),
+        ("en11", "a read by an owner or the opener carries the nonce", "devices/enrolment.py",
+         [("        if enrolee:\n            live =", "        if True:\n            live =")]),
+        ("en12", "the enrolee reads the nonce after the bind", "devices/enrolment.py",
+         [('            live = en["state"] == "open" and self._owns(', '            live = True and self._owns(')]),
+        ("en13", "the enrolee reads the nonce after its opener lost the fleet", "devices/enrolment.py",
+         [('            live = en["state"] == "open" and self._owns(c, en["created_by"], en["fleet_id"])',
+           '            live = en["state"] == "open"')]),
+        ("en14", "a replay of the create carries the nonce after the enrolment left open", "devices/enrolment.py",
+         [('"binding_nonce": en["nonce"] if en["state"] == "open" else None,', '"binding_nonce": en["nonce"],')]),
+        ("en15", "an account the enrolment does not name binds or confirms it", "devices/enrolment.py",
+         [('        if en is None or en["enrolee_id"] != actor or not self._of_fleet(',
+           '        if en is None or not self._of_fleet(')]),
+        ("en16", "the read-back's signature is not checked", "devices/proofs.py",
+         [("    if not _verify(node_key, result_message(text), m.group(1)):\n        return None\n", "")]),
+        ("en17", "a read-back for another Deployment proves the provisioning", "devices/enrolment.py",
+         [('rb.get("deployment_id") != self.deployment["deployment_id"]', 'False')]),
+        ("en18", "an enrolment outlives its opener's ownership of the fleet", "devices/enrolment.py",
+         [('        if self._owns(c, en["created_by"], en["fleet_id"]):\n            return None\n',
+           "        return None\n")]),
+        ("en19", "a first provisioning is bound over BLE", "devices/enrolment.py",
+         [('        if body["connection"]["transport"] != "usb":', '        if False:')]),
+        ("en20", "the topic ids list a revoked device", "devices/api.py",
+         [("\"WHERE d.lifecycle = 'active' ORDER BY i.device_id\")}", "\"ORDER BY i.device_id\")}")]),
+        ("en21", "the device ports give no node key for an enrolled device", "jobs/device_ports.py",
+         [('"node_key": None if ident is None else ident["node_key"],', '"node_key": None,')]),
+        ("en22", "the verifier opens an answer with no device signature check", "jobs/device_ports.py",
+         [('        env = devices_api.open_signed_result(raw, ident["node_key"])',
+           '        env = json.loads(raw[:raw.rindex(\',"usig":\')] + "}")')]),
+    ]],
 ]
 
 
-def run_tests():
+def run_tests(own=None):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        # MUTATION_TESTS: test files to run instead of the whole suite (space-separated), for a targeted run
-        targets = os.environ.get("MUTATION_TESTS", "").split()
+        # MUTATION_TESTS: test files to run instead of the whole suite (space-separated), for a targeted run; a
+        # mutant's own test files (its fifth member) win over both
+        targets = list(own) if own else os.environ.get("MUTATION_TESTS", "").split()
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *targets],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
@@ -793,7 +863,9 @@ def main(argv):
     print("control run passed")
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
-        for mid, desc, default_file, edits in MUTANTS:
+        for m in MUTANTS:
+            mid, desc, default_file, edits = m[:4]
+            own = m[4] if len(m) > 4 else None
             if wanted and mid not in wanted:
                 continue
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
@@ -814,7 +886,7 @@ def main(argv):
                 for f in files:
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
-                rc, out = run_tests()
+                rc, out = run_tests(own)
             finally:
                 for f, b in backups.items():
                     shutil.copy2(b, SRC / f)

@@ -200,7 +200,7 @@ A relay answer **never** sets `device_answered`, never ends the job and never co
 - **The answer settles the attempt.** A device answer from any route settles the open delivery as `device_answered` and is applied as section 3 says. A later answer to the same bytes from another route is the device's stored result, applied as an ordinary later answer.
 - **A user's retry is still a new job,** with a new job number and a new signature.
 
-An answer that proves nothing ran (`refused`, `invalid`, `unknown-op`, `unsupported-version`, a `replay`, and `busy` with `job-open`) ends the attempt as `nothing_ran` on every route, as on the target's own link; an answer with a final state ends it as `device_final`. A plain `busy`, an open state, `duplicate` and `unknown-job` leave it standing, and the job lifecycle decides what follows.
+An answer that proves nothing ran (`refused`, `invalid`, `unknown-op`, `unsupported-version`, a `replay`, and `busy` with `job-open`) ends the attempt as `nothing_ran` on every route, as on the target's own link; an answer with a final state ends it as `device_final`. A plain `busy`, an open state, `duplicate` and `unknown-job` leave it standing, and the job lifecycle decides what follows. **A new attempt after `nothing_ran` is a new attempt, not a re-delivery:** a `replay` answered with its `mark` (as after a reboot, when the first signed job is refused) is followed, when the job lifecycle allows one, by an attempt signed above the mark, with new bytes and its own route choice by section 7.4, so it may go over the same relay route that carried the refused one.
 
 ### 7.7 Duty cycle
 

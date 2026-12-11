@@ -295,15 +295,17 @@ export function replayRoutes(setup, steps) {
     for (const dl of Object.values(deliveries)) if (dl.view.settled === null && s.t >= dl.deadline_t) dl.view.settled = 'deadline_passed';
 
     if (s.step === 'create') {
-      const checked = validateCommand(s.command, devices[s.device].role, 'caller');
+      const checked = validateCommand(s.command, devices[s.device].role, s.by ?? 'caller');
       const via = s.via ?? null;
       if (!checked.valid) response = { outcome: 'refused', reason: checked.reason };
       else if (via !== null && !opEntry(s.command.op).relay) response = { outcome: 'refused', reason: 'not_relayable' };
       else {
         const id = `job_${++jobCount}`;
-        numbers[s.device] = (numbers[s.device] ?? 0) + 1;
+        // Section 1: a job.get is a plain read with no job number of its own; its answer names the job it reads.
+        const read = s.command.op === 'job.get';
+        if (!read) numbers[s.device] = (numbers[s.device] ?? 0) + 1;
         jobs[id] = {
-          device: s.device, command: s.command, via, request_id: `rq_${jobCount}`, job_number: numbers[s.device], bytes: `bytes_${jobCount}`,
+          device: s.device, command: s.command, via, request_id: `rq_${jobCount}`, job_number: read ? s.command.args.target_job_number : numbers[s.device], bytes: `bytes_${jobCount}`,
           dispositions: { ...newDispositions(), signed: at }, ended: null, deliveries: [], refused_by: [],
         };
         response = { outcome: 'created', reason: null, job: id };

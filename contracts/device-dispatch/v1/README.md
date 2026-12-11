@@ -18,7 +18,7 @@ How the Backend turns a request into a **typed command** for one device, which s
 | `fixtures/J-typed-commands.json` | Fixture J: every catalogue op accepted, and invalid commands refused before anything is signed. |
 | `fixtures/K-invalid.json` | Fixture K: documents the schemas reject. |
 | `fixtures/L-origins.json` | Fixture L: the origin rules for a multi-gateway send of a packet whose bytes are fixed. |
-| `fixtures/M-routes.json` | Fixture M: routes. Direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery; relay answers that are never device results; no second route while a delivery is open; the relay wait and budget. |
+| `fixtures/M-routes.json` | Fixture M: routes. Direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery; relay answers that are never device results; no second route while a delivery is open; the relay wait and budget; a lost relayed reply followed by its status read over the same relay. |
 
 `npm test` in `contracts/` validates the catalogue, every schema and every fixture. It replays I, J, L and M through `device-dispatch-reference.mjs`, a reference model written from this README, and compares each step's expected output exactly; for M it also checks the rules of section 7 as properties of every step, apart from the replay. It fails when a fixture file or schema is not referenced here, when a fixture names another version than this one, and when no fixture covers a catalogue op, a step kind, a command refusal reason, an origin result, a route kind, a relay answer or refusal code, a settle reason, a route refusal or wait, or an attempt end. `scripts/mutation-device-dispatch.mjs` breaks the reference's route rules and the validator's route checks one at a time, and requires `device-dispatch-check.test.mjs` to fail for each. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the expected outputs of the scripted fixtures; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
 
@@ -166,7 +166,7 @@ A refusal by eligibility is the reason `ineligible`, never a device result, and 
 
 ### 7.3 Which ops may be relayed
 
-An op may go over `lora_relay` only when its catalogue entry has `relay` true. The firmware relays only ops that opt into LoRa; never write-only settings, `secret`-class ops, `cli.run` or the sensitive ops of its authority rules. The synthetic catalogue marks `device.reboot` (it changes state; repeater and companion), `status.get` (a plain read) and `link.reset` (the connectivity reset that does not reboot; a placeholder name until the firmware names it) as relayable. `message.send` and `packet.transmit` are radio sends of their own and are not; `config.apply` is not either, because the synthetic catalogue cannot tell a write-only key apart. The other ops are not relayable.
+An op may go over `lora_relay` only when its catalogue entry has `relay` true. The firmware relays only ops that opt into LoRa; never write-only settings, `secret`-class ops, `cli.run` or the sensitive ops of its authority rules. The synthetic catalogue marks `device.reboot` (it changes state; repeater and companion), `status.get` (a plain read) and `link.reset` (the connectivity reset that does not reboot; a placeholder name until the firmware names it) as relayable. `message.send` and `packet.transmit` are radio sends of their own and are not; `config.apply` is not either, because the synthetic catalogue cannot tell a write-only key apart. The Backend's own `job.get` and `job.cancel` are relayable too: the firmware's point-to-point list includes them, and a job's owed result is fetched with `job.get` over any path, so the status read of a relayed job can go the same way. `message.get` is not (a message is the Companion's own, and a message's Companion is not a relayed target here), and neither are `contact.put` and `contact.remove`.
 
 `direct` and `reader_bridge` carry every op the target's role takes. **An op that is not relayable is never offered a `lora_relay` route:** the route choice skips it, and a caller who names a gateway (`via`) for it is refused `not_relayable` at create, before anything is signed.
 
@@ -212,7 +212,7 @@ An answer that proves nothing ran (`refused`, `invalid`, `unknown-op`, `unsuppor
 
 `schemas/delivery.schema.json`: the delivery's `id`; its `route` (`kind` and `via`, null except for `lora_relay`); `at`; `relay`, the relay answer with its `wait_s` or `code`, or null; the `transport_accepted` time; the `deadline`; and `settled`, how it was settled (`device_answered`, `relay_busy`, `relay_refused`, `ineligible` or `deadline_passed`), or null while it is open. The attempt's dispositions stay as section 2 has them, one set per attempt: its `transport_accepted` is set by the first delivery a transport took.
 
-A fixture of kind `route` replays runs of steps: `create` (a job with one signed attempt, optionally naming `via`), `deliver`, `transport_accept` (for `direct` and `reader_bridge`), `relay_answer`, `result`, `world` (a device or a Reader session changes) and `tick`. Each step's output is the response (`created`; `sent`; `refused` with `not_relayable`, `ineligible` or a section 1 reason; `waiting` with `no_route` or `delivery_open`), the handover to a transport, the ignored result count and every job with its attempt and deliveries.
+A fixture of kind `route` replays runs of steps: `create` (a job with one signed attempt, optionally naming `via`; `by` is `backend` for the Backend's own reads and cancels, and a `job.get` carries the job number of the job it reads), `deliver`, `transport_accept` (for `direct` and `reader_bridge`), `relay_answer`, `result`, `world` (a device or a Reader session changes) and `tick`. Each step's output is the response (`created`; `sent`; `refused` with `not_relayable`, `ineligible` or a section 1 reason; `waiting` with `no_route` or `delivery_open`), the handover to a transport, the ignored result count and every job with its attempt and deliveries.
 
 ### 7.9 Open points
 
@@ -220,13 +220,12 @@ Not decided by this draft:
 - whether a Repeater may relay (today `rf.request` is a Companion op);
 - the real name of the connectivity reset op, here `link.reset`, and whether `device.reboot` is on the firmware's LoRa list (it is not yet);
 - the deadlines and the hourly budget, to be measured on the slowest radio preset;
-- whether the internal reads and cancels (`job.get`, `message.get`, `job.cancel`) of a job delivered by relay may themselves be relayed: the synthetic catalogue marks them not relayable;
 - the relay answers here are what the Backend reads from the gateway; their wire form is the firmware contract's.
 
 ## 8. The fixtures' rules
 
 The validator checks:
-- **Catalogue:** every op once, with a valid closed args schema, roles, `changes_state`, `internal` and `relay`, and named in this README; no internal op and no radio send is relayable; `relay_roles` lists device roles.
+- **Catalogue:** every op once, with a valid closed args schema, roles, `changes_state`, `internal` and `relay`, and named in this README; no radio send of its own is relayable; `relay_roles` lists device roles.
 - **I:** the replay equals `expect` at every step; every `dispositions` document fits its schema; broker acceptance never changes the device answer; a set disposition never changes; `acked` exists only for a direct message; a radio disposition exists only for a radio op; nothing is accepted by a transport before it is signed.
 - **J:** every case's verdict equals the replay, and every catalogue op is accepted by at least one case and every refusal reason is shown by one.
 - **K:** each case fails its schema.

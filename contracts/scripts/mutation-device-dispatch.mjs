@@ -49,6 +49,7 @@ const MUTANTS = [
   M('n1', 'a gateway may be named for any op', R, "      else if (via !== null && !opEntry(s.command.op).relay) response = { outcome: 'refused', reason: 'not_relayable' };\n", ''),
   M('n2', 'any op is offered a lora_relay route', R, '      else if (opEntry(j.command.op).relay) {', '      else if (true) {'),
   M('n3', 'a radio send of its own is relayable', C, '"op": "message.send",\n      "roles": [\n        "companion"\n      ],\n      "changes_state": true,\n      "internal": false,\n      "relay": false', '"op": "message.send",\n      "roles": [\n        "companion"\n      ],\n      "changes_state": true,\n      "internal": false,\n      "relay": true'),
+  M('n4', 'the status read job.get is not relayable', C, '"op": "job.get",\n      "roles": [\n        "companion",\n        "repeater"\n      ],\n      "changes_state": false,\n      "internal": true,\n      "relay": true', '"op": "job.get",\n      "roles": [\n        "companion",\n        "repeater"\n      ],\n      "changes_state": false,\n      "internal": true,\n      "relay": false'),
   // never sent twice while uncertain
   M('d1', 'another route is tried while a delivery is open', R, "      if (openOf(j)) response = { outcome: 'waiting', reason: 'delivery_open' };\n      else if (directUp(j))", '      if (directUp(j))'),
   M('d2', 'a delivery is open one second past its deadline', R, "if (dl.view.settled === null && s.t >= dl.deadline_t) dl.view.settled = 'deadline_passed';", "if (dl.view.settled === null && s.t > dl.deadline_t) dl.view.settled = 'deadline_passed';"),

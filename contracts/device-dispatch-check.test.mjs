@@ -37,10 +37,10 @@ const edited = (n, edit) => {
   return checkRouteRun(r).join('\n');
 };
 
-test('the device dispatch contract validates, with 14 route runs', () => {
+test('the device dispatch contract validates, with 15 route runs', () => {
   const { r, messages } = quiet(() => validateDeviceDispatch());
   assert.equal(r.failures, 0, messages);
-  assert.equal(M.runs.length, 14);
+  assert.equal(M.runs.length, 15);
 });
 
 test('every run of fixture M passes the route properties', () => {

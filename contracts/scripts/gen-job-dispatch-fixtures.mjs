@@ -335,6 +335,10 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
       [create(0, reboot), deliver(0), relay(1, 'dlv_1', 'relay_busy', { wait_s: 5 }), deliver(6), relay(7, 'dlv_2', 'relay_busy', { wait_s: 1 }),
         deliver(8), relay(9, 'dlv_3', 'relay_busy', { wait_s: 1 }), deliver(10), relay(11, 'dlv_4', 'relay_busy', { wait_s: 1 }),
         deliver(12), deliver(3601), relay(3602, 'dlv_5', 'relay_accepted'), from(3630, ok('rq_1', 1))]),
+    run('15. A relayed device.reboot whose reply is lost: its deadline passes with no answer, and its status read (job.get, signed by the Backend, with no job number of its own) goes over the same relay and is answered with the job\'s state', world(),
+      [create(0, reboot), deliver(0), relay(1, 'dlv_1', 'relay_accepted'), r('tick', 120),
+        create(121, { op: 'job.get', args: { target_job_number: 1 } }, { by: 'backend' }), deliver(121, 'job_2'), relay(122, 'dlv_2', 'relay_accepted'),
+        from(150, ok('rq_2', 1))]),
   ];
   write(DDIR, 'M-routes', { fixture: 'M', title: 'Routes: direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery, relay answers that are never device results, no second route while a delivery is open', kind: 'route', contract_version: CONTRACT_VERSION, runs });
 }

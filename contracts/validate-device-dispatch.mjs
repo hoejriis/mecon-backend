@@ -56,7 +56,7 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
     if (!Array.isArray(o.cancellable_states) || o.cancellable_states.some((x) => !ALL_STATES.includes(x)) || (o.internal && o.cancellable_states.length)) fail(`catalogue: ${o.op} cancellable_states`);
     if (o.internal ? o.status_read !== null : !CATALOGUE.ops.some((x) => x.op === o.status_read && x.internal && !x.changes_state)) fail(`catalogue: ${o.op} status_read must be null for an internal op, else an internal read op`);
     if (typeof o.changes_state !== 'boolean' || typeof o.internal !== 'boolean' || typeof o.relay !== 'boolean') fail(`catalogue: ${o.op} changes_state, internal and relay must be booleans`);
-    if (o.relay && (o.internal || RADIO_OPS.includes(o.op))) fail(`catalogue: ${o.op} is internal or a radio send of its own, and cannot be relayed`);
+    if (o.relay && RADIO_OPS.includes(o.op)) fail(`catalogue: ${o.op} is a radio send of its own, and cannot be relayed`);
     if (o.args?.type !== 'object' || o.args.additionalProperties !== false || !Array.isArray(o.args.required)) fail(`catalogue: ${o.op} args must be a closed object schema with required fields`);
     if (!readme.includes(`\`${o.op}\``)) fail(`README.md does not name ${o.op}`);
     try { new Ajv2020({ strict: false }).compile(o.args); } catch (e) { fail(`catalogue: ${o.op} args: ${e.message}`); }
@@ -288,7 +288,7 @@ export function checkRouteRun(run, validDelivery, coverage = null) {
       if (e.response.outcome === 'refused') add('refusals', e.response.reason);
       if (e.response.outcome === 'created' && e.jobs[e.response.job]?.via !== (s.via ?? null)) p('the created job does not keep the named gateway');
       const relayable = entry(s.command?.op)?.relay === true;
-      const valid = validateCommand(s.command, devices[s.device].role, 'caller').valid;
+      const valid = validateCommand(s.command, devices[s.device].role, s.by ?? 'caller').valid;
       if (valid && s.via !== undefined && !relayable && !(e.response.outcome === 'refused' && e.response.reason === 'not_relayable')) p('a gateway named for an op that is not relayable was not refused not_relayable');
       if (e.response.reason === 'not_relayable' && (!valid || s.via === undefined || relayable)) p('refused not_relayable where the op is relayable or no gateway is named');
       if (e.response.outcome === 'refused' && Object.keys(e.jobs).length !== Object.keys(prev.jobs).length) p('a refused create made a job');

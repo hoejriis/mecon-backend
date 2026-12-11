@@ -1,6 +1,6 @@
 {
   "catalogue_version": "1.0.0-draft.2",
-  "description": "The typed commands a Backend may sign for a device. A synthetic subset: a real catalogue adds ops by pull request. Internal ops are signed by the Backend itself and cannot be requested by a caller. cancellable_states lists the device job states in which a job.cancel still has something to cancel. status_read names the internal read the Backend uses to ask the device about a job of that op. relay is true when the op may be delivered over a lora_relay route: an op opts in, and a radio send of its own, a write the synthetic catalogue cannot tell from a write-only setting, and an internal op do not. relay_roles lists the device roles that may carry a lora_relay delivery as its gateway.",
+  "description": "The typed commands a Backend may sign for a device. A synthetic subset: a real catalogue adds ops by pull request. Internal ops are signed by the Backend itself and cannot be requested by a caller. cancellable_states lists the device job states in which a job.cancel still has something to cancel. status_read names the internal read the Backend uses to ask the device about a job of that op. relay is true when the op may be delivered over a lora_relay route: an op opts in, and a radio send of its own, a write the synthetic catalogue cannot tell from a write-only setting, a contact write and a message read do not. job.get and job.cancel do: the firmware relays them, and a job's owed result is fetched with job.get over any path. relay_roles lists the device roles that may carry a lora_relay delivery as its gateway.",
   "relay_roles": [
     "companion"
   ],
@@ -176,7 +176,7 @@
       ],
       "changes_state": true,
       "internal": true,
-      "relay": false,
+      "relay": true,
       "args": {
         "type": "object",
         "additionalProperties": false,
@@ -202,7 +202,7 @@
       ],
       "changes_state": false,
       "internal": true,
-      "relay": false,
+      "relay": true,
       "args": {
         "type": "object",
         "additionalProperties": false,

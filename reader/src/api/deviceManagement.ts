@@ -146,11 +146,12 @@ export interface DeviceManagementClient {
   /** The audit of one device or one fleet, the entries after `after` (an entry id), in order. */
   readAudit(scope: { deviceId: string } | { fleetId: string }, after?: string): Promise<DmAuditPage>;
   /**
-   * Open the enrolment of one device into a fleet. The contract gives this operation no
-   * Idempotency-Key, so one call is one enrolment: an AmbiguousSendError is never repeated by the
-   * client. The answer carries the enrolment's binding nonce, a secret of the physical act.
+   * Open the enrolment of one device into a fleet, with the Idempotency-Key the contract requires
+   * (one per user action, minted when the user acts): the same key with the same request is the
+   * same enrolment. An AmbiguousSendError is still never repeated by the client. The answer carries
+   * the enrolment's binding nonce, a secret of the physical act.
    */
-  createEnrolment(fleetId: string, req: DmCreateEnrolmentRequest): Promise<DmEnrolmentResult>;
+  createEnrolment(fleetId: string, req: DmCreateEnrolmentRequest, idempotencyKey: string): Promise<DmEnrolmentResult>;
   /**
    * Read an enrolment back. A Fleet Owner of its fleet reads it with no secret; the account it names
    * reads it with its `binding_nonce` while it is open (null after), so that their own Reader can
@@ -388,8 +389,9 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
       }
       return get<DmAuditPage>(`/audit?${q.toString()}`);
     },
-    async createEnrolment(fleetId, req) {
+    async createEnrolment(fleetId, req, idempotencyKey) {
       const path = `/fleets/${checkId(fleetId, ID, 'fleet_id')}/enrolments`;
+      checkKey(idempotencyKey);
       const r = req as { role?: unknown; assign_to?: unknown; ttl_s?: unknown };
       if (r?.role !== 'companion' && r?.role !== 'repeater') throw new DmArgumentError('role must be companion or repeater');
       const body: DmCreateEnrolmentRequest = { role: r.role };
@@ -403,7 +405,7 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
         }
         body.ttl_s = r.ttl_s as number;
       }
-      return (await post<DmEnrolmentResult>(path, body)).body;
+      return (await post<DmEnrolmentResult>(path, body, { 'Idempotency-Key': idempotencyKey })).body;
     },
     getEnrolment: async (enrolmentId) => get<DmEnrolmentState>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}`),
     async bindEnrolment(enrolmentId, req) {

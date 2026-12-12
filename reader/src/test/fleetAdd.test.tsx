@@ -156,7 +156,7 @@ describe('add device: offered, not offered, not served', () => {
 });
 
 describe('add device: opening the enrolment', () => {
-  it('sends one request on a double press, with the assignee and no Idempotency-Key', async () => {
+  it('sends one request on a double press, with the assignee and the Idempotency-Key the contract requires', async () => {
     const b = happy();
     mountAdd(b, { driver: fakeDriver().driver });
     fireEvent.change(sec().getByLabelText('Account that is to have it'), { target: { value: 'u-member' } });
@@ -169,7 +169,7 @@ describe('add device: opening the enrolment', () => {
     expect(calls(b, 'POST', '/fleets/fl-a/enrolments')).toHaveLength(1);
     const c = calls(b, 'POST', '/fleets/fl-a/enrolments')[0]!;
     expect(JSON.parse(c.body!)).toEqual({ role: 'companion', assign_to: 'u-member' });
-    expect(c.headers.get('Idempotency-Key')).toBeNull();
+    expect(c.headers.get('Idempotency-Key')).toMatch(/^.{1,64}$/);
     expect(sec().getByText(/Enrolment enr-1 is open for a Companion/)).toBeInTheDocument();
   });
 

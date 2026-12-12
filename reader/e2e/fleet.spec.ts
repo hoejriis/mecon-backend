@@ -184,6 +184,9 @@ overviewTest('add device: an enrolment is opened once for the chosen fleet, and 
   await fleetOwner(page);
   const opened: string[] = [];
   await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => {
+    // As a Backend that follows the contract: no Idempotency-Key is a 400 (the production Reader was refused so).
+    const key = route.request().headers()['idempotency-key'] ?? '';
+    if (key.length < 1 || key.length > 64) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'bad_request', message: 'An Idempotency-Key of 1 to 64 characters is required.', request_id: 'r', retryable: false }) });
     const asked = route.request().postData() ?? '';
     opened.push(asked);
     // The Backend opens the enrolment for the role asked for.

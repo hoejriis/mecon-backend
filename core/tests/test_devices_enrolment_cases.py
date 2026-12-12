@@ -356,7 +356,7 @@ def test_the_contracts_enrolment_case_against_the_core(rig, case):
 
 
 def test_every_enrolment_case_is_replayed_or_named():
-    assert len(ALL) == 36
+    assert len(ALL) == 38
     assert set(SKIPPED_CASES) <= {c["id"] for c in ALL}
     kinds = {st["do"] for c in ALL for st in c["steps"]}
     assert kinds <= set(SERVED) | SKIPPED_STEPS | {"tick", "world"}

@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 269 cases', () => {
+test('the Device Management API contract validates, with 271 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 269);
+  assert.equal(r.cases, 271);
   assert.ok(r.cases >= 40);
 });
 
@@ -1281,7 +1281,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.17', 'version: 1.0.0-draft.18')), /version 1\.0\.0-draft\.18 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.18', 'version: 1.0.0-draft.19')), /version 1\.0\.0-draft\.19 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1454,8 +1454,8 @@ test('the planted literals: a case that reports one is replayed and an audit pag
 test('the case files are what the README says: two hundred and sixty-nine cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 269);
-  assert.equal(ctx.files['enrol.json'].cases.length, 36);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 271);
+  assert.equal(ctx.files['enrol.json'].cases.length, 38);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);

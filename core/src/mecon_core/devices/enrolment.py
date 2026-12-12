@@ -54,6 +54,7 @@ MAX_DEVICES_PER_ACCOUNT = store.SLOTS
 READ_BACK_MAX_BYTES = 4096
 PROVISION_MAX_BYTES = 4096
 MQTT_CAPABILITY = "mqtt.profile.anchor"  # in a hello if and only if the build has MQTT (the firmware's device interface)
+CAPABILITIES_MAX = 256  # a bind carries the device's whole hello, every page joined in order (device management draft.18)
 ROLES = ("companion", "repeater")
 ID = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,64}")
 HARDWARE = re.compile(r"[\x20-\x7e]{1,64}")
@@ -372,7 +373,7 @@ class Enrolments:
         return (s("device_uid", proofs.HEX32) and s("node_key", proofs.HEX64) and s("device_id_sig_nonce", proofs.SIG64)
                 and s("hardware", HARDWARE) and ("variant" not in d or s("variant", ID)) and d.get("role") in ROLES
                 and d.get("deployment_state") in ("none", "provisioned", "corrupt") and s("firmware_version", VERSION)
-                and isinstance(caps, list) and all(isinstance(x, str) for x in caps))
+                and isinstance(caps, list) and len(caps) <= CAPABILITIES_MAX and all(isinstance(x, str) for x in caps))
 
     @staticmethod
     def _key_known(c: sqlite3.Connection, node_key: str) -> bool:

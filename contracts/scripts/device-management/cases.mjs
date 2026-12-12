@@ -71,6 +71,19 @@ const helloOf = (label, nonce, o = {}, signer = label, uidOf = label) => {
   return { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(signer === label ? key : syntheticKey(signer), uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'mqtt.profile.anchor', 'update.ota'], ...o };
 };
 /** A bind of the device `label` over the USB cable, for the enrolment the step names; `x.nonceOf` signs another enrolment's nonce, `x.signer` signs with another device's key and `x.uidOf` presents another device's id. */
+/** A realistic whole `hello` capability list, every page joined in order: the core operations first, then the settings and the radio and network features, and `mqtt.profile.anchor` the last of 75, far past the 32nd. */
+const FULL_HELLO = [
+  'health.read', 'diagnostics.read', 'logs.read', 'stream.logs', 'cli.run', 'update.ota', 'update.serial_dfu', 'config.read', 'config.apply', 'reboot',
+  'deployment.get', 'deployment.provision', 'region.put', 'region.flood', 'region.default', 'power.saving', 'power.saving.set', 'advert.interval', 'flood.advert.interval', 'agc.reset.interval',
+  'multi.acks', 'path.hash.mode', 'loop.detect', 'direct.txdelay', 'flood.max', 'flood.max.advert', 'flood.max.unscoped', 'radio.fem.rxgain', 'radio.freq', 'radio.bw',
+  'radio.sf', 'radio.cr', 'radio.tx', 'radio.preset', 'radio.set', 'name.get', 'name.set', 'location.get', 'location.set', 'clock.get',
+  'clock.set', 'time.sync', 'node.prefs', 'node.stats', 'node.neighbors', 'node.contacts', 'node.advert', 'node.reset', 'node.factory_reset', 'telemetry.get',
+  'telemetry.perms', 'battery.read', 'sensor.read', 'gps.read', 'gps.set', 'display.set', 'led.set', 'buzzer.set', 'ble.pin', 'ble.pairing',
+  'usb.cli', 'serial.cli', 'wifi.profile', 'net.profile.set', 'net.profile.clear', 'net.restart', 'net.status', 'ntp.set', 'ota.channel', 'ota.rollback',
+  'repeat.set', 'guest.password', 'owner.read', 'bridge.status', 'mqtt.profile.anchor',
+];
+/** The full hello padded with synthetic capabilities before the last one to `n` entries, `mqtt.profile.anchor` still last. */
+const padded = (n) => [...FULL_HELLO.slice(0, -1), ...Array.from({ length: n - FULL_HELLO.length }, (_, i) => `x.cap${i}`), 'mqtt.profile.anchor'];
 const bindBody = (fleet, label, o = {}, transport = 'usb', x = {}) => (enr) => {
   const nonce = nonceFor('peer-a', x.nonceOf ?? enr);
   return { fleet_id: fleet, binding_nonce: nonce, connection: { transport }, device: helloOf(label, nonce, o, x.signer, x.uidOf) };
@@ -636,6 +649,16 @@ const enrolment = file('enrol', [
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0062', { role: 'repeater', capabilities: ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'reboot'] }), e(200, null, { same_body_as: 2 })),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0062'), e(200, null, { body: { state: 'completed', device_id: 'dev-101', device_refusal: null } })),
     device('u-owner-a', 'dev-101', e(200, null, { body: { role: 'repeater', assigned_user_id: null } })),
+  ]),
+  c('enr-37', 'A bind carries the device\'s whole hello, every page joined in order, up to 256 capabilities: a realistic list of 75 that ends with mqtt.profile.anchor, far past the 32nd, gets its broker steps and broker_roles, 256 are taken, 257 are invalid_value, and the enrolment stays open', ['dm-enrol-capabilities', 'dm-enrol-no-mqtt', 'dm-enrol-provisioning'], [
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-1', role: 'repeater' } })),
+    bad(bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0063', { role: 'repeater', capabilities: padded(257) }), e(422, 'invalid_value'))),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0063', { role: 'repeater', capabilities: padded(256) }), e(200, null, { body: { state: 'bound', provisioning: { before: [{ step: 1, kind: 'broker_profile' }, { step: 2, kind: 'ca_anchor' }] } } })),
+  ]),
+  c('enr-38', 'A realistic hello of 75 capabilities with mqtt.profile.anchor after the 32nd is given its broker steps and broker_roles, and its confirmation completes', ['dm-enrol-capabilities', 'dm-enrol-no-mqtt', 'dm-enrol-steps'], [
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-1', role: 'repeater' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0064', { role: 'repeater', capabilities: FULL_HELLO }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', provisioning: { before: [{ step: 1, kind: 'broker_profile' }, { step: 2, kind: 'ca_anchor' }] } } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0064'), e(200, null, { body: { state: 'completed', device_id: 'dev-101', device_refusal: null } })),
   ]),
 ]);
 

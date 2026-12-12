@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.17';
+export const CONTRACT_VERSION = '1.0.0-draft.18';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -23,6 +23,8 @@ export const READ_TTL_S = 600;
 /** How long a dispatched job may stay unsettled, counted from the last thing the device reported about it (its dispatch when it reported nothing), before it ends `unknown` (the job lifecycle's abandon deadline). An enrolment has the window of its provisioning instead: ENROLMENT_TTL_S from the bind. */
 export const ABANDON_S = 3600;
 export const MAX_DEVICES_PER_USER = 5;
+/** The most capabilities a bind may carry: the device's whole list, every page of its `hello` joined in order (about 90 on real firmware today); a longer one is `invalid_value`. */
+export const CAPABILITIES_MAX = 256;
 /** The most read jobs that may be open on one device at once. */
 export const MAX_OPEN_READS = 3;
 export const LOG_LINES_DEFAULT = 50;
@@ -1766,7 +1768,7 @@ export class Backend {
     const shaped = typeof body?.fleet_id === 'string' && typeof body?.binding_nonce === 'string' && NONCE.test(body.binding_nonce) && ['ble', 'usb'].includes(body?.connection?.transport) && d
       && HEX32.test(d.device_uid ?? '') && HEX64.test(d.node_key ?? '') && SIG64.test(d.device_id_sig_nonce ?? '')
       && typeof d.hardware === 'string' && HARDWARE.test(d.hardware) && (d.variant === undefined || (typeof d.variant === 'string' && ID.test(d.variant))) && ['companion', 'repeater'].includes(d.role)
-      && ['none', 'provisioned', 'corrupt'].includes(d.deployment_state) && VERSION.test(d.firmware_version ?? '') && Array.isArray(d.capabilities) && d.capabilities.every((c) => typeof c === 'string');
+      && ['none', 'provisioned', 'corrupt'].includes(d.deployment_state) && VERSION.test(d.firmware_version ?? '') && Array.isArray(d.capabilities) && d.capabilities.length <= CAPABILITIES_MAX && d.capabilities.every((c) => typeof c === 'string');
     // the same device presenting the same signed answer again gets the same answer: the provisioning bytes do not change
     const repeat = en.state === 'bound' && shaped && en.bound_with === canon(body);
     if (en.state !== 'open' && !repeat) return this.fail('enrolment_state');

@@ -197,6 +197,17 @@ def test_a_device_that_lists_no_mqtt_anchor_gets_no_broker_steps_and_no_broker_r
     assert p2["deployment"]["broker_roles"] == [{"profile": 1, "role": "primary"}]
 
 
+def test_a_bind_takes_the_whole_hello_up_to_256_capabilities_and_reads_all_of_it(w):
+    fill = tuple(f"x.cap{i}" for i in range(254))
+    out = w.open(w.user)
+    status, over = w.do("bind", w.user, out["enrolment_id"],
+                        w.bind_body(out, MADE_UP, FW_UID, caps=fill + ("x.a", "x.b", "mqtt.profile.anchor")))
+    assert status == 422 and over["code"] == "invalid_value"  # 257
+    status, mq = w.do("bind", w.user, out["enrolment_id"],
+                      w.bind_body(out, MADE_UP, FW_UID, caps=fill + ("x.a", "mqtt.profile.anchor")))  # 256, anchor last
+    assert status == 200 and [s["kind"] for s in mq["provisioning"]["before"]] == ["broker_profile", "ca_anchor"]
+
+
 def test_the_nonce_is_drawn_fresh_for_each_enrolment(w):
     nonces = {w.open(key=f"k{i}")["binding_nonce"] for i in range(4)}
     assert len(nonces) == 4 and all(proofs.NONCE.fullmatch(n) for n in nonces)

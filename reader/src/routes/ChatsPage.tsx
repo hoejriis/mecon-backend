@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
-import type { CapabilityState, Conversation, Message, RegionScope, Target } from '../api/types';
+import type { CapabilityState, Contact, Conversation, Message, RegionScope, Target } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { PATH_LABEL, describeAttempt, pathOf, type LocalAttempt } from '../messaging/attemptStatus';
 import { useMessaging } from '../messaging/MessagingContext';
@@ -808,6 +808,31 @@ function ChannelRoute() {
 }
 
 /**
+ * A direct message to a contact, opened from Contacts (Issue #529). A contact already messaged opens its conversation;
+ * one never messaged opens an empty conversation with the composer, and the first send creates the conversation.
+ * The contact comes from the loaded list or, for one just added that the list does not carry yet, from the link's state.
+ */
+function ContactRoute() {
+  const { contactId = '' } = useParams();
+  const { state } = useLocation();
+  const { contacts, conversations } = useMessaging();
+  const passed = (state as { contact?: Contact } | null)?.contact;
+  const contact = contacts.items.find((c) => c.id === contactId) ?? (passed?.id === contactId ? passed : undefined);
+  const existing = conversations.items.find((c) => c.target.kind === 'contact' && c.target.id === contactId);
+  if (existing) return <Navigate to={`/chats/c/${encodeURIComponent(existing.id)}`} replace />;
+  if (!contact && contacts.status !== 'ready' && contacts.status !== 'error') return <Loading label="Loading contact" />;
+  if (!contact) return <Unavailable title="Contact not available" body="This contact is not available to your account." />;
+  return (
+    <ConversationView
+      key={contactId}
+      conversation={null}
+      target={{ kind: 'contact', id: contact.id }}
+      title={contact.label ?? contact.display_name}
+    />
+  );
+}
+
+/**
  * The Chats workspace: the conversation list beside the open conversation. Both scroll on their own, and the conversation's
  * heading and composer stay where they are (the shared split-pane pattern). The list is one element for the whole workspace,
  * so opening a conversation never remounts it and it keeps its place, beside the conversation or, on a phone, behind it.
@@ -817,7 +842,7 @@ function ChatsLayout() {
   const state: CapabilityState = session?.capabilities.messaging ?? 'unavailable';
   const available = state === 'available';
   const { pathname } = useLocation();
-  const hasDetail = available && /^\/chats\/(c|channel)\/[^/]+\/?$/.test(pathname);
+  const hasDetail = available && /^\/chats\/(c|channel|contact)\/[^/]+\/?$/.test(pathname);
   return (
     <section className={hasDetail ? 'split chats has-detail' : 'split chats'} aria-labelledby="h-chats">
       <div className="pane pane-list" data-testid="chats-list-pane">
@@ -837,6 +862,7 @@ export function ChatsRoutes() {
       <Route element={<ChatsLayout />}>
         <Route path="c/:conversationId" element={<ConversationRoute />} />
         <Route path="channel/:channelId" element={<ChannelRoute />} />
+        <Route path="contact/:contactId" element={<ContactRoute />} />
         <Route path="*" element={null} />
       </Route>
     </Routes>

@@ -416,6 +416,9 @@ export function ContactsPage() {
               {c.label ? `Advertises as ${c.display_name} · ` : ''}
               Key {c.public_key_prefix}… · {c.last_heard_at ? `last heard ${fmtTime(c.last_heard_at)}` : 'not heard yet'}
             </span>
+            <Link to={`/chats/contact/${encodeURIComponent(c.id)}`} state={{ contact: c }} className="secondary-link" aria-label={`Message ${nameOf(c)}`}>
+              Message
+            </Link>
             {writes && <ContactControls c={c} idents={idents} onSaved={onSaved} onRemove={onRemove} />}
           </li>
         ))}

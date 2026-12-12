@@ -824,9 +824,7 @@ poll_s = 1                    # how often the worker looks for due jobs
 `jobs.api.DeviceSigner` signs each device request with this Backend's own **manager key**, following the firmware's
 management authority contract (`docs/contract/AUTHORITY.md` in hoejriis/mecon-firmware, sections 2, 3.3, 7 and 8).
 A device runs a request only from a manager that the Deployment's current authority set (signed by the Deployment
-authority key) lists. The Deployment authority key is the Deployment's recovery key, the genesis private key of
-the join-recovery contract: offline, held by the owner, and on no instance. So this core never holds it. A set
-that admits this core's manager key is signed offline and handed to the core already signed.
+authority key, which this core does not hold) lists; how that set is issued is outside this core.
 
 ```toml
 [signer]                      # optional; [broker] needs it

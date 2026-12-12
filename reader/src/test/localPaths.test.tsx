@@ -61,7 +61,7 @@ async function connectedRig(mock: Parameters<typeof companionRig>[0] extends inf
 }
 
 async function openDm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+  await user.click(await screen.findByRole('link', { name: /^Demo Peer/ }));
   await screen.findByText('Hello from the peer');
 }
 /** There is nothing to choose: Alice is found on the device by her key prefix. This waits for that to be shown. */

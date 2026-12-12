@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "fleets",
  "cases": [
@@ -45,7 +45,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 1
         }
        ]
@@ -83,7 +83,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 2
         }
        ]
@@ -100,7 +100,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 2
         }
        ]
@@ -214,7 +214,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 1
         }
        ]
@@ -347,7 +347,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 2
         }
        ]
@@ -390,7 +390,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 7,
+         "device_count": 8,
          "owner_count": 1
         }
        ]
@@ -505,6 +505,16 @@
          "device_id": "dev-8",
          "fleet_id": "fl-a",
          "online": false,
+         "name": null,
+         "last_heard_at": null,
+         "battery": null,
+         "uptime": null,
+         "packets": null
+        },
+        {
+         "device_id": "dev-m1",
+         "fleet_id": "fl-a",
+         "assigned_user_id": "u-user-4",
          "name": null,
          "last_heard_at": null,
          "battery": null,
@@ -664,6 +674,9 @@
        "items": [
         {
          "device_id": "dev-8"
+        },
+        {
+         "device_id": "dev-m1"
         }
        ],
        "next_cursor": null
@@ -683,7 +696,7 @@
      "do": "inventory",
      "actor": "u-owner-a",
      "fleet": "fl-a",
-     "limit": 7,
+     "limit": 8,
      "expect": {
       "status": 200,
       "body": {
@@ -708,6 +721,9 @@
         },
         {
          "device_id": "dev-8"
+        },
+        {
+         "device_id": "dev-m1"
         }
        ],
        "next_cursor": null
@@ -750,7 +766,7 @@
      "do": "inventory",
      "actor": "u-owner-a",
      "fleet": "fl-a",
-     "cursor": "dev-8",
+     "cursor": "dev-m1",
      "expect": {
       "status": 200,
       "body": {

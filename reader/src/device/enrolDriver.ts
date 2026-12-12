@@ -555,8 +555,9 @@ class UsbEnrolSession implements EnrolDeviceSession {
       last = at;
       next = (r as { next?: unknown }).next;
     }
-    const { next: _ignored, ...rest } = head;
-    return { ...env, result: { ...rest, capabilities: caps } };
+    const rest: Record<string, unknown> = { ...head, capabilities: caps };
+    delete rest.next;
+    return { ...env, result: rest };
   }
 
   async provision(p: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest> {

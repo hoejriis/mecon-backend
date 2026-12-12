@@ -2,7 +2,7 @@ import { SerialDeframer } from '../ble/serialFraming';
 import { BleError } from '../ble/transport';
 import type { DmBindRequest, DmConfirmRequest } from '../api/deviceManagement';
 import type { EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiFields, EnrolWifiStep } from '../fleet/enrol';
-import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_NONCE, ENROL_SCHEMA_CURSOR_MAX, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
+import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_HELLO_CURSOR_MAX, ENROL_NONCE, ENROL_SCHEMA_CURSOR_MAX, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
 import { MECON_LINE_PREFIX, MeconReassembler, type Envelope } from './meconIface';
 import { verifyDeviceIdBinding } from './deviceIdBinding';
 import type { ByteTransport } from './serialBytes';
@@ -93,6 +93,29 @@ const BROKER_KEYS: Readonly<Record<string, KeyType>> = {
   type: 'text', host: 'text', port: 'port', tls: 'flag', transport: 'text', path: 'text', site: 'text', user: 'text', pwd: 'text', priority: 'whole',
 };
 
+/** Most capabilities read from a device: every page of its `hello` joined in order (the next contract draft's bound). */
+export const CAPABILITIES_MAX = 256;
+/**
+ * Most capabilities a bind carries: device management draft.17 holds the bind to 32, and a Backend that serves it refuses
+ * more. A released build lists about 75, so those the Backend's enrolment answer depends on go first (`mqtt.profile.anchor`
+ * decides whether it sends broker steps), then the rest in the device's order. Lifted to CAPABILITIES_MAX with draft.18.
+ */
+export const BIND_CAPABILITIES_MAX = 32;
+/** The capabilities the enrolment itself reads, sent ahead of the rest. */
+export const BIND_CAPABILITIES_FIRST: readonly string[] = ['mqtt.profile.anchor', 'net.profile.clear', 'net.restart'];
+
+/** The device's capabilities as a bind carries them: the enrolment's own first, then the rest in order, at most `max`. */
+export function bindCapabilities(all: readonly string[], max = BIND_CAPABILITIES_MAX): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const c of [...BIND_CAPABILITIES_FIRST.filter((f) => all.includes(f)), ...all]) {
+    if (out.length >= max) break;
+    if (!seen.has(c)) { seen.add(c); out.push(c); }
+  }
+  return out;
+}
+/** Most `hello` pages read (a released build lists its capabilities in one or two). */
+export const HELLO_PAGES_MAX = 8;
 /** Most `config.schema` pages read for the Wi-Fi fields (the recorded builds have at most 7). */
 export const SCHEMA_PAGES_MAX = 32;
 /** The contract's own bounds on the person's Wi-Fi (device management WifiProfileStep): a schema may only narrow them. */
@@ -292,8 +315,9 @@ export function readHelloAnswer(env: Envelope, nonce: string, deploymentState: '
   if (o.variant !== undefined && (typeof o.variant !== 'string' || !ID_PATTERN.test(o.variant))) return shape('variant');
   const fw = typeof o.firmware === 'string' ? /([0-9]+\.[0-9]+\.[0-9]+)/.exec(o.firmware.replace(/^.*-mecon\./, ''))?.[1] : undefined;
   if (!fw || !VERSION.test(fw)) return shape('firmware version');
-  if (!Array.isArray(o.capabilities)) return shape('capabilities');
-  const capabilities = o.capabilities.filter((c): c is string => typeof c === 'string' && CAP.test(c)).slice(0, 32);
+  // What the Backend may offer the device is computed from this list, so the enrolment's own go first (bindCapabilities).
+  if (!Array.isArray(o.capabilities) || o.capabilities.length > CAPABILITIES_MAX) return shape('capabilities');
+  const capabilities = bindCapabilities(o.capabilities.filter((c): c is string => typeof c === 'string' && CAP.test(c)));
   return {
     device_uid: o.device_id,
     node_key: o.node_key,
@@ -454,6 +478,7 @@ class UsbEnrolSession implements EnrolDeviceSession {
     }
     if (!a) throw new EnrolDeviceError('The device did not answer. Nothing was bound.', 'no_answer');
     this.carriage = carriage;
+    const first = await this.helloPages(a.env, nonce, carriage);
     if (a.env.status === 'ok' && a.env.result && typeof a.env.result === 'object') {
       const lim = (a.env.result as { limits?: { rx_bytes?: unknown; line_bytes?: unknown } }).limits;
       if (lim && typeof lim.rx_bytes === 'number') this.limits.rxBytes = lim.rx_bytes;
@@ -463,7 +488,7 @@ class UsbEnrolSession implements EnrolDeviceSession {
     const got = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'deployment.get' }), carriage, this.o.replyMs);
     if (!got) throw new EnrolDeviceError('The device did not say whether it holds a Deployment record. Nothing was bound.', 'no_answer');
     if (got.env.status !== 'ok') throw refusal(got.env, 'to say whether it holds a Deployment record');
-    const answer = readHelloAnswer(a.env, nonce, readState(got.env));
+    const answer = readHelloAnswer(first, nonce, readState(got.env));
     // The device must prove it holds the node key it presented, for this enrolment's nonce, before it is bound.
     let proven: boolean;
     try {
@@ -502,6 +527,36 @@ class UsbEnrolSession implements EnrolDeviceSession {
       cursor = r.next;
     }
     return wifiFieldsOf(found);
+  }
+
+  /**
+   * The hello's capability list on every page (`cursor` in, `next` out), joined in order into the first page's answer.
+   * Each next page must lie ahead of the last and come from the same device; a refused or malformed page is a shape error.
+   */
+  private async helloPages(env: Envelope, nonce: string, carriage: EnrolCarriage): Promise<Envelope> {
+    if (env.status !== 'ok' || !isObj(env.result) || !Array.isArray(env.result.capabilities)) return env;
+    const head = env.result;
+    const caps: unknown[] = [...(head.capabilities as unknown[])];
+    const bad = (): never => {
+      throw new EnrolDeviceError("The device's list of what it can do is not the one expected.", 'shape');
+    };
+    let next: unknown = head.next;
+    let last = 0;
+    for (let page = 1; next !== undefined; page++) {
+      if (page >= HELLO_PAGES_MAX || !isWhole(next, last + 1, ENROL_HELLO_CURSOR_MAX)) bad();
+      const at = next as number;
+      const a = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'hello', args: { nonce, cursor: at } }), carriage, this.o.replyMs);
+      if (!a) throw new EnrolDeviceError('The device did not answer. Nothing was bound.', 'no_answer');
+      if (a.env.status !== 'ok') throw refusal(a.env, 'hello');
+      const r = a.env.result;
+      if (!isObj(r) || !Array.isArray(r.capabilities) || r.device_id !== head.device_id || r.node_key !== head.node_key) bad();
+      caps.push(...((r as { capabilities: unknown[] }).capabilities));
+      if (caps.length > CAPABILITIES_MAX) bad();
+      last = at;
+      next = (r as { next?: unknown }).next;
+    }
+    const { next: _ignored, ...rest } = head;
+    return { ...env, result: { ...rest, capabilities: caps } };
   }
 
   async provision(p: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest> {

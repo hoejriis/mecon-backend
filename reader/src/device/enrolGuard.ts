@@ -14,7 +14,8 @@ import type { ByteTransport } from './serialBytes';
  * session closes, and a unit permitted by one capability is refused by another.
  *
  * What a capability can permit, and nothing else (the firmware's device interface contract):
- *  - `hello` with `args` of exactly `{nonce}`, the enrolment's 32 lowercase hex characters
+ *  - `hello` with `args` of exactly `{nonce}`, the enrolment's 32 lowercase hex characters, or `{nonce, cursor}` for a
+ *    next page of its capability list (`cursor` a whole number 1 to ENROL_HELLO_CURSOR_MAX, the firmware's own bound)
  *  - `deployment.get` with no `args` (an open read: the device's own word on its Deployment record)
  *  - `config.schema` with no `args` or `args` of exactly `{cursor}`, a whole number 0 to ENROL_SCHEMA_CURSOR_MAX
  *    (an open read: which settings the build has, so a board without Wi-Fi is not asked for any)
@@ -60,6 +61,8 @@ const NODE_KEY = /^[0-9a-f]{64}$/;
 
 /** The highest `config.schema` cursor an enrolment sends (the firmware's cursors are key offsets, under 100 today). */
 export const ENROL_SCHEMA_CURSOR_MAX = 10000;
+/** The firmware's bound on a `hello` cursor: a capability index, 0 to 255. Page 0 is the plain hello. */
+export const ENROL_HELLO_CURSOR_MAX = 255;
 /** The firmware's limit on keys in one `config.apply`. */
 export const ENROL_APPLY_MAX_KEYS = 16;
 /** A setup key an enrolment may write: a Wi-Fi or broker profile key, profile index 0 to 99. */
@@ -188,8 +191,9 @@ export function validateEnrolRequest(text: string): EnrolOp {
   if (op === 'deployment.get') {
     if ('args' in e) return refuse('deployment.get takes no arguments');
   } else if (op === 'hello') {
-    if (!argKeys || argKeys.length !== 1 || argKeys[0] !== 'nonce' || typeof (args as { nonce?: unknown }).nonce !== 'string' || !ENROL_NONCE.test((args as { nonce: string }).nonce))
-      return refuse('hello may carry only the enrolment nonce');
+    const paged = argKeys?.length === 2 && argKeys.includes('cursor') && isWhole((args as { cursor?: unknown }).cursor, 1, ENROL_HELLO_CURSOR_MAX);
+    if (!argKeys || !(argKeys.length === 1 || paged) || !argKeys.includes('nonce') || typeof (args as { nonce?: unknown }).nonce !== 'string' || !ENROL_NONCE.test((args as { nonce: string }).nonce))
+      return refuse('hello may carry only the enrolment nonce, and a cursor for a next page');
   } else if (op === 'config.schema') {
     if ('args' in e && !(argKeys && argKeys.length === 1 && argKeys[0] === 'cursor' && isWhole((args as { cursor?: unknown }).cursor, 0, ENROL_SCHEMA_CURSOR_MAX)))
       return refuse('config.schema may carry only a cursor');

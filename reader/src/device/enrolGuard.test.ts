@@ -62,6 +62,7 @@ const throws = (f: () => unknown) => {
 describe('enrolment request validation', () => {
   it('accepts exactly the enrolment requests', () => {
     expect(validateEnrolRequest(hello())).toBe('hello');
+    for (const cursor of [1, 30, 255]) expect(validateEnrolRequest(JSON.stringify({ v: 1, id: 'e1', op: 'hello', args: { nonce: NONCE, cursor } }))).toBe('hello');
     expect(validateEnrolRequest(get())).toBe('deployment.get');
     expect(validateEnrolRequest(apply(BROKER))).toBe('config.apply');
     expect(validateEnrolRequest(anchor({ ca: 'MIIB' }))).toBe('mqtt.profile.anchor');
@@ -76,7 +77,10 @@ describe('enrolment request validation', () => {
   it('refuses a hello that carries anything but the nonce, and a nonce not in the contract form', () => {
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello' })))).toBe(true);
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello', args: {} })))).toBe(true);
-    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello', args: { nonce: NONCE, cursor: 1 } })))).toBe(true);
+    for (const cursor of [0, 256, -1, 1.5, '1', null]) {
+      expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello', args: { nonce: NONCE, cursor } }))), String(cursor)).toBe(true);
+    }
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello', args: { cursor: 1, page: 2 } })))).toBe(true);
     for (const n of ['', 'A7C603E7CB78FCD546C63A0E7318F319', NONCE.slice(1), `${NONCE}0`, 'zz'.repeat(16), 5])
       expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'hello', args: { nonce: n } }))), String(n)).toBe(true);
   });

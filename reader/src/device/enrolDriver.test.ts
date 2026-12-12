@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { CA_PIECE_CHARS, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer, SCHEMA_PAGES_MAX, wifiFieldsOf } from './enrolDriver';
+import { BIND_CAPABILITIES_MAX, bindCapabilities, CA_PIECE_CHARS, CAPABILITIES_MAX, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer, SCHEMA_PAGES_MAX, wifiFieldsOf } from './enrolDriver';
 import { serialRig } from './rig.test-util';
 import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, SIM_SCHEMAS, SIM_SIG, type EnrolPeerOptions } from './sim/enrolPeer';
 import { wifiStepFor } from '../fleet/enrol';
@@ -631,5 +631,58 @@ describe('reading a hello answer', () => {
     }
     expect(() => readHelloAnswer({ ...base, result: { ...base.result, device_id: 'AB'.repeat(16) } }, NONCE, 'none')).toThrow();
     expect(() => readHelloAnswer({ ...base, status: 'busy' }, NONCE, 'none')).toThrow();
+  });
+});
+
+/** A released Companion's hello list, in the firmware's order: the core operations, then the network ones last. */
+const RELEASED_CAPS = [
+  'hello', 'status.get', 'config.schema', 'config.get', 'config.apply', 'sub.start', 'sub.stop', 'posture.set', 'report.now',
+  'standing.put', 'standing.list', 'standing.remove', 'report.list', 'report.ack', 'deployment.get', 'deployment.provision',
+  'deployment.authority_update', 'deployment.reset', 'deployment.set_unlock', 'deployment.unlock_challenge', 'deployment.unlock',
+  'identity.rotate', 'identity.rotation', 'identity.get', 'clock.get', 'clock.set', 'advert.send', 'device.reboot', 'device.reset',
+  'identity.key.export', 'acl.list', 'acl.put', 'password.set', 'audit.list', 'board.get', 'board.adc.set', 'power.saving.set',
+  'sensor.list', 'sensor.get', 'sensor.set', 'clock.reset', 'stats.clear', 'log.start', 'log.stop', 'log.erase', 'log.read',
+  'radio.temp', 'channel.list', 'channel.get', 'channel.put', 'channel.remove', 'mgmt.channel.get', 'mgmt.channel.bind',
+  'mgmt.channel.rotate', 'mgmt.channel.unbind', 'job.get', 'job.list', 'job.ack', 'job.cancel', 'job.confirm', 'update.manifest',
+  'update.status', 'update.offer', 'update.chunk', 'cli.run', 'region.list', 'region.put', 'region.remove', 'region.flood',
+  'region.home', 'region.default', 'net.profile.clear', 'net.restart', 'mqtt.profile.anchor', 'neighbour.list',
+];
+
+describe("the hello's capability list, on every page (Issue #517)", () => {
+  it('follows `next` with the same nonce and a cursor, and the bind carries the network operations within its bound', async () => {
+    const { peer, driver } = setup({ capabilities: RELEASED_CAPS, helloPage: 30 });
+    const s = await driver.open('usb');
+    const a = await s.hello(NONCE);
+    expect(peer.helloCursors).toEqual([0, 30, 60]);
+    expect(peer.received.filter((e) => e.op === 'hello').map((e) => e.args)).toEqual([{ nonce: NONCE }, { nonce: NONCE, cursor: 30 }, { nonce: NONCE, cursor: 60 }]);
+    expect(a.capabilities).toHaveLength(32);
+    expect(a.capabilities.slice(0, 3)).toEqual(['mqtt.profile.anchor', 'net.profile.clear', 'net.restart']);
+    expect(a.capabilities.slice(3)).toEqual(RELEASED_CAPS.slice(0, BIND_CAPABILITIES_MAX - 3));
+  });
+  it('reads a one-page hello once', async () => {
+    const { peer, driver } = setup({ capabilities: RELEASED_CAPS });
+    const a = await (await driver.open('usb')).hello(NONCE);
+    expect(peer.helloCursors).toEqual([0]);
+    expect(a.capabilities).toContain('mqtt.profile.anchor');
+  });
+  it('refuses a next page that does not lie ahead, or that comes from another device', async () => {
+    for (const helloPaging of ['stuck-next', 'other-device'] as const) {
+      const { peer, driver } = setup({ capabilities: RELEASED_CAPS, helloPage: 30, helloPaging });
+      const s = await driver.open('usb');
+      await expect(s.hello(NONCE), helloPaging).rejects.toMatchObject({ kind: 'shape' });
+      // refused at the page that misbehaves: the same page is never asked for again
+      expect(peer.helloCursors, helloPaging).toEqual([0, 30]);
+    }
+  });
+  it(`refuses a list past ${CAPABILITIES_MAX} rather than cut it`, async () => {
+    const many = Array.from({ length: 257 }, (_, i) => `op.n${i}`);
+    const { driver } = setup({ capabilities: many, helloPage: 40 });
+    await expect((await driver.open('usb')).hello(NONCE)).rejects.toMatchObject({ kind: 'shape' });
+  });
+  it('bindCapabilities: the enrolment\'s own first, no repeats, the rest in order, at most the bound', () => {
+    expect(bindCapabilities(['hello', 'net.restart', 'hello', 'mqtt.profile.anchor'])).toEqual(['mqtt.profile.anchor', 'net.restart', 'hello']);
+    expect(bindCapabilities(['a', 'b', 'c'], 2)).toEqual(['a', 'b']);
+    expect(bindCapabilities(RELEASED_CAPS)).toHaveLength(32);
+    expect(bindCapabilities(['hello'])).toEqual(['hello']);
   });
 });

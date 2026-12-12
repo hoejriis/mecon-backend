@@ -44,6 +44,11 @@ export interface EnrolPeerOptions {
   limits?: { rx_bytes?: number; line_bytes?: number };
   /** Which recorded `config.schema` pages the device answers (default `plain`, a build without Wi-Fi), or how it misbehaves. */
   schema?: keyof typeof SIM_SCHEMAS | 'refuse' | 'silent' | 'stuck-next' | 'no-keys' | 'endless';
+  /** The hello's capability list (default four), paged `helloPage` to a page as the firmware pages it (`cursor` in, `next` out). */
+  capabilities?: string[];
+  helloPage?: number;
+  /** How a next hello page misbehaves: `stuck-next` names its own cursor again, `other-device` comes from another node key. */
+  helloPaging?: 'ok' | 'stuck-next' | 'other-device';
 }
 
 /** A signature in the firmware's form that verifies under no key: the simulated read-backs carry it (the Backend checks those). */
@@ -73,6 +78,8 @@ export class EnrolPeer implements SerialPeer {
   readonly anchors = new Map<number, 'ca' | 'fingerprint'>();
   private staging: { profile: number; data: string } | null = null;
 
+  /** The cursor of every hello received, 0 for a plain one. */
+  readonly helloCursors: number[] = [];
   constructor(readonly o: EnrolPeerOptions = {}) {}
 
   linkUp(): void {
@@ -152,6 +159,10 @@ export class EnrolPeer implements SerialPeer {
     const deployment = (): Record<string, unknown> => ({ state: 'provisioned', device_id: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, deployment_id: 'dep-sample-1' });
     if (env.op === 'hello') {
       const nonce = (env.args as { nonce?: string } | undefined)?.nonce;
+      const caps = o.capabilities ?? ['hello', 'status.get', 'deployment.get', 'deployment.provision'];
+      const from = (env.args as { cursor?: number } | undefined)?.cursor ?? 0;
+      const page = o.helloPage ?? caps.length;
+      this.helloCursors.push(from);
       if (o.hello === 'silent') return;
       if (o.hello === 'incomplete-once' && !this.incompleteSent) {
         this.incompleteSent = true;
@@ -168,11 +179,13 @@ export class EnrolPeer implements SerialPeer {
           firmware: 'v1.18.0-mecon.0.3.20',
           upstream: 'v1.18.0',
           epoch: 3,
-          capabilities: ['hello', 'status.get', 'deployment.get', 'deployment.provision'],
+          capabilities: caps.slice(from, from + page),
           device_id_sig: SIM_DEVICE_ID_SIG,
           nonce: o.hello === 'wrong-nonce' ? 'f'.repeat(32) : nonce,
           device_id_sig_nonce: sig,
         };
+        if (from + page < caps.length) result.next = o.helloPaging === 'stuck-next' && from > 0 ? from : from + page;
+        if (o.helloPaging === 'other-device' && from > 0) result.node_key = 'ee'.repeat(32);
         if (o.limits) result.limits = o.limits;
         this.emit(JSON.stringify(ok(result)));
       };

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:device-authority",
+  "title": "The device authority a peer holds, and the root key sealed to the recovery key",
+  "description": "The root key of the catalogue is also the firmware's Deployment authority key (DAK). The authority set and the rotation statement are the firmware's management authority contract's texts, version 1, carried as strings exactly as signed; the parsed forms here say what those texts hold. A firmware signature is over the domain, a 0x00 byte and the text. Signatures in the fixtures are stand-ins.",
+  "$defs": {
+    "hex16": {"type": "string", "pattern": "^[0-9a-f]{32}$", "description": "16 bytes as lowercase hex: a firmware deployment_id or a manager instance_id."},
+    "hex32": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "A public key's 32 raw bytes as lowercase hex."},
+    "authority_set": {
+      "type": "object",
+      "required": ["v", "deployment_id", "authority_epoch", "authority_revision", "issued_at", "members", "revoked"],
+      "additionalProperties": false,
+      "description": "The parsed authority set text. Signed by the root over MECON-AUTHSET-v1. The deployment_id is the Deployment id's 32 hex digits without dep_; a member's instance_id is the first 16 bytes of the SHA-256 of its instance public key; the revision is the catalogue version that made the set.",
+      "properties": {
+        "v": {"const": 1},
+        "deployment_id": {"$ref": "#/$defs/hex16"},
+        "authority_epoch": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "authority_revision": {"type": "integer", "minimum": 1},
+        "issued_at": {"type": "integer", "minimum": 0},
+        "members": {
+          "type": "array", "maxItems": 8,
+          "items": {
+            "type": "object", "required": ["instance_id", "public_key", "admitted_revision"], "additionalProperties": false,
+            "properties": {"instance_id": {"$ref": "#/$defs/hex16"}, "public_key": {"$ref": "#/$defs/hex32"}, "admitted_revision": {"type": "integer", "minimum": 1}}
+          }
+        },
+        "revoked": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/hex16"}, "description": "The newest 16 of the revocation register."}
+      }
+    },
+    "rotation": {
+      "type": "object",
+      "required": ["v", "deployment_id", "from_epoch", "to_epoch", "new_public_key", "issued_at"],
+      "additionalProperties": false,
+      "description": "The parsed rotation statement text. Signed by the DAK of from_epoch over MECON-DAKROT-v1; to_epoch is from_epoch + 1.",
+      "properties": {
+        "v": {"const": 1},
+        "deployment_id": {"$ref": "#/$defs/hex16"},
+        "from_epoch": {"type": "integer", "minimum": 1},
+        "to_epoch": {"type": "integer", "minimum": 2},
+        "new_public_key": {"$ref": "#/$defs/hex32"},
+        "issued_at": {"type": "integer", "minimum": 0}
+      }
+    },
+    "statement": {
+      "type": "object",
+      "required": ["rotation", "sig", "from_key"],
+      "additionalProperties": false,
+      "description": "A rotation statement as a peer keeps it for delivery: the text as signed, its signature, and the DAK it continues (which the text does not carry).",
+      "properties": {
+        "rotation": {"type": "string", "minLength": 2, "pattern": "^\\{"},
+        "sig": {"type": "string", "minLength": 1},
+        "from_key": {"$ref": "#/$defs/hex32"}
+      }
+    },
+    "authority": {
+      "type": "object",
+      "required": ["authority_set", "authority_set_sig", "authority_epoch", "authority_revision", "statements", "revocation_register"],
+      "additionalProperties": false,
+      "description": "What a peer holds beside its catalogue and a backup carries: the set as signed, the newest 8 statements and every manager id ever revoked, oldest first.",
+      "properties": {
+        "authority_set": {"type": "string", "minLength": 2, "maxLength": 2048, "pattern": "^\\{"},
+        "authority_set_sig": {"type": "string", "minLength": 1},
+        "authority_epoch": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "authority_revision": {"type": "integer", "minimum": 1},
+        "statements": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/statement"}},
+        "revocation_register": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/hex16"}}
+      }
+    },
+    "sealed_root": {
+      "type": "object",
+      "required": ["scheme", "deployment_id", "authority_epoch", "root_key", "ephemeral_key", "ciphertext"],
+      "additionalProperties": false,
+      "description": "The root's private key sealed to the recovery key by mecon-jr-root-seal-v1: X25519 with the genesis key's X25519 form, HKDF-SHA256, ChaCha20-Poly1305. The ciphertext carries its 16-byte tag; nothing here opens it without the recovery key.",
+      "properties": {
+        "scheme": {"const": "mecon-jr-root-seal-v1"},
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "authority_epoch": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "root_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The sealed root's public key, base64url as the catalogue writes it."},
+        "ephemeral_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The sealer's one-use X25519 public key."},
+        "ciphertext": {"type": "string", "pattern": "^[A-Za-z0-9_-]{22,}$", "description": "base64url of the ciphertext and its 16-byte tag."}
+      }
+    }
+  }
+}

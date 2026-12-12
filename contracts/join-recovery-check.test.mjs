@@ -15,6 +15,7 @@ import { validateJoinRecovery, replayCase } from './validate-join-recovery.mjs';
 import {
   JoinWorld, Joiner, JPeer, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_ALPHABET, CODE_PATTERN, INSTANCE_ID_PATTERN, FULL_KINDS, ACTIONS, MOVES, profileOf, buildCatalogue, link, seal, unseal,
   makePackage, openPackage, invitationFromPackage, fingerprintOf, FINGERPRINT_PATTERN, chooseCatalogue, recoveryMarkerOk, pub, sign, verifySig, deploymentIdOf, contractOf,
+  Device, DOMAINS, hexOf, fwDeploymentId, managerIdOf, signedBytes, signDomain, verifyDomain, setText, rotationText, rotationOf, sealRoot, openRoot, montgomeryOf,
 } from './join-recovery-reference.mjs';
 import { checkCatalogue } from './endpoint-discovery-reference.mjs';
 
@@ -70,23 +71,25 @@ JPeer.prototype.approve = function approveWithFingerprint(joinId, admin, o = {})
 };
 const STEP = PARAMS.recovery_version_step;
 
-test('the join and recovery contract validates, with 54 cases', () => {
+test('the join and recovery contract validates, with 62 cases', () => {
   const r = quiet(() => validateJoinRecovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 54);
-  assert.equal(r.steps, 685);
+  assert.equal(r.cases, 62);
+  assert.equal(r.steps, 843);
 });
 
 test('the numbers and the tables of the reference are the ones the profile states', () => {
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.1');
-  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_version_step: 1048576, hello_per_min: 20 });
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.2');
+  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_version_step: 1048576, hello_per_min: 20, authority_max_members: 8, authority_max_revoked: 16, authority_window: 8 });
+  assert.deepEqual(DOMAINS, { authset: 'MECON-AUTHSET-v1', dakrot: 'MECON-DAKROT-v1', devmsg: 'MECON-DEVMSG-v1', rootseal: 'MECON-JR-ROOTSEAL-v1' });
+  assert.deepEqual(REFUSALS.slice(-3), ['manager_id_collision', 'device_needs_cable', 'sealed_root_invalid']);
   assert.equal(CODE_ALPHABET.length, 32);
   assert.equal(new Set(CODE_ALPHABET).size, 32);
   for (const c of 'ILOU') assert.equal(CODE_ALPHABET.includes(c), false);
   assert.deepEqual(FULL_KINDS, ['cloud', 'local']);
   assert.deepEqual(ACTIONS, { approve: 'approve_join', create: 'create', recover: 'cold_recovery', revoke: 'revoke_retired_key' });
   assert.equal(new Set(REFUSALS).size, REFUSALS.length);
-  assert.equal(contractOf(), 'mecon-join-recovery/1.0.0-draft.1');
+  assert.equal(contractOf(), 'mecon-join-recovery/1.0.0-draft.2');
   assert.deepEqual(Object.keys(MOVES), ['cloud_only>local_proxy', 'cloud_only>local_only', 'local_proxy>cloud_only', 'local_only>local_proxy', 'local_proxy>many_local_cloud_proxy', 'local_proxy>local_only', 'many_local_cloud_proxy>local_only']);
 });
 
@@ -1008,9 +1011,9 @@ test('the validator refuses a case that proves nothing, an unexercised rule and 
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[0].steps[0] = { do: 'wander' }; w('cases/invitation.json', f); }, /(unknown step|must be equal to one of)/, 'an unknown verb');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[1].steps.find((s) => s.expect?.code === 'code_expired').expect.code = 'code_used'; w('cases/invitation.json', f); }, /expected .*code_used/, 'a wrong expectation');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[1].id = f.cases[0].id; w('cases/invitation.json', f); }, /id repeats/, 'a repeated id');
-  refuses((r, w) => { const f = r('cases/invitation.json'); f.contract = 'mecon-join-recovery/9.9.9'; w('cases/invitation.json', f); }, /is not 1.0.0-draft.1/, 'another contract version');
+  refuses((r, w) => { const f = r('cases/invitation.json'); f.contract = 'mecon-join-recovery/9.9.9'; w('cases/invitation.json', f); }, /is not 1.0.0-draft.2/, 'another contract version');
   refuses((r, w) => { const f = r('cases/recovery.json'); f.cases = f.cases.slice(0, 2); w('cases/recovery.json', f); }, /no case exercises the rule|no case asserts the refusal/, 'cases removed');
-  const two25 = withCopy((r, w) => { const files = ['invitation', 'proof', 'approval', 'continuity', 'retire']; for (const n of files) { const f = r(`cases/${n}.json`); f.cases = f.cases.slice(0, 1); w(`cases/${n}.json`, f); } });
+  const two25 = withCopy((r, w) => { const files = ['invitation', 'proof', 'approval', 'continuity', 'retire', 'devices']; for (const n of files) { const f = r(`cases/${n}.json`); f.cases = f.cases.slice(0, 1); w(`cases/${n}.json`, f); } });
   assert.match(two25.messages, /only \d+ cases; the contract needs at least 25/);
 });
 
@@ -1124,14 +1127,14 @@ test('the generator check names a file that differs', () => {
 });
 
 test('the case files are what the generator writes, and each group is the file it is named for', () => {
-  for (const g of ['invitation', 'proof', 'approval', 'continuity', 'retire', 'recovery']) {
+  for (const g of ['invitation', 'proof', 'approval', 'continuity', 'retire', 'recovery', 'devices']) {
     const f = doc(g);
     assert.equal(f.group, g);
     assert.equal(f.synthetic, true);
-    assert.equal(f.contract, 'mecon-join-recovery/1.0.0-draft.1');
+    assert.equal(f.contract, 'mecon-join-recovery/1.0.0-draft.2');
     for (const c of f.cases) assert.match(c.id, /^[a-z]+-[0-9]{2}$/);
   }
-  assert.deepEqual([doc('invitation'), doc('proof'), doc('approval'), doc('continuity'), doc('retire'), doc('recovery')].map((f) => f.cases.length), [8, 6, 14, 8, 5, 13]);
+  assert.deepEqual([doc('invitation'), doc('proof'), doc('approval'), doc('continuity'), doc('retire'), doc('recovery'), doc('devices')].map((f) => f.cases.length), [8, 6, 14, 8, 5, 13, 8]);
 });
 
 test('an approval is bound to the key: the fingerprint is the first 64 bits of the SHA-256 of the key, and a leaked code buys nothing', () => {
@@ -1288,3 +1291,467 @@ test('a client with no root prefers a verified recovery over any version, and dr
   const h = j.hello(inv, 'peer-r');
   assert.deepEqual([h.code, h.reason, j.codeSentTo.length], ['catalogue_rejected', 'bad_recovery_marker', 0]);
 });
+
+// ---- the devices' authority: the root key is the firmware's Deployment authority key ----
+const setOf = (p) => JSON.parse(p.auth.authority_set);
+const provisioned = (w, at = 'peer-a', id = 'd1') => { const d = new Device(id); assert.equal(w.peers[at].provisionDevice(d).status, 200); return d; };
+const retireAndRemove = (w, by, target) => {
+  assert.equal(w.peers[by].retire(target, { by: ADMIN }).status, 201);
+  assert.equal(w.peers[by].fed.finishRetirement(target).status, 201);
+  w.peers[target].pull(by);
+  const wiped = w.peers[target].wipe();
+  assert.equal(wiped.wiped, true);
+  return w.peers[by].removeFromCatalogue(target, { report: wiped.report });
+};
+
+test('the ids map onto the firmware\'s: the Deployment id\'s digits, keys in hex, a manager id from the instance key that begins with its fingerprint', () => {
+  const w = two();
+  const a = w.peers['peer-a'];
+  assert.equal(fwDeploymentId(w.depId), w.depId.slice(4));
+  assert.match(fwDeploymentId(w.depId), /^[0-9a-f]{32}$/);
+  assert.equal(fwDeploymentId(w.depId), createHash('sha256').update(Buffer.from(pub('G'), 'base64url')).digest('hex').slice(0, 32));
+  assert.equal(hexOf(pub('R1')), Buffer.from(pub('R1'), 'base64url').toString('hex'));
+  assert.match(hexOf(pub('R1')), /^[0-9a-f]{64}$/);
+  const k = pub('ik:peer-a');
+  assert.equal(managerIdOf(k), createHash('sha256').update(Buffer.from(k, 'base64url')).digest('hex').slice(0, 32));
+  assert.equal(managerIdOf(k).slice(0, 16).toUpperCase(), fingerprintOf(k).replace(/-/g, ''));
+  assert.notEqual(managerIdOf(pub('ik:peer-b')), managerIdOf(k));
+  const s = setOf(a);
+  assert.deepEqual(Object.keys(s), ['v', 'deployment_id', 'authority_epoch', 'authority_revision', 'issued_at', 'members', 'revoked']);
+  assert.equal(s.v, 1);
+  assert.equal(s.deployment_id, fwDeploymentId(w.depId));
+  assert.equal(s.authority_epoch, 1);
+  assert.equal(s.authority_revision, 1);
+  assert.deepEqual(s.members.map((m) => Object.keys(m)), [['instance_id', 'public_key', 'admitted_revision'], ['instance_id', 'public_key', 'admitted_revision']]);
+  assert.deepEqual(s.members.map((m) => m.instance_id).sort(), [managerIdOf(pub('ik:peer-a')), managerIdOf(pub('ik:peer-b'))].sort());
+  assert.deepEqual(s.members.map((m) => m.public_key).sort(), [hexOf(pub('ik:peer-a')), hexOf(pub('ik:peer-b'))].sort());
+  assert.deepEqual(s.members.map((m) => m.admitted_revision), [1, 1]);
+  assert.deepEqual(s.revoked, []);
+  assert.equal(a.auth.authority_epoch, 1);
+  assert.equal(a.auth.authority_revision, 1);
+  assert.deepEqual(a.auth.statements, []);
+  assert.deepEqual(a.auth.revocation_register, []);
+  // the set is signed by the root over its own domain, and the root is the DAK a device is given
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.authset, a.auth.authority_set, a.auth.authority_set_sig), true);
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.dakrot, a.auth.authority_set, a.auth.authority_set_sig), false);
+  assert.equal(verifyDomain(pub('ik:peer-a'), DOMAINS.authset, a.auth.authority_set, a.auth.authority_set_sig), false);
+  const v = a.authorityView();
+  assert.equal(v.set_signed_by_root, true);
+  assert.equal(v.deployment_id_is_the_id, true);
+  assert.equal(v.member_ids_from_keys, true);
+  assert.equal(v.domains_disjoint, true);
+  assert.equal(new JPeer(w, 'x', 'cloud').authorityView().held, false);
+});
+
+test('the firmware domains are disjoint from everything else the keys sign: a domain, 0x00, then the text', () => {
+  assert.equal(signedBytes('MECON-AUTHSET-v1', '{"v":1}'), 'MECON-AUTHSET-v1\u0000{"v":1}');
+  for (const d of Object.values(DOMAINS)) { assert.match(d, /^MECON-/); assert.notEqual(d[0], '{'); }
+  const w = one();
+  const a = w.peers['peer-a'];
+  a.rotateRoot();
+  const v = a.authorityView();
+  assert.equal(v.domains_disjoint, true);
+  // a signature over a set's text without its domain, or under the statement's, does not verify as a set
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.authset, a.auth.authority_set, sign(a.rootLabel, a.auth.authority_set)), false);
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.authset, a.auth.authority_set, signDomain(a.rootLabel, DOMAINS.dakrot, a.auth.authority_set)), false);
+  assert.equal(signDomain('R1', DOMAINS.authset, 'x'), sign('R1', 'MECON-AUTHSET-v1\u0000x'));
+  // a view whose statement lies about its domain is caught
+  a.auth.statements[0].sig = signDomain('R1', DOMAINS.authset, a.auth.statements[0].rotation);
+  assert.equal(a.authorityView().statements_chain_ok, false);
+});
+
+test('a device is provisioned by cable with the set a peer holds, by a peer that holds no root, and an update brings it to a join', () => {
+  const w = two({ peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'local', signer: false } } });
+  const b = w.peers['peer-b'];
+  assert.equal(b.canSign(), false);
+  const d = new Device('d1');
+  const p = b.provisionDevice(d);
+  assert.deepEqual(p, { status: 200, device_status: 'ok' });
+  assert.equal(d.record.dak, hexOf(w.peers['peer-a'].doc.root_key));
+  assert.equal(d.record.deployment_id, fwDeploymentId(w.depId));
+  assert.equal(d.record.epoch, 1);
+  assert.equal(d.record.revision, 1);
+  assert.equal(d.check(managerIdOf(pub('ik:peer-b'))), 'accepted');
+  assert.equal(d.check(managerIdOf(pub('ik:n1'))), 'unknown_issuer');
+  assert.deepEqual(b.provisionDevice(d), { status: 409, device_status: 'refused', device_error: 'unauthenticated' });
+  assert.equal(new Device('x').provision({}, 'ble').error, 'unauthenticated');
+  joined(w, 'peer-a', 'n1');
+  const a = w.peers['peer-a'];
+  const s = setOf(a);
+  assert.equal(s.authority_revision, 2);
+  assert.equal(s.authority_revision, a.doc.version);
+  assert.equal(s.authority_epoch, 1);
+  assert.equal(s.members.find((m) => m.instance_id === managerIdOf(pub('ik:n1'))).admitted_revision, 2);
+  assert.equal(s.members.find((m) => m.instance_id === managerIdOf(pub('ik:peer-a'))).admitted_revision, 1);
+  assert.equal(w.peers.n1.auth.authority_set, a.auth.authority_set);
+  const u = a.updateDevice(d);
+  assert.deepEqual(u, { status: 200, statements_sent: 0, device_status: 'ok' });
+  assert.equal(d.check(managerIdOf(pub('ik:n1'))), 'accepted');
+  assert.deepEqual(a.updateDevice(d), { status: 200, statements_sent: 0, device_status: 'ok', duplicate: true });
+  // a peer that has not refreshed sends what it holds, which the device has already passed
+  assert.equal(b.updateDevice(d).device_error, 'stale_revision');
+  assert.equal(b.refreshCatalogue('peer-a').status, 200);
+  assert.equal(b.auth.authority_revision, 2);
+  // a device never provisioned, or of another Deployment, is not updated
+  assert.deepEqual(a.updateDevice(new Device('d2')), { status: 409, code: 'device_needs_cable' });
+  const other = new JoinWorld({ peers: { 'peer-x': { kind: 'cloud' } }, links: [], genesis: 'G-other', admins: [ADMIN] });
+  const foreign = provisioned(other, 'peer-x', 'd3');
+  assert.equal(a.updateDevice(foreign).code, 'foreign_deployment');
+  w.fed.downSet.add('peer-a');
+  assert.equal(a.updateDevice(d).code, 'unreachable');
+  assert.equal(a.provisionDevice(new Device('d4')).code, 'unreachable');
+});
+
+test('a Proxy address makes no new set, and a peer takes a set in with its catalogue only when the root of that catalogue signed it', () => {
+  const w = new JoinWorld({ peers: { 'peer-a': { kind: 'local' }, 'peer-b': { kind: 'cloud' } }, links: [['peer-a', 'peer-b']], admins: [ADMIN] });
+  const a = w.peers['peer-a'];
+  const before = a.auth.authority_set;
+  assert.equal(a.registerProxy({ admin: ADMIN, instance: 'peer-a', host: 'p.example.org' }).status, 200);
+  assert.equal(a.doc.version, 2);
+  assert.equal(a.auth.authority_set, before);
+  assert.equal(a.auth.authority_revision, 1);
+  assert.equal(setOf(a).members.length, 2);
+  const b = w.peers['peer-b'];
+  a.auth = { ...a.auth, authority_set_sig: 'sig:forged' };
+  assert.equal(b.refreshCatalogue('peer-a').status, 200);
+  assert.equal(b.auth.authority_set_sig, w.peers['peer-b'].auth.authority_set_sig);
+  assert.notEqual(b.auth.authority_set_sig, 'sig:forged');
+});
+
+test('approval refuses a manager id whose first six bytes are a member\'s, and a key the Deployment once revoked', () => {
+  const w = two();
+  const a = w.peers['peer-a'];
+  const { j, inv } = ready(w, 'peer-a', 'n1');
+  w.grind.set(pub('ik:n1'), managerIdOf(pub('ik:peer-b')).slice(0, 12) + managerIdOf(pub('ik:n1')).slice(12));
+  j.present({ code: inv.pairing_code });
+  const rec = [...a.pending.values()][0];
+  assert.deepEqual(a.approve(rec.join_id, ADMIN), { status: 409, code: 'manager_id_collision' });
+  assert.equal(a.doc.version, 1);
+  assert.equal(a.auth.authority_revision, 1);
+  assert.equal(rec.state, 'pending');
+  // a collision on five bytes is no collision
+  w.grind.set(pub('ik:n1'), managerIdOf(pub('ik:peer-b')).slice(0, 10) + managerIdOf(pub('ik:n1')).slice(10));
+  assert.equal(a.approve(rec.join_id, ADMIN).status, 200);
+  // a key whose manager id is in the register is refused, though no catalogue lists it
+  const w2 = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' } }, links: [], admins: [ADMIN], revoked: ['old-1'] });
+  assert.deepEqual(w2.peers['peer-a'].auth.revocation_register, [managerIdOf(pub('ik:old-1'))]);
+  assert.deepEqual(w2.peers['peer-a'].doc.revoked_instances, ['old-1']);
+  const r2 = ready(w2, 'peer-a', 'n2');
+  assert.deepEqual(r2.j.present({ code: r2.inv.pairing_code, opt: { instance_key: pub('ik:old-1'), proof_label: 'ik:old-1' } }), { status: 409, code: 'key_in_use' });
+  const r3 = ready(w2, 'peer-a', 'n3');
+  assert.equal(r3.j.present({ code: r3.inv.pairing_code }).status, 202);
+});
+
+test('a removal revokes the manager, and the new root signs the set at the next epoch beside a statement the old root signed', () => {
+  const w = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'cloud' }, 'peer-c': { kind: 'cloud' } }, links: [['peer-a', 'peer-b'], ['peer-a', 'peer-c'], ['peer-b', 'peer-c']], admins: [ADMIN] });
+  const a = w.peers['peer-a'];
+  const d = provisioned(w);
+  const r = retireAndRemove(w, 'peer-a', 'peer-c');
+  assert.equal(r.status, 200);
+  const s = setOf(a);
+  assert.equal(s.authority_epoch, 2);
+  assert.equal(a.auth.authority_epoch, 2);
+  assert.equal(s.authority_revision, 2);
+  assert.deepEqual(s.revoked, [managerIdOf(pub('ik:peer-c'))]);
+  assert.deepEqual(a.auth.revocation_register, [managerIdOf(pub('ik:peer-c'))]);
+  assert.equal(s.members.some((m) => m.instance_id === managerIdOf(pub('ik:peer-c'))), false);
+  assert.equal(s.members.length, 2);
+  assert.equal(a.auth.statements.length, 1);
+  const st = a.auth.statements[0];
+  const t = JSON.parse(st.rotation);
+  assert.deepEqual(Object.keys(t), ['v', 'deployment_id', 'from_epoch', 'to_epoch', 'new_public_key', 'issued_at']);
+  assert.deepEqual([t.v, t.from_epoch, t.to_epoch, t.deployment_id], [1, 1, 2, fwDeploymentId(w.depId)]);
+  assert.equal(t.new_public_key, hexOf(a.doc.root_key));
+  assert.equal(st.from_key, hexOf(pub('R1')));
+  assert.equal(verifyDomain(pub('R1'), DOMAINS.dakrot, st.rotation, st.sig), true);
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.dakrot, st.rotation, st.sig), false);
+  assert.equal(verifyDomain(a.doc.root_key, DOMAINS.authset, a.auth.authority_set, a.auth.authority_set_sig), true);
+  assert.equal(d.check(managerIdOf(pub('ik:peer-c'))), 'accepted');
+  assert.deepEqual(a.updateDevice(d), { status: 200, statements_sent: 1, device_status: 'ok' });
+  assert.equal(d.record.epoch, 2);
+  assert.equal(d.record.dak, hexOf(a.doc.root_key));
+  assert.equal(d.check(managerIdOf(pub('ik:peer-c'))), 'issuer_revoked');
+  // a removal by the owner's revocation, without a report, revokes the manager the same way
+  const w2 = two();
+  w2.fed.cut('peer-a', 'peer-b');
+  w2.peers['peer-b'].retire('peer-a', { by: ADMIN });
+  w2.peers['peer-b'].fed.finishRetirement('peer-a');
+  assert.equal(w2.peers['peer-b'].removeFromCatalogue('peer-a', { owner: { by: ADMIN, action: 'revoke_retired_key' } }).status, 200);
+  assert.deepEqual(setOf(w2.peers['peer-b']).revoked, [managerIdOf(pub('ik:peer-a'))]);
+  assert.equal(setOf(w2.peers['peer-b']).authority_epoch, 2);
+});
+
+test('a peer keeps the newest eight statements; a device up to eight behind is updated in one delivery, one further, ahead or on another root needs the cable', () => {
+  const w = one();
+  const a = w.peers['peer-a'];
+  const d1 = provisioned(w, 'peer-a', 'd1');
+  const d2 = provisioned(w, 'peer-a', 'd2');
+  for (let k = 0; k < 8; k++) a.rotateRoot();
+  assert.equal(a.auth.authority_epoch, 9);
+  assert.equal(a.auth.statements.length, 8);
+  assert.equal(a.auth.authority_epoch - a.doc.root_chain.length, 0);
+  assert.deepEqual(a.auth.statements.map((x) => JSON.parse(x.rotation).from_epoch), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(a.authorityView().statements_chain_ok, true);
+  assert.deepEqual(a.updateDevice(d1), { status: 200, statements_sent: 8, device_status: 'ok' });
+  assert.equal(d1.record.epoch, 9);
+  a.rotateRoot();
+  assert.equal(a.auth.statements.length, 8);
+  assert.deepEqual(a.auth.statements.map((x) => JSON.parse(x.rotation).from_epoch), [2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(a.updateDevice(d2), { status: 409, code: 'device_needs_cable', behind: 9 });
+  assert.equal(d2.record.epoch, 1);
+  assert.deepEqual(a.updateDevice(d1), { status: 200, statements_sent: 1, device_status: 'ok' });
+  // a device whose root this peer's statements do not continue
+  const w2 = one();
+  const fake = provisioned(w2, 'peer-a', 'f');
+  fake.record = { ...fake.record, dak: hexOf(pub('R-other')) };
+  assert.equal(w2.peers['peer-a'].updateDevice(fake).code, 'device_needs_cable');
+  w2.peers['peer-a'].rotateRoot();
+  assert.equal(w2.peers['peer-a'].updateDevice(fake).code, 'device_needs_cable');
+  fake.record = { ...fake.record, epoch: 5 };
+  assert.deepEqual(w2.peers['peer-a'].updateDevice(fake), { status: 409, code: 'device_needs_cable', behind: -3 });
+  // the device itself takes at most eight statements, in order, from its own epoch and Deployment
+  d2.factoryReset();
+  assert.equal(d2.record, null);
+  assert.equal(a.provisionDevice(d2).status, 200);
+  assert.equal(d2.record.epoch, 10);
+});
+
+test('a set lists the newest sixteen revoked ids of a register every peer keeps whole', () => {
+  const old = Array.from({ length: 15 }, (_, k) => `old-${k + 1}`);
+  const w = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'cloud' }, 'peer-c': { kind: 'cloud' } }, links: [['peer-a', 'peer-b'], ['peer-a', 'peer-c'], ['peer-b', 'peer-c']], admins: [ADMIN], revoked: old });
+  const a = w.peers['peer-a'];
+  assert.equal(setOf(a).revoked.length, 15);
+  assert.equal(retireAndRemove(w, 'peer-a', 'peer-b').status, 200);
+  assert.equal(setOf(a).revoked.length, 16);
+  assert.equal(setOf(a).revoked[0], managerIdOf(pub('ik:old-1')));
+  assert.equal(retireAndRemove(w, 'peer-a', 'peer-c').status, 200);
+  assert.equal(a.auth.revocation_register.length, 17);
+  assert.equal(setOf(a).revoked.length, 16);
+  assert.deepEqual(setOf(a).revoked, a.auth.revocation_register.slice(1));
+  assert.equal(setOf(a).revoked.includes(managerIdOf(pub('ik:old-1'))), false);
+  assert.equal(setOf(a).revoked.at(-1), managerIdOf(pub('ik:peer-c')));
+  const d = provisioned(w);
+  assert.equal(d.check(managerIdOf(pub('ik:old-1'))), 'unknown_issuer');
+  assert.equal(d.check(managerIdOf(pub('ik:old-2'))), 'issuer_revoked');
+  // a register entry is not repeated when a removal names a manager the register already holds
+  a.auth.revocation_register.push(managerIdOf(pub('ik:peer-a')));
+  a.publish({ revoke: ['peer-a'] });
+  assert.equal(a.auth.revocation_register.length, 18);
+  assert.equal(a.auth.revocation_register.filter((m) => m === managerIdOf(pub('ik:peer-a'))).length, 1);
+});
+
+test('the fake device applies the firmware\'s checks of a set and of the statements before it, in order', () => {
+  const w = one();
+  const a = w.peers['peer-a'];
+  const dep = fwDeploymentId(w.depId);
+  const member = (label, rev) => ({ instance_id: managerIdOf(pub(label)), public_key: hexOf(pub(label)), admitted_revision: rev });
+  const fresh = () => { const d = new Device('d'); assert.equal(a.provisionDevice(d).status, 200); return d; };
+  const signed = (o, label = 'R1') => { const text = setText({ deploymentId: dep, epoch: 1, revision: 2, issuedAt: 0, members: [member('ik:peer-a', 1)], revoked: [], ...o }); return { authority_set: text, authority_set_sig: signDomain(label, DOMAINS.authset, text) }; };
+  const upd = (o, label, rotations) => fresh().authorityUpdate({ ...signed(o, label), ...(rotations ? { rotations } : {}) });
+  assert.deepEqual(upd({}), { status: 'ok' });
+  assert.equal(upd({}, 'R-other').error, 'bad_authority_signature');
+  assert.equal(fresh().authorityUpdate({ authority_set: 'not json', authority_set_sig: signDomain('R1', DOMAINS.authset, 'not json') }).error, 'bad_authority_set');
+  assert.equal(upd({ deploymentId: '0'.repeat(32) }).error, 'wrong_deployment');
+  assert.equal(upd({ epoch: 2 }).error, 'untrusted_authority_key');
+  assert.equal(upd({ revision: 1, issuedAt: 5 }).error, 'bad_authority_set');
+  assert.deepEqual(upd({ revision: 1 }), { status: 'ok', duplicate: true });
+  assert.equal(upd({ revision: 0 }).error, 'bad_authority_set');
+  assert.equal(upd({ revision: 0, members: [member('ik:peer-a', 0)] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: Array.from({ length: 9 }, (_, k) => member(`ik:m${k}`, 2)) }).error, 'bad_authority_set');
+  assert.equal(upd({ members: Array.from({ length: 8 }, (_, k) => member(`ik:m${k}`, 2)) }).status, 'ok');
+  assert.equal(upd({ revoked: Array.from({ length: 17 }, (_, k) => managerIdOf(pub(`ik:r${k}`))) }).error, 'bad_authority_set');
+  assert.equal(upd({ revoked: Array.from({ length: 16 }, (_, k) => managerIdOf(pub(`ik:r${k}`))) }).status, 'ok');
+  assert.equal(upd({ revoked: [managerIdOf(pub('ik:peer-a'))] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:peer-a', 1), { ...member('ik:x', 2), instance_id: managerIdOf(pub('ik:peer-a')).slice(0, 12) + 'f'.repeat(20) }] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:peer-a', 1), { ...member('ik:x', 2), public_key: hexOf(pub('ik:peer-a')) }] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:peer-a', 3)] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:peer-a', 0)] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [{ ...member('ik:peer-a', 1), public_key: pub('ik:peer-a') }] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:new', 1), member('ik:peer-a', 1)] }).error, 'bad_authority_set');
+  assert.equal(upd({ members: [member('ik:new', 2), member('ik:peer-a', 1)] }).status, 'ok');
+  assert.equal(upd({ revoked: ['xyz'] }).error, 'bad_authority_set');
+  // a lower revision is stale, the same bytes a duplicate, other bytes at the same revision refused
+  const d = fresh();
+  assert.equal(d.authorityUpdate(signed({ revision: 3 })).status, 'ok');
+  assert.equal(d.authorityUpdate(signed({ revision: 2 })).error, 'stale_revision');
+  assert.deepEqual(d.authorityUpdate(signed({ revision: 3 })), { status: 'ok', duplicate: true });
+  assert.equal(d.authorityUpdate(signed({ revision: 3, issuedAt: 1 })).error, 'bad_authority_set');
+  assert.equal(new Device('e').authorityUpdate(signed({})).error, 'unauthenticated');
+  // a held member's revision is never lowered
+  assert.equal(d.authorityUpdate(signed({ revision: 4, members: [member('ik:peer-a', 4)] })).status, 'ok');
+  assert.equal(d.authorityUpdate(signed({ revision: 5, members: [member('ik:peer-a', 1)] })).error, 'bad_authority_set');
+  // statements: in order, from the device's epoch, of its Deployment, at most eight
+  const rot = (from, to, e, depId = dep) => { const text = rotationText({ deploymentId: depId, fromEpoch: e, newKey: pub(to), issuedAt: 0 }); return { rotation: text, sig: signDomain(from, DOMAINS.dakrot, text), from_key: hexOf(pub(from)) }; };
+  assert.deepEqual(upd({ epoch: 2 }, 'R2', [rot('R1', 'R2', 1)]), { status: 'ok' });
+  assert.equal(upd({ epoch: 2 }, 'R2', [rot('R-other', 'R2', 1)]).error, 'untrusted_authority_key');
+  assert.equal(upd({ epoch: 3 }, 'R2', [rot('R1', 'R2', 2)]).error, 'untrusted_authority_key');
+  assert.equal(upd({ epoch: 2 }, 'R2', [rot('R1', 'R2', 1, '0'.repeat(32))]).error, 'wrong_deployment');
+  assert.equal(upd({ epoch: 2 }, 'R2', [{ ...rot('R1', 'R2', 1), sig: signDomain('R1', DOMAINS.authset, rot('R1', 'R2', 1).rotation) }]).error, 'untrusted_authority_key');
+  assert.equal(upd({ epoch: 2 }, 'R2', [{ rotation: '{', sig: 'x' }]).error, 'untrusted_authority_key');
+  const chain = (n) => Array.from({ length: n }, (_, k) => rot(k === 0 ? 'R1' : `R${k + 1}`, `R${k + 2}`, k + 1));
+  assert.equal(upd({ epoch: 9 }, 'R9', chain(8)).status, 'ok');
+  assert.equal(upd({ epoch: 10 }, 'R10', chain(9)).error, 'untrusted_authority_key');
+  const rv = { ...rot('R1', 'R2', 1) };
+  const t = JSON.parse(rv.rotation);
+  const skip = JSON.stringify({ ...t, to_epoch: 3 });
+  assert.equal(upd({ epoch: 3 }, 'R2', [{ rotation: skip, sig: signDomain('R1', DOMAINS.dakrot, skip) }]).error, 'untrusted_authority_key');
+  assert.equal(upd({ epoch: 2 }, 'R2', [{ rotation: skip, sig: signDomain('R1', DOMAINS.dakrot, skip) }]).error, 'untrusted_authority_key');
+  const elsewhere = JSON.stringify({ ...t, from_epoch: 7 });
+  assert.equal(upd({ epoch: 2 }, 'R2', [{ rotation: elsewhere, sig: signDomain('R1', DOMAINS.dakrot, elsewhere) }]).error, 'untrusted_authority_key');
+  assert.equal(rotationOf('R1', 'R2', dep, 1, 0).from_key, hexOf(pub('R1')));
+  assert.equal(d.check(managerIdOf(pub('ik:peer-a'))), 'accepted');
+  assert.equal(new Device('z').check('x'), 'unauthenticated');
+  const big = upd({ epoch: 2 ** 31 + 1 });
+  assert.equal(big.error, 'bad_authority_set');
+  // a peer that holds no statement from the device's epoch sends the device to the cable rather than failing
+  const lone = fresh();
+  a.auth = { ...a.auth, authority_epoch: a.auth.authority_epoch + 1, statements: [] };
+  assert.equal(a.updateDevice(lone).code, 'device_needs_cable');
+});
+
+test('every backup carries the current root sealed to the recovery key: real X25519, HKDF and ChaCha20-Poly1305, bound to the Deployment, the epoch and the root', () => {
+  const w = two({ peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'local', signer: false } } });
+  assert.deepEqual(w.backup('peer-b', 'bk0'), { status: 403, code: 'root_not_held' });
+  const r = w.backup('peer-a', 'bk1');
+  assert.equal(r.has_sealed_root, true);
+  assert.equal(r.has_secret_field, false);
+  assert.equal(r.sealed_epoch, 1);
+  const b = w.owner.backups.bk1;
+  assert.deepEqual(b.device_authority, w.peers['peer-a'].auth);
+  const env = b.sealed_root;
+  assert.deepEqual(Object.keys(env), ['scheme', 'deployment_id', 'authority_epoch', 'root_key', 'ephemeral_key', 'ciphertext']);
+  assert.equal(env.scheme, 'mecon-jr-root-seal-v1');
+  assert.equal(env.deployment_id, w.depId);
+  assert.equal(env.root_key, w.peers['peer-a'].doc.root_key);
+  assert.equal(JSON.stringify(b).includes('"R1"'), false);
+  assert.equal(Buffer.from(env.ciphertext, 'base64url').length, 'R1'.length + 16);
+  assert.equal(openRoot(env, 'G'), 'R1');
+  assert.equal(openRoot(env, 'G-other'), null);
+  assert.equal(openRoot({ ...env, authority_epoch: 2 }, 'G'), null);
+  assert.equal(openRoot({ ...env, deployment_id: 'dep_00000000000000000000000000000000' }, 'G'), null);
+  assert.equal(openRoot({ ...env, root_key: pub('R2') }, 'G'), null);
+  const ct = Buffer.from(env.ciphertext, 'base64url');
+  ct[0] ^= 1;
+  assert.equal(openRoot({ ...env, ciphertext: ct.toString('base64url') }, 'G'), null);
+  const tag = Buffer.from(env.ciphertext, 'base64url');
+  tag[tag.length - 1] ^= 1;
+  assert.equal(openRoot({ ...env, ciphertext: tag.toString('base64url') }, 'G'), null);
+  assert.equal(openRoot({ ...env, ephemeral_key: montgomeryOf('x') }, 'G'), null);
+  // a seal of a label that is not the root it names does not open as that root
+  const lie = sealRoot({ deploymentId: w.depId, epoch: 1, rootLabel: 'R1', recipient: montgomeryOf('G'), nonceSource: 'n' });
+  assert.equal(openRoot({ ...lie, root_key: pub('R1') }, 'G'), 'R1');
+  // each seal has its own one-use key; the recipient is the recovery key's X25519 form
+  const again = sealRoot({ deploymentId: w.depId, epoch: 1, rootLabel: 'R1', recipient: montgomeryOf('G'), nonceSource: 'm' });
+  assert.notEqual(again.ephemeral_key, lie.ephemeral_key);
+  assert.notEqual(again.ciphertext, lie.ciphertext);
+  assert.equal(w.recipients.get(pub('G')), montgomeryOf('G'));
+  assert.notEqual(montgomeryOf('G'), montgomeryOf('G-other'));
+  assert.equal(w.backup('peer-a', 'bk2').status, 200);
+  assert.notEqual(w.owner.backups.bk2.sealed_root.ephemeral_key, env.ephemeral_key);
+  // after a rotation the backup carries the new root at the new epoch
+  w.peers['peer-a'].rotateRoot();
+  w.backup('peer-a', 'bk3');
+  assert.equal(w.owner.backups.bk3.sealed_root.authority_epoch, 2);
+  assert.equal(openRoot(w.owner.backups.bk3.sealed_root, 'G'), 'R2');
+});
+
+test('a recovery from a backup refuses a sealed root that does not open or is not the backup\'s, and otherwise moves the devices by one statement the old root signs', () => {
+  const w = two();
+  const a = w.peers['peer-a'];
+  const d = provisioned(w);
+  a.rotateRoot();
+  w.backup('peer-a', 'bk1');
+  const b = w.owner.backups.bk1;
+  const redigest = (x) => { const { digest, sealed_with: sw, ...body } = x; void digest; void sw; return { ...x, digest: sha256(canonOf(body)) }; };
+  w.owner.backups.other = redigest({ ...b, sealed_root: w.sealRootTo(pub('G-other'), 'R2', 2) });
+  w.owner.backups.epoch = redigest({ ...b, sealed_root: w.sealRootTo(pub('G'), 'R2', 3) });
+  w.owner.backups.oldroot = redigest({ ...b, sealed_root: w.sealRootTo(pub('G'), 'R1', 2) });
+  w.owner.backups.authepoch = redigest({ ...b, device_authority: { ...b.device_authority, authority_epoch: 3 } });
+  w.fed.downSet.add('peer-a');
+  w.fed.downSet.add('peer-b');
+  const rec = (o) => w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', holder: 'owner', passphrase: PASS, ...o });
+  for (const k of ['other', 'epoch', 'oldroot', 'authepoch']) assert.deepEqual(rec({ backup: k }), { status: 403, code: 'sealed_root_invalid' }, k);
+  assert.equal(w.peers['peer-r'], undefined);
+  const r = rec({ backup: 'bk1' });
+  assert.equal(r.status, 200);
+  assert.equal(r.devices_movable, true);
+  assert.equal(r.authority_epoch, 3);
+  const p = w.peers['peer-r'];
+  assert.notEqual(p.rootLabel, 'R2');
+  assert.equal(p.canSign(), true);
+  const s = setOf(p);
+  assert.equal(s.authority_epoch, 3);
+  assert.equal(s.authority_revision, p.doc.version);
+  assert.equal(s.authority_revision, 2 + STEP);
+  assert.deepEqual(s.members.map((m) => m.instance_id), [managerIdOf(pub('ik:peer-r'))]);
+  assert.deepEqual(s.members.map((m) => m.admitted_revision), [2 + STEP]);
+  assert.deepEqual([...s.revoked].sort(), [managerIdOf(pub('ik:peer-a')), managerIdOf(pub('ik:peer-b'))].sort());
+  assert.equal(p.auth.statements.length, 2);
+  const last = p.auth.statements[1];
+  assert.equal(last.from_key, hexOf(pub('R2')));
+  assert.deepEqual([JSON.parse(last.rotation).from_epoch, JSON.parse(last.rotation).to_epoch], [2, 3]);
+  assert.equal(JSON.parse(last.rotation).new_public_key, hexOf(p.doc.root_key));
+  assert.equal(verifyDomain(pub('R2'), DOMAINS.dakrot, last.rotation, last.sig), true);
+  assert.equal(p.authorityView().statements_chain_ok, true);
+  assert.equal(p.auth.authority_epoch - p.doc.root_chain.length, 2);
+  assert.deepEqual(p.updateDevice(d), { status: 200, statements_sent: 2, device_status: 'ok' });
+  assert.equal(d.check(managerIdOf(pub('ik:peer-r'))), 'accepted');
+  assert.equal(d.check(managerIdOf(pub('ik:peer-a'))), 'issuer_revoked');
+  // a register already holding an old manager does not hold it twice
+  assert.equal(new Set(p.auth.revocation_register).size, p.auth.revocation_register.length);
+});
+
+test('a recovery keeps the newest eight statements, and one from the key alone has no old root to move the devices', () => {
+  const w = one();
+  const a = w.peers['peer-a'];
+  for (let k = 0; k < 8; k++) a.rotateRoot();
+  w.backup('peer-a', 'bk1');
+  w.fed.downSet.add('peer-a');
+  const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS });
+  const p = w.peers['peer-r'];
+  assert.equal(r.authority_epoch, 10);
+  assert.equal(p.auth.statements.length, 8);
+  assert.deepEqual(p.auth.statements.map((x) => JSON.parse(x.rotation).from_epoch), [2, 3, 4, 5, 6, 7, 8, 9]);
+  const w2 = one();
+  const d = provisioned(w2);
+  w2.fed.downSet.add('peer-a');
+  const r2 = w2.recover({ host: 'peer-r', kind: 'local', deployment_id: w2.depId, key: 'G', holder: 'owner', passphrase: PASS, known: ['peer-a'] });
+  assert.equal(r2.devices_movable, false);
+  assert.equal(r2.authority_epoch, 1);
+  const q = w2.peers['peer-r'];
+  assert.deepEqual(q.auth.statements, []);
+  assert.deepEqual(q.auth.revocation_register, []);
+  assert.equal(setOf(q).authority_revision, q.doc.version);
+  assert.deepEqual(q.updateDevice(d), { status: 409, code: 'device_needs_cable', behind: 0 });
+  assert.equal(d.check(managerIdOf(pub('ik:peer-r'))), 'unknown_issuer');
+  d.factoryReset();
+  assert.equal(q.provisionDevice(d).status, 200);
+  assert.equal(d.check(managerIdOf(pub('ik:peer-r'))), 'accepted');
+});
+
+test('the replay refuses a set that its catalogue\'s root did not sign, or that does not list the catalogue\'s instances', () => {
+  const c = { id: 'x-01', title: 't', rules: ['jr-authset-sign'], setup: { peers: { 'peer-a': { kind: 'cloud' } }, links: [], admins: [ADMIN] }, steps: [{ do: 'rotate', peer: 'peer-a', expect: { status: 200 } }] };
+  assert.deepEqual(replayCase(c), []);
+  const orig = JPeer.prototype.rotateRoot;
+  JPeer.prototype.rotateRoot = function lax() { const auth = this.auth; const r = orig.call(this); this.auth = auth; return r; };
+  try { assert.match(replayCase(c).join('\n'), /is not signed by the root its catalogue names/); } finally { JPeer.prototype.rotateRoot = orig; }
+  JPeer.prototype.rotateRoot = function lax() { const r = orig.call(this); this.auth = { ...this.auth, authority_epoch: this.auth.authority_epoch + 5 }; return r; };
+  try { assert.match(replayCase(c).join('\n'), /names another Deployment or epoch/); } finally { JPeer.prototype.rotateRoot = orig; }
+  const origP = JPeer.prototype.publish;
+  JPeer.prototype.publish = function lax(o) { const auth = this.auth; const r = origP.call(this, o); this.auth = { ...this.auth, authority_set: auth.authority_set, authority_set_sig: signDomain(this.rootLabel, DOMAINS.authset, auth.authority_set) }; return r; };
+  const j = { ...c, setup: { peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'cloud' } }, links: [['peer-a', 'peer-b']], admins: [ADMIN] }, steps: [{ do: 'retire', peer: 'peer-a', target: 'peer-b', confirmation: { by: ADMIN }, expect: { status: 201 } }, { do: 'finish', peer: 'peer-a', target: 'peer-b', expect: { status: 201 } }, { do: 'remove', peer: 'peer-a', target: 'peer-b', owner: { by: ADMIN, action: 'revoke_retired_key' }, expect: { status: 200 } }] };
+  try { assert.match(replayCase(j).join('\n'), /does not list exactly the full instances of its catalogue/); } finally { JPeer.prototype.publish = origP; }
+  const origW = JPeer.prototype.wipe;
+  JPeer.prototype.wipe = function lax() { const auth = this.auth; const r = origW.call(this); this.auth = auth; return r; };
+  const tw = { ...j, steps: [j.steps[0], j.steps[1], { do: 'pull', peer: 'peer-b', from: 'peer-a', expect: { code: 'peer_retired' } }, { do: 'wipe', peer: 'peer-b', expect: { wiped: true } }] };
+  try { assert.match(replayCase(tw).join('\n'), /is wiped and still holds data/); } finally { JPeer.prototype.wipe = origW; }
+});
+
+test('the validator refuses a device authority document the schema must refuse, and a backup without its sealed root', () => {
+  refuses((r, w) => { const f = r('fixtures/examples.json'); delete f.golden.sealed_root.ciphertext; w('fixtures/examples.json', f); }, /the golden sealed_root does not match/, 'a sealed root without its ciphertext');
+  refuses((r, w) => { const f = r('fixtures/examples.json'); f.golden.authority_set.deployment_id = `dep_${f.golden.authority_set.deployment_id}`; w('fixtures/examples.json', f); }, /the golden authority_set does not match/, 'a set naming the Deployment with dep_');
+  refuses((r, w) => { const f = r('fixtures/examples.json'); delete f.golden.backup.sealed_root; w('fixtures/examples.json', f); }, /the golden backup does not match/, 'a backup without its sealed root');
+  refuses((r, w) => { const f = r('fixtures/examples.json'); delete f.golden.device_authority; w('fixtures/examples.json', f); }, /no golden device_authority/, 'a missing golden');
+});
+const sha256 = (t) => createHash('sha256').update(t).digest('hex');
+const canonOf = (v) => (v === null || typeof v !== 'object' ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map(canonOf).join(',')}]` : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonOf(v[k])}`).join(',')}}`);

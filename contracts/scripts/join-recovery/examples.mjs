@@ -21,6 +21,11 @@ const wipeReport = (() => { const b = { instance_id: 'peer-b', final_seq: 5, at:
 const w2 = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' } }, links: [], admins: ['admin-1'], users: [{ id: 'user-1' }] });
 w2.backup('peer-a', 'bk1');
 const backup = w2.owner.backups.bk1;
+const w3 = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' }, 'peer-b': { kind: 'local' } }, links: [['peer-a', 'peer-b']], admins: ['admin-1'], users: [{ id: 'user-1' }] });
+w3.peers['peer-a'].rotateRoot();
+const authority = JSON.parse(JSON.stringify(w3.peers['peer-a'].auth));
+const authoritySet = JSON.parse(authority.authority_set);
+const rotation = JSON.parse(authority.statements[0].rotation);
 const recoveryRequest = { deployment_id: w2.depId, host: 'peer-r', kind: 'local', backup_digest: backup.digest, known: ['peer-x'], holder: 'owner' };
 
 const golden = {
@@ -36,6 +41,10 @@ const golden = {
   revoke_confirmation: { by: 'admin-1', at: 200, action: 'revoke_retired_key' },
   backup,
   recovery_request: recoveryRequest,
+  authority_set: authoritySet,
+  rotation,
+  device_authority: authority,
+  sealed_root: backup.sealed_root,
 };
 const bad = (schema, doc) => ({ schema, doc });
 const without = (o, k) => { const c = { ...o }; delete c[k]; return c; };
@@ -74,6 +83,20 @@ const invalid = {
   recovery_carrying_the_passphrase: bad('recovery_request', { ...recoveryRequest, passphrase: 'x' }),
   recovery_with_a_second_confirmation: bad('recovery_request', { ...recoveryRequest, confirmations: [{ by: 'holder-2' }] }),
   recovery_for_a_proxy: bad('recovery_request', { ...recoveryRequest, kind: 'proxy' }),
+  backup_without_its_sealed_root: bad('backup', without(backup, 'sealed_root')),
+  backup_with_the_root_in_the_clear: bad('backup', { ...backup, sealed_root: { ...backup.sealed_root, root_seed: 'x' } }),
+  backup_without_device_authority: bad('backup', without(backup, 'device_authority')),
+  set_with_a_dep_prefixed_id: bad('authority_set', { ...authoritySet, deployment_id: `dep_${authoritySet.deployment_id}` }),
+  set_with_nine_members: bad('authority_set', { ...authoritySet, members: Array.from({ length: 9 }, (_, k) => ({ ...authoritySet.members[0], instance_id: `${k}`.padStart(32, '0') })) }),
+  set_with_seventeen_revoked: bad('authority_set', { ...authoritySet, revoked: Array.from({ length: 17 }, (_, k) => `${k}`.padStart(32, 'a')) }),
+  set_with_a_base64url_key: bad('authority_set', { ...authoritySet, members: [{ ...authoritySet.members[0], public_key: pub('ik:peer-a') }] }),
+  set_at_epoch_zero: bad('authority_set', { ...authoritySet, authority_epoch: 0 }),
+  rotation_from_epoch_zero: bad('rotation', { ...rotation, from_epoch: 0 }),
+  rotation_with_an_unknown_field: bad('rotation', { ...rotation, root_seed: 'x' }),
+  authority_with_nine_statements: bad('device_authority', { ...authority, statements: Array.from({ length: 9 }, () => authority.statements[0]) }),
+  authority_with_a_set_that_is_not_json_text: bad('device_authority', { ...authority, authority_set: 'MECON-AUTHSET-v1' }),
+  sealed_root_of_another_scheme: bad('sealed_root', { ...backup.sealed_root, scheme: 'plain' }),
+  sealed_root_with_a_hex_key: bad('sealed_root', { ...backup.sealed_root, root_key: authoritySet.members[0].public_key }),
 };
 const ex = {
   note: 'Synthetic. One golden document of each kind the schemas describe, made by the reference in a small world, and documents the schemas must refuse. No key, signature or code here is real.',

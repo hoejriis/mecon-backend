@@ -175,6 +175,14 @@
          "type": "string"
         }
        }
+      },
+      "revoked": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"
+       },
+       "description": "Instances revoked before the case starts: in the catalogue's revoked list and the revocation register."
       }
      }
     },
@@ -241,7 +249,15 @@
       "open_package",
       "backup",
       "forge_backup",
-      "recover"
+      "recover",
+      "device",
+      "provision",
+      "update_device",
+      "factory_reset",
+      "device_state",
+      "device_command",
+      "authority",
+      "grind"
      ]
     },
     "expect": {

@@ -41,7 +41,6 @@
 
     [signer]                      # optional; the manager key that signs device requests (needed with [broker])
     manager_key_file = "/run/secrets/manager_key"       # the Ed25519 seed, 64 hex characters (mode 600, own user)
-    instance_id = "<32 lowercase hex>"                  # this manager's instance id in the authority set
     deployment_id = "<32 lowercase hex>"                # the Deployment the devices belong to
     authority_revision = 1        # the authority-set revision this manager signs under
 
@@ -97,7 +96,6 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
     "signer": {
         "manager_key_file": (str, True, None),
-        "instance_id": (str, True, None),
         "deployment_id": (str, True, None),
         "authority_revision": (int, True, (1, 4_294_967_295)),
     },
@@ -168,9 +166,9 @@ class BrokerConfig:
 @dataclass(frozen=True)
 class SignerConfig:
     """The manager key that signs device requests (the firmware's authority contract): where its file is, and the
-    instance id, Deployment and authority-set revision it signs under. The key itself is read at start only."""
+    Deployment and authority-set revision it signs under (its instance id is derived from the key). The key itself
+    is read at start only."""
     manager_key_file: str
-    instance_id: str
     deployment_id: str
     authority_revision: int
 
@@ -312,11 +310,9 @@ def _signer(values: dict[str, dict[str, object]]) -> SignerConfig | None:
     s = values.get("signer")
     if s is None:
         return None
-    for k in ("instance_id", "deployment_id"):
-        if not HEX_ID.fullmatch(str(s[k])):
-            raise ConfigError(f"signer.{k} is not 32 lowercase hex characters")
-    return SignerConfig(manager_key_file=str(s["manager_key_file"]), instance_id=str(s["instance_id"]),
-                        deployment_id=str(s["deployment_id"]),
+    if not HEX_ID.fullmatch(str(s["deployment_id"])):
+        raise ConfigError("signer.deployment_id is not 32 lowercase hex characters")
+    return SignerConfig(manager_key_file=str(s["manager_key_file"]), deployment_id=str(s["deployment_id"]),
                         authority_revision=int(s["authority_revision"]))  # type: ignore[arg-type]
 
 
@@ -339,6 +335,9 @@ def parse(data: dict) -> Config:
             raise ConfigError(f"[{table}] is not a table")
         if not present and table in OPTIONAL_TABLES:
             continue
+        if table == "signer" and "instance_id" in section:
+            raise ConfigError("signer.instance_id is no longer set: the instance id is derived from the manager key "
+                              "(the first 16 bytes of the SHA-256 of its public key); remove it from [signer]")
         subtables = {t.split(".")[-1] for t in SCHEMA if t.startswith(table + ".")}
         unknown = sorted(set(section) - set(keys) - subtables)
         if unknown:

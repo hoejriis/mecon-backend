@@ -48,9 +48,9 @@ port = 8080
 # poll_s = 1
 
 # The manager key that signs device requests (core/README.md, "The device-request signer"). [broker] needs it.
-# Make the key file and the instance id with:   mecon-core signer keygen /run/secrets/manager-key
+# Make the key file with:   mecon-core signer keygen /run/secrets/manager-key   (it prints the instance id, which is
+# derived from the key and is never configured)
 # [signer]
 # manager_key_file = "/run/secrets/manager-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
-# instance_id = "<32 lowercase hex, printed by signer keygen>"
 # deployment_id = "<32 lowercase hex>"
 # authority_revision = 1

@@ -6,7 +6,7 @@
     {"mecon_auth":1,"issuer":"<instance_id>","sig":"<88 base64 characters>","body":"<the body text>"}
 
 The body is ``v`` (1), ``id`` (the request id), ``op`` and ``args`` (the command), then the bound fields in this order:
-``issuer`` (this manager's ``instance_id``), ``deployment_id``, ``authority_revision``, ``issued_at`` (this manager's
+``issuer`` (this manager's ``instance_id``, derived from its key), ``deployment_id``, ``authority_revision``, ``issued_at`` (this manager's
 clock, informational), ``target_public_key`` (the device's node key, as its enrolment stored it) and ``job_id``, and
 ``channel_nonce`` last, on a sensitive operation only. The text is compact JSON (no spaces), UTF-8, non-ASCII left as
 is. The signature is Ed25519 over ``MECON-DEVMSG-v1`` 0x00 ``iface`` 0x00 and the body's bytes; nothing is
@@ -28,8 +28,9 @@ reproduced byte for byte (``tests/test_jobs_signer.py``).
 shows the key anywhere: ``repr`` and ``str`` name the public key and the instance id only, a refusal's text names only
 the reason and the device id, and nothing here logs. The key file (``load_manager_key``) holds the 32-byte seed as 64
 lowercase hex characters and one optional trailing newline; it is refused unless it is a regular file (not a symbolic
-link) owned by the running user with no permission bits outside 0600. ``generate_key_file`` writes a new one with
-mode 0600 and refuses to replace an existing file.
+link) owned by the running user with no permission bits outside 0600. ``instance_id`` is the first 16 bytes of the
+SHA-256 of the public key's 32 raw bytes, as 32 lowercase hex digits (the join-recovery contract).
+``generate_key_file`` writes a new one with mode 0600 and refuses to replace an existing file.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ import errno
 import json
 import os
 import re
-import secrets
+import hashlib
 import stat
 from collections.abc import Callable, Iterable
 
@@ -61,7 +62,12 @@ PRIVATE_STREAMS = frozenset(("screen", "location", "logs", "inventory", "rf"))
 HEX32 = re.compile(r"[0-9a-f]{32}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 KEY_FILE_TEXT = re.compile(rb"([0-9a-f]{64})\n?")
+GENERATE_TRIES = 16
 INSTANCE_PREFIX_HEX = 12  # a job's identity names its issuer by the first 6 bytes of its instance_id (section 3.1)
+
+
+class KeyGenerationFailed(Exception):
+    """``generate_key_file`` found no key whose instance id avoids the given ones."""
 
 
 class SignerRefused(Exception):
@@ -89,19 +95,23 @@ def _compact(v: object) -> str:
 class ManagerKey:
     """This manager's Ed25519 key. The private half never leaves the object: no accessor, no ``repr``, no pickling."""
 
-    __slots__ = ("_key", "public_key")
+    __slots__ = ("_key", "public_key", "instance_id")
 
     def __init__(self, seed: bytes) -> None:
         if not isinstance(seed, bytes) or len(seed) != 32:
             raise ValueError("an Ed25519 seed is 32 bytes")
         self._key = Ed25519PrivateKey.from_private_bytes(seed)
-        self.public_key = self._key.public_key().public_bytes_raw().hex()
+        raw = self._key.public_key().public_bytes_raw()
+        self.public_key = raw.hex()
+        # the join-recovery contract's rule jr-dak-mapping: the first 16 bytes of the SHA-256 of the 32 raw public-key
+        # bytes, as 32 lowercase hex digits
+        self.instance_id = hashlib.sha256(raw).digest()[:16].hex()
 
     def sign(self, message: bytes) -> bytes:
         return self._key.sign(message)
 
     def __repr__(self) -> str:
-        return f"ManagerKey(public_key={self.public_key})"
+        return f"ManagerKey(instance_id={self.instance_id}, public_key={self.public_key})"
 
     __str__ = __repr__
 
@@ -146,9 +156,20 @@ def load_manager_key(path: str, *, what: str = "signer.manager_key_file", uid: i
     return ManagerKey(bytes.fromhex(m.group(1).decode("ascii")))
 
 
-def generate_key_file(path: str) -> ManagerKey:
-    """A new manager key in a new file, mode 0600. Refuses (``FileExistsError``) to replace any existing file."""
-    seed = Ed25519PrivateKey.generate().private_bytes_raw()
+def generate_key_file(path: str, avoid: Iterable[str] = (), tries: int = GENERATE_TRIES) -> ManagerKey:
+    """A new manager key in a new file, mode 0600. Refuses (``FileExistsError``) to replace any existing file.
+
+    The instance id is derived from the key, so a new key is drawn until its id's first 6 bytes differ from those of
+    every id in ``avoid`` (section 3.1: no two members may share them); after ``tries`` draws that all collide it
+    raises ``KeyGenerationFailed``. The file is written once, after the key has passed."""
+    taken = {a.lower()[:INSTANCE_PREFIX_HEX] for a in avoid}
+    for _ in range(tries):
+        seed = Ed25519PrivateKey.generate().private_bytes_raw()
+        key = ManagerKey(seed)
+        if key.instance_id[:INSTANCE_PREFIX_HEX] not in taken:
+            break
+    else:
+        raise KeyGenerationFailed(f"no key whose instance id avoids the given ids in {tries} tries")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
         os.fchmod(fd, 0o600)
@@ -156,17 +177,7 @@ def generate_key_file(path: str) -> ManagerKey:
         os.fsync(fd)
     finally:
         os.close(fd)
-    return ManagerKey(seed)
-
-
-def new_instance_id(known: Iterable[str] = (), token: Callable[[int], bytes] = secrets.token_bytes) -> str:
-    """A random 16-byte instance id (32 lowercase hex) whose first 6 bytes differ from those of every id in ``known``
-    (section 3.1: no two members may share them)."""
-    taken = {k.lower()[:INSTANCE_PREFIX_HEX] for k in known}
-    while True:
-        iid = token(16).hex()
-        if iid[:INSTANCE_PREFIX_HEX] not in taken:
-            return iid
+    return key
 
 
 class DeviceSigner:
@@ -174,16 +185,20 @@ class DeviceSigner:
 
     ``node_key(device)`` gives the device's enrolled node key (64 lowercase hex) or None. ``channel_nonce(device)``,
     when given, is the nonce the device issued for its current link, or None; without it every sensitive operation is
-    refused. ``bound`` is the largest wrapper in bytes (a request over a broker by default)."""
+    refused. ``bound`` is the largest wrapper in bytes (a request over a broker by default).
 
-    def __init__(self, key: ManagerKey, *, instance_id: str, deployment_id: str, authority_revision: int,
+    The issuer is the key's own ``instance_id``. ``_issuer_for_vector`` is for the test that reproduces the firmware's
+    public vector, whose issuer is not derived from its key; nothing else passes it."""
+
+    def __init__(self, key: ManagerKey, *, deployment_id: str, authority_revision: int,
                  node_key: Callable[[str], str | None], clock: Clock = wall_clock,
                  channel_nonce: Callable[[str], str | None] | None = None,
-                 bound: int = BROKER_REQUEST_BOUND) -> None:
+                 bound: int = BROKER_REQUEST_BOUND, _issuer_for_vector: str | None = None) -> None:
         if not isinstance(key, ManagerKey):
             raise TypeError("key is a ManagerKey")
-        if not isinstance(instance_id, str) or not HEX32.fullmatch(instance_id):
-            raise ValueError("instance_id is 32 lowercase hex characters")
+        instance_id = key.instance_id if _issuer_for_vector is None else _issuer_for_vector
+        if not HEX32.fullmatch(instance_id):
+            raise ValueError("the issuer is 32 lowercase hex characters")
         if not isinstance(deployment_id, str) or not HEX32.fullmatch(deployment_id):
             raise ValueError("deployment_id is 32 lowercase hex characters")
         if isinstance(authority_revision, bool) or not isinstance(authority_revision, int) or authority_revision < 1:

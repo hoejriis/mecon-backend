@@ -829,7 +829,6 @@ authority key, which this core does not hold) lists; how that set is issued is o
 ```toml
 [signer]                      # optional; [broker] needs it
 manager_key_file = "/run/secrets/manager_key"   # the Ed25519 seed; mode 600, owned by the core's user, not a link
-instance_id = "<32 lowercase hex>"              # this manager's id in the authority set (from signer keygen)
 deployment_id = "<32 lowercase hex>"            # the Deployment the devices belong to
 authority_revision = 1                          # the authority-set revision this manager signs under
 ```
@@ -840,7 +839,11 @@ authority_revision = 1                          # the authority-set revision thi
   clock), `target_public_key` (the device's node key, as its enrolment stored it) and `job_id`, and `channel_nonce` on
   a sensitive operation only, as compact UTF-8 JSON. The signature is Ed25519 over `MECON-DEVMSG-v1`, 0x00, `iface`,
   0x00 and the body's bytes. The firmware's public vector `iface_request` is reproduced byte for byte in the tests
-  (`tests/fixtures/`, copied unchanged from the firmware).
+  (`tests/fixtures/`, copied unchanged from the firmware). The vector's issuer id is not derived from its key, so that
+  one test passes it through a private constructor parameter (`_issuer_for_vector`) that nothing else uses.
+- **The instance id is derived, never configured.** It is the first 16 bytes of the SHA-256 of the manager key's
+  Ed25519 public key (its 32 raw bytes), written as 32 lowercase hex digits (the join-recovery contract). There is no
+  `instance_id` in `[signer]`; a config that still sets it is refused, naming `signer.instance_id`.
 - **The job id** is the job store's per-device job number (`jobs_device_numbers`), stored in the same transaction as
   the signed bytes, so it increases strictly per device across restarts. After a `replay` refusal, the one new attempt
   the store allows is numbered above the refusal's `result.mark`, and so is every later request to the device. A retry
@@ -860,9 +863,9 @@ authority_revision = 1                          # the authority-set revision thi
   accepted). It is read once; the key is never written to the database, a log, an exception, `repr` or an answer. A
   core with `[signer]` and no `[broker]` checks the file at start all the same.
 - **One key per Backend instance**, never shared. `mecon-core signer keygen FILE` creates a new key file (mode 600;
-  an existing file is never replaced) and prints only the public key and a new random instance id, whose first 6
-  bytes (by which a job names its issuer) differ from the configured `[signer]` id's and from each `--avoid` id's.
-  The public key and instance id go into the authority set; the instance id into `[signer]`.
+  an existing file is never replaced) and prints only the public key and the instance id derived from it. A key
+  whose id's first 6 bytes (by which a job names its issuer) equal those of any `--avoid` id is drawn again, at most
+  16 tries, then the command fails and writes no file. The public key and instance id go into the authority set.
 
 ### Device dispatch
 

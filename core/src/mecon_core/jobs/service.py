@@ -42,7 +42,7 @@ def device_envelopes(cfg: SignerConfig, read: Read, *, clock: Clock = wall_clock
         ident = read(lambda c: devices_api.device_identity(c, device))
         return ident["node_key"] if isinstance(ident, dict) else None
 
-    signer = DeviceSigner(key, instance_id=cfg.instance_id, deployment_id=cfg.deployment_id,
+    signer = DeviceSigner(key, deployment_id=cfg.deployment_id,
                           authority_revision=cfg.authority_revision, node_key=node_key, clock=clock)
     return Envelopes(signer=signer, verifier=DeviceVerifier(read), device_ids=DeviceTopicIds(read))
 

@@ -8,6 +8,7 @@ Every key here is either the firmware's public test key (valid nowhere) or one g
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import logging
@@ -18,7 +19,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from helpers import make_cfg
 from mecon_core import cli
@@ -29,8 +30,9 @@ from mecon_core.db import connect
 from mecon_core.errors import StartRefused
 from mecon_core.jobs import api as jobs_api
 from mecon_core.jobs.service import NO_ENVELOPES
-from mecon_core.jobs.signer import (BROKER_REQUEST_BOUND, DeviceSigner, ManagerKey, SignerRefused, generate_key_file,
-                                    load_manager_key, new_instance_id, signed_message)
+from mecon_core.jobs.signer import (BROKER_REQUEST_BOUND, DeviceSigner, KeyGenerationFailed, ManagerKey, SignerRefused,
+                                    generate_key_file,
+                                    load_manager_key, signed_message)
 from mecon_core.service import Core
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "deployment_authority_public_v1.json").read_text())
@@ -58,8 +60,9 @@ def vector_key() -> ManagerKey:
 
 def signer(*, clock=None, nodes=None, nonce=None, revision: int = 2, key: ManagerKey | None = None) -> DeviceSigner:
     nodes = {DEVICE: NODE} if nodes is None else nodes
-    return DeviceSigner(key or vector_key(), instance_id=IID, deployment_id=DEP, authority_revision=revision,
-                        node_key=nodes.get, clock=clock or Clock(), channel_nonce=nonce)
+    # the firmware's vector issuer is not derived from its key, so the vector's own id is passed as the test-only issuer
+    return DeviceSigner(key or vector_key(), deployment_id=DEP, authority_revision=revision,
+                        node_key=nodes.get, clock=clock or Clock(), channel_nonce=nonce, _issuer_for_vector=IID)
 
 
 def opened(wire: str) -> tuple[dict, dict]:
@@ -297,13 +300,43 @@ def test_the_key_never_shows_in_repr_str_pickle_or_a_refusal(caplog):
     assert seed not in caplog.text
 
 
-def test_a_new_instance_id_avoids_a_known_six_byte_prefix():
-    taken = "aabbccddeeff" + "00" * 10
-    draws = iter([bytes.fromhex("aabbccddeeff" + "11" * 10), bytes.fromhex("AABBCCDDEEFF".lower() + "22" * 10),
-                  bytes.fromhex("aabbccddeef0" + "33" * 10)])
-    iid = new_instance_id([taken.upper()], token=lambda n: next(draws))
-    assert iid == "aabbccddeef0" + "33" * 10
-    assert len(new_instance_id()) == 32
+def test_the_instance_id_is_the_first_16_bytes_of_the_sha256_of_the_public_key():
+    key = ManagerKey(bytes(range(32)))
+    pub = bytes.fromhex(key.public_key)
+    assert len(pub) == 32 and key.instance_id == hashlib.sha256(pub).hexdigest()[:32]
+    assert key.instance_id == hashlib.sha256(pub).digest()[:16].hex() and len(key.instance_id) == 32
+    assert key.instance_id != hashlib.sha256(bytes(range(32))).hexdigest()[:32]  # not the hash of the seed
+    # the firmware's vector issuer is not derived this way, which is why the vector test passes its own issuer
+    assert ManagerKey(bytes.fromhex(INSTANCE_B["seed_hex"])).instance_id != IID
+    assert DeviceSigner(key, deployment_id=DEP, authority_revision=1, node_key={}.get).instance_id == key.instance_id
+
+
+def test_a_signer_signs_as_its_keys_own_instance_id():
+    key = vector_key()
+    s = DeviceSigner(key, deployment_id=DEP, authority_revision=2, node_key={DEVICE: NODE}.get, clock=Clock())
+    w, body = opened(s.sign(DEVICE, "rq_1", 1, APPLY))
+    assert w["issuer"] == body["issuer"] == key.instance_id != IID
+
+
+def test_keygen_draws_again_until_the_six_byte_prefix_is_free(tmp_path, monkeypatch):
+    seeds = iter([bytes([1]) * 32, bytes([2]) * 32, bytes([3]) * 32])
+    monkeypatch.setattr("mecon_core.jobs.signer.Ed25519PrivateKey.generate",
+                        staticmethod(lambda: Ed25519PrivateKey.from_private_bytes(next(seeds))))
+    first, second = ManagerKey(bytes([1]) * 32).instance_id, ManagerKey(bytes([2]) * 32).instance_id
+    path = str(tmp_path / "k")
+    key = generate_key_file(path, [first.upper(), second[:12] + "00" * 10])
+    assert key.instance_id == ManagerKey(bytes([3]) * 32).instance_id
+    assert load_manager_key(path).instance_id == key.instance_id
+
+
+def test_keygen_gives_up_after_16_tries_and_writes_no_file(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr("mecon_core.jobs.signer.Ed25519PrivateKey.generate",
+                        staticmethod(lambda: calls.append(1) or Ed25519PrivateKey.from_private_bytes(bytes([9]) * 32)))
+    path = tmp_path / "k"
+    with pytest.raises(KeyGenerationFailed):
+        generate_key_file(str(path), [ManagerKey(bytes([9]) * 32).instance_id])
+    assert len(calls) == 16 and not path.exists()
 
 
 # ---- the job number and the store ------------------------------------------------------------------------------------
@@ -467,7 +500,7 @@ def broker_cfg(tmp_path) -> BrokerConfig:
 
 
 def signer_cfg(path: str) -> SignerConfig:
-    return SignerConfig(manager_key_file=path, instance_id=IID, deployment_id=DEP, authority_revision=2)
+    return SignerConfig(manager_key_file=path, deployment_id=DEP, authority_revision=2)
 
 
 def core_with(tmp_path, **kw) -> Core:
@@ -520,12 +553,13 @@ def test_an_open_key_file_refuses_the_start_naming_only_the_key(tmp_path, with_b
 
 def test_the_signer_config_is_parsed_and_checked():
     base = 'config_version = 1\n[storage]\ndata_dir = "/d"\n[signer]\nmanager_key_file = "/run/k"\n'
-    ok = base + f'instance_id = "{IID}"\ndeployment_id = "{DEP}"\nauthority_revision = 3\n'
+    ok = base + f'deployment_id = "{DEP}"\nauthority_revision = 3\n'
     import tomllib
     cfg = parse(tomllib.loads(ok))
-    assert cfg.signer == SignerConfig("/run/k", IID, DEP, 3)
+    assert cfg.signer == SignerConfig("/run/k", DEP, 3)
     assert parse(tomllib.loads('config_version = 1\n[storage]\ndata_dir = "/d"\n')).signer is None
-    for bad, msg in ((ok.replace(IID, IID.upper()), "signer.instance_id is not 32 lowercase hex"),
+    for bad, msg in ((ok + f'instance_id = "{IID}"\n', "signer.instance_id is no longer set"),
+                     (ok.replace(DEP, DEP.upper()), "signer.deployment_id is not 32 lowercase hex"),
                      (ok.replace(DEP, DEP[:-1]), "signer.deployment_id is not 32 lowercase hex"),
                      (ok.replace("authority_revision = 3", "authority_revision = 0"), "outside"),
                      (ok.replace('manager_key_file = "/run/k"\n', ""), "signer.manager_key_file is missing"),
@@ -537,7 +571,7 @@ def test_the_signer_config_is_parsed_and_checked():
 def test_the_operator_command_makes_a_key_file_and_prints_only_public_values(tmp_path):
     cfg_path = tmp_path / "config.toml"
     cfg_path.write_text(f'config_version = 1\n[storage]\ndata_dir = "{tmp_path / "data"}"\n[signer]\n'
-                        f'manager_key_file = "{tmp_path / "unused"}"\ninstance_id = "{IID}"\n'
+                        f'manager_key_file = "{tmp_path / "unused"}"\n'
                         f'deployment_id = "{DEP}"\nauthority_revision = 1\n')
     out_file = str(tmp_path / "new.key")
     buf = io.StringIO()
@@ -546,10 +580,11 @@ def test_the_operator_command_makes_a_key_file_and_prints_only_public_values(tmp
     assert rc == 0
     printed = json.loads(buf.getvalue())
     assert sorted(printed) == ["instance_id", "public_key"]
-    assert len(printed["instance_id"]) == 32 and printed["instance_id"][:12] not in (IID[:12], "ab" * 6)
+    assert len(printed["instance_id"]) == 32 and printed["instance_id"][:12] != "ab" * 6
     assert stat.S_IMODE(os.stat(out_file).st_mode) == 0o600
     key = load_manager_key(out_file)
-    assert printed["public_key"] == key.public_key
+    assert printed["public_key"] == key.public_key and printed["instance_id"] == key.instance_id
+    assert printed["instance_id"] == hashlib.sha256(bytes.fromhex(key.public_key)).hexdigest()[:32]
     assert Path(out_file).read_text().strip() not in buf.getvalue()
     buf = io.StringIO()
     with redirect_stdout(buf):

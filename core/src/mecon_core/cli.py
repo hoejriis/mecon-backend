@@ -34,9 +34,9 @@
     mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
                                                            the devices audit log, ids and times only (JSON lines)
     mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]
-                                                           a new manager key in the new file FILE (mode 600) and a new
-                                                           instance id; prints only the public key and the instance
-                                                           id, whose first 6 bytes differ from [signer]'s and --avoid's
+                                                           a new manager key in the new file FILE (mode 600); prints
+                                                           only the public key and the instance id derived from it,
+                                                           whose first 6 bytes differ from --avoid's (16 tries)
 
 A printed link goes to stdout only when stdout is a terminal; otherwise the command is refused before it changes
 anything unless --print-link-to-file names a new file, which is created mode 600 and receives the link instead.
@@ -203,24 +203,25 @@ def main(argv: list[str] | None = None) -> int:
 
 def _signer(cfg, args: argparse.Namespace) -> int:
     """``signer keygen``: the key file is created mode 600 and never replaces a file; stdout gets the public key and
-    the new instance id only. Needs no database."""
+    the instance id derived from it only. Needs no database."""
     from .jobs import api as jobs_api
 
-    known = list(args.avoid) + ([cfg.signer.instance_id] if cfg.signer is not None else [])
     bad = [k for k in args.avoid if not re.fullmatch(r"[0-9a-fA-F]{32}", k)]
     if bad:
         _say("signer keygen refused: --avoid takes an instance id of 32 hex characters")
         return 2
-    instance_id = jobs_api.new_instance_id(known)
     try:
-        key = jobs_api.generate_key_file(args.file)
+        key = jobs_api.generate_key_file(args.file, args.avoid)
+    except jobs_api.KeyGenerationFailed as e:
+        _say(f"signer keygen failed: {e}")
+        return 1
     except FileExistsError:
         _say("signer keygen refused: the key file exists; it is never replaced")
         return 1
     except OSError as e:
         _say(f"signer keygen failed: the key file cannot be created ({type(e).__name__})")
         return 1
-    print(json.dumps({"instance_id": instance_id, "public_key": key.public_key}, sort_keys=True))
+    print(json.dumps({"instance_id": key.instance_id, "public_key": key.public_key}, sort_keys=True))
     return 0
 
 

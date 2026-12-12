@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DmNotServedError, type DeviceManagementClient, type DmCapabilities, type DmJob } from '../api/deviceManagement';
+import { DmNotServedError, newIdempotencyKey, type DeviceManagementClient, type DmCapabilities, type DmJob } from '../api/deviceManagement';
 import { useAuth } from '../auth/AuthContext';
 import { errorText } from '../devices/errorText';
 import { changeFailure, type ChangeFailure } from './changes';
@@ -242,12 +242,13 @@ export function AddDevice({
     guarded(async () => {
       const body = createBody(role, assignee);
       if (!body) return;
+      const key = newIdempotencyKey(); // one per click: the contract's key for this one enrolment
       added.current = false;
       box.clear();
       resetWifi();
       set({ ...START, phase: { k: 'creating' } });
       try {
-        const r = await dm.createEnrolment(fleetId, body);
+        const r = await dm.createEnrolment(fleetId, body, key);
         if (!alive.current) return;
         if (r.state !== 'open' || typeof r.binding_nonce !== 'string') {
           set({ phase: { k: 'form' }, failure: { kind: 'failed', message: `The Backend answered with an enrolment that is ${r.state}.`, requestId: null } });

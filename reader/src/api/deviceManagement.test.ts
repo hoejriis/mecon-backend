@@ -346,24 +346,24 @@ describe('device management: audit', () => {
 });
 
 describe('device management: enrolment', () => {
-  it('opens an enrolment for a fleet with the body the contract has, no Idempotency-Key, and never repeats it', async () => {
+  it('opens an enrolment for a fleet with the body the contract has, its Idempotency-Key, and never repeats it', async () => {
     const { b, dm } = setup();
     route(b, 'POST', '/fleets/fl-a/enrolments', json(enrolmentOpen, 201));
-    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'u-member' })).resolves.toEqual(enrolmentOpen);
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'u-member' }, 'k-enrol-1')).resolves.toEqual(enrolmentOpen);
     expect(JSON.parse(b.calls[0]!.body!)).toEqual({ role: 'companion', assign_to: 'u-member' });
     expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBe(CSRF);
-    expect(b.calls[0]!.headers.get('Idempotency-Key')).toBeNull();
+    expect(b.calls[0]!.headers.get('Idempotency-Key')).toBe('k-enrol-1');
     route(b, 'POST', '/fleets/fl-b/enrolments', text(504, 'Gateway Timeout'));
-    await expect(dm.createEnrolment('fl-b', { role: 'repeater' })).rejects.toBeInstanceOf(AmbiguousSendError);
+    await expect(dm.createEnrolment('fl-b', { role: 'repeater' }, 'k-enrol-2')).rejects.toBeInstanceOf(AmbiguousSendError);
     expect(b.calls).toHaveLength(2);
   });
 
   it('refuses a malformed enrolment request before sending anything', async () => {
     const { b, dm } = setup();
-    await expect(dm.createEnrolment('../x', { role: 'companion' })).rejects.toBeInstanceOf(DmArgumentError);
-    await expect(dm.createEnrolment('fl-a', { role: 'room' as never })).rejects.toBeInstanceOf(DmArgumentError);
-    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'a b' })).rejects.toBeInstanceOf(DmArgumentError);
-    await expect(dm.createEnrolment('fl-a', { role: 'companion', ttl_s: 901 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('../x', { role: 'companion' }, 'k')).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'room' as never }, 'k')).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'a b' }, 'k')).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', ttl_s: 901 }, 'k')).rejects.toBeInstanceOf(DmArgumentError);
     expect(b.calls).toHaveLength(0);
   });
 

@@ -2516,6 +2516,14 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {
@@ -3395,6 +3403,14 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {
@@ -3425,6 +3441,14 @@
        "u-user-2",
        "u-user-4"
       ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "assigned": "u-user-2"
      }
     },
     {
@@ -3514,7 +3538,7 @@
      "confirm": "$o2",
      "expect": {
       "status": 200,
-      "same_body_as": 12
+      "same_body_as": 14
      }
     },
     {
@@ -3658,6 +3682,9 @@
     "dm-offer-states",
     "dm-allowlist"
    ],
+   "requires": {
+    "membership": "recorded"
+   },
    "setup": {
     "fleets": {
      "fl-b": {
@@ -3977,6 +4004,9 @@
     "dm-audit-fail-closed",
     "dm-co-equal"
    ],
+   "requires": {
+    "membership": "recorded"
+   },
    "setup": {
     "fleets": {
      "fl-a": {

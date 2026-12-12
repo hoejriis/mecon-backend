@@ -21,6 +21,7 @@
         "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
         "title": {"type": "string", "minLength": 1},
         "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^dm-[a-z-]+$"}},
+        "requires": {"type": "object", "minProperties": 1, "additionalProperties": false, "properties": {"membership": {"enum": ["recorded", "assignment"], "description": "The kind of Backend the case holds for (profile parameters.membership). A replay by a Backend that declares the other kind skips the case, counts it as skipped and says so; it is never counted as passed."}}, "description": "What a Backend must declare for the case to apply. Absent: the case holds for every Backend."},
         "setup": {"type": "object", "description": "A patch of cases/world.json applied before the first step: objects merge, arrays are replaced."},
         "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
       }

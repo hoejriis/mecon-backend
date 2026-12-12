@@ -611,6 +611,14 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {
@@ -6420,6 +6428,22 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-101",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {
@@ -6466,6 +6490,22 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": "u-user-4"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-101",
+     "set": {
+      "assigned": "u-user-4"
      }
     },
     {

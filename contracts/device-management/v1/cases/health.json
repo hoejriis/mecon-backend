@@ -1231,6 +1231,14 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-4",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {

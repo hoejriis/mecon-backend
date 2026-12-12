@@ -99,7 +99,7 @@ test('rollback with a draft typed during the repair wait: no reload, the banner 
   srv.deploy(DIR_OLD);
   srv.setSwDelay(2500); // widen the window between the stale-shell check and its second look
   await page.reload();
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('words I have not sent');
   await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
 
@@ -142,7 +142,7 @@ test('kill-switch /sw.js on the rollback target: the worker and caches go, open 
   await mockMessagingBackend(page);
   await page.goto(`${srv.url}/chats`);
   await controlled(page);
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('words I have not sent');
   await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
   srv.deploy(DIR_OLD_KILL);

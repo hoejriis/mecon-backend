@@ -16,7 +16,7 @@ async function openChannel(page: Page) {
 }
 async function openDm(page: Page) {
   await page.goto('/chats');
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText('Hello from the peer')).toBeVisible();
 }
 async function connectBluetooth(page: Page) {

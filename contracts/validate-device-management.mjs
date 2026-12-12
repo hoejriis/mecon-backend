@@ -419,7 +419,7 @@ export function buildContext(dir = DIR) {
 export function produceFixtures(dir = DIR) {
   const ctx = buildContext(dir);
   const errors = [];
-  for (const f of Object.values(ctx.files)) for (const c of f.cases) errors.push(...replayCase(c, ctx));
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) if (meetsRequires(c)) errors.push(...replayCase(c, ctx));
   return { fixtures: ctx.fixtures, errors };
 }
 
@@ -621,6 +621,21 @@ export function validateDeviceManagement(dir = DIR, { write = false, membership 
   }
   for (const name of Object.keys(fixtures)) if (!refs.has(`${name}.json`)) fail(`a case produces the fixture ${name}, which the document does not reference`);
   ok(`fixtures (${refs.size} referenced by the document, each equal to the body a case produces)`);
+  // the other kind of Backend: the reference run as one that keeps no membership apart from assignment replays every case that kind meets
+  const other = MEMBERSHIPS.find((m) => m !== membership);
+  const otherCtx = buildContext(dir);
+  otherCtx.membership = other;
+  let otherReplayed = 0;
+  const otherSkipped = [];
+  const otherBefore = failures;
+  for (const f of caseFiles) for (const c of files[f].cases) {
+    if (!meetsRequires(c, other)) { otherSkipped.push(c.id); continue; }
+    otherReplayed++;
+    let replayed;
+    try { replayed = replayCase(c, otherCtx); } catch (err) { replayed = [`${c.id}: the replay crashed: ${err.stack}`]; }
+    for (const m of replayed) fail(`as membership ${other}: ${m}`);
+  }
+  if (failures === otherBefore) ok(`the reference run as membership ${other}: ${otherReplayed} of ${caseCount} cases replayed, ${otherSkipped.length} skipped by the declared profile (${otherSkipped.join(', ')})`);
   return { checked, failures, cases: caseCount, replayed: caseCount - skipped.length, skipped, fixtures };
 }
 

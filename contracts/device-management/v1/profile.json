@@ -756,7 +756,7 @@
   },
   {
    "id": "dm-members",
-   "text": "An owner of a fleet is an account the Backend records as one, and a member is an account the Backend records as one. A Backend that keeps no membership apart from assignment counts as a member exactly the accounts assigned a device of the fleet, and nobody else: membership is never inferred from anything wider (an account of the Deployment, a session, an Instance Admin). A Backend with one owner per fleet answers `owner_count: 1`. An offer to an address needs no membership: the account becomes a member of the fleet at its accept and not before (`dm-offer-address`)."
+   "text": "An owner of a fleet is an account the Backend records as one, and a member is an account the Backend records as one. A Backend that keeps no membership apart from assignment counts as a member exactly the accounts assigned a device of the fleet, and nobody else, and says so in its profile (`parameters.membership`: `recorded` or `assignment`): membership is never inferred from anything wider (an account of the Deployment, a session, an Instance Admin). A Backend with one owner per fleet answers `owner_count: 1`. An offer to an address needs no membership: the account becomes a member of the fleet at its accept and not before (`dm-offer-address`)."
   },
   {
    "id": "dm-version-reported",
@@ -1703,7 +1703,7 @@
    "date": "2026-12-06",
    "question": "Who counts as an owner and a member of a fleet for a Backend with one owner per fleet and no separate membership?",
    "answer": "The accounts it records as owners; as members, only the accounts assigned a device of the fleet",
-   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading, from a Backend implementing draft.5. `owner_count` counts the accounts the Backend records as owners (1 where a fleet has a single owner). A member is an account the Backend records as one; where it keeps no membership apart from assignment, a member is an account assigned a device of the fleet, and nothing wider makes one (`dm-members`, `dm-fleets-list`). Coder's note: in that mode an account holds no device yet and so is no member, so a Fleet Owner can neither open an enrolment for it nor assign it a device; until the Backend records it as a member some other way, it cannot be given a first device. No case runs that mode."
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading, from a Backend implementing draft.5. `owner_count` counts the accounts the Backend records as owners (1 where a fleet has a single owner). A member is an account the Backend records as one; where it keeps no membership apart from assignment, a member is an account assigned a device of the fleet, and nothing wider makes one (`dm-members`, `dm-fleets-list`). Coder's note: in that mode an account holds no device yet and so is no member, so a Fleet Owner can neither open an enrolment for it nor assign it a device; until the Backend records it as a member some other way, it cannot be given a first device. From draft.19 the profile says which kind a Backend is (`parameters.membership`), the cases hold for both kinds (the world gives each member a device of the fleet) and a case that holds for one only says so with `requires`."
   },
   {
    "by": "coder",

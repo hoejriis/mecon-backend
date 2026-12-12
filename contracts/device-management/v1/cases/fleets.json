@@ -1739,6 +1739,213 @@
      }
     }
    ]
+  },
+  {
+   "id": "fac-06",
+   "title": "For a Backend that keeps no membership apart from assignment an account is a member of a fleet exactly while it holds a device of it: it is listed, may be named as an assignee and sees the fleet only then, and stops being a member when its last device is unassigned",
+   "rules": [
+    "dm-fleet-accounts",
+    "dm-members",
+    "dm-assign"
+   ],
+   "requires": {
+    "membership": "assignment"
+   },
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-outsider"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-3"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
   }
  ]
 }

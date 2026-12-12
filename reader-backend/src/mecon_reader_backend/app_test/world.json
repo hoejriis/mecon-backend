@@ -260,7 +260,7 @@
     "lease_signing": "on",
     "transmission": "on",
     "contact_channel_writes": "on",
-    "invite_throttle": "off"
+    "invite_throttle": "off", "coverage_sources": "on"
   },
   "radio": {
     "native_payload_bytes": 160,

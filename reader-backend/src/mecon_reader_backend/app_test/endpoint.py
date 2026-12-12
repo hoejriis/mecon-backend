@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..fakes import FakeReaderCore, FakeSessionLookup, World
+from ..fakes.coverage import FakeCoverageCore
 from ..fakes.stubs import StubCore, StubReaderCore, serve
 from ..fakes.world import iso, now
 
@@ -293,13 +294,14 @@ def load_world(path: str | os.PathLike[str] | None) -> dict[str, Any]:
 
 
 class InternalApp:
-    """The two stub cores on one loopback port: `/reader/...` is the reader core, the rest the session lookup."""
+    """The two stub cores on one loopback port: `/reader/...` and `/coverage-sources/...` are the reader core, the
+    rest the session lookup."""
 
     def __init__(self, lookup_stub: StubCore, core_stub: StubReaderCore):
         self.lookup_stub, self.core_stub = lookup_stub, core_stub
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"].startswith("/reader/"):
+        if scope["type"] == "http" and scope["path"].startswith(("/reader/", "/coverage-sources/")):
             return await self.core_stub(scope, receive, send)
         return await self.lookup_stub(scope, receive, send)
 
@@ -332,8 +334,11 @@ async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, 
         fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(token)
+        reader_stub = StubReaderCore(endpoint.world, token, core=endpoint.core)
+        if endpoint.world.coverage:  # the world lists the `coverage_sources` switch: serve the native credentials
+            reader_stub.coverage = FakeCoverageCore(endpoint.world)
         internal = InternalApp(StubCore(endpoint.world, token, heartbeat_s=15.0, lookup=endpoint.lookup),
-                               StubReaderCore(endpoint.world, token, core=endpoint.core))
+                               reader_stub)
         async with serve(internal, "127.0.0.1", 0, capture_signals=False) as internal_url:
             app, lookup, core = facade_main.build(facade_args(internal_url, token_file, endpoint.origin,
                                                               trusted_proxies))

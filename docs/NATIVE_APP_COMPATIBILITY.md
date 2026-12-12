@@ -2,33 +2,51 @@
 
 The contracts a native MECON client uses, the version it pins, how far each has got, and what is missing for a client that is not a browser. The native client is the [mecon-app](https://github.com/hoejriis/mecon-app) repository. Its implementation, import and distribution are tracked there. This page records only the Backend side of the boundary.
 
-Measured on 2026-12-08 against `main` at `626dcb97`. The levels are those of the [contract inventory](CONTRACT_INVENTORY.md#three-levels-of-done-never-mixed), and the status columns repeat the [migration status](MIGRATION_STATUS.md): re-check there before relying on a figure here.
+Measured on 2026-12-12 against `main` at `f3e0716` and the latest release, v0.9.35 (published 2026-12-12). The app's pin is read from its `PIN.md` files in that repository on 2026-12-12. The levels are those of the [contract inventory](CONTRACT_INVENTORY.md#three-levels-of-done-never-mixed), and the status columns repeat the [migration status](MIGRATION_STATUS.md): re-check there before relying on a figure here.
+
+## Five things kept apart
+
+A row below separates five statements that are easy to run together. None implies the next.
+
+1. **The app's pin:** the contract version and commit the app vendors. A pin is not evidence that any Backend serves that draft.
+2. **The published contract:** the version in `contracts/<name>/v1/` on `main`.
+3. **The implemented adapter:** code in this repository that serves the contract, and what it was run against.
+4. **The deployment:** a running Backend serving it. "Not recorded" means this repository states nothing.
+5. **Acceptance:** the app, signed in to a real Backend, doing the thing. None is recorded for any row.
 
 ## Matrix
 
-| Contract | App phase that uses it | Version the app pins | Published | Implemented | Verified in a deployment |
-|---|---|---|---|---|---|
-| [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Endpoint and session, identities and history, events | `1.0.0-draft.16` at `626dcb97`. The app's adapter vendors `openapi.yaml` and `fixtures/` with a SHA-256 per file, and its tests fail when a vendored file no longer matches. | Yes, draft.16, 272 cases | Facade in `reader-backend/`, run against fakes and a stub only; no public core | No public deployment. The reference Backend was replayed at draft.12, not at draft.13–16. |
-| [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) | Endpoint configuration | Not yet pinned | Yes, draft.2 | Not built (interface only) | No |
-| [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) | Mobile packet observation and coverage (design not started in the app) | Not yet pinned | Yes, draft.2 | Implemented in `coverage/` (released in v0.9.20): the native upload and compatibility routes, durable acknowledgment, federation catch-up, group commit and scheduled store maintenance | Not run in a deployment yet |
+| Contract | App phase that uses it | 1. The app's pin (2026-12-12) | 2. Published (2026-12-12) | 3. Implemented here | 4. Deployment | 5. Acceptance |
+|---|---|---|---|---|---|---|
+| [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Endpoint and session, identities and history, events, native coverage credentials | `1.0.0-draft.22` at commit `9fad769`, which is this repository's merge of draft.22. The app's adapter vendors `openapi.yaml`, `fixtures/` and the native and lease cases with a SHA-256 per file, and its tests fail when a vendored file no longer matches. | Draft.22, 316 cases, including 29 native coverage credential cases | The facade in `reader-backend/` serves the draft over the two internal contracts. The public core serves sign-in, sessions, devices and events, and (v0.9.35) the native coverage credentials. The chat, contact and channel extensions have no core behind them. | No Backend from this repository is deployed. The app test endpoint (the facade over a stub core and a synthetic world) serves draft.22's routes, including the coverage credentials, in v0.9.35; it is a test world, not a Backend. | None. The app's replay against the test endpoint is not recorded as run. |
+| [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml) | Internal (facade to core); never reached by a client | Not pinned | Draft.10 | Served by the public core | No | None |
+| [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) | Endpoint configuration | `1.0.0-draft.2` at commit `7534cb7`; the app's client is tested against fake endpoints only | Draft.2 | Not built (interface only) | No | None |
+| [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) | Mobile packet observation and coverage | `1.0.0-draft.2` at commit `c17227f`. The app queues passive and active records in an encrypted on-device outbox; its README (read 2026-12-12) states that nothing is uploaded and that no upload credential could be issued yet, so it predates the credential routes. | Draft.2, 41 cases | `coverage/` implements the native upload and compatibility routes, durable acknowledgment, federation catch-up, group commit and scheduled maintenance (released in v0.9.20). Since v0.9.35 its authority reads the public core's credential and consent records on every upload and fails closed with 503. | No: nothing records the core and the coverage service running together | None |
 
-The app's reproducible fixtures are the vendored Reader API set above. The adapter's contract tests run them on Linux and macOS in the app's CI.
+The app's reproducible fixtures are the vendored Reader API set above. The adapter's contract tests run them on Linux and macOS in the app's CI, and its Backend journey runs against the app test endpoint over loopback TLS.
 
-The Backend's internal contracts (`session-lookup/v1`, `reader-core/v1`) are never reached by a client, and are not listed.
+The native coverage credential routes are off by default in the core (`[coverage_sources] enabled`) and in the facade (the session lookup must report the `coverage_sources` capability as available; otherwise the routes answer 404 after the session). Source: release v0.9.35, 2026-12-12.
 
 ## Gaps for a non-browser client
 
-Found by the app's Reader API adapter against draft.16. Each is open in this repository's issue tracker.
+The first five rows were found by the app's Reader API adapter against draft.16 and have not been re-measured against draft.22 (a typed sign-in confirmation code arrived in draft.19 and changes the sign-in flow, not the rows). The last three are the explicit native gaps asked for by name: credentials, endpoint wire details and push.
 
-| Gap | Contract | Status |
+| Gap | Contract | Status (2026-12-12) |
 |---|---|---|
 | No compatibility check before sign-in: `contract_version` and the capabilities are only in `GET /session`. | Reader API | Contract work to do |
-| A lost `approved` answer during sign-in loses the sign-in: later polls read `delivered`. | Reader API | Contract work to do |
+| A lost `approved` answer during sign-in loses the sign-in: later polls read `delivered`. | Reader API | Contract work to do; not re-checked against the confirmation code of draft.19 |
 | No rule for unknown values of the closed enums, and no closed list of error codes; the `Retry-After` date form is not covered. | Reader API | Contract work to do |
 | The SSE `id:` field is not tied to `event_id`; no snapshot names the events cursor it matches; no minimum event retention or `retry:` value. | Reader API | Contract work to do |
 | No fixture for `Identity`, for `Session` with the optional capabilities, or for an SSE wire transcript; no case for revocation or reconnect on a live stream. | Reader API | Contract work to do |
-| A native client authenticates as a browser: a cookie, a CSRF token, the web Reader's claimed origin, and magic-link sign-in by polling. | Reader API, endpoint discovery | Decided by the owner on 2026-12-08: the browser model stays, with no new credential kind; documenting it for native clients is contract work to do |
-| Background delivery is Web Push only; there is no native push registration, and events carry no content. | Reader API | Decided by the owner on 2026-12-08: native platform push carrying only a conversation id and a count, with the Backend holding the platform's push credential; contract work to do |
-| The API root is not discoverable from a Backend address. | Endpoint discovery | Specified by the signed catalogue at `/.well-known/mecon/endpoints/v1/catalogue`; not built |
+| **Credentials.** A native client authenticates as a browser: a cookie, a CSRF token, the web Reader's claimed origin, and magic-link sign-in by polling. | Reader API, endpoint discovery | Decided by the owner on 2026-12-08: the browser model stays, with no new credential kind; documenting it for native clients is contract work to do. |
+| **Credentials, coverage upload.** The Backend can issue a `native` coverage credential (draft.22), but it is off by default, no deployment runs the core and the coverage service together, and the app's own README (2026-12-12) records no upload. A credential cannot be issued to the app on any real Backend today. | Reader API, coverage ingestion | Implemented and released in v0.9.35 (2026-12-12); live upload, revoke and refusal checks on a throwaway stack are still to do. Account deletion does not yet call the coverage deletion. |
+| **Endpoint wire details.** The API root is not discoverable from a Backend address, and the wire a native client would follow is unbuilt: the signed catalogue at `/.well-known/mecon/endpoints/v1/catalogue`, per-endpoint sessions with a one-use grant exchange, and the Proxy's tunnel protocol (not chosen). | Endpoint discovery, Proxy | Specified as drafts; not built, not deployed |
+| **Push.** Background delivery is Web Push only; there is no native push registration, and events carry no content. | Reader API | Decided by the owner on 2026-12-08: native platform push carrying only a conversation id and a count, with the Backend holding the platform's push credential. Not in any published contract, not built on either side. |
 
 What a native client must keep is unchanged: standalone MeshCore operation with no Backend, explicit send safety, identity authorization and account isolation. Mobile packet observation goes through a scoped ingestion interface, never an internal capture port.
+
+## Delivery and the broker
+
+The broker contract lists a device's `resp` and `ev` publishes at QoS 1; the firmware publishes both at QoS 0 and cannot do otherwise with its present MQTT library. The contract is to be corrected to QoS 0 (tracked in the firmware repository). A broker acknowledgement proves only the first hop, never delivery to a Backend, and no delivery guarantee is stated or implied for a message or a command; answers are matched by a correlation id and a requester retries on a timeout. A native client must not read an acknowledgement as delivery. Source: broker contract and its open item, 2026-12-12.
+
+Generated documentation, links and screenshots are tracked separately and are not covered here.

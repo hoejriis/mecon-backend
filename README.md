@@ -2,7 +2,7 @@
 
 The public application architecture for [MeshContinuum (MECON)](https://github.com/hoejriis/MeshContinuum): a familiar MeshCore messaging Reader, fleet operations, observation history and a self-hostable Backend for individuals and small communities.
 
-The application combines a familiar MeshCore Reader, fleet operations, observation history and a self-hostable Backend. Explore the intended product below; [availability](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) separately explains what is ready to use.
+The application combines a familiar MeshCore Reader, fleet operations, observation history and a self-hostable Backend. Explore the intended product below; the MeshContinuum repository's [availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) (checked to resolve on 2026-12-12) separately explains what is ready to use, and this repository's own dated record is [deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
 
 ## Start with the product
 
@@ -26,11 +26,14 @@ A web Reader for Device Users, targeting Bluefy on iPhone/iPad, with **Chats / M
 
 A native Apple app is developed in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app); its design stays there. How it is planned to sign in to and use this Backend is in the [roadmap](docs/ROADMAP.md#native-apple-app).
 
-**Current availability.** One dated source: [restricted deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability) (as of 2026-12-08). It separates *released* (a tagged release exists; the latest is v0.9.20), *merged* (code is in this repository), *deployed* (served somewhere, with the evidence recorded) and *accepted* (a physical or release acceptance check passed). A release tag is not a deployment. In short, as of 2026-12-08:
+**Current availability.** One dated source: [restricted deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability) (as of 2026-12-12). It separates *released* (a tagged release exists; the latest is v0.9.35, published 2026-12-12), *merged* (code is in this repository), *deployed* (served somewhere, with the evidence recorded) and *accepted* (a physical or release acceptance check passed). A release tag is not a deployment. In short, as of 2026-12-12:
 
 - **Public production service: none.** No Backend from this repository serves users. The existing hosted Backend remains the only production Backend, and nothing here replaces it.
-- **Reader:** the restricted Reader, for existing hosted-Backend users only, serves release v0.9.20 (checked against the deployment's pin status on 2026-12-08).
+- **Reader:** the restricted Reader, for existing hosted-Backend users only, serves release v0.9.35 (pinned and checked against the served `version.json` on 2026-12-12).
 - **Everything else** (the Reader API facade, observation capture and processing, the USB Connector, the public map feed, coverage ingestion): implemented in this repository to the extent stated in the availability source; this repository records no deployment of them beyond what that source states, and where it says "not recorded" nothing is claimed.
+- **Public core:** partly built (sign-in and sessions, devices and access, access tokens, native coverage credentials, a jobs module and device enrolment), tested in CI and not deployed (release v0.9.35, 2026-12-12). Command signing is not built, and nothing in the config enables device enrolment. Device management draft.17 is on main after v0.9.35 and not yet released.
+- **Native app:** the app pins Reader API draft.22, which defines native coverage credentials. The credentials are implemented in the public core, the facade and the coverage service and released in v0.9.35, but they are off by default and no deployment runs the core and the coverage service together. The gaps for a native client (credentials, endpoint wire details, push) are listed in [native app compatibility](docs/NATIVE_APP_COMPATIBILITY.md).
+- **Delivery:** no delivery guarantee is stated or implied; the broker contract's QoS for device answers and events is being corrected to match the firmware (QoS 0).
 - **Target:** contacts and the staged public Backend, described in the [target architecture](docs/TARGET_ARCHITECTURE.md).
 
 **Target deployment profiles (not shipped).** Four composable profiles are the target: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy. No installer, provider support or production cutover exists, and lowest-tier hosting feasibility is not yet measured. See [deployments](docs/DEPLOYMENTS.md) and [target architecture](docs/TARGET_ARCHITECTURE.md#deployment-profiles-target).

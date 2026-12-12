@@ -23,7 +23,13 @@ and key. And the device-request signer (the firmware's authority contract): the 
 device's own node key as the target and no signing without one, the job number increased and raised above a replay's
 mark, a retry's stored bytes, the key file's mode, owner and link checks, the key out of ``repr``, the broker bound,
 the channel nonce, the job id's range and need, the generated file's mode, the core's wiring and the worker's
-refusal handling. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
+refusal handling. And the Deployment authority (Issue #520): the authority set's domain and its NUL, the first set's
+epoch, the start's root, revision and member checks, the root key file's custody and the root key out of ``repr`` and
+pickling, the recovery file never replaced, the passphrase never from the environment, the Deployment id's
+derivation, the set stored as its exact bytes, the manager never signing an authority update, the config's
+cross-check, and the sealed root: the Montgomery map, the clamping, the HKDF info (domain, NUL, epoch) and salt, the
+associated data, the all-zero shared secret refused, and the backup carrying the seal. Those mutants name their own
+test files (a fifth member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -46,6 +52,7 @@ SRC = ROOT / "src" / "mecon_core"
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
+DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -908,13 +915,13 @@ MUTANTS = [
         ("sg8", "a retry hands over newly signed bytes, not the stored ones", "jobs/store.py",
          [("""a["request_seq"], a["job_number"], a["bytes"],\n                  a["deliveries"])""",
            """a["request_seq"], a["job_number"],\n                  self.s.signer.sign(j.device, f"rq_{a['request_seq']}", a["job_number"], j.command),\n                  a["deliveries"])""")]),
-        ("sg9", "a key file with any mode is accepted", "jobs/signer.py",
+        ("sg9", "a key file with any mode is accepted", "keyfile.py",
          [("        if st.st_mode & 0o177:\n", "        if False:\n")]),
-        ("sg10", "a key file that the owner may execute is accepted (group and other only)", "jobs/signer.py",
+        ("sg10", "a key file that the owner may execute is accepted (group and other only)", "keyfile.py",
          [("        if st.st_mode & 0o177:\n", "        if st.st_mode & 0o077:\n")]),
-        ("sg11", "a key file owned by another user is accepted", "jobs/signer.py",
+        ("sg11", "a key file owned by another user is accepted", "keyfile.py",
          [("        if st.st_uid != uid:\n", "        if False:\n")]),
-        ("sg12", "a key file reached through a symbolic link is accepted", "jobs/signer.py",
+        ("sg12", "a key file reached through a symbolic link is accepted", "keyfile.py",
          [("        if stat.S_ISLNK(os.lstat(path).st_mode):\n", "        if False:\n"),
           ("os.O_RDONLY | os.O_NOFOLLOW | ", "os.O_RDONLY | ")]),
         ("sg13", "the manager key's repr shows the private key", "jobs/signer.py",
@@ -930,7 +937,7 @@ MUTANTS = [
         ("sg17", "an operation that needs a job id is signed without one", "jobs/signer.py",
          [('            if op not in PLAIN_READS and not (op == "sub.start" and is_sensitive):\n',
            "            if False:\n")]),
-        ("sg18", "a generated key file is created readable by others", "jobs/signer.py",
+        ("sg18", "a generated key file is created readable by others", "keyfile.py",
          [('getattr(os, "O_CLOEXEC", 0), 0o600)', 'getattr(os, "O_CLOEXEC", 0), 0o644)'),
           ("        os.fchmod(fd, 0o600)\n", "        os.fchmod(fd, 0o644)\n")]),
         ("sg19", "a core with [broker] and [signer] builds no signer (the start is refused)", "app.py",
@@ -947,6 +954,69 @@ MUTANTS = [
          [("        if key.instance_id[:INSTANCE_PREFIX_HEX] not in taken:\n", "        if True:\n")]),
         ("sg25", "keygen tries once, not 16 times", "jobs/signer.py",
          [("GENERATE_TRIES = 16\n", "GENERATE_TRIES = 1\n")]),
+    ]],
+    # ---- the Deployment authority (Issue #520): its own tests only ----
+    *[(mid, desc, f, edits, DA_TESTS) for mid, desc, f, edits in [
+        ("da1", "the authority set is signed under another domain", "federation/authority.py",
+         [('AUTHSET_DOMAIN = b"MECON-AUTHSET-v1"', 'AUTHSET_DOMAIN = b"MECON-AUTHSET-v2"')]),
+        ("da2", "the NUL after the authority set's domain is missing", "federation/authority.py",
+         [(r'    return AUTHSET_DOMAIN + b"\x00" + text.encode("utf-8")', '    return AUTHSET_DOMAIN + text.encode("utf-8")')]),
+        ("da3", "a root key file with any mode is accepted", "keyfile.py",
+         [("        if st.st_mode & 0o177:\n", "        if False:\n")]),
+        ("da4", "a root key file owned by another user is accepted", "keyfile.py",
+         [("        if st.st_uid != uid:\n", "        if False:\n")]),
+        ("da5", "a root key file reached through a symbolic link is accepted", "keyfile.py",
+         [("        if stat.S_ISLNK(os.lstat(path).st_mode):\n", "        if False:\n"),
+          ("os.O_RDONLY | os.O_NOFOLLOW | ", "os.O_RDONLY | ")]),
+        ("da6", "the root key's repr shows its seed", "federation/authority.py",
+         [('        return f"RootKey(public_key={self.public_key})"',
+           '        return f"RootKey(public_key={self.public_key}, seed={self._key.private_bytes_raw().hex()})"')]),
+        ("da7", "the root key can be pickled", "federation/authority.py",
+         [('        raise TypeError("a root key is not copied or pickled")',
+           '        return (RootKey, (self._key.private_bytes_raw(),))')]),
+        ("da8", "the first set is signed at another epoch", "federation/authority.py",
+         [("        text = set_text(firmware_id(deployment_id), FIRST_EPOCH, FIRST_REVISION, now, [manager])",
+           "        text = set_text(firmware_id(deployment_id), 2, FIRST_REVISION, now, [manager])")]),
+        ("da9", "a start does not check the held set's revision", "federation/authority.py",
+         [("    if held.authority_revision != signer_revision:\n", "    if False:\n")]),
+        ("da10", "a start does not check that the held set lists this manager", "federation/authority.py",
+         [('        raise AuthorityRefused("manager_not_member", "the held set does not list the manager key of [signer]")\n',
+           "        pass\n")]),
+        ("da11", "a start accepts a root key that is not the Deployment's current root", "federation/authority.py",
+         [("    if root_row is None or root_row[1] != root.public_key:\n", "    if root_row is None:\n")]),
+        ("da12", "the set is stored as text, not its exact bytes", "federation/authority.py",
+         [('"VALUES (?, ?, ?, ?, ?)", (FIRST_EPOCH, FIRST_REVISION, text.encode("utf-8"),',
+           '"VALUES (?, ?, ?, ?, ?)", (FIRST_EPOCH, FIRST_REVISION, text,')]),
+        ("da13", "the recovery file replaces an existing file", "federation/recovery.py",
+         [("os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", "os.O_WRONLY | os.O_CREAT | os.O_TRUNC")]),
+        ("da14", "the passphrase is taken from the environment", "cli.py",
+         [("    return getpass.getpass(prompt)\n",
+           '    return os.environ.get("MECON_RECOVERY_PASSPHRASE") or getpass.getpass(prompt)\n')]),
+        ("da15", "the Deployment id is cut to another length", "federation/recovery.py",
+         [('    return "dep_" + hashlib.sha256(genesis_public).digest()[:16].hex()',
+           '    return "dep_" + hashlib.sha256(genesis_public).digest()[:15].hex()')]),
+        ("da16", "the manager signs an authority update", "jobs/signer.py",
+         [('        if op in ROOT_SIGNED_OPS:\n            raise SignerRefused("not_manager_signed", device)\n', "")]),
+        ("da17", "[deployment] accepts a [signer] of another Deployment", "config.py",
+         [("    if signer.deployment_id != dep[4:]:\n", "    if False:\n")]),
+        ("da18", "the Montgomery map is inverted", "federation/rootseal.py",
+         [("    u = (1 + y) * pow((1 - y) % P, P - 2, P) % P", "    u = (1 - y) * pow((1 + y) % P, P - 2, P) % P")]),
+        ("da19", "the genesis scalar is not clamped", "federation/rootseal.py",
+         [("    h[31] |= 64\n", "")]),
+        ("da20", "the HKDF info carries another domain", "federation/rootseal.py",
+         [('DOMAIN = b"MECON-JR-ROOTSEAL-v1"', 'DOMAIN = b"MECON-JR-ROOTSEAL-v2"')]),
+        ("da21", "the HKDF info has no NUL after the domain", "federation/rootseal.py",
+         [(r'    return DOMAIN + b"\x00" + bytes.fromhex(deployment_id[4:])', '    return DOMAIN + bytes.fromhex(deployment_id[4:])')]),
+        ("da22", "the HKDF info carries the epoch little-endian", "federation/rootseal.py",
+         [('epoch.to_bytes(4, "big")', 'epoch.to_bytes(4, "little")')]),
+        ("da23", "the HKDF salt takes the keys in the other order", "federation/rootseal.py",
+         [("salt=ephemeral + recipient,", "salt=recipient + ephemeral,")]),
+        ("da24", "the associated data leaves out the root public key", "federation/rootseal.py",
+         [("    return context(deployment_id, epoch) + root_public\n", "    return context(deployment_id, epoch)\n")]),
+        ("da25", "an all-zero shared secret is accepted", "federation/rootseal.py",
+         [("    if shared == ZERO_SHARED:\n", "    if False:\n")]),
+        ("da26", "a backup with [deployment] carries no sealed root", "service.py",
+         [("clock=self.clock, sealed_root=self._sealed_root())", "clock=self.clock)")]),
     ]],
 ]
 

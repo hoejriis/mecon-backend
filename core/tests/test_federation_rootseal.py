@@ -57,10 +57,14 @@ def test_the_montgomery_u_of_the_public_key_is_the_x25519_key_of_the_clamped_see
 
 
 def test_the_clamped_scalar_is_rfc_8032s():
-    seed = bytes(range(32))
-    h = bytearray(hashlib.sha512(seed).digest()[:32])
-    s = S.x25519_scalar(seed)
-    assert s[0] == h[0] & 248 and s[31] == (h[31] & 127) | 64 and s[1:31] == bytes(h[1:31])
+    seen = set()
+    for i in range(16):  # enough seeds that each clamped bit starts both set and clear
+        seed = bytes([i]) * 32
+        h = bytearray(hashlib.sha512(seed).digest()[:32])
+        s = S.x25519_scalar(seed)
+        assert s[0] == h[0] & 248 and s[31] == (h[31] & 127) | 64 and s[1:31] == bytes(h[1:31])
+        seen.add((h[0] & 7 != 0, h[31] & 64 != 0, h[31] & 128 != 0))
+    assert {b for t in seen for b in [t[1]]} == {True, False} and {t[2] for t in seen} == {True, False}
 
 
 def test_a_key_that_is_no_point_of_the_curve_is_refused():

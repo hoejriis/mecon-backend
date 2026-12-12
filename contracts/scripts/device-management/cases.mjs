@@ -9,10 +9,11 @@ const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_
 /**
  * The cases that hold for one kind of Backend only (`parameters.membership`, `dm-members`); every other case holds for both, with the world giving each member a device of the fleet.
  * A replay as the other kind skips them, counts them and says so. Each is here because its meaning is a member of a fleet who holds no device:
+ * - fac-06: the very rule of an assignment Backend (an account is a member while it holds a device and no longer), which a Backend that records members does not follow;
  * - asg-15: an account whose devices were all unassigned (by its being disabled) is still a member, so a Fleet Owner can assign it a device again; an assignment Backend has no member left to assign to;
  * - off-19 and off-20: the settings contract takes an account out of a fleet while it holds a device there; what that does to the device is that contract's, not this one's, and an assignment Backend has no record of the membership to remove.
  */
-const REQUIRES = { 'asg-15': { membership: 'recorded' }, 'off-19': { membership: 'recorded' }, 'off-20': { membership: 'recorded' } };
+const REQUIRES = { 'fac-06': { membership: 'assignment' }, 'asg-15': { membership: 'recorded' }, 'off-19': { membership: 'recorded' }, 'off-20': { membership: 'recorded' } };
 const c = (id, title, rules, steps, setup) => ({ id, title, rules, ...(REQUIRES[id] ? { requires: REQUIRES[id] } : {}), ...(setup ? { setup } : {}), steps });
 const e = (status, code, more = {}) => ({ status, ...(code ? { code } : {}), ...more });
 const caps = (actor, expect, device) => ({ do: 'capabilities', actor, ...(device ? { device } : {}), expect });
@@ -1792,6 +1793,22 @@ const fleetCases = file('fleets', [
       { user_id: 'u-user-4', display_name: 'Abe (synthetic)' }, { user_id: 'u-owner-a', display_name: 'Cleo Owner (synthetic)' }, { user_id: 'u-user-1', display_name: 'Sam (synthetic)' }, { user_id: 'u-user-2', display_name: 'Sam (synthetic)' }, { user_id: 'u-zed', display_name: 'u-zed' },
     ] } })),
   ], mergeSetup({ users: { 'u-user-1': { name: 'Sam (synthetic)' }, 'u-user-2': { name: 'Sam (synthetic)' }, 'u-user-4': { name: 'Abe (synthetic)' }, 'u-zed': {} }, fleets: { 'fl-a': { members: ['u-zed', 'u-user-2', 'u-user-1', 'u-user-4'] } } }, HOLD('u-zed', 'dev-h4'))),
+  c('fac-06', 'For a Backend that keeps no membership apart from assignment an account is a member of a fleet exactly while it holds a device of it: it is listed, may be named as an assignee and sees the fleet only then, and stops being a member when its last device is unassigned', ['dm-fleet-accounts', 'dm-members', 'dm-assign'], [
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    preview('u-owner-a', 'dev-3', ASSIGN('u-outsider'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-3'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-1'), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202), '$p1'),
+    preview('u-owner-a', 'dev-1', UNASSIGN, e(200), 'p2'),
+    apply('u-owner-a', '$p2', 'k-2', e(202), '$p2'),
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    preview('u-owner-a', 'dev-3', UNASSIGN, e(200), 'p3'),
+    apply('u-owner-a', '$p3', 'k-3', e(202), '$p3'),
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    device('u-user-1', 'dev-3', e(404, 'not_found')),
+    preview('u-owner-a', 'dev-1', ASSIGN('u-user-1'), e(422, 'user_not_in_fleet')),
+    accounts('u-user-1', 'fl-a', e(404, 'not_found')),
+  ]),
 ]);
 
 // ---- the configuration of a device: its three states, the preview and apply of changes, the reboot

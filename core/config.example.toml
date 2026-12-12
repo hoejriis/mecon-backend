@@ -54,3 +54,11 @@ port = 8080
 # manager_key_file = "/run/secrets/manager-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
 # deployment_id = "<32 lowercase hex>"
 # authority_revision = 1
+
+# This peer as its Deployment's authority (core/README.md, "The Deployment authority"). Needs [signer], whose
+# deployment_id is this one without dep_. Make the Deployment with:
+#   mecon-core deployment create /run/secrets/root-key /path/off/this/host/recovery.json
+# (it asks for the recovery passphrase at the terminal and prints the Deployment id)
+# [deployment]
+# root_key_file = "/run/secrets/root-key"         # the root's Ed25519 seed as 64 hex characters; mode 600
+# deployment_id = "dep_<32 lowercase hex>"

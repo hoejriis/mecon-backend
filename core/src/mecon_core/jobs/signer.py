@@ -21,6 +21,9 @@ reproduced byte for byte (``tests/test_jobs_signer.py``).
 - ``no_channel_nonce``: a sensitive operation (section 7.1) with no nonce source wired, or none for the device's link
   now. This core has no nonce source yet, so it signs no sensitive operation.
 - ``too_large``: a wrapper over the 1,551 bytes a request over a broker may have (the firmware's MQTT page).
+- ``not_manager_signed``: ``deployment.authority_update``, which carries the root's own signature and goes to the
+  device unwrapped, with no manager signature and no ``job_id`` (AUTHORITY.md section 6.2); its request is
+  ``federation.api.authority_update_request``.
 - ``invalid_request``: a request id or command that is not a string and an object with a string ``op`` and an
   object ``args``.
 
@@ -28,24 +31,22 @@ reproduced byte for byte (``tests/test_jobs_signer.py``).
 shows the key anywhere: ``repr`` and ``str`` name the public key and the instance id only, a refusal's text names only
 the reason and the device id, and nothing here logs. The key file (``load_manager_key``) holds the 32-byte seed as 64
 lowercase hex characters and one optional trailing newline; it is refused unless it is a regular file (not a symbolic
-link) owned by the running user with no permission bits outside 0600. ``instance_id`` is the first 16 bytes of the
+link) owned by the running user with no permission bits outside 0600 (``keyfile``, shared with the Deployment's root
+key). ``instance_id`` is the first 16 bytes of the
 SHA-256 of the public key's 32 raw bytes, as 32 lowercase hex digits (the join-recovery contract).
 ``generate_key_file`` writes a new one with mode 0600 and refuses to replace an existing file.
 """
 from __future__ import annotations
 
 import base64
-import errno
-import json
-import os
-import re
 import hashlib
-import stat
+import json
+import re
 from collections.abc import Callable, Iterable
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..config import ConfigError
+from ..keyfile import read_seed_file, write_seed_file
 from .ports import Clock, wall_clock
 
 DOMAIN = b"MECON-DEVMSG-v1"
@@ -58,10 +59,10 @@ PLAIN_READS = frozenset(("hello", "status.get", "config.schema", "deployment.get
                          "identity.rotation", "clock.get", "job.get", "job.list", "region.list"))
 SENSITIVE_OPS = frozenset(("identity.key.export", "ble.pin.get", "deployment.set_unlock", "deployment.continuity.put",
                            "identity.rotate", "identity.delegate.put"))
+ROOT_SIGNED_OPS = frozenset(("deployment.authority_update",))  # DAK-signed itself, never manager-signed (section 6.2)
 PRIVATE_STREAMS = frozenset(("screen", "location", "logs", "inventory", "rf"))
 HEX32 = re.compile(r"[0-9a-f]{32}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
-KEY_FILE_TEXT = re.compile(rb"([0-9a-f]{64})\n?")
 GENERATE_TRIES = 16
 INSTANCE_PREFIX_HEX = 12  # a job's identity names its issuer by the first 6 bytes of its instance_id (section 3.1)
 
@@ -120,40 +121,11 @@ class ManagerKey:
 
 
 def load_manager_key(path: str, *, what: str = "signer.manager_key_file", uid: int | None = None) -> ManagerKey:
-    """The manager key from its file. Refused (``ConfigError``, naming ``what``, never the path or the content) unless
-    the file is a regular file, not a symbolic link, owned by ``uid`` (the running user by default), with no
-    permission bit outside 0600, holding 64 lowercase hex characters and at most one trailing newline."""
-    if not path:
-        raise ConfigError(f"{what} is not set")
-    uid = os.geteuid() if uid is None else uid
-    try:
-        if stat.S_ISLNK(os.lstat(path).st_mode):
-            raise ConfigError(f"{what}: a symbolic link (the key file must be the file itself)")
-        # O_NOFOLLOW: a link swapped in after the lstat is refused too; O_NONBLOCK: a FIFO does not hang the start
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
-    except FileNotFoundError:
-        raise ConfigError(f"{what}: no such file") from None
-    except PermissionError:
-        raise ConfigError(f"{what}: the file cannot be read") from None
-    except OSError as e:
-        if e.errno == errno.ELOOP:
-            raise ConfigError(f"{what}: a symbolic link (the key file must be the file itself)") from None
-        raise ConfigError(f"{what}: the file cannot be opened ({type(e).__name__})") from None
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise ConfigError(f"{what}: not a regular file")
-        if st.st_uid != uid:
-            raise ConfigError(f"{what}: the file is not owned by the user the core runs as")
-        if st.st_mode & 0o177:
-            raise ConfigError(f"{what}: the file's mode is wider than 0600")
-        data = os.read(fd, 66)
-    finally:
-        os.close(fd)
-    m = KEY_FILE_TEXT.fullmatch(data)
-    if m is None:
-        raise ConfigError(f"{what}: the file does not hold an Ed25519 seed as 64 lowercase hex characters")
-    return ManagerKey(bytes.fromhex(m.group(1).decode("ascii")))
+    """The manager key from its file, with the custody checks of ``keyfile.read_seed_file``: refused
+    (``ConfigError``, naming ``what``, never the path or the content) unless the file is a regular file, not a symbolic
+    link, owned by ``uid`` (the running user by default), with no permission bit outside 0600, holding 64 lowercase hex
+    characters and at most one trailing newline."""
+    return ManagerKey(read_seed_file(path, what=what, uid=uid))
 
 
 def generate_key_file(path: str, avoid: Iterable[str] = (), tries: int = GENERATE_TRIES) -> ManagerKey:
@@ -170,13 +142,7 @@ def generate_key_file(path: str, avoid: Iterable[str] = (), tries: int = GENERAT
             break
     else:
         raise KeyGenerationFailed(f"no key whose instance id avoids the given ids in {tries} tries")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, seed.hex().encode("ascii") + b"\n")
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    write_seed_file(path, seed)
     return key
 
 
@@ -225,6 +191,8 @@ class DeviceSigner:
                 or not isinstance(command.get("op"), str) or not isinstance(command.get("args", {}), dict):
             raise SignerRefused("invalid_request", device)
         op, args = command["op"], command.get("args", {})
+        if op in ROOT_SIGNED_OPS:
+            raise SignerRefused("not_manager_signed", device)
         target = self.node_key(device)
         if not isinstance(target, str) or not HEX64.fullmatch(target):
             raise SignerRefused("unknown_device", device)

@@ -5,6 +5,11 @@ service keeps running. Each copy is turned into a single rollback-journal file, 
 ``foreign_key_check``, synced, and given a ``<name>.sha256`` file in ``sha256sum`` format. The set is written into a
 ``.partial`` directory that is renamed only when every copy has passed, so a directory without that suffix is whole.
 
+With ``sealed_root`` (a core with ``[deployment]``), the set also carries ``root-seal.json``, with its own ``.sha256``:
+the Deployment's root key sealed to the recovery key (the join-recovery contract's ``jr-backup-root-seal``). It is the
+one secret a backup carries, and only the recovery key, unwrapped by its passphrase, opens it
+(``mecon-core deployment open-sealed-root``). The backup holds no other key.
+
 ``restore_check`` checks a copy without touching it: the sha256 file (when present) must match; the copy, opened
 read-only and immutable (no scratch copy, no temporary space), must pass the full integrity check; and its migration state must be one this code accepts.
 """
@@ -66,9 +71,20 @@ def copy_file(src_path: str, dest_path: str, *, busy_timeout_ms: int) -> None:
     _fsync(dest_path)
 
 
+SEALED_ROOT_FILE = "root-seal.json"
+
+
+def _write_new(path: str, data: bytes) -> None:
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
-           clock: Callable[[], float] = time.time, label: str = "mecon-core") -> str:
-    """Copy every existing file of ``files`` (``name -> path``) into a new directory under ``out_dir``; return it."""
+           clock: Callable[[], float] = time.time, label: str = "mecon-core", sealed_root: bytes | None = None) -> str:
+    """Copy every existing file of ``files`` (``name -> path``) into a new directory under ``out_dir``; return it.
+    ``sealed_root`` (the JSON of the root sealed to the recovery key) is written beside them as ``root-seal.json``."""
     os.makedirs(out_dir, mode=0o700, exist_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock()))
     base = os.path.join(out_dir, f"{label}-{stamp}")
@@ -89,6 +105,10 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
                 f.write(f"{sha256_file(copy)}  {name}.sqlite3\n")
                 f.flush()
                 os.fsync(f.fileno())
+        if sealed_root is not None:
+            seal = os.path.join(partial, SEALED_ROOT_FILE)
+            _write_new(seal, sealed_root)
+            _write_new(seal + ".sha256", f"{sha256_file(seal)}  {SEALED_ROOT_FILE}\n".encode("ascii"))
         _fsync(partial)
         os.rename(partial, final)
         _fsync(out_dir)

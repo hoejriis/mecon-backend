@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.18';
+export const CONTRACT_VERSION = '1.0.0-draft.19';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -23,6 +23,9 @@ export const READ_TTL_S = 600;
 /** How long a dispatched job may stay unsettled, counted from the last thing the device reported about it (its dispatch when it reported nothing), before it ends `unknown` (the job lifecycle's abandon deadline). An enrolment has the window of its provisioning instead: ENROLMENT_TTL_S from the bind. */
 export const ABANDON_S = 3600;
 export const MAX_DEVICES_PER_USER = 5;
+/** How a Backend keeps the members of a fleet (`parameters.membership`, `dm-members`): `recorded` keeps them as its own records, `assignment` keeps none apart from assignment. The reference declares `recorded`; its option `membership: 'assignment'` runs it as the other kind. */
+export const MEMBERSHIPS = ['recorded', 'assignment'];
+export const MEMBERSHIP = 'recorded';
 /** The most capabilities a bind may carry: the device's whole list, every page of its `hello` joined in order (about 90 on real firmware today); a longer one is `invalid_value`. */
 export const CAPABILITIES_MAX = 256;
 /** The most read jobs that may be open on one device at once. */
@@ -537,6 +540,8 @@ export class Backend {
     this.now = setup.now ?? 1000000;
     this.users = clone(setup.users);
     this.fleets = clone(setup.fleets);
+    /** How this Backend keeps membership (`parameters.membership`): `recorded` keeps each fleet's members as its own records; `assignment` keeps none apart from assignment, and a member is exactly an account assigned a device of the fleet (`dm-members`). */
+    this.membership = setup.membership ?? MEMBERSHIP;
     this.devices = clone(setup.devices ?? {});
     this.releases = clone(setup.releases ?? {});
     this.features = { downgrade: false, ...(setup.features ?? {}) };
@@ -583,7 +588,12 @@ export class Backend {
   bump(device) { this.revs.set(device, this.revOf(device) + 1); }
   isAdmin(u) { return this.users[u]?.admin === true; }
   owns(u, fleet) { return this.fleets[fleet]?.owners.includes(u) === true; }
-  isMember(u, fleet) { return this.fleets[fleet]?.members.includes(u) === true; }
+  /** The members of a fleet as this Backend counts them: its recorded members, or, for a Backend that keeps none, the accounts assigned a device of the fleet. */
+  membersOf(fleet) {
+    if (this.membership === 'recorded') return this.fleets[fleet]?.members ?? [];
+    return [...new Set(Object.values(this.devices).filter((d) => d.fleet === fleet && d.removed !== true && d.assigned).map((d) => d.assigned))];
+  }
+  isMember(u, fleet) { return this.fleets[fleet] !== undefined && this.membersOf(fleet).includes(u); }
   ownedFleets(u) { return Object.keys(this.fleets).filter((f) => this.owns(u, f)); }
   enabled(u) { return u !== SYSTEM && this.users[u] !== undefined && this.users[u].disabled !== true; }
   /** Who is asking. A session of a disabled or unknown user is not a session. */
@@ -1627,7 +1637,7 @@ export class Backend {
     const o = this.openFleet(actor, fleetId);
     if (o.err) return o.err;
     if (!this.allowed('fleet.accounts', this.fleetHeld(actor, fleetId))) return this.fail('forbidden');
-    const ids = [...new Set([...o.fleet.owners, ...o.fleet.members])].filter((u) => this.enabled(u));
+    const ids = [...new Set([...o.fleet.owners, ...this.membersOf(fleetId)])].filter((u) => this.enabled(u));
     const items = ids.map((u) => ({ user_id: u, display_name: this.users[u].name ?? u }))
       .sort((a, b) => (a.display_name < b.display_name ? -1 : a.display_name > b.display_name ? 1 : a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));
     return this.ok(200, { items });
@@ -2324,7 +2334,7 @@ export class Backend {
       dev.grant = { stamp: job.assignment_stamp, user: account };
       this.bump(o.device_id);
     }
-    if (!this.owns(account, dev.fleet) && !this.isMember(account, dev.fleet)) this.fleets[dev.fleet].members.push(account);
+    if (this.membership === 'recorded' && !this.owns(account, dev.fleet) && !this.isMember(account, dev.fleet)) this.fleets[dev.fleet].members.push(account);
     this.accepts.push({ offer: o.id, account: account, right: this.holdsAssign(o.offered_by, o.device_id) });
     this.closeOffer(o, 'accepted');
     this.writeAudit(account, 'offer_accepted', { ...ids, job_id: job?.id });

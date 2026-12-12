@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "logtail",
  "cases": [
@@ -1661,6 +1661,21 @@
        "power.saving",
        "stream.logs"
       ]
+     },
+     "dev-h8": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-owner-a2",
+      "fingerprint": "fp-h-dev-h8",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
      }
     },
     "fleets": {
@@ -1770,6 +1785,14 @@
      },
      "expect": {
       "passed": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-h8",
+     "set": {
+      "assigned": null
      }
     },
     {

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -599,6 +599,30 @@
      "reason": null,
      "mode": null,
      "since": 995000
+    }
+   },
+   "dev-m1": {
+    "fleet": "fl-a",
+    "role": "companion",
+    "hardware": "hw-a",
+    "assigned": "u-user-4",
+    "fingerprint": "fp-aaaa-0010",
+    "firmware": "0.3.20",
+    "capabilities": [],
+    "online": true,
+    "connection_peer": "peer-a",
+    "hold": null,
+    "needs_recovery": false,
+    "identity_sync": "none",
+    "update": null,
+    "uid": "74374a8792d4770d79d34f2f31bc3bc0",
+    "node_key": "f1f68b7b16d8ed5ebb04bc2ff59fc0dc1f7c0d6070742361a2e7884477acdc78",
+    "boot": 4,
+    "presence": {
+     "state": "online",
+     "reason": null,
+     "mode": null,
+     "since": 990000
     }
    },
    "dev-9": {

@@ -356,6 +356,17 @@
     },
     "parameters": {
       "type": "object",
+      "required": [
+        "membership"
+      ],
+      "properties": {
+        "membership": {
+          "enum": [
+            "recorded",
+            "assignment"
+          ]
+        }
+      },
       "additionalProperties": {
         "type": "integer",
         "minimum": 1

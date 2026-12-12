@@ -165,6 +165,9 @@ class Adapter:
         holder = dstore.live_holder(c, device_id)
         if holder == user:
             return
+        if user is None:  # a world step that unassigns: the account keeps the member role the world gave it
+            dstore.unassign(c, device_id, self.now())
+            return
         if holder is not None:
             dstore.unassign(c, device_id, self.now())
         fleet_id = c.execute("SELECT fleet_id FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
@@ -283,7 +286,7 @@ class Adapter:
             else:
                 raise AssertionError(f"unknown user change {st['set']}")
         elif op == "device":
-            did, want = st["device"], st["set"]
+            did, want = self.core_id(st["device"]), st["set"]  # a device the core named at a bind is the case's by its id
             if "node_key" in want or "uid" in want:
                 row = self.c.execute("SELECT device_uid, node_key FROM devices_identities WHERE device_id = ?",
                                      (did,)).fetchone() or (None, None)

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "health",
  "cases": [
@@ -92,6 +92,7 @@
      "actor": "u-owner-a",
      "fleet": "fl-a",
      "cursor": "dev-7",
+     "limit": 1,
      "expect": {
       "status": 200,
       "body": {
@@ -1226,6 +1227,14 @@
      "expect": {
       "status": 403,
       "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-4",
+     "set": {
+      "assigned": null
      }
     },
     {

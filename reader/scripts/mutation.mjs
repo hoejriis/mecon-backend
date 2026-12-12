@@ -283,7 +283,7 @@ const MUTANTS = [
   { id: "rf17", description: "a resync fetches the list outside the gate", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
     edits: [["convGate.reset(() => fetchConversations('reset'));", "void fetchConversations('reset');"]] },
   { id: "rf18", description: "opening Chats goes through the window", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
-    edits: [["loadConversations: () => convGate.prompt(", "loadConversations: () => convGate.request("]] },
+    edits: [["const loadConversations = useCallback(() => convGate.prompt(", "const loadConversations = useCallback(() => convGate.request("]] },
   { id: "cm1", description: "load-more shares the refresh counter (conversations)", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
     edits: [["const n = mode === 'more' ? ++seq.current.convMore : ++seq.current.conv;", "const n = ++seq.current.conv;"],
       ["const current = () => (mode === 'more' ? seq.current.convMore : seq.current.conv);", "const current = () => seq.current.conv;"]] },
@@ -550,7 +550,7 @@ const MUTANTS = [
   { id: 'cmp4', description: "a device's further facts go back to a line each", file: 'src/devices/ManagedDevices.tsx', tests: T.compact,
     edits: [['<p className="row-sub">', '<p className="state-body">']] },
   { id: 'cmp5', description: "a conversation row's title and facts are read out as one word", file: 'src/routes/ChatsPage.tsx', tests: T.compact,
-    edits: [["<span className=\"conv-title row-title\">{c.title}</span>{' '}", '<span className="conv-title row-title">{c.title}</span>']] },
+    edits: [["<span className=\"conv-title row-title\">{conversationTitle(c, contactsById)}</span>{' '}", '<span className="conv-title row-title">{conversationTitle(c, contactsById)}</span>']] },
   { id: 'cmp6', description: 'the unread count is read out joined to the time', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
     edits: [["              {c.unread_count > 0 && ' '}\n", '']] },
   { id: 'cmp7', description: 'the unread count is read out joined to its word', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
@@ -1336,6 +1336,13 @@ const MUTANTS = [
     edits: [['/^\\/fleet\\/(d\\/[^/]+|overview)\\/?$/.test(pathname)', '/^\\/fleet\\/(d\\/[^/]+)\\/?$/.test(pathname)']] },
   { id: 'fph5', description: 'the phone entry is shown beside the list on a wide screen', file: 'src/styles/app.css', tests: T.compact,
     edits: [['@media (min-width: 900px) { .fleet-entry { display: none; } }', '@media (min-width: 900px) { .fleet-entry { display: block; } }']] },
+  // Issue #532: one re-read of the lists per contact add, and a direct conversation titled like its contact.
+  { id: 'rr1', description: 'a queued device write reloads the lists on accept as well as when it ends', file: 'src/writes/deviceWrites.tsx', tests: T.writes,
+    edits: [["if (w.status !== 'queued') reload();", 'reload();']] },
+  { id: 'rr2', description: 'loadContacts follows the actions memo, so a session change reads the contacts again', file: 'src/messaging/MessagingContext.tsx', tests: T.chats,
+    edits: [['const loadContacts = useCallback(() => void fetchContacts(), [fetchContacts]);', 'const loadContacts = useCallback(() => void fetchContacts(), [fetchContacts, send]);']] },
+  { id: 'dmt1', description: 'a direct conversation keeps the Backend title though its contact is loaded', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["if (c.target.kind !== 'contact') return c.title;", 'return c.title;']] },
 ];
 
 const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);

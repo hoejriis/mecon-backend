@@ -205,6 +205,43 @@ describe('add a contact', () => {
     expect(JSON.parse(second.body!)).toEqual({ identity_id: 'ident_demo_0001', source: { kind: 'public_key', public_key: 'ab'.repeat(32), name: 'Keyed Node' } });
   });
 
+  it('a queued add that is then applied reads the contacts list again once, not once per step (Issue #532)', async () => {
+    routes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await screen.findByRole('heading', { name: 'Add a contact' });
+    await tick(FOLLOW_EVERY_MS);
+    const before = b.count(CONTACTS_GET);
+    expect(before).toBeGreaterThan(0);
+    b.on('POST /contacts', json(contactWrite(), 201));
+    b.on('GET /device-writes/dwr_demo_0001', json(deviceWrite()), json(deviceWrite({ status: 'applied' })));
+    await user.selectOptions(screen.getByLabelText('Contact'), bob.id);
+    await user.click(screen.getByRole('button', { name: 'Add contact' }));
+    expect(await screen.findByText('Queued')).toBeInTheDocument();
+    // Accepted as queued: nothing the list shows has changed yet, so it is not read again.
+    await tick(100);
+    expect(b.count(CONTACTS_GET)).toBe(before);
+    await tick(FOLLOW_EVERY_MS * 2);
+    expect(await screen.findByText('Applied on the Companion.')).toBeInTheDocument();
+    await tick(FOLLOW_EVERY_MS * 3);
+    expect(b.count(CONTACTS_GET)).toBe(before + 1);
+  });
+
+  it('an add applied at once reads the contacts list again exactly once (Issue #532)', async () => {
+    routes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await screen.findByRole('heading', { name: 'Add a contact' });
+    await tick(FOLLOW_EVERY_MS);
+    const before = b.count(CONTACTS_GET);
+    b.on('POST /contacts', json(contactWrite({ status: 'applied' }), 201));
+    await user.selectOptions(screen.getByLabelText('Contact'), bob.id);
+    await user.click(screen.getByRole('button', { name: 'Add contact' }));
+    expect(await screen.findByText('Applied on the Companion.')).toBeInTheDocument();
+    await tick(FOLLOW_EVERY_MS * 3);
+    expect(b.count(CONTACTS_GET)).toBe(before + 1);
+  });
+
   it('a link is sent as pasted, trimmed only; a failed write shows its detail', async () => {
     routes();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

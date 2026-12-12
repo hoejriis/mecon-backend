@@ -846,14 +846,22 @@ export function MessagingProvider({
 
   /* ---------------- value ---------------- */
 
+  // The list loaders depend on their own fetchers only. Pages list them as effect dependencies, so a loader whose
+  // identity followed the actions below (send, recheck, read state, the session) would read its whole list again on
+  // each such change: a contact add read the contacts several times over (Issue #532).
+  const loadConversations = useCallback(() => convGate.prompt(() => fetchConversations('first')), [convGate, fetchConversations]);
+  const loadChannels = useCallback(() => void fetchChannels(), [fetchChannels]);
+  const loadContacts = useCallback(() => void fetchContacts(), [fetchContacts]);
+  const loadIdentities = useCallback(() => void fetchIdentities(), [fetchIdentities]);
+
   // Stable action identities: components list them as effect dependencies.
   const actions = useMemo(
     () => ({
-      loadConversations: () => convGate.prompt(() => fetchConversations('first')),
+      loadConversations,
       loadMoreConversations: () => void fetchConversations('more'),
-      loadChannels: () => void fetchChannels(),
-      loadContacts: () => void fetchContacts(),
-      loadIdentities: () => void fetchIdentities(),
+      loadChannels,
+      loadContacts,
+      loadIdentities,
       openConversation: (id: string | null) => {
         active.current = id;
       },
@@ -880,7 +888,7 @@ export function MessagingProvider({
       sendAgain,
       recheck,
     }),
-    [rehydrate, convGate, messagesGate, fetchConversations, fetchChannels, fetchContacts, fetchIdentities, fetchMessages, fetchConversation, markRead, send, sendAgain, recheck],
+    [rehydrate, messagesGate, fetchConversations, loadConversations, loadChannels, loadContacts, loadIdentities, fetchMessages, fetchConversation, markRead, send, sendAgain, recheck],
   );
 
   const value = useMemo<MessagingValue>(

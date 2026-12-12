@@ -39,7 +39,7 @@ async function signedInAndCached(page: Page, context: BrowserContext, lease: Par
   await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => be.leaseRequests).toBeGreaterThan(0);
   await page.getByRole('link', { name: 'Chats' }).click();
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText('Hello from the peer')).toBeVisible();
   await page.waitForTimeout(1500); // the cache write (conversations, identities) is debounced
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -57,7 +57,7 @@ test.describe(`${SIMULATED}: Backend sending off (connect a device with no compo
     const sim = await installSim(page, { sim: SIM });
     const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX, send: 'unavailable' });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await expect(page.getByText('Sending is not available')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Connect Bluetooth device' })).toBeVisible();
@@ -83,7 +83,7 @@ test.describe(`${SIMULATED}: Backend sending off (connect a device with no compo
     });
     await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX, send: 'unavailable' });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await expect(page.getByText('Sending is not available')).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
@@ -100,7 +100,7 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     const sim = await installSim(page, { sim: SIM });
     const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     // Before a device is connected: Backend only, and the Reader says where it goes.
     await expect(page.getByText(/Sent through the Backend\./)).toBeVisible();
@@ -129,7 +129,7 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     const sim = await installSim(page, { sim: SIM });
     const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await connectBluetooth(page);
     await page.getByRole('radio', { name: 'Bluetooth' }).check();
@@ -153,7 +153,7 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     const sim = await installSim(page, { sim: SIM });
     const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await connectBluetooth(page);
     await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
@@ -185,7 +185,7 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     const sim = await installSim(page, { sim: SIM });
     const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
     await page.goto('/chats');
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await connectBluetooth(page);
     await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
@@ -218,7 +218,7 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     await goOffline(page, context, be);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByTestId('lease-line')).toContainText('Offline lease valid until');
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByRole('heading', { name: 'Through a device' })).toBeVisible();
     await expect(page.getByTestId('local-send-blocked')).toHaveCount(0);
     // Offline there is no Backend path to offer.
@@ -245,7 +245,7 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     await page.waitForTimeout(500);
     await page.reload();
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('You · via Bluetooth')).toBeVisible();
     await expect(page.getByText('Acknowledged by the recipient device')).toBeVisible();
     expect(await sim.totalWrites()).toBe(0); // the reloaded page has a fresh simulated device: nothing was written to it
@@ -265,7 +265,7 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     await page.waitForTimeout(500); // the new key list is written to the cache
     await goOffline(page, context, be);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByTestId('local-send-blocked')).toContainText('signed by a key this Reader does not know');
     await expect(page.getByText('Hello from the peer')).toBeVisible(); // still readable
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
@@ -281,7 +281,7 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     await goOffline(page, context, be);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByTestId('read-only')).toContainText('Read-only');
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByTestId('local-send-blocked')).toContainText('expired');
     await expect(page.getByText('Hello from the peer')).toBeVisible(); // still readable
     await expect(page.getByRole('textbox')).toHaveCount(0);

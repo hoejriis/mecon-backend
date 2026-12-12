@@ -59,7 +59,8 @@ export async function mockMessagingBackend(
       ? [{
           id: 'conv_long_0001',
           identity_id: 'ident_demo_0001',
-          target: { kind: 'contact', id: 'contact_demo_0001' },
+          // A contact the Reader has not loaded, so the row keeps this title (a loaded one is titled by its name).
+          target: { kind: 'contact', id: 'contact_long_0001' },
           title: opts.longTitle,
           unread_count: 3,
           last_activity_at: '2030-01-15T09:59:00Z',
@@ -77,7 +78,8 @@ export async function mockMessagingBackend(
     ...Array.from({ length: opts.moreConversations ?? 0 }, (_, i) => ({
       id: `conv_more_${String(i).padStart(4, '0')}`,
       identity_id: 'ident_demo_0001',
-      target: { kind: 'contact', id: 'contact_demo_0001' },
+      // Contacts the Reader has not loaded, so each row keeps its own title.
+      target: { kind: 'contact', id: `contact_more_${String(i).padStart(4, '0')}` },
       title: `Synthetic Peer ${i + 1}`,
       unread_count: 0,
       last_activity_at: '2030-01-15T08:00:00Z',

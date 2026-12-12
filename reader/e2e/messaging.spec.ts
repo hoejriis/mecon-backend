@@ -9,7 +9,7 @@ const VIEWPORTS = [
 
 async function openDm(page: Page) {
   await page.goto('/chats');
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText('Hello from the peer')).toBeVisible();
 }
 async function send(page: Page, text: string) {
@@ -30,7 +30,7 @@ for (const vp of VIEWPORTS) {
       });
       const be = await mockMessagingBackend(page);
       await page.goto('/chats');
-      await expect(page.getByRole('link', { name: /Demo Peer \(merged pair\)/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /^Demo Peer/ })).toBeVisible();
       // Filters work on the real list.
       await page.getByRole('button', { name: 'Channels' }).click();
       await expect(page.getByRole('link', { name: /Demo Peer/ })).toHaveCount(0);
@@ -38,7 +38,7 @@ for (const vp of VIEWPORTS) {
       const channelMsg = page.getByText('Synthetic channel message').locator('xpath=ancestor::li[1]');
       await expect(channelMsg).toContainText('Demo Sender');
       await page.goto('/chats');
-      await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+      await page.getByRole('link', { name: /^Demo Peer/ }).click();
       await expect(page.getByText('Hello from the peer')).toBeVisible();
 
       await send(page, 'hello over the backend');

@@ -27,7 +27,7 @@ async function signedInAndCached(page: Page, context: BrowserContext, lease: Par
   await expect(page.getByText('Offline lease valid.')).toBeVisible();
   // Load a conversation while unlocked so the cache fills.
   await page.getByRole('link', { name: 'Chats' }).click();
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText(SECRET_TEXT)).toBeVisible();
   await page.waitForTimeout(1500); // the cache write is debounced
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -80,7 +80,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
 
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByTestId('lease-line')).toContainText('Offline lease valid until');
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByText(SECRET_TEXT)).toBeVisible();
     await expect(page.getByTestId('read-only')).toHaveCount(0); // a valid lease: not read-only
     await page.screenshot({ path: 'e2e-artifacts/offline-unlocked-lease-valid.png' });
@@ -100,7 +100,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByTestId('read-only')).toContainText('Read-only');
     await expect(page.getByTestId('lease-line')).toContainText('expired');
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByText(SECRET_TEXT)).toBeVisible(); // still readable
     await expect(page.getByRole('button', { name: /^Send/ })).toHaveCount(0);
     await expect(page.getByRole('textbox')).toHaveCount(0);
@@ -182,7 +182,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
     await page.getByRole('link', { name: 'Chats' }).click();
-    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('link', { name: /^Demo Peer/ }).click();
     await expect(page.getByText('Hello from the peer')).toBeVisible();
     await expect(page.getByText('Outcome unknown — not resent')).toBeVisible();
     await expect(page.getByText('maybe sent')).toBeVisible();
@@ -209,7 +209,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     await goOffline(page, context, be);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByTestId('lease-line')).toContainText('Offline lease valid until');
-    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await page.getByRole('button', { name: /^Demo Peer/ }).click();
     await expect(page.getByText(SECRET_TEXT)).toBeVisible();
     expect(apiResponses).toBe(0);
     expect(be.leaseRequests).toBe(1); // no new lease request while offline

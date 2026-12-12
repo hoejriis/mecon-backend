@@ -45,7 +45,7 @@ const deployNew = async (page: Page) => {
 async function openChat(page: Page) {
   await mockMessagingBackend(page);
   await page.goto(`${srv.url}/chats`);
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText('Hello from the peer')).toBeVisible();
   await controlled(page);
 }
@@ -59,7 +59,7 @@ test('registers, precaches the build, and runs the app shell offline; /api is ne
   page.on('console', (m) => m.text().includes('Content Security Policy') && csp.push(m.text()));
   await mockMessagingBackend(page);
   await page.goto(`${srv.url}/chats`);
-  await expect(page.getByRole('link', { name: /Demo Peer \(merged pair\)/ })).toBeVisible(); // real /api traffic happened
+  await expect(page.getByRole('link', { name: /^Demo Peer/ })).toBeVisible(); // real /api traffic happened
   await controlled(page);
   expect(await cacheNames(page)).toEqual(['mecon-reader-meta', SHELL(A)]);
 
@@ -153,7 +153,7 @@ test('with a draft, activation needs an explicit confirmation that says what is 
 test('an in-flight send attempt also needs confirmation, and is never resent by the update', async ({ page }) => {
   const be = await mockMessagingBackend(page);
   await page.goto(`${srv.url}/chats`);
-  await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await controlled(page);
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('maybe sent');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -177,7 +177,7 @@ async function twoTabs(context: BrowserContext) {
   await p1.goto(`${srv.url}/chats`);
   await controlled(p1);
   await p2.goto(`${srv.url}/chats`);
-  await p2.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+  await p2.getByRole('link', { name: /^Demo Peer/ }).click();
   await controlled(p2);
   return { p1, p2 };
 }

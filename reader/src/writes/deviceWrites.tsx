@@ -83,7 +83,9 @@ export function useDeviceWrites<R>(send: (req: R, key: string) => Promise<Device
         const w = await send(req, key);
         if (!mounted.current) return;
         patch(key, { phase: 'accepted', write: w, req: null });
-        reload();
+        // A queued write changes nothing the lists show yet. It is followed, and `updateWrite` reads the lists again
+        // once it ends, so a queued write costs one read of the list, not two (Issue #532).
+        if (w.status !== 'queued') reload();
       } catch (e) {
         if (!mounted.current) return;
         if (e instanceof AmbiguousSendError) patch(key, { phase: 'unknown' });

@@ -5,7 +5,7 @@ import { DM_BASE, type DmCapabilities, type DmDevice, type DmDeviceCapabilities,
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { Shell } from '../App';
 import { formatBackendTime } from '../fleet/inventory';
-import { JOB_POLL_LIMIT_MS, JOB_POLL_MS } from '../fleet/reads';
+import { JOB_LONG_POLL_MAX_MS, JOB_LONG_POLL_MIN_MS, JOB_POLL_LIMIT_MS, JOB_POLL_MS, JOB_POLL_SLOW_MS } from '../fleet/reads';
 import device from '../../../contracts/device-management/v1/fixtures/device.json';
 import previewAssign from '../../../contracts/device-management/v1/fixtures/preview-assign.json';
 import previewUpdate from '../../../contracts/device-management/v1/fixtures/preview-update.json';
@@ -416,6 +416,44 @@ describe('device page: a stale preview', () => {
 });
 
 describe('device page: firmware update', () => {
+  // Issue #526: an update over the air takes about 17 minutes on a Companion; a 2-minute follow called most of it "not known".
+  const applyLongUpdate = async (b: Backend) => {
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-5', 'accepted', 'queued')));
+    route(b, 'GET', '/jobs/job-5', json(updateJob('job-5', 'running', 'transferring', 40, { updated_at: T0 + 4 })));
+    mount(b);
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Show the releases' }));
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('radio', { name: /0\.3\.21/ }));
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the update' })).getByRole('button', { name: 'Apply the update' }));
+    await settle();
+  };
+  it('follows a 17-minute update to its end on its own, never "not known" while it runs, and polls lightly', async () => {
+    const b = backend();
+    await applyLongUpdate(b);
+    const fw = () => region('Firmware update');
+    await settle(17 * 60_000);
+    expect(fw().getByText('Firmware update job-5: The device is working on it, no result yet.')).toBeInTheDocument();
+    expect(fw().queryByText(/not known/)).toBeNull();
+    expect(fw().queryByRole('button', { name: 'Look again' })).toBeNull();
+    // 3 s for the first minute, then every 15 s: about 84 reads in 17 minutes, not 340.
+    expect(count(b, 'GET /jobs/job-5')).toBeLessThanOrEqual(60_000 / JOB_POLL_MS + (16 * 60_000) / JOB_POLL_SLOW_MS + 2);
+    route(b, 'GET', '/jobs/job-5', json(updateJob('job-5', 'succeeded', 'confirmed', null, { updated_at: T0 + 1020, outcome: outcome('device_final', T0 + 1020) })));
+    await settle(JOB_POLL_SLOW_MS);
+    expect(fw().getByText(`Firmware update job-5: Succeeded at ${t(T0 + 1020)}.`)).toBeInTheDocument();
+  });
+  it('says "not known" only once the long follow is spent, and still offers Look again', async () => {
+    const b = backend();
+    await applyLongUpdate(b);
+    await settle(JOB_POLL_LIMIT_MS + JOB_POLL_MS);
+    expect(region('Firmware update').queryByText(/not known/)).toBeNull();
+    await settle(JOB_LONG_POLL_MIN_MS);
+    expect(region('Firmware update').getByText(/not known/)).toBeInTheDocument();
+    expect(region('Firmware update').getByRole('button', { name: 'Look again' })).toBeInTheDocument();
+  });
   it('offers only newer releases, then previews, applies once and follows the phases to the confirming hello', async () => {
     const b = backend();
     route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
@@ -600,12 +638,12 @@ describe('device page: firmware update', () => {
     fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
     await settle();
     fireEvent.click(region('Firmware update').getByRole('button', { name: 'Apply the update' }));
-    await settle(JOB_POLL_LIMIT_MS + JOB_POLL_MS * 2);
+    await settle(JOB_LONG_POLL_MAX_MS + JOB_POLL_SLOW_MS * 2);
     const polled = count(b, 'GET /jobs/job-5');
-    expect(polled).toBeLessThanOrEqual(JOB_POLL_LIMIT_MS / JOB_POLL_MS + 1);
+    expect(polled).toBeLessThanOrEqual(60_000 / JOB_POLL_MS + JOB_LONG_POLL_MAX_MS / JOB_POLL_SLOW_MS + 1);
     expect(region('Firmware update').getByText('No answer came while the Reader waited. The outcome is not known yet.')).toBeInTheDocument();
     expect(region('Firmware update').queryByText(/^Updated/)).toBeNull();
-    await settle(JOB_POLL_MS * 5);
+    await settle(JOB_POLL_SLOW_MS * 5);
     expect(count(b, 'GET /jobs/job-5')).toBe(polled);
   });
 });

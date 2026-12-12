@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "lifecycle",
  "cases": [
@@ -115,7 +115,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 6,
+         "device_count": 7,
          "owner_count": 1
         },
         {
@@ -171,6 +171,23 @@
       "members": [
        "u-user-1"
       ]
+     }
+    },
+    "devices": {
+     "dev-h6": {
+      "fleet": "fl-e",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h6",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
      }
     }
    },
@@ -438,6 +455,23 @@
        "u-owner-a"
       ]
      }
+    },
+    "devices": {
+     "dev-h5": {
+      "fleet": "fl-b",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-owner-a",
+      "fingerprint": "fp-h-dev-h5",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
     }
    },
    "steps": [
@@ -584,6 +618,23 @@
       "members": [
        "u-user-1"
       ]
+     }
+    },
+    "devices": {
+     "dev-h6": {
+      "fleet": "fl-e",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h6",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
      }
     }
    },
@@ -762,6 +813,38 @@
        "u-user-1"
       ]
      }
+    },
+    "devices": {
+     "dev-h6": {
+      "fleet": "fl-e",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h6",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-h7": {
+      "fleet": "fl-e",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-owner-a",
+      "fingerprint": "fp-h-dev-h7",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
     }
    },
    "steps": [
@@ -785,6 +868,14 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-h6",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-e",
      "set": {
@@ -800,6 +891,14 @@
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-h6",
+     "set": {
+      "assigned": "u-user-1"
      }
     },
     {
@@ -871,6 +970,14 @@
      "expect": {
       "status": 403,
       "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-h7",
+     "set": {
+      "assigned": null
      }
     },
     {
@@ -1023,7 +1130,8 @@
        "dev-4",
        "dev-6",
        "dev-7",
-       "dev-8"
+       "dev-8",
+       "dev-m1"
       ]
      }
     },
@@ -1037,7 +1145,7 @@
         {
          "fleet_id": "fl-a",
          "name": "North fleet (synthetic)",
-         "device_count": 6,
+         "device_count": 7,
          "owner_count": 1
         }
        ]
@@ -1069,6 +1177,9 @@
         },
         {
          "device_id": "dev-8"
+        },
+        {
+         "device_id": "dev-m1"
         }
        ],
        "next_cursor": null
@@ -1367,6 +1478,25 @@
     "dm-assign-immediate",
     "dm-inventory"
    ],
+   "setup": {
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
    "steps": [
     {
      "do": "preview",
@@ -1761,6 +1891,25 @@
     "dm-late-result",
     "dm-job-abandon"
    ],
+   "setup": {
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
    "steps": [
     {
      "do": "read",
@@ -3432,6 +3581,23 @@
        "u-user-1"
       ]
      }
+    },
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-e",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
     }
    },
    "steps": [
@@ -3612,7 +3778,24 @@
     "peers": [
      "peer-a",
      "peer-b"
-    ]
+    ],
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
    },
    "steps": [
     {
@@ -3925,7 +4108,9 @@
      "actor": "u-user-4",
      "expect": {
       "status": 200,
-      "device_ids": []
+      "device_ids": [
+       "dev-m1"
+      ]
      },
      "peer": "peer-a"
     },

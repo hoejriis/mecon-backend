@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "assign",
  "cases": [
@@ -200,6 +200,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -400,6 +403,25 @@
     "dm-assign-immediate",
     "dm-revoke-now"
    ],
+   "setup": {
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
    "steps": [
     {
      "do": "preview",
@@ -853,6 +875,25 @@
    "rules": [
     "dm-assign"
    ],
+   "setup": {
+    "devices": {
+     "dev-h1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-1",
+      "fingerprint": "fp-h-dev-h1",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
    "steps": [
     {
      "do": "preview",
@@ -1071,6 +1112,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -1217,6 +1261,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -1408,6 +1455,14 @@
      "as": "p1",
      "expect": {
       "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-1",
+     "set": {
+      "assigned": null
      }
     },
     {
@@ -2037,6 +2092,9 @@
     "dm-revoke-now",
     "dm-confirm"
    ],
+   "requires": {
+    "membership": "recorded"
+   },
    "steps": [
     {
      "do": "world",

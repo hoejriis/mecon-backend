@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateDeviceManagement, replayCase, buildContext, allowlistProblems, systemOperationProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
+import { validateDeviceManagement, meetsRequires, replayCase, buildContext, allowlistProblems, systemOperationProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
 import { fold, KINDS } from './federation-reference.mjs';
 import { parse } from 'yaml';
 import {
@@ -50,7 +50,7 @@ const quiet = (fn) => {
   try { return fn(); } finally { console.error = e; console.log = l; }
 };
 /** Runs the validator on an edited copy of the contract directory; returns its failure count and its messages. */
-const withCopy = (edit) => {
+const withCopy = (edit, { otherKind = false } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'dm-'));
   const messages = [];
   const e = console.error;
@@ -61,20 +61,21 @@ const withCopy = (edit) => {
     const l = console.log;
     console.log = () => {};
     let r;
-    try { r = validateDeviceManagement(dir); } finally { console.log = l; }
+    try { r = validateDeviceManagement(dir, { otherKind }); } finally { console.log = l; }
     return { failures: r.failures, messages: messages.join('\n') };
   } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
 };
-const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
+/** `opts.otherKind` also replays every case as the other kind of Backend; only the tests that target that run turn it on. */
+const refuses = (edit, re, why, opts) => { const r = withCopy(edit, opts); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
 const world = (patch) => new Backend(mergeWorld(WORLD, patch ?? {}));
 const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name}.json`, 'utf8'));
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 271 cases', () => {
+test('the Device Management API contract validates, with 272 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 271);
+  assert.equal(r.cases, 272);
   assert.ok(r.cases >= 40);
 });
 
@@ -324,7 +325,7 @@ test('a preview is valid until its expiry and not at it', () => {
 });
 
 test('no one holds more than five devices, at the enrolment, at the bind and at the assignment', () => {
-  const devs = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`dev-l${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-l-000${i}`, assigned: 'u-user-4' }]));
+  const devs = (n) => ({ 'dev-m1': { assigned: null }, ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`dev-l${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-l-000${i}`, assigned: 'u-user-4' }])) });
   assert.equal(world({ devices: devs(4) }).createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }).status, 201);
   assert.equal(world({ devices: devs(5) }).createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }).error.code, 'assignment_limit');
   assert.equal(world({ devices: devs(4) }).previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-4' }).status, 200);
@@ -1281,7 +1282,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.18', 'version: 1.0.0-draft.19')), /version 1\.0\.0-draft\.19 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')), /version 1\.0\.0-draft\.20 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1451,10 +1452,63 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and sixty-nine cases, in sixteen files', () => {
+test('a Backend replays the cases its declared membership meets, and skips, counts and says so for the others: a skipped case is never a pass', () => {
+  const lines = [];
+  const logged = console.log;
+  console.log = (...a) => { lines.push(a.join(' ')); };
+  let rec;
+  let asg;
+  try {
+    rec = quiet(() => validateDeviceManagement(undefined, { membership: 'recorded' }));
+    console.log = (...a) => { lines.push(a.join(' ')); };
+    asg = validateDeviceManagement(undefined, { membership: 'assignment' });
+  } finally { console.log = logged; }
+  assert.equal(rec.failures, 0);
+  assert.deepEqual(rec.skipped, ['fac-06']);
+  assert.equal(rec.replayed, rec.cases - 1);
+  assert.equal(asg.failures, 0);
+  assert.deepEqual(asg.skipped, ['asg-15', 'off-19', 'off-20']);
+  assert.equal(asg.replayed, asg.cases - 3);
+  assert.equal(asg.replayed + asg.skipped.length, asg.cases);
+  // each skip is printed with its reason, and the summary says how many were replayed and skipped
+  for (const id of asg.skipped) assert.ok(lines.some((l) => l.startsWith('skip') && l.includes(`${id}: requires`)), id);
+  assert.ok(lines.some((l) => l.includes(`membership assignment: ${asg.replayed} of ${asg.cases} cases replayed, 3 skipped`)));
+  assert.throws(() => validateDeviceManagement(undefined, { membership: 'elsewhere' }), /not one of recorded, assignment/);
+  // what a case requires is met by the kind it names and by none other; a case that requires nothing is met by both
+  assert.equal(meetsRequires({}, 'recorded'), true);
+  assert.equal(meetsRequires({}, 'assignment'), true);
+  assert.equal(meetsRequires({ requires: { membership: 'recorded' } }, 'recorded'), true);
+  assert.equal(meetsRequires({ requires: { membership: 'recorded' } }, 'assignment'), false);
+  assert.equal(meetsRequires({ requires: { membership: 'assignment' } }, 'recorded'), false);
+  assert.equal(meetsRequires({ requires: { membership: 'assignment' } }, 'assignment'), true);
+  // the reference's own run replays the other kind as well, so a case that requires `assignment` is run
+  const f = doc('fleets');
+  assert.deepEqual(findCase(f, 'fac-06').requires, { membership: 'assignment' });
+  refuses((read, write) => { const g = read('cases/fleets.json'); const c = g.cases.find((x) => x.id === 'fac-06'); c.steps.find((x) => x.do === 'accounts').expect.body.items.pop(); write('cases/fleets.json', g); }, /as membership assignment: fac-06/, 'a case that requires assignment is replayed as assignment', { otherKind: true });
+  refuses((read, write) => { const g = read('cases/assign.json'); delete g.cases.find((x) => x.id === 'asg-15').requires; write('cases/assign.json', g); }, /as membership assignment: asg-15/, 'a case that needs a recorded member is not run as assignment without its requires', { otherKind: true });
+  // a case only the declared kind replays fails on its own run, not only on the other kind's
+  refuses((read, write) => { const g = read('cases/assign.json'); g.cases.find((x) => x.id === 'asg-15').steps[4].expect.status = 200; write('cases/assign.json', g); }, /^(?!as membership)[^\n]*asg-15[^\n]*status 403, expected 200/m, 'a case that requires recorded fails on the run as recorded');
+  refuses((read, write) => { const g = read('profile.json'); g.parameters.membership = 'assignment'; write('profile.json', g); }, /parameters differ from the reference/, 'a profile that declares the other kind than the reference');
+  refuses((read, write) => { const g = read('cases/assign.json'); g.cases[0].requires = { membership: 'elsewhere' }; write('cases/assign.json', g); }, /cases\/assign\.json/, 'a requirement the schema does not know');
+});
+
+test('a Backend that keeps no membership apart from assignment counts as members exactly the accounts assigned a device of the fleet', () => {
+  const w = world({ membership: 'assignment' });
+  assert.deepEqual(w.membersOf('fl-a').sort(), ['u-owner-a', 'u-user-1', 'u-user-2', 'u-user-4']);
+  assert.deepEqual(w.membersOf('fl-b'), ['u-owner-b']);
+  assert.equal(w.isMember('u-user-3', 'fl-b'), false, 'recorded in the world, no device of the fleet');
+  assert.equal(world().isMember('u-user-3', 'fl-b'), true, 'a Backend that records members keeps it');
+  assert.equal(w.isMember('u-user-1', 'fl-b'), false, 'a device of another fleet makes no member');
+  assert.equal(w.isMember('u-user-1', 'fl-nowhere'), false);
+  assert.equal(w.listFleetAccounts('u-owner-a', 'fl-a').body.items.length, 4);
+  assert.equal(w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-3' }).error.code, 'user_not_in_fleet');
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-1' }).status, 201);
+});
+
+test('the case files are what the README says: two hundred and seventy-two cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 271);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 272);
   assert.equal(ctx.files['enrol.json'].cases.length, 38);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
@@ -2924,7 +2978,7 @@ test('a removed device is no device: no caller is told of it, no list counts it,
     const caps = w.capabilities(actor);
     if (caps.status === 200) assert.ok(!caps.body.devices.some((d) => d.device_id === 'dev-2'), actor);
   }
-  assert.equal(w.listFleets('u-owner-a').body.items[0].device_count, 6);
+  assert.equal(w.listFleets('u-owner-a').body.items[0].device_count, 7);
   assert.ok(!w.listFleetDevices('u-owner-a', 'fl-a').body.items.some((d) => d.device_id === 'dev-2'));
   assert.deepEqual(w.readAudit('u-owner-a', { fleet_id: 'fl-a' }).body.entries.map((e) => [e.action, e.device_id, e.target_user_id]), [['device_removed', 'dev-2', 'u-user-2']]);
   assert.equal(w.assignedCount('u-user-2'), 0);
@@ -3181,7 +3235,7 @@ test('a put received for a device whose credentials are revoked here keeps its s
     assert.equal(a.devices['dev-3'].assigned, null, op);
     assert.equal(a.getDevice('u-user-4', 'dev-3').status, 403, op);
     assert.ok(!a.standing('u-user-4', 'dev-3').held.has('assigned_user'), op);
-    assert.equal(a.assignedCount('u-user-4'), 0, op);
+    assert.equal(a.assignedCount('u-user-4'), 1, `${op}: dev-m1 only`);
     assert.ok(!a.capabilities('u-user-4').body.devices.some((d) => d.device_id === 'dev-3'), op);
     // the owner is not left with an assignment they cannot undo
     assert.equal(a.previewOperation('u-owner-a', 'dev-3', { operation: 'device.unassign' }).error.code, 'device_revoked', op);
@@ -3881,7 +3935,7 @@ test('the opening of an enrolment needs a key; the same key and request replay t
 });
 
 test('a replay carries the nonce only while the enrolment is open, writes nothing, and needs neither the account nor the audit; the caller must still own the fleet', () => {
-  const w = world({ devices: Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`dev-q${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-q-000${i}`, assigned: 'u-user-4', node_key: syntheticKey(`q${i}`).public_hex, uid: syntheticUid(`q${i}`) }])) });
+  const w = world({ devices: { 'dev-m1': { assigned: null }, ...Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`dev-q${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-q-000${i}`, assigned: 'u-user-4', node_key: syntheticKey(`q${i}`).public_hex, uid: syntheticUid(`q${i}`) }])) } });
   const open = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
   assert.equal(open.status, 201);
   assert.equal(openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' }).body.binding_nonce, open.body.binding_nonce);

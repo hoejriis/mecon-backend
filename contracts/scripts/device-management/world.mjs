@@ -34,6 +34,8 @@ export const WORLD = {
     'dev-6': { fleet: 'fl-a', role: 'repeater', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0006', firmware: '0.3.20', capabilities: [...FULL, 'region.set', 'power.saving'], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-7': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0007', firmware: '0.3.20', capabilities: ['health.read', 'update.serial_dfu'], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-8': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0008', firmware: '0.3.20', capabilities: ['health.read', 'update.ota'], online: false, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
+    // the device that makes u-user-4 a member of fl-a for a Backend that keeps no membership apart from assignment (`parameters.membership`): a member holds a device of the fleet in the world, so that the cases hold for both kinds
+    'dev-m1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-aaaa-0010', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-9': { fleet: 'fl-c', role: 'companion', hardware: 'hw-a', assigned: 'u-both', fingerprint: 'fp-cccc-0009', firmware: '0.3.20', capabilities: FULL, online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
   },
   releases: {

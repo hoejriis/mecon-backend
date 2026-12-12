@@ -18,7 +18,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
+  Backend, mergeWorld, CONTRACT_VERSION, MEMBERSHIP, MEMBERSHIPS, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
   INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, CAPABILITIES_MAX, FLEET_OPERATIONS, STEP_KINDS, ISSUED_STEP_KINDS, BROKER_PROFILE_KEYS, STEP_MEMBERS, SECRET_STEP_FIELDS, CA_MAX_CHARS, provisioningProblems, CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, PREVIEW_OPERATIONS,
@@ -58,12 +58,17 @@ const scan = (name, text, fail) => {
   if (/Bearer (?!<token>)[A-Za-z0-9._~-]{8,}/.test(text)) fail(`${name}: contains a literal token`);
 };
 
-/** Replays one case against a fresh reference; returns the mismatch messages. `seen` collects what the case asserted. */
+/** Whether a Backend that declares `membership` (`parameters.membership`) meets what a case `requires`: a case that requires nothing runs for every kind. */
+export function meetsRequires(c, membership = MEMBERSHIP) {
+  return c.requires?.membership === undefined || c.requires.membership === membership;
+}
+
+/** Replays one case against a fresh reference; returns the mismatch messages. `seen` collects what the case asserted. The reference is run as the kind of Backend `ctx.membership` names (`recorded` when absent). */
 export function replayCase(c, ctx) {
   const { baseWorld, check, seen, planted } = ctx;
   const errors = [];
   const merged = mergeWorld(baseWorld, c.setup ?? {});
-  const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Backend({ ...merged, instance: n })]));
+  const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Backend({ ...merged, instance: n, membership: ctx.membership ?? MEMBERSHIP })]));
   let d;
   const vars = {};
   const bodies = [];
@@ -414,16 +419,21 @@ export function buildContext(dir = DIR) {
 export function produceFixtures(dir = DIR) {
   const ctx = buildContext(dir);
   const errors = [];
-  for (const f of Object.values(ctx.files)) for (const c of f.cases) errors.push(...replayCase(c, ctx));
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) if (meetsRequires(c)) errors.push(...replayCase(c, ctx));
   return { fixtures: ctx.fixtures, errors };
 }
 
-export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
+export function validateDeviceManagement(dir = DIR, { write = false, membership = MEMBERSHIP, otherKind = true } = {}) {
+  if (!MEMBERSHIPS.includes(membership)) throw new Error(`membership ${membership} is not one of ${MEMBERSHIPS.join(', ')}`);
   let checked = 0;
   let failures = 0;
   const fail = (m) => { failures++; console.error('FAIL', `device-management/v1: ${m}`); };
   const ok = (m) => { checked++; console.log('ok  ', `device-management/v1/${m}`); };
   const context = buildContext(dir);
+  context.membership = membership;
+  // a Backend declares one kind of membership in its profile; the contract's own profile declares the reference's, and a run as the other kind replays the cases that kind meets
+  const asReference = membership === MEMBERSHIP;
+  const skipped = [];
   const { ajv, doc, fixRef, check, ops, readJson, files, caseFiles, planted, seen, fixtures } = context;
   const contract = `mecon-device-management/${doc.info.version}`;
   if (doc.info.version !== CONTRACT_VERSION) fail(`openapi.yaml version ${doc.info.version} is not the reference's ${CONTRACT_VERSION}`);
@@ -502,7 +512,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
-  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, capabilities_max: CAPABILITIES_MAX, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER, offer_ttl_default_s: OFFER_TTL_DEFAULT_S, offer_ttl_min_s: OFFER_TTL_MIN_S, offer_ttl_max_s: OFFER_TTL_MAX_S })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.parameters, { membership: MEMBERSHIP, preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, capabilities_max: CAPABILITIES_MAX, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER, offer_ttl_default_s: OFFER_TTL_DEFAULT_S, offer_ttl_min_s: OFFER_TTL_MIN_S, offer_ttl_max_s: OFFER_TTL_MAX_S })) fail('profile.json parameters differ from the reference');
   if (!same(profile.contests, { operations: Object.keys(CONTEST_OPERATIONS), allow: Object.fromEntries(Object.entries(CONTEST_OPERATIONS).map(([k, v]) => [k, v.allow])), outcomes: CONTEST_OUTCOMES })) fail('profile.json contests differ from the reference');
   if (!same(profile.offers, { states: OFFER_STATES, operations: OFFER_OPERATIONS, audit_actions: OFFER_ACTIONS, closed: OFFER_CLOSED, accept_refusals: ACCEPT_REFUSALS })) fail('profile.json offers differ from the reference');
   if (!same(profile.steps, { kinds: STEP_KINDS, issued: ISSUED_STEP_KINDS, members: STEP_MEMBERS, broker_profile_keys: BROKER_PROFILE_KEYS, secret_fields: SECRET_STEP_FIELDS, ca_max_chars: CA_MAX_CHARS })) fail('profile.json steps differ from the reference');
@@ -575,14 +585,21 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
       if (ids.has(c.id)) fail(`${c.id}: id repeats`);
       ids.add(c.id);
       for (const r of c.rules) { if (!ruleIds.has(r)) fail(`${c.id} cites a rule that does not exist: ${r}`); cited.add(r); }
+      if (!meetsRequires(c, membership)) { skipped.push(c.id); console.log('skip', `device-management/v1/${c.id}: requires ${JSON.stringify(c.requires)}, the declared profile has membership ${membership}`); continue; }
       let replayed;
       try { replayed = replayCase(c, ctx); } catch (err) { replayed = [`${c.id}: the replay crashed: ${err.stack}`]; }
       for (const m of replayed) fail(m);
     }
     if (failures === before) ok(`cases/${f} (${cf.cases.length} cases)`);
   }
-  for (const m of coverageGaps({ seen, ruleIds, cited, ops, planted })) fail(m);
-  ok(`every rule is cited; every error code, operation, declared status, job state, update phase, outcome reason and audit action is asserted (${caseCount} cases)`);
+  if (asReference) {
+    for (const m of coverageGaps({ seen, ruleIds, cited, ops, planted })) fail(m);
+    ok(`every rule is cited; every error code, operation, declared status, job state, update phase, outcome reason and audit action is asserted (${caseCount} cases)`);
+  } else {
+    // a Backend of the other kind skips cases, so what the replay asserted is a part of what the contract asserts: the coverage is the reference's run
+    ok(`membership ${membership}: ${caseCount - skipped.length} of ${caseCount} cases replayed, ${skipped.length} skipped by the declared profile (${skipped.join(', ') || 'none'}); coverage and the fixtures are checked by the run as ${MEMBERSHIP}`);
+    return { checked, failures, cases: caseCount, replayed: caseCount - skipped.length, skipped, fixtures };
+  }
 
   // the fixtures: each is referenced by the document, validates against the answer it illustrates, and is the body a case produces
   const refs = new Map();
@@ -604,11 +621,28 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   }
   for (const name of Object.keys(fixtures)) if (!refs.has(`${name}.json`)) fail(`a case produces the fixture ${name}, which the document does not reference`);
   ok(`fixtures (${refs.size} referenced by the document, each equal to the body a case produces)`);
-  return { checked, failures, cases: caseCount, fixtures };
+  if (!otherKind) return { checked, failures, cases: caseCount, replayed: caseCount - skipped.length, skipped, fixtures };
+  // the other kind of Backend: the reference run as one that keeps no membership apart from assignment replays every case that kind meets
+  const other = MEMBERSHIPS.find((m) => m !== membership);
+  const otherCtx = buildContext(dir);
+  otherCtx.membership = other;
+  let otherReplayed = 0;
+  const otherSkipped = [];
+  const otherBefore = failures;
+  for (const f of caseFiles) for (const c of files[f].cases) {
+    if (!meetsRequires(c, other)) { otherSkipped.push(c.id); continue; }
+    otherReplayed++;
+    let replayed;
+    try { replayed = replayCase(c, otherCtx); } catch (err) { replayed = [`${c.id}: the replay crashed: ${err.stack}`]; }
+    for (const m of replayed) fail(`as membership ${other}: ${m}`);
+  }
+  if (failures === otherBefore) ok(`the reference run as membership ${other}: ${otherReplayed} of ${caseCount} cases replayed, ${otherSkipped.length} skipped by the declared profile (${otherSkipped.join(', ')})`);
+  return { checked, failures, cases: caseCount, replayed: caseCount - skipped.length, skipped, fixtures };
 }
 
 if (process.argv[1]?.endsWith('validate-device-management.mjs')) {
-  const r = validateDeviceManagement();
-  console.log(`${r.checked} checks, ${r.failures} failures`);
+  const arg = process.argv.find((a) => a.startsWith('--membership='));
+  const r = validateDeviceManagement(DIR, { membership: arg ? arg.slice('--membership='.length) : MEMBERSHIP });
+  console.log(`${r.checked} checks, ${r.failures} failures, ${r.cases} cases: ${r.replayed} replayed, ${r.skipped.length} skipped`);
   process.exit(r.failures ? 1 : 0);
 }

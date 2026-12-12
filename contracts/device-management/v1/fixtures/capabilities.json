@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "caller": {
   "user_id": "u-owner-a",
   "is_admin": false,
@@ -885,6 +885,142 @@
      "operation": "firmware.update",
      "allowed": true,
      "availability": "available"
+    },
+    {
+     "operation": "device.assign",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.unassign",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "config.read",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "config.apply",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "region.set",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "This operation does not apply to a device of this role."
+    },
+    {
+     "operation": "power.saving",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "This operation does not apply to a device of this role."
+    },
+    {
+     "operation": "device.reboot",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "console.run",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run."
+    },
+    {
+     "operation": "logtail.subscribe",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not list stream.logs: it has no live log to tail."
+    },
+    {
+     "operation": "device.offer",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.offer_withdraw",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "offers.list",
+     "allowed": true,
+     "availability": "available"
+    }
+   ]
+  },
+  {
+   "device_id": "dev-m1",
+   "fleet_id": "fl-a",
+   "role": "companion",
+   "principals": [
+    "fleet_owner"
+   ],
+   "needs_recovery": false,
+   "operations": [
+    {
+     "operation": "device.read",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "releases.list",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "audit.read",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "health.read",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "diagnostics.read",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "logs.read",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "firmware.update",
+     "allowed": true,
+     "availability": "unsupported",
+     "reason": "The device does not advertise that it can do this."
     },
     {
      "operation": "device.assign",

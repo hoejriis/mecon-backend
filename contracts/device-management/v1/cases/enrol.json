@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -355,6 +355,7 @@
      "expect": {
       "status": 200,
       "device_ids": [
+       "dev-m1",
        "dev-101"
       ],
       "devices": {
@@ -606,6 +607,14 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": null
      }
     },
     {
@@ -1572,6 +1581,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -2070,6 +2082,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -4195,6 +4210,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -6410,6 +6428,22 @@
     },
     {
      "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-101",
+     "set": {
+      "assigned": null
+     }
+    },
+    {
+     "do": "world",
      "op": "fleet",
      "fleet": "fl-a",
      "set": {
@@ -6456,6 +6490,22 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-m1",
+     "set": {
+      "assigned": "u-user-4"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-101",
+     "set": {
+      "assigned": "u-user-4"
      }
     },
     {

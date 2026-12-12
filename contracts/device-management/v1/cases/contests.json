@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.16",
+ "contract": "mecon-device-management/1.0.0-draft.17",
  "synthetic": true,
  "group": "contests",
  "cases": [
@@ -18,7 +18,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e69",
+     "idem": "k-e70",
      "expect": {
       "status": 201
      }
@@ -43,6 +43,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -286,7 +287,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e70",
+     "idem": "k-e71",
      "expect": {
       "status": 201
      }
@@ -321,6 +322,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -350,6 +352,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -458,7 +461,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e71",
+     "idem": "k-e72",
      "expect": {
       "status": 201
      }
@@ -483,6 +486,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -692,6 +696,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -721,6 +726,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -782,6 +788,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -837,7 +844,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e72",
+     "idem": "k-e73",
      "expect": {
       "status": 201
      }
@@ -862,6 +869,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -998,6 +1006,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1031,7 +1040,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e73",
+     "idem": "k-e74",
      "expect": {
       "status": 201
      }
@@ -1056,6 +1065,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1213,7 +1223,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e74",
+     "idem": "k-e75",
      "expect": {
       "status": 201
      }
@@ -1238,6 +1248,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1257,7 +1268,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e75",
+     "idem": "k-e76",
      "expect": {
       "status": 201
      }
@@ -1282,6 +1293,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1393,7 +1405,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e76",
+     "idem": "k-e77",
      "expect": {
       "status": 201
      }
@@ -1418,6 +1430,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1437,7 +1450,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e77",
+     "idem": "k-e78",
      "expect": {
       "status": 201
      }
@@ -1462,6 +1475,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1547,6 +1561,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1576,7 +1591,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e78",
+     "idem": "k-e79",
      "expect": {
       "status": 201
      }
@@ -1601,6 +1616,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1701,6 +1717,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1730,6 +1747,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1776,6 +1794,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1874,6 +1893,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1911,7 +1931,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e79",
+     "idem": "k-e80",
      "expect": {
       "status": 201
      }
@@ -1936,6 +1956,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }

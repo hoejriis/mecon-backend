@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.16",
+ "contract": "mecon-device-management/1.0.0-draft.17",
  "synthetic": true,
  "group": "lifecycle",
  "cases": [
@@ -1215,7 +1215,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e67",
+     "idem": "k-e68",
      "expect": {
       "status": 201,
       "body": {
@@ -1243,6 +1243,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1284,7 +1285,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e68",
+     "idem": "k-e69",
      "expect": {
       "status": 201,
       "body": {
@@ -1312,6 +1313,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -1341,6 +1343,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }

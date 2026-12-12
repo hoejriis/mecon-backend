@@ -251,7 +251,7 @@ export function replayCase(c, ctx) {
         if (p.deployment.node_public_key !== st.body.device.node_key) errors.push(`${where}: the provisioning names another node key than the device presented`);
         if (Buffer.byteLength(p.deployment_text, 'utf8') > PROVISION_MAX_BYTES) errors.push(`${where}: the provisioning is larger than ${PROVISION_MAX_BYTES} bytes`);
         // The steps are the firmware's typed requests in order, the Backend issues no Wi-Fi step, and broker_roles name only profiles the steps wrote.
-        for (const m of provisioningProblems(p)) errors.push(`${where}: ${m}`);
+        for (const m of provisioningProblems(p, st.body.device.capabilities)) errors.push(`${where}: ${m}`);
         for (const sx of p.before) seen.stepKinds.add(sx.kind);
       }
       // A read of an enrolment carries no binding nonce but its own, to its enrolee while it is open; a list of a fleet's accounts carries an id and a display name only.

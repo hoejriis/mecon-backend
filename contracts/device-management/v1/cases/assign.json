@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.16",
+ "contract": "mecon-device-management/1.0.0-draft.17",
  "synthetic": true,
  "group": "assign",
  "cases": [
@@ -1301,7 +1301,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
-     "idem": "k-e57",
+     "idem": "k-e58",
      "expect": {
       "status": 201
      }
@@ -1326,6 +1326,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }
@@ -2316,7 +2317,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e58",
+     "idem": "k-e59",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
@@ -2360,7 +2361,7 @@
       "role": "companion",
       "assign_to": "system"
      },
-     "idem": "k-e59",
+     "idem": "k-e60",
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"

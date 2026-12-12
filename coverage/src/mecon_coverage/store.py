@@ -424,6 +424,10 @@ class Store:
         self._tx_unfinished[("tombstone", oid)] = lambda: self._finish_tombstone(today, oid, now)
         return True
 
+    def is_retired(self, source_id: str) -> bool:
+        """Whether this store knows the source as retired (or is retiring it)."""
+        return self._guarded(None, source_id) is not None
+
     def retire(self, source_id: str) -> bool:
         """Retires a source for good: its records go, and none of it is stored again."""
         if self._guarded(None, source_id):

@@ -93,6 +93,9 @@ class Identity:
         self.feed_poll_s, self.heartbeat_s, self.sweep_s = feed_poll_s, heartbeat_s, sweep_s
         self.mail_global_tripped = 0  # starts whose mail the instance-wide cap held back
         self.agent_rates = MinuteLimit(max_keys=limits.max_keys)  # agent tokens' per-minute limits, by token id
+        # The native coverage credential capability: None when not configured (omitted from a lookup, every operation
+        # 404), else its switch. A test or an operator hook may flip it while the core runs.
+        self.coverage_sources: bool | None = getattr(core.cfg, "coverage_sources", None)
 
     # -- plumbing ------------------------------------------------------------------------------------------------------
 
@@ -151,6 +154,8 @@ class Identity:
             # The areas come from the resolver, in the same read; they are returned only for a live session.
             return v, (access.areas(c, v.account_id) if v is not None else None)
         view, capabilities = await self.read(read)
+        if capabilities is not None and self.coverage_sources is not None:
+            capabilities = {**capabilities, "coverage_sources": "available" if self.coverage_sources else "unavailable"}
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}
@@ -194,6 +199,10 @@ class Identity:
         if found is None or acct is None:
             return 403, {"reason": "unknown", "retryable": False}
         grant, capabilities = found
+        if self.coverage_sources is not None:  # the area the reads need is `observations`; outside it, forbidden
+            capabilities = {**capabilities, "coverage_sources": (
+                "forbidden" if "observations" not in grant.areas else "available" if self.coverage_sources
+                else "unavailable")}
         if body["purpose"] == "write" and grant.access != "write":
             return 403, {"reason": "out_of_scope", "retryable": False}
         if grant.stale:

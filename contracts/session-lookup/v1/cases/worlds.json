@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-session-lookup/1.0.0-draft.9",
+  "contract": "mecon-session-lookup/1.0.0-draft.10",
   "synthetic": true,
   "actions": {
     "issue-session": {

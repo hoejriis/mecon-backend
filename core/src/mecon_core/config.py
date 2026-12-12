@@ -20,6 +20,9 @@
     token_file = "/run/secrets/core_service_token"     # the facade's service token (mode 600, at least 32 bytes)
     hmac_key_file = "/run/secrets/core_identity_key"   # the key of the CSRF and code HMACs (mode 600, 32+ bytes)
 
+    [coverage_sources]            # optional; without it the native coverage credential operations are not served
+    enabled = true                # false: the capability is reported unavailable and every operation answers 404
+
     [identity.smtp]               # optional; without it no mail is sent and links are printed by the commands
     host = "smtp.example.org"
     port = 587
@@ -83,6 +86,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "keepalive_s": (int, False, (5, 600)),
         "poll_s": (int, False, (1, 60)),
     },
+    "coverage_sources": {
+        "enabled": (bool, True, None),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -92,7 +98,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "tls": (str, False, None),
     },
 }
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker")  # absent: the feature is off
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources")  # absent: the feature is off
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -159,6 +165,7 @@ class Config:
     config_version: int = CONFIG_VERSION
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
+    coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -316,7 +323,9 @@ def parse(data: dict) -> Config:
     broker = _broker(tables)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
+    coverage = tables.get("coverage_sources")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker,
+                  coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 
 

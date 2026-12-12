@@ -28,7 +28,7 @@ from referencing.jsonschema import DRAFT202012
 
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.app import COOKIE, PREFIX
-from mecon_reader_backend.fakes import build, build_observations
+from mecon_reader_backend.fakes import FakeCoverageCore, build, build_observations
 from mecon_reader_backend.fakes.push import receive_message, renew_session, rotate_push_key
 from mecon_reader_backend.observations import PREFIX as OBS_PREFIX
 
@@ -105,6 +105,13 @@ class Contract:
         return sorted(p.stem for p in self.cases_dir.glob("*.json") if p.stem not in ("worlds", "cases.schema"))
 
 
+def _reader_world(desc: dict):
+    """The Reader API world: the fake adapters, plus the coverage core where the world serves native coverage
+    credentials (its description lists the `coverage_sources` switch)."""
+    world, lookup, core = build(desc)
+    return world, lookup, core, ({"coverage_core": FakeCoverageCore(world)} if world.coverage else {})
+
+
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
@@ -113,8 +120,8 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
-                   "rotate-push-key"),
-                  lambda desc: (*build(desc), {}))
+                   "rotate-push-key", "native-upload", "delete-account"),
+                  lambda desc: _reader_world(desc))
 OBSERVATIONS = Contract("mecon-observations", REPO / "contracts" / "observations" / "v1", ("observations",),
                         OBS_PREFIX, ("sign-in", "end-session", "add-reception", "age-out-events"),
                         build_observations)
@@ -130,13 +137,14 @@ load_cases, case_files_on_disk = READER.load_cases, READER.case_files_on_disk
 
 WRITE_SWITCHES = ("contact_channel_writes", "invite_max_uses", "invite_throttle")
 PUSH_SWITCHES = ("web_push", "push_throttle")
+COVERAGE_SWITCHES = ("coverage_sources",)
 
 
 def set_switch(w, switch: str, value: str) -> None:
     """`sending`, `lease_signing`, in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
     `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
     if (switch in ("sending", "lease_signing") or (switch in WRITE_SWITCHES and w.writes)
-            or (switch in PUSH_SWITCHES and w.push)):
+            or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)):
         w.switches[switch] = value
         return
     raise NotApplicable(f"unknown switch {switch}")
@@ -199,6 +207,7 @@ class Replay:
         self.contract = contract
         desc = contract.worlds["worlds"][case["world"]]
         self.world, self.lookup, self.core, ports = contract.build(desc)
+        self.coverage = ports.get("coverage_core")
         self.world.reader_origins = (SAME_ORIGIN,)
         self.app = create_app(self.lookup, self.core, config or FacadeConfig(reader_origins=(SAME_ORIGIN,)), **ports)
         self.captures: dict[str, Any] = {}
@@ -270,6 +279,16 @@ class Replay:
         elif name in ("receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
                       "rotate-push-key"):
             self.push_action(name, args)
+        elif name in ("native-upload", "delete-account"):
+            if self.coverage is None:
+                raise NotApplicable(f"action {name} is not mapped for a world that does not serve native coverage credentials")
+            if name == "native-upload":
+                self.coverage.upload(args["value"])
+            else:
+                for session in w.sessions.values():
+                    if session.user == args["user"] and not session.revoked:
+                        w.revoke(session, "revoked")
+                self.coverage.delete_account(w.users[args["user"]].id)
         elif name == "events-checkpoint":
             self.captures[step["capture"]] = self.core.checkpoint()
         elif name == "add-reception":
@@ -323,9 +342,13 @@ class Replay:
 
     def observe(self, i: int, step: dict) -> None:
         """What the stand-in push service accepted so far, one record per push (cases/README.md, "Observations")."""
-        if step["observe"] != "pushes" or not self.world.push:
+        if step["observe"] in ("native-uploads", "retired-sources") and self.coverage is not None:
+            records = [dict(r) for r in (self.coverage.uploads if step["observe"] == "native-uploads"
+                                         else self.coverage.retired)]
+        elif step["observe"] != "pushes" or not self.world.push:
             raise NotApplicable(f"observe {step['observe']} is not mapped for {self.contract.name}")
-        records = [dict(r) for r in self.world.push_log]
+        else:
+            records = [dict(r) for r in self.world.push_log]
         expect = step["expect"]
         if "count" in expect and len(records) != expect["count"]:
             self.fail(i, f"{len(records)} pushes observed, expected {expect['count']}")

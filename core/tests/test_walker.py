@@ -31,6 +31,10 @@ ROUTES = {
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
+    ("/coverage-sources/list", "POST", "coverage"), ("/coverage-sources/create", "POST", "coverage"),
+    ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),
+    ("/coverage-sources/withdraw", "POST", "coverage"), ("/coverage-sources/rotate", "POST", "coverage"),
+    ("/coverage-sources/revoke", "POST", "coverage"),
 }
 
 
@@ -57,6 +61,17 @@ def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_calle
         assert [c.status for c in by[("/tokens/mint", who)]] == [201 if who == "root" else 403] + [201] * held, who
         others = sum(len(ids) for owner, ids in w.tokens.items() if owner != who)
         assert [c.status for c in by[("/tokens/revoke", who)]] == [200 if minted else 404] + [404] * others, who
+    # coverage sources: each caller lists and reads its own source, creates one, and gets not_found (404) for every
+    # other caller's source and credential on the reads and writes alike.
+    n_others = len(CALLERS) - 1
+    for who in CALLERS:
+        assert [c.status for c in by[("/coverage-sources/list", who)]] == [200], who
+        assert [c.status for c in by[("/coverage-sources/create", who)]] == [201], who
+        for path in ("get", "consent", "withdraw"):
+            assert [c.status for c in by[(f"/coverage-sources/{path}", who)]][1:] == [404] * n_others, (path, who)
+        assert [c.status for c in by[("/coverage-sources/get", who)]][0] == 200, who
+        assert [c.status for c in by[("/coverage-sources/rotate", who)]] == [201] + [404] * n_others, who
+        assert [c.status for c in by[("/coverage-sources/revoke", who)]] == [200] + [404] * n_others, who
     # Each holder's list shows its own device tokens; no one else's list shows them.
     assert w.dev["a"] in "".join(c.text for c in by[("/tokens/list", "alice")])
     assert w.dev["r"] in "".join(c.text for c in by[("/tokens/list", "dora")])
@@ -173,7 +188,7 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev)
+    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage)  # a source's id, credential id, value
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -193,7 +208,8 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         op = getattr(getattr(r, "endpoint", None), "core_operation", None)
         if op is not None:
             caps.add(op[1])
-    assert caps == {"devices.list", "events.read", "tokens.manage"}
+    assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
+                    "coverage_sources.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

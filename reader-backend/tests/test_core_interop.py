@@ -45,6 +45,20 @@ def test_the_session_cases_against_the_core(case):
         assert r.outcome == "pass", r.detail
 
 
+NATIVE_CASES = [c for f, c in load_cases() if f == "native"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", NATIVE_CASES, ids=[c["id"] for c in NATIVE_CASES])
+def test_the_native_coverage_credential_cases_against_the_core(case):
+    """Draft 22: the seven operations through the facade against the core, and the uploads against the coverage
+    service reading the core's own database. Every case passes. The facade learns of an ended session over the core's
+    revocation feed, which the first lookup starts: native-24 reads the session at once after ending it, so the
+    wait after `end-session` is longer than the harness's default 0.3 s (it failed at 0.3 s and passed at 2 s)."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
 CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",

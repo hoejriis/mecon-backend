@@ -138,7 +138,12 @@ A pass that fails, for any reason, is logged with its error class and counted (`
 
 `authority.py` defines the small interface this package needs: look up a credential, its source and the source's
 consent. Token format and minting are not defined here. The tests use `MemoryAuthority`, seeded from the contract's
-`cases/world.json`.
+`cases/world.json`. Two implementations serve a running service:
+
+- `FileAuthority` (`fileauthority.py`), a file for a test deployment (see below).
+- `CoreAuthority` (`coreauthority.py`), the core's own records: the sources, `native` credentials and consent records
+  that the core's `coverage_sources` module keeps for the Reader API's native coverage credentials
+  ([core README](../core/README.md#coverage-sources)).
 
 ## Running it
 
@@ -154,9 +159,35 @@ consent. Token format and minting are not defined here. The tests use `MemoryAut
  "retention_days": 365, "maintenance": true}
 ```
 
+or, reading the core's records (name exactly one authority):
+
+```json
+{"store_dir": "/data/store", "core_database": "/core-data/core.sqlite3", "deployment_id": "dep_...",
+ "retention_days": 365, "maintenance": true}
+```
+
 With no such file, one that cannot be read, one with an unknown key, or one that names no `authority_file`, no coverage
-route exists: every request is 404, `/healthz` answers 503 with the reason, and nothing is stored.
+route exists: every request is 404, `/healthz` answers 503 with the reason, and nothing is stored. Naming both
+`authority_file` and `core_database` is refused, and so is a `core_database` with no `deployment_id` (the core keeps no
+Deployment id of its own) or a `deployment_id` with an `authority_file` (the file names its own).
 `python -m mecon_coverage --check-config` prints `on`, or `off:` and the reason.
+
+**The core's records** (`coreauthority.py`). The service opens the core's SQLite file **read only** (the volume the
+core writes, mounted read-only, with `query_only` on) and asks one view, `coverage_sources_v_authority`, the module's
+public SQL, on every upload: the credential's SHA-256 (the value is never stored), its state and expiry, its source's
+state and its source's newest consent record. It caches nothing, so a revocation, a rotation, a withdrawal of consent
+or a retirement the core has committed is refused on the very next upload, whichever process committed it. Why a
+shared read-only file and not an internal route: it adds no second place to keep in step, no service token to hand
+the coverage service and no network hop to fail, and the core's single writer is never asked for a read; the cost is that
+the two share a host or a volume. If they cannot, the same `Authority` over an internal route replaces it.
+- A credential the core does not hold, or one at or past its expiry, is `401 unauthenticated`. The rest is `judge`'s, in
+  the contract's order: revoked (`credential_revoked`), a retired source (`credential_revoked`), consent withdrawn
+  (`consent_withdrawn`), no consent (`consent_required`).
+- **Fail closed.** A database that cannot be opened or read, or has no such view (the core's migrations are behind),
+  is `503 storage_unavailable` with `Retry-After`, nothing judged and nothing stored, never read as "no credential".
+- The maintenance pass first retires, in the store, each source the core has retired (`apply_retirements`): its
+  records are deleted and none is stored again, so a source withdrawn with deletion, or an account that was ended,
+  loses what it uploaded.
 
 **The authority file** (`fileauthority.py`) is for a test deployment, until the service is wired into the Backend's
 own directory of credentials and sources. It holds the Deployment id, the sources with their consent records, and

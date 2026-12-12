@@ -1,8 +1,10 @@
 """Scheduled store work (README section 7.7, ADR-025): finishing unfinished follow-ups, forgetting old guards,
 deleting expired day files, and compacting a log that is mostly dead.
 
-One pass runs in this order:
+One pass runs in this order (0 is only with a Backend that retires sources, ``retirements``: the sources it has retired
+are retired in the store, so their records go):
 
+0. ``retirements``, when given.
 1. ``finish_pending``: a follow-up that failed with a database error (not a crash) is tried again, so a deletion is
    never late by more than one interval. A group commit also tries them first whenever any is unfinished.
 2. ``prune``: tombstones and retirements kept for retention plus 30 days are forgotten. Every copy of a record stored
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import params as P
@@ -33,6 +36,7 @@ class Maintenance:
     interval_s: float = P.MAINTENANCE_INTERVAL_S
     compact_min_events: int = P.COMPACT_MIN_EVENTS
     compact_dead_share: float = P.COMPACT_DEAD_SHARE
+    retirements: Callable[[Store], int] | None = None  # sources the Backend retired, applied to the store each pass
     passes: int = 0
     failed_passes: int = 0
     last: dict = field(default_factory=dict)
@@ -45,6 +49,7 @@ class Maintenance:
 
     def run_once(self) -> dict:
         s = self.store
+        retired = self.retirements(s) if self.retirements is not None else 0
         unfinished = s.finish_pending()
         s.prune()
         expired = s.expire_files()
@@ -55,6 +60,8 @@ class Maintenance:
             compacted = True
         self.passes += 1
         self.last = {"unfinished": unfinished, "expired_days": expired, "compacted": compacted}
+        if self.retirements is not None:
+            self.last["retired"] = retired
         return self.last
 
     async def run(self) -> None:

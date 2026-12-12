@@ -32,7 +32,10 @@ class FakeSessionLookup:
                     else "unavailable"} if w.writes else {}),
                 # Web Push, only where the world serves it
                 **({"web_push": "available" if w.switches.get("web_push", "on") == "on" else "unavailable"}
-                   if w.push else {})}
+                   if w.push else {}),
+                # native coverage credentials, only where the world serves them and the switch is on
+                **({"coverage_sources": "available" if w.switches.get("coverage_sources", "on") == "on"
+                    else "unavailable"} if w.coverage else {})}
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
                       origin: str | None = None, sec_fetch_site: str | None = None,
@@ -75,6 +78,8 @@ class FakeSessionLookup:
         caps = {name: (state if name in t.areas else "forbidden") for name, state in self.capabilities(u).items()}
         for name in ("devices", "messaging", "send", "events", "observations"):
             caps.setdefault(name, "forbidden")
+        if "coverage_sources" in caps:  # the sources are read through the `observations` area (session lookup draft 10)
+            caps["coverage_sources"] = self.capabilities(u)["coverage_sources"] if "observations" in t.areas else "forbidden"
         return Caller(session_ref=t.id, user_id=u.id, display_name=u.display_name,
                       role="instance_admin" if u.role == "instance_admin" else "user", break_glass=False,
                       capabilities=caps, expires_at=t.expires_at, credential="agent_token")

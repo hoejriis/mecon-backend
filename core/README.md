@@ -5,19 +5,22 @@ integrity checks, backup, config and internal health routes, and the `identity` 
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
 `messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
+the `coverage_sources` module holds the sources, native credentials and consent records of the Reader API's native
+coverage credentials (see [Coverage sources](#coverage-sources));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
 contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet.
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
-`mintToken`, `listTokens` and `revokeToken`; no route serves messages, sends, identities, observations or federation
+`mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
+operations as internal routes the facade calls; no route serves messages, sends, identities, observations or federation
 yet.
 
 **Status.** Implemented and tested in this repository's CI. It has not run in any deployment.
 
 ## Modules
 
-The core is one process with eight modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens` and `jobs`.
+The core is one process with nine modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources` and `jobs`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -40,6 +43,9 @@ The core is one process with eight modules, each a subpackage of `mecon_core`:
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
+- `coverage_sources` holds a person's coverage sources, their native credentials (as sha256 only), their consent
+  records and the keys that replay an issuing request (see [Coverage sources](#coverage-sources)). Its step depends on
+  identity: its trigger on the identity audit log retires an account's sources in the transaction of the disable.
 - `jobs` holds jobs, their attempts, controls and events, each device's job numbers, and the dispatcher's requests,
   deliveries and multi-gateway sends (see [Jobs](#jobs)). It depends on no other module: a caller and a device are
   opaque ids to it, and the facts a route needs come through a port.
@@ -134,6 +140,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity
   route.
+- The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
+  off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
 - The optional `[broker]` table attaches the jobs module's broker worker (see
   [The broker transport](#the-broker-transport)). Without it nothing of the worker is built.
 
@@ -620,6 +628,57 @@ of token, each minted by a person at a browser session, never by a token.
 - **The revocation feed.** A revoked agent token's id goes on the identity revocation feed as `revoked`; an expired
   one goes on it once as `expired`, put there by the minute's sweep.
 
+## Coverage sources
+
+The `coverage_sources` module serves the Reader API's native coverage credentials (draft 22, "Native coverage
+credentials"): a signed-in person's own coverage sources, the `native` credential each uploads with, and the consent
+records that let the Deployment keep what a source uploads. A source is always the person's own (`scope: user`); the
+module holds no fleet or global source.
+
+- **Switch.** `[coverage_sources] enabled = true` serves the operations and reports `coverage_sources: available` in
+  the session lookup; `false` reports `unavailable` and every operation answers 404 `not_found`, as a core with no
+  such table does not report the capability at all. The lookup of an agent token reports it `forbidden` unless the
+  token's areas include `observations`.
+- **Operations.** Seven core operations, each `POST`ed by the facade with the caller's reference, behind the service
+  token, never on the Proxy allowlist: `/coverage-sources/list`, `/create`, `/get`, `/consent`, `/withdraw`, `/rotate`
+  and `/revoke`, for `listCoverageSources`, `createCoverageSource`, `getCoverageSource`, `recordCoverageConsent`,
+  `withdrawCoverageConsent`, `rotateCoverageCredential` and `revokeCoverageCredential`. The request is `{caller, ...}`
+  with the `Idempotency-Key` as `key`, the JSON body as `body` and the path members as sent; the answer is the Reader
+  API's body with its status (200, or 201 where something is issued), or `{code, retryable}`. The routes are not part
+  of any published contract: the facade (`reader-backend/`, `HttpCoverageCore`) is their one caller.
+- **Order of checks** (the contract's `native-order`): the capability (404), the session (403 `session_ended`), the
+  caller's kind (an agent token on a write is 403 `forbidden`: the two capability rows, `coverage_sources.read` with
+  the `observations` area and `coverage_sources.write` with none, say so), the `Idempotency-Key` where required
+  (422), the source (404 for a source that is not the caller's, whoever the caller is, an Instance Admin included),
+  the body (422), the key's replay (200 without the value) or conflict (409), then the state (409 `source_retired`,
+  `consent_not_recorded`). Every operation, its checks included, runs in one write transaction, so a refusal records
+  nothing.
+- **Credentials.** The value (`mcv_` and 43 URL-safe characters) is made once, from `secrets`; only its SHA-256 is
+  stored, and it is in no answer but the 201 that issues it. A replay of an issuing request answers the credential
+  as it now stands, with no value. A source has at most one credential that is not revoked (a unique index); a
+  rotation revokes the previous one in the transaction that issues the next. A revocation is final (a trigger refuses to
+  change it) and effective at once; revoking again is 200. Signing out or losing a session revokes nothing.
+- **Consent.** The newest consent record of a source is its consent. Recording consent while it is granted is 200 and
+  the first notice stands; withdrawing without deletion stops uploads and keeps the source, and consent may then be
+  recorded again; withdrawing with deletion retires the source for good and revokes its credentials.
+- **Account deletion.** The core has no account deletion yet: its closest act is the operator's `disable`. The
+  module's trigger on the identity audit log (`action = 'disable'`) withdraws consent with deletion, revokes every
+  credential (reason `account_disabled`) and retires every source of that account in the transaction of the disable.
+  `coverage_sources.api.retire_account` runs the same statements for the code that will delete an account, and says
+  how many sources it retired.
+- **The coverage service's authority.** `coverage_sources_v_authority` is the module's public SQL: one row per
+  credential with its hash, kind, revocation, expiry, its source's state and its source's newest consent. The coverage
+  service (`coverage/`, `CoreAuthority`) opens the core's database file read only and reads that view on every upload,
+  so a revocation, a rotation, a withdrawal or a retirement the core has committed is refused on the very next upload,
+  with no copy to go stale. The view holds no value. It needs the coverage service to read the core's data volume
+  (a read-only mount of the same file); if the two run on different hosts, an internal route would take its place.
+
+Decisions the contract does not state: a rotation of a retired source is 409 `source_retired` (as is recording consent
+for one); the `Idempotency-Key` of a rotation is scoped to the caller and names the source, so the same key for another
+source is 409 `conflict`; a creation's body accepts only `label` (1 to 64 characters); a credential never expires
+(`expires_at: null`) though the schema and the authority honour an expiry; a source retired by a withdrawal keeps its
+records for the account's own list (the coverage service deletes the uploaded observations, not the core).
+
 ## Jobs
 
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
@@ -837,6 +896,7 @@ python -m pytest -q          # unit tests, migrations, backup, the module bounda
 python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
+MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

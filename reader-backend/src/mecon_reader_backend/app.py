@@ -23,7 +23,7 @@ from starlette.routing import Route
 
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore)
+                    SessionLookup, TokenCore, CoverageCore)
 from .sessions import SessionResolver
 from .sse import event_stream
 
@@ -289,7 +289,8 @@ def _page(p: Page) -> dict[str, Any]:
 def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | None = None, *,
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
-               token_core: TokenCore | None = None) -> Starlette:
+               token_core: TokenCore | None = None,
+               coverage_core: CoverageCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
     the access-token routes of contracts/access-tokens/v1."""
     cfg = config or FacadeConfig()
@@ -824,8 +825,72 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         body = v.push_preferences_update(await json_body(request))
         return ok(await call_core("updatePushPreferences", core.update_push_preferences(c, body)))
 
-    # The device assignment offers and the native coverage credentials are not served: 404 after the session and no
-    # `capabilities.assignment_offers` or `capabilities.coverage_sources`.
+    # ---- native coverage credentials ----
+    # Served only while the session's lookup says `capabilities.coverage_sources` is `available` (and a core is wired);
+    # otherwise 404 `not_found` after the session, before anything else is read. The core judges the rest in the
+    # contract's order (an agent token on a write, the key, the source, the body, the replay, the state), so the facade
+    # forwards the request as it arrived: the key and path members as sent (cut to a bound), the body parsed or None.
+    # A credential's value passes through to the one answer that issues it and appears in no log line.
+
+    def require_coverage_sources(c: Caller) -> CoverageCore:
+        if coverage_core is None or c.capabilities.get("coverage_sources") != "available":
+            raise Refusal(404, "not_found", "native coverage credentials are not served")
+        return coverage_core
+
+    async def lenient_body(request: Request) -> Any:
+        raw = await request.body()
+        try:
+            return json.loads(raw)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return None
+
+    def coverage_answer(res: Any) -> Response:
+        return ok(res.body, res.status)
+
+    async def list_coverage_sources(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        cc = require_coverage_sources(c)
+        return coverage_answer(await call_core("listCoverageSources", cc.list_sources(c)))
+
+    async def create_coverage_source(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        cc = require_coverage_sources(c)
+        key, body = request.headers.get("idempotency-key"), await lenient_body(request)
+        return coverage_answer(await call_core("createCoverageSource", cc.create_source(c, key, body)))
+
+    async def get_coverage_source(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        cc = require_coverage_sources(c)
+        return coverage_answer(await call_core("getCoverageSource",
+                                               cc.get_source(c, request.path_params["source_id"])))
+
+    async def record_coverage_consent(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        cc = require_coverage_sources(c)
+        body = await lenient_body(request)
+        return coverage_answer(await call_core("recordCoverageConsent",
+                                               cc.record_consent(c, request.path_params["source_id"], body)))
+
+    async def withdraw_coverage_consent(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        cc = require_coverage_sources(c)
+        body = await lenient_body(request)
+        return coverage_answer(await call_core("withdrawCoverageConsent",
+                                               cc.withdraw_consent(c, request.path_params["source_id"], body)))
+
+    async def rotate_coverage_credential(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        cc = require_coverage_sources(c)
+        return coverage_answer(await call_core("rotateCoverageCredential", cc.rotate_credential(
+            c, request.path_params["source_id"], request.headers.get("idempotency-key"))))
+
+    async def revoke_coverage_credential(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        cc = require_coverage_sources(c)
+        return coverage_answer(await call_core("revokeCoverageCredential", cc.revoke_credential(
+            c, request.path_params["source_id"], request.path_params["credential_id"])))
+
+    # The device assignment offers are not served: 404 after the session and no `capabilities.assignment_offers`.
 
     def not_served(purpose: str, what: str):
         async def handler(request: Request) -> Response:
@@ -907,13 +972,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),
-        ("/coverage-sources", "GET", "listCoverageSources", not_served("read", "native coverage credentials")),
-        ("/coverage-sources", "POST", "createCoverageSource", not_served("write", "native coverage credentials")),
-        ("/coverage-sources/{source_id}", "GET", "getCoverageSource", not_served("read", "native coverage credentials")),
-        ("/coverage-sources/{source_id}/consent", "POST", "recordCoverageConsent", not_served("write", "native coverage credentials")),
-        ("/coverage-sources/{source_id}/consent/withdraw", "POST", "withdrawCoverageConsent", not_served("write", "native coverage credentials")),
-        ("/coverage-sources/{source_id}/credentials", "POST", "rotateCoverageCredential", not_served("write", "native coverage credentials")),
-        ("/coverage-sources/{source_id}/credentials/{credential_id}/revoke", "POST", "revokeCoverageCredential", not_served("write", "native coverage credentials")),
+        ("/coverage-sources", "GET", "listCoverageSources", list_coverage_sources),
+        ("/coverage-sources", "POST", "createCoverageSource", create_coverage_source),
+        ("/coverage-sources/{source_id}", "GET", "getCoverageSource", get_coverage_source),
+        ("/coverage-sources/{source_id}/consent", "POST", "recordCoverageConsent", record_coverage_consent),
+        ("/coverage-sources/{source_id}/consent/withdraw", "POST", "withdrawCoverageConsent", withdraw_coverage_consent),
+        ("/coverage-sources/{source_id}/credentials", "POST", "rotateCoverageCredential", rotate_coverage_credential),
+        ("/coverage-sources/{source_id}/credentials/{credential_id}/revoke", "POST", "revokeCoverageCredential", revoke_coverage_credential),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

@@ -40,6 +40,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
+COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -763,6 +764,51 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")]),
+    # ---- coverage sources (Reader API draft 22, native coverage credentials): its own tests only ----
+    *[(mid, desc, f, edits, COVERAGE_TESTS) for mid, desc, f, edits in [
+        ("cs1", "an Idempotency-Key is not remembered, so a replay issues a second credential and shows its value again",
+         "coverage_sources/store.py",
+         [("    if held is None:\n        return None\n    if held[0] != fp:", "    if True:\n        return None\n    if held[0] != fp:")]),
+        ("cs2", "the same key with another request is replayed, not 409 conflict", "coverage_sources/store.py",
+         [('    if held[0] != fp:\n        raise Refusal("conflict")', '    if False:\n        raise Refusal("conflict")')]),
+        ("cs3", "another account's source is found, not not_found", "coverage_sources/store.py",
+         [('"WHERE source_id = ? AND owner_id = ?", (source_id, account_id)).fetchone()',
+           '"WHERE source_id = ? AND ? IS NOT NULL", (source_id, account_id)).fetchone()')]),
+        ("cs4", "a revoke does not take effect (the credential stays active) and is answered 200", "coverage_sources/store.py",
+         [("    if row[4] is None:\n        conn.execute(\"UPDATE coverage_sources_credentials SET revoked_at = ?, revoked_reason = 'revoked' \"",
+           "    if False:\n        conn.execute(\"UPDATE coverage_sources_credentials SET revoked_at = ?, revoked_reason = 'revoked' \"")]),
+        ("cs5", "a rotation does not revoke the previous credential", "coverage_sources/store.py",
+         [("    conn.execute(\"UPDATE coverage_sources_credentials SET revoked_at = ?, revoked_reason = 'rotated' \"\n"
+           "                 \"WHERE source_id = ? AND revoked_at IS NULL\", (now, src[1]))\n", "")]),
+        ("cs6", "the unique live credential per source is not enforced by the schema, so a rotation that keeps the old one is silent",
+         "coverage_sources/migrations.py",
+         [("CREATE UNIQUE INDEX coverage_sources_one_live_credential ON coverage_sources_credentials (source_id)\n    WHERE revoked_at IS NULL;",
+           "CREATE INDEX coverage_sources_one_live_credential ON coverage_sources_credentials (source_id)\n    WHERE revoked_at IS NULL;")]),
+        ("cs7", "the credential's value is stored, encoded, instead of its sha256", "coverage_sources/store.py",
+         [("(cred_id, source_id, digest(value), now))", "(cred_id, source_id, value.encode().hex().ljust(64, '0')[:64], now))")]),
+        ("cs8", "an account's end (the disable trigger) revokes no credential", "coverage_sources/migrations.py",
+         [(" WHERE revoked_at IS NULL AND source_id IN ({mine});", " WHERE revoked_at IS NULL AND source_id IN ({mine}) AND 0;")]),
+        ("cs9", "an account's end (the disable trigger) does not fire", "coverage_sources/migrations.py",
+         [("WHEN NEW.action = 'disable'", "WHEN NEW.action = 'disable-never'")]),
+        ("cs10", "an account's end leaves its sources active", "coverage_sources/migrations.py",
+         [(" WHERE owner_id = {account} AND state = 'active';\n\"\"\")", " WHERE owner_id = {account} AND state = 'never';\n\"\"\")")]),
+        ("cs11", "the view the coverage service reads hides a withdrawal of consent", "coverage_sources/migrations.py",
+         [("k.granted_by, k.granted_at, k.notice_version, k.scope, k.withdrawn_at, k.withdrawn_with_deletion",
+           "k.granted_by, k.granted_at, k.notice_version, k.scope, NULL AS withdrawn_at, NULL AS withdrawn_with_deletion")]),
+        ("cs12", "a withdrawal with deletion leaves the credential active", "coverage_sources/store.py",
+         [("revoked_reason = 'retired' \"\n                         \"WHERE source_id = ? AND revoked_at IS NULL\"",
+           "revoked_reason = 'retired' \"\n                         \"WHERE source_id = ? AND revoked_at IS NULL AND 0\"")]),
+        ("cs13", "recording consent again while it is granted replaces the first notice", "coverage_sources/store.py",
+         [("    if current is not None and current[5] is None:\n        return 200, consent_record(current)",
+           "    if False:\n        return 200, consent_record(current)")]),
+        ("cs14", "an agent token with write access may write a credential", "access.py",
+         [('    Capability("coverage_sources.write", "account", frozenset({"self"}), content=False, served=True, source="core",\n               write=True),',
+           '    Capability("coverage_sources.write", "account", frozenset({"self"}), content=False, served=True, source="core",\n               write=True, area="observations"),')]),
+        ("cs15", "with the capability off the operations are served", "coverage_sources/http.py",
+         [('        return None if identity.coverage_sources else error("not_found")', "        return None")]),
+        ("cs16", "the lookup reports coverage_sources available while the capability is off", "identity/service.py",
+         [('"available" if self.coverage_sources else "unavailable"', '"available"')]),
+    ]],
     # ---- enrolment (contracts/device-management/v1): its own tests only ----
     *[(mid, desc, f, edits, ENROL_TESTS) for mid, desc, f, edits in [
         ("en1", "the bind does not verify the device's binding", "devices/enrolment.py",

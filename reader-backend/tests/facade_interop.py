@@ -3,7 +3,7 @@
 The published Reader API cases (contracts/reader-api/v1/cases, read in place) are replayed as `replay.Replay` replays
 them, with three differences:
 
-- the facade runs with its real adapters, `HttpSessionLookup`, `HttpReaderCore` and `HttpTokenCore`, pointed at a core
+- the facade runs with its real adapters, `HttpSessionLookup`, `HttpReaderCore`, `HttpTokenCore` and `HttpCoverageCore`, pointed at a core
   by URL and sending the service token from a file;
 - the facade is served on a loopback socket by uvicorn, and every request, event streams included, goes over that
   socket as real HTTP (the clients keep the `https://` origin, so the `Secure` cookie behaves as in a browser);
@@ -47,7 +47,8 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from mecon_reader_backend import FacadeConfig, create_app  # noqa: E402
 from mecon_reader_backend.app import COOKIE  # noqa: E402
-from mecon_reader_backend.fakes import build  # noqa: E402
+from mecon_reader_backend.fakes import FakeCoverageCore, build  # noqa: E402
+from mecon_reader_backend.http_coverage import HttpCoverageCore  # noqa: E402
 from mecon_reader_backend.http_core import HttpReaderCore  # noqa: E402
 from mecon_reader_backend.http_lookup import HttpSessionLookup  # noqa: E402
 from mecon_reader_backend.http_tokens import HttpTokenCore  # noqa: E402
@@ -109,6 +110,9 @@ class Driver(Protocol):
     async def read_inventory(self, device: str) -> None: ...
     async def expire_device_writes(self) -> None: ...
     async def expire_invites(self) -> None: ...
+    async def native_upload(self, value: str) -> None: ...
+    async def delete_account(self, user: str) -> None: ...
+    async def native_observations(self, name: str) -> list[dict]: ...
 
 
 # The driver method behind each runner action; `act_async` maps the arguments.
@@ -120,7 +124,7 @@ DRIVER_METHODS = {
     "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
     "set-reachability": "set_reachability", "read-inventory": "read_inventory", "expire-device-writes": "expire_device_writes",
-    "expire-invites": "expire_invites",
+    "expire-invites": "expire_invites", "native-upload": "native_upload", "delete-account": "delete_account",
 }
 
 
@@ -140,6 +144,8 @@ class StubDriver:
         token_file.write_text(token, encoding="utf-8")
         self.lookup_stub = StubCore(self.world, token, heartbeat_s=0.5)
         self.core_stub = StubReaderCore(self.world, token)
+        if self.world.coverage:
+            self.core_stub.coverage = FakeCoverageCore(self.world)
         async with serve(self.lookup_stub) as lookup_url, serve(self.core_stub) as core_url:
             yield Endpoint(core_url=core_url, lookup_url=lookup_url, token_file=token_file)
 
@@ -183,6 +189,21 @@ class StubDriver:
 
     async def expire_invites(self) -> None:
         apply_write_action(self.core_stub.core, self.world, "expire-invites", {})
+
+    async def native_upload(self, value: str) -> None:
+        if self.core_stub.coverage is None:
+            raise NotApplicable("this world serves no native coverage credentials")
+        self.core_stub.coverage.upload(value)
+
+    async def delete_account(self, user: str) -> None:
+        for session in self.world.sessions.values():
+            if session.user == user and not session.revoked:
+                self.world.revoke(session, "revoked")
+        self.core_stub.coverage.delete_account(self.world.users[user].id)
+
+    async def native_observations(self, name: str) -> list[dict]:
+        cov = self.core_stub.coverage
+        return [dict(r) for r in (cov.uploads if name == "native-uploads" else cov.retired)]
 
     async def events_checkpoint(self) -> str:
         return self.core_stub.core.checkpoint()
@@ -312,6 +333,10 @@ class InteropReplay(Replay):
             self.captures[step["capture"]] = await d.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             await d.set_switch(args["switch"], args["value"])
+        elif name == "native-upload":
+            await d.native_upload(args["value"])
+        elif name == "delete-account":
+            await d.delete_account(args["user"])
         elif name == "events-checkpoint":
             self.captures[step["capture"]] = await d.events_checkpoint()
         elif name == "age-out-events":
@@ -363,6 +388,18 @@ class InteropReplay(Replay):
                 raise CaseFailed(f"agent-token: the mint answered {r.status_code} {r.text[:200]}")
             return r.json()["secret"]
 
+    async def observe_async(self, i: int, step: dict) -> None:
+        """The native coverage credential observables, read from the driver (the core's side); no other is mapped."""
+        hook = getattr(self.driver, "native_observations", None)
+        if step["observe"] not in ("native-uploads", "retired-sources") or not callable(hook):
+            raise NotApplicable(f"observe {step['observe']} is not mapped for reader-api")
+        records = await hook(step["observe"])
+        expect = step["expect"]
+        if "count" in expect and len(records) != expect["count"]:
+            self.fail(i, f"{len(records)} {step['observe']} observed, expected {expect['count']}")
+        for m in expect.get("match") or []:
+            self.check_match(i, records, m)
+
     async def run(self) -> None:
         desc = READER.worlds["worlds"][self.case["world"]]
         async with self.driver.case(self.case["world"], desc) as ep:
@@ -370,7 +407,8 @@ class InteropReplay(Replay):
             core = HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0, events_margin_s=5.0)
             cfg = FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=2.5, core_timeout_s=11.0)
             tokens = HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
-            self.app = create_app(lookup, core, cfg, token_core=tokens)
+            coverage = HttpCoverageCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
+            self.app = create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage)
             async with serve(self.app) as url:
                 self.socket_url = url
                 try:
@@ -378,7 +416,7 @@ class InteropReplay(Replay):
                         if "action" in step:
                             await self.act_async(step)
                         elif "observe" in step:
-                            raise NotApplicable(f"observe {step['observe']} is not mapped for reader-api")
+                            await self.observe_async(i, step)
                         else:
                             await self.request(i, step)
                 finally:

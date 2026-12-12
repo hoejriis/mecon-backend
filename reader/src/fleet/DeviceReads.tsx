@@ -13,8 +13,8 @@ import {
   isNotServed,
   isTerminal,
   isUnsupported,
-  JOB_POLL_LIMIT_MS,
-  JOB_POLL_MS,
+  jobPollDelayMs,
+  jobPollLimitMs,
   lastOf,
   newestFirst,
   offerOf,
@@ -42,7 +42,7 @@ export type Follow = (key: string, first: DmJob, onJob: OnJob) => Promise<void>;
 
 /**
  * Follows jobs by polling getJob every JOB_POLL_MS, for at most JOB_POLL_LIMIT_MS each, until each
- * ends. One loop per key: a newer loop for the same key ends the older one. Leaving the page stops
+ * ends; a long job (a firmware update) is followed longer and more slowly (jobPollLimitMs, jobPollDelayMs). One loop per key: a newer loop for the same key ends the older one. Leaving the page stops
  * every loop and clears every timer.
  */
 export function useJobPoller(dm: DeviceManagementClient): Follow {
@@ -65,9 +65,10 @@ export function useJobPoller(dm: DeviceManagementClient): Follow {
       gens.current.set(key, mine);
       const current = () => alive.current && gens.current.get(key) === mine;
       const startedAt = Date.now();
+      const limitMs = jobPollLimitMs(first, startedAt);
       let job = first;
       while (!isTerminal(job)) {
-        if (Date.now() - startedAt >= JOB_POLL_LIMIT_MS) {
+        if (Date.now() - startedAt >= limitMs) {
           onJob(job, true);
           return;
         }
@@ -75,7 +76,7 @@ export function useJobPoller(dm: DeviceManagementClient): Follow {
           const t = setTimeout(() => {
             timers.current.delete(t);
             resolve();
-          }, JOB_POLL_MS);
+          }, jobPollDelayMs(job, Date.now() - startedAt));
           timers.current.add(t);
         });
         if (!current()) return;

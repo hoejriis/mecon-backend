@@ -23,6 +23,28 @@ import { formatBackendTime } from './inventory';
 /** Follow a job this often, and give up after this long; the person can look again. */
 export const JOB_POLL_MS = 3000;
 export const JOB_POLL_LIMIT_MS = 120_000;
+/**
+ * Jobs that run for minutes on the device: a firmware update over the air takes about 17 minutes on a Companion.
+ * They are followed until the job's own `expires_at`, at least JOB_LONG_POLL_MIN_MS and at most JOB_LONG_POLL_MAX_MS,
+ * every JOB_POLL_MS for the first JOB_POLL_FAST_FOR_MS and every JOB_POLL_SLOW_MS after, so a long follow stays light.
+ */
+export const LONG_JOB_OPERATIONS: ReadonlySet<string> = new Set(['firmware.update']);
+export const JOB_LONG_POLL_MIN_MS = 30 * 60_000;
+export const JOB_LONG_POLL_MAX_MS = 60 * 60_000;
+export const JOB_POLL_FAST_FOR_MS = 60_000;
+export const JOB_POLL_SLOW_MS = 15_000;
+
+/** How long a job is followed before its silence is shown as "not known". */
+export function jobPollLimitMs(job: { operation: string; expires_at: number }, nowMs: number): number {
+  if (!LONG_JOB_OPERATIONS.has(job.operation)) return JOB_POLL_LIMIT_MS;
+  const toExpiry = job.expires_at * 1000 - nowMs;
+  return Math.min(JOB_LONG_POLL_MAX_MS, Math.max(JOB_LONG_POLL_MIN_MS, Number.isFinite(toExpiry) ? toExpiry : 0));
+}
+
+/** The wait before the next read of a job followed for `elapsedMs`. */
+export function jobPollDelayMs(job: { operation: string }, elapsedMs: number): number {
+  return LONG_JOB_OPERATIONS.has(job.operation) && elapsedMs >= JOB_POLL_FAST_FOR_MS ? JOB_POLL_SLOW_MS : JOB_POLL_MS;
+}
 
 /** The job lifecycle's terminal states: a terminal state never changes. */
 export const TERMINAL_STATES: ReadonlySet<DmJob['state']> = new Set(['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown']);

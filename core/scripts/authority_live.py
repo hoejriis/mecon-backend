@@ -32,6 +32,7 @@ import base64
 import json
 import os
 import secrets
+import shutil
 import shlex
 import stat
 import subprocess
@@ -245,9 +246,13 @@ def cmd_broker(a: argparse.Namespace) -> None:
     for name, login in (("backend.pwd", backend_login), ("device.pwd", device_login)):
         write_new_secret(os.path.join(d, name), secrets.token_urlsafe(24))
     pw = os.path.join(d, "passwords")
-    for i, (login, f) in enumerate(((backend_login, "backend.pwd"), (device_login, "device.pwd"))):
-        subprocess.run(["mosquitto_passwd", "-b"] + (["-c"] if i == 0 else []) +
-                       [pw, login, read_secret(os.path.join(d, f))], check=True, capture_output=True)
+    if shutil.which("mosquitto_passwd"):
+        for i, (login, f) in enumerate(((backend_login, "backend.pwd"), (device_login, "device.pwd"))):
+            subprocess.run(["mosquitto_passwd", "-b"] + (["-c"] if i == 0 else []) +
+                           [pw, login, read_secret(os.path.join(d, f))], check=True, capture_output=True)
+    else:
+        print("mosquitto_passwd is not on this host: make 'passwords' from backend.pwd and device.pwd with it "
+              "(for example in the mosquitto image) for the two logins named below", file=sys.stderr)
     root = f"mecon/{b['device_id']}"
     with open(os.path.join(d, "acl"), "w", encoding="utf-8") as f:
         f.write(f"user {backend_login}\ntopic write {root}/req\ntopic read {root}/resp\ntopic read {root}/status\n"

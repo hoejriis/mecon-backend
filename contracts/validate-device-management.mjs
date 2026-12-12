@@ -423,7 +423,7 @@ export function produceFixtures(dir = DIR) {
   return { fixtures: ctx.fixtures, errors };
 }
 
-export function validateDeviceManagement(dir = DIR, { write = false, membership = MEMBERSHIP } = {}) {
+export function validateDeviceManagement(dir = DIR, { write = false, membership = MEMBERSHIP, otherKind = true } = {}) {
   if (!MEMBERSHIPS.includes(membership)) throw new Error(`membership ${membership} is not one of ${MEMBERSHIPS.join(', ')}`);
   let checked = 0;
   let failures = 0;
@@ -621,6 +621,7 @@ export function validateDeviceManagement(dir = DIR, { write = false, membership 
   }
   for (const name of Object.keys(fixtures)) if (!refs.has(`${name}.json`)) fail(`a case produces the fixture ${name}, which the document does not reference`);
   ok(`fixtures (${refs.size} referenced by the document, each equal to the body a case produces)`);
+  if (!otherKind) return { checked, failures, cases: caseCount, replayed: caseCount - skipped.length, skipped, fixtures };
   // the other kind of Backend: the reference run as one that keeps no membership apart from assignment replays every case that kind meets
   const other = MEMBERSHIPS.find((m) => m !== membership);
   const otherCtx = buildContext(dir);

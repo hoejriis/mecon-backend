@@ -50,7 +50,7 @@ const quiet = (fn) => {
   try { return fn(); } finally { console.error = e; console.log = l; }
 };
 /** Runs the validator on an edited copy of the contract directory; returns its failure count and its messages. */
-const withCopy = (edit) => {
+const withCopy = (edit, { otherKind = false } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'dm-'));
   const messages = [];
   const e = console.error;
@@ -61,11 +61,12 @@ const withCopy = (edit) => {
     const l = console.log;
     console.log = () => {};
     let r;
-    try { r = validateDeviceManagement(dir); } finally { console.log = l; }
+    try { r = validateDeviceManagement(dir, { otherKind }); } finally { console.log = l; }
     return { failures: r.failures, messages: messages.join('\n') };
   } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
 };
-const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
+/** `opts.otherKind` also replays every case as the other kind of Backend; only the tests that target that run turn it on. */
+const refuses = (edit, re, why, opts) => { const r = withCopy(edit, opts); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
 const world = (patch) => new Backend(mergeWorld(WORLD, patch ?? {}));
 const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name}.json`, 'utf8'));
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
@@ -1483,8 +1484,8 @@ test('a Backend replays the cases its declared membership meets, and skips, coun
   // the reference's own run replays the other kind as well, so a case that requires `assignment` is run
   const f = doc('fleets');
   assert.deepEqual(findCase(f, 'fac-06').requires, { membership: 'assignment' });
-  refuses((read, write) => { const g = read('cases/fleets.json'); const c = g.cases.find((x) => x.id === 'fac-06'); c.steps.find((x) => x.do === 'accounts').expect.body.items.pop(); write('cases/fleets.json', g); }, /as membership assignment: fac-06/, 'a case that requires assignment is replayed as assignment');
-  refuses((read, write) => { const g = read('cases/assign.json'); delete g.cases.find((x) => x.id === 'asg-15').requires; write('cases/assign.json', g); }, /as membership assignment: asg-15/, 'a case that needs a recorded member is not run as assignment without its requires');
+  refuses((read, write) => { const g = read('cases/fleets.json'); const c = g.cases.find((x) => x.id === 'fac-06'); c.steps.find((x) => x.do === 'accounts').expect.body.items.pop(); write('cases/fleets.json', g); }, /as membership assignment: fac-06/, 'a case that requires assignment is replayed as assignment', { otherKind: true });
+  refuses((read, write) => { const g = read('cases/assign.json'); delete g.cases.find((x) => x.id === 'asg-15').requires; write('cases/assign.json', g); }, /as membership assignment: asg-15/, 'a case that needs a recorded member is not run as assignment without its requires', { otherKind: true });
   // a case only the declared kind replays fails on its own run, not only on the other kind's
   refuses((read, write) => { const g = read('cases/assign.json'); g.cases.find((x) => x.id === 'asg-15').steps[4].expect.status = 200; write('cases/assign.json', g); }, /^(?!as membership)[^\n]*asg-15[^\n]*status 403, expected 200/m, 'a case that requires recorded fails on the run as recorded');
   refuses((read, write) => { const g = read('profile.json'); g.parameters.membership = 'assignment'; write('profile.json', g); }, /parameters differ from the reference/, 'a profile that declares the other kind than the reference');

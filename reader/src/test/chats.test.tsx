@@ -11,6 +11,7 @@ import {
   channelConversation,
   channelMsgs,
   channels,
+  contacts,
   deepConversation,
   dmConversation,
   dmMessages,
@@ -1102,5 +1103,62 @@ describe('composer: region scope', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await tick(100);
     expect('scope_id' in (JSON.parse(posted()[0]!.body!) as SendRequest)).toBe(false);
+  });
+});
+
+describe('a direct message to a contact with no conversation yet (Issue #529)', () => {
+  const newPeer = { id: 'contact_demo_0009', display_name: 'New Peer', public_key_prefix: 'c3c3c3', kind: 'companion' as const, last_heard_at: null };
+  const withContacts = () => {
+    routes();
+    b.on('GET /contacts?limit=200', json(page([...contacts, newPeer])));
+  };
+
+  it('opens from Contacts as an empty conversation with the composer, and the first send targets the contact', async () => {
+    withContacts();
+    b.on('POST /send-attempts', (() => {
+      const body = b.calls.at(-1)!.body;
+      return new Response(JSON.stringify(attemptFor(body, 'queued')), { status: 201 });
+    }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount('/chats/contacts');
+    await user.click(await screen.findByRole('link', { name: 'Message New Peer' }));
+    expect(await screen.findByLabelText('Message')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /New Peer/ })).toBeInTheDocument();
+    expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
+    expect(b.calls.some((c) => c.path.includes('/conversations/') && c.path.includes(newPeer.id))).toBe(false);
+    await user.type(screen.getByLabelText('Message'), 'first hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Queued');
+    const body = JSON.parse(posted()[0]!.body!) as SendRequest;
+    expect(body).toMatchObject({ target: { kind: 'contact', id: newPeer.id }, content: { kind: 'text', text: 'first hello' } });
+  });
+
+  it('opens the existing conversation for a contact already messaged', async () => {
+    withContacts();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount('/chats/contacts');
+    await user.click(await screen.findByRole('link', { name: 'Message Demo Peer' }));
+    expect(await screen.findByText('Hello from the peer')).toBeInTheDocument();
+  });
+
+  it('opens a contact just added that the loaded list does not carry yet, from the link it came by', async () => {
+    withContacts();
+    const added = { ...newPeer, id: 'contact_demo_0010', display_name: 'Just Added' };
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/chats/contact/${added.id}`, state: { contact: added } }]}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Message')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Just Added/ })).toBeInTheDocument();
+  });
+
+  it('a link to a contact the account does not hold says so, with no composer', async () => {
+    withContacts();
+    mount('/chats/contact/contact_demo_0404');
+    expect(await screen.findByText('Contact not available')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
   });
 });

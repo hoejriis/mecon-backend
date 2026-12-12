@@ -12,7 +12,7 @@ const md = `# Endpoint discovery and failover contract v1 (draft)
 
 The versioned interface for how a Reader, the web Reader and a future native app, learns which endpoints of its Deployment it may use, proves each one is genuine, holds a session on each, chooses one, and moves between them without losing a draft, an event or the identity of a send. Version \`${P.version}\`.
 
-**Draft, interface only; target, not built.** No client, Backend or Proxy implements any of it. The cases are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key is a label for a fake signature. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
+**Draft, interface only; target, not built.** No client, Backend or Proxy implements any of it. The cases are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key in the cases is a label for a stand-in signature; the real Ed25519 vectors are in \`fixtures/wire.json\`. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
 
 It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/openapi.yaml), [session lookup](../../session-lookup/v1/openapi.yaml), [Reader core](../../reader-core/v1/openapi.yaml) and the [Proxy](../../proxy/v1/README.md): see [what stays unchanged](#what-the-existing-contracts-keep).
 
@@ -23,9 +23,11 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | \`schemas/catalogue.schema.json\` | The signed endpoint catalogue. |
 | \`schemas/identity.schema.json\` | The signed identity answer to a challenge. |
 | \`schemas/grant.schema.json\` | The session exchange grant and the two bodies that carry it. |
+| \`schemas/wire.schema.json\` | The shape of \`fixtures/wire.json\`. |
 | \`schemas/handoff.schema.json\` | What a web Reader hands to the next origin. |
 | \`schemas/invitation.schema.json\` | What a client holds after parsing an invitation. |
 | \`fixtures/world.json\` | The made-up world: two Deployments, three instances, five endpoints and the signed catalogues they can serve, including forged and damaged ones. |
+| \`fixtures/wire.json\` | Real Ed25519 and SPKI-pin test vectors from fixed synthetic seeds (a root-chain link, a full and a public catalogue, an identity answer, a grant, a pin) with the exact canonical bytes each signature covers, and the request and answer shapes of the grant, the exchange, the session check and the sign-out of an endpoint that is not active. The validator verifies each with node:crypto. |
 | \`fixtures/examples.json\` | A golden example of each document, and documents each schema must refuse. |
 | \`cases/cases.schema.json\` | JSON Schema for the case files. |
 | \`cases/catalogue.json\` | ${counts['catalogue.json']} cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
@@ -86,6 +88,17 @@ An invitation is how a client learns which Deployment to enrol in and where to f
 - **The QR code.** Its payload is exactly the invitation URL as text. A client that scans a code inside the app parses the fragment of any https URL in the same way, whatever the host of the link.
 - **A typed URL.** An https URL with no \`d\` field in its fragment is not an invitation: the client treats its origin as one self-hosted Deployment with a single endpoint, outside the signed-catalogue flow. A typed URL with a \`d\` field is read as an invitation. A typed http URL is refused.
 - **The result** is the Deployment id, the bootstrap origin and the invite token (or null), or one refusal of: ${P.invitation.refusals.map((x) => '`' + x + '`').join(', ')} (\`schemas/invitation.schema.json\`). The checks run in the order https, length, version, repeats, \`d\`, \`o\`, \`i\`.
+
+## Wire details
+
+What a native client needs to write bytes against a Backend; \`fixtures/wire.json\` carries a vector for each (rules \`wire-key\` to \`wire-endpoint-session\`).
+
+- **Signature text.** ${P.wire.signature.text}: a catalogue, a link of the root chain, an identity answer and a grant. It covers the UTF-8 bytes of the ${P.wire.canonical_form}. A public key is ${P.wire.public_key.text}; the Deployment id is derived from the genesis key's raw bytes.
+- **Pin text.** A \`pinned_spki\` pin is the ${P.wire.pin.text}.
+- **Full catalogue form.** Given with the \`${P.invitation.token_header}\` header on the bootstrap fetch, or with the session cookie of that instance's origin; a request with neither gets the public form.
+- **Grant request.** ${P.wire.grant_request}. The Reader API's rule for a state-changing request with the cookie applies unchanged.
+- **Exchange.** ${P.wire.exchange}.
+- **An endpoint that is not active.** ${P.wire.endpoint_session}.
 
 ## Proving an endpoint
 

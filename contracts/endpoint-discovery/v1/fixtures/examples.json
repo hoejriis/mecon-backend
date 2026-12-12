@@ -1,7 +1,7 @@
 {
  "note": "Golden examples of each document, and documents each schema must refuse. The signed ones are what the reference produces for the made-up world.",
  "catalogue": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "form": "public",
   "version": 1,
@@ -43,10 +43,10 @@
   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
   "root_chain": [],
-  "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+  "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
  },
  "identity": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "instance_id": "L1",
   "host": "local.example.org",
@@ -54,7 +54,7 @@
   "authz_age_s": 0,
   "id_scope": "deployment",
   "catalogue_version": 1,
-  "signature": "sig:2bc57f8d78f35e1bdd49a9c2d9ccab5a"
+  "signature": "g4kPIpjo2tkxUhfY_oBAQ1Df_r5fwM3hIVlkMfNSzY0X3T6uhcrYLswf2SnGkCawRvKbcsdCsZYdxXqBAJ1V7w"
  },
  "grant_documents": {
   "grant": {
@@ -65,7 +65,7 @@
    "exp": 60,
    "session_exp": 604800,
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
-   "signature": "sig:5c4d3cda54e78558e7b7ca9c02c8cc25"
+   "signature": "KubsIneiRRdV8G-RZVssxH2_8pP57i-v4GqI5N0KLGvmRTdZSEI56Rziu0QHA2QTmVXGAkKRyWuzHc1teEhXSg"
   },
   "grant_request": {
    "audience_instance_id": "C1"
@@ -79,12 +79,15 @@
     "exp": 60,
     "session_exp": 604800,
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
-    "signature": "sig:5c4d3cda54e78558e7b7ca9c02c8cc25"
+    "signature": "KubsIneiRRdV8G-RZVssxH2_8pP57i-v4GqI5N0KLGvmRTdZSEI56Rziu0QHA2QTmVXGAkKRyWuzHc1teEhXSg"
    }
+  },
+  "exchange_answer": {
+   "expires": 43200
   }
  },
  "handoff": {
-  "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+  "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
   "from": "ep-local",
   "to": "ep-cloud",
@@ -132,7 +135,7 @@
    "bootstrap_origin": "https://local.example.org"
   },
   "catalogue_http_origin": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -154,10 +157,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
   },
   "catalogue_origin_with_path": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -179,10 +182,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
   },
   "catalogue_unknown_kind": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -204,10 +207,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
   },
   "catalogue_pinned_without_pins": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -229,10 +232,10 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
   },
   "catalogue_nine_endpoints": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "form": "public",
    "version": 1,
@@ -334,20 +337,20 @@
    "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
    "root_chain": [],
-   "signature": "sig:1009f24c73aa01966f8d771aab4b0239"
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
   },
   "identity_without_nonce": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "instance_id": "L1",
    "host": "local.example.org",
    "authz_age_s": 0,
    "id_scope": "deployment",
    "catalogue_version": 1,
-   "signature": "x"
+   "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
   },
   "identity_bad_scope": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "instance_id": "L1",
    "host": "local.example.org",
@@ -355,7 +358,232 @@
    "authz_age_s": 0,
    "id_scope": "global",
    "catalogue_version": 1,
-   "signature": "x"
+   "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "catalogue_short_signature": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "form": "public",
+   "version": 1,
+   "issued_at": 0,
+   "expires_at": 2592000,
+   "endpoints": [
+    {
+     "id": "ep-local",
+     "kind": "local",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://local.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-cloud",
+     "kind": "cloud",
+     "instance_id": "C1",
+     "instance_key": "l3FgUquz3fVUDSye4qVx_dUfr8bRGRV_sHBgwO3Ph_Q",
+     "origin": "https://cloud.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-proxy",
+     "kind": "proxy",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://proxy.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    }
+   ],
+   "revoked_instances": [],
+   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_chain": [],
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Z"
+  },
+  "catalogue_padded_signature": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "form": "public",
+   "version": 1,
+   "issued_at": 0,
+   "expires_at": 2592000,
+   "endpoints": [
+    {
+     "id": "ep-local",
+     "kind": "local",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://local.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-cloud",
+     "kind": "cloud",
+     "instance_id": "C1",
+     "instance_key": "l3FgUquz3fVUDSye4qVx_dUfr8bRGRV_sHBgwO3Ph_Q",
+     "origin": "https://cloud.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-proxy",
+     "kind": "proxy",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://proxy.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    }
+   ],
+   "revoked_instances": [],
+   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_chain": [],
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3=="
+  },
+  "catalogue_old_chain_signature": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "form": "public",
+   "version": 1,
+   "issued_at": 0,
+   "expires_at": 2592000,
+   "endpoints": [
+    {
+     "id": "ep-local",
+     "kind": "local",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://local.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-cloud",
+     "kind": "cloud",
+     "instance_id": "C1",
+     "instance_key": "l3FgUquz3fVUDSye4qVx_dUfr8bRGRV_sHBgwO3Ph_Q",
+     "origin": "https://cloud.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    },
+    {
+     "id": "ep-proxy",
+     "kind": "proxy",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://proxy.example.org",
+     "tls": {
+      "mode": "public_ca"
+     }
+    }
+   ],
+   "revoked_instances": [],
+   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_chain": [
+    {
+     "from": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+     "to": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+     "signature": "sig:0123456789abcdef0123456789abcdef"
+    }
+   ],
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
+  },
+  "catalogue_short_pin": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "form": "public",
+   "version": 1,
+   "issued_at": 0,
+   "expires_at": 2592000,
+   "endpoints": [
+    {
+     "id": "ep-local",
+     "kind": "local",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://local.example.org",
+     "tls": {
+      "mode": "pinned_spki",
+      "pins": [
+       "mEf7qu2sxignfLDTAsJ9KlW9MQpceX5deZcqPVM72x"
+      ]
+     }
+    }
+   ],
+   "revoked_instances": [],
+   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_chain": [],
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
+  },
+  "catalogue_padded_pin": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "form": "public",
+   "version": 1,
+   "issued_at": 0,
+   "expires_at": 2592000,
+   "endpoints": [
+    {
+     "id": "ep-local",
+     "kind": "local",
+     "instance_id": "L1",
+     "instance_key": "V9E4bh966yQWb1q6C00VIJgMi3BOtH_ZmrWNrM4ymeo",
+     "origin": "https://local.example.org",
+     "tls": {
+      "mode": "pinned_spki",
+      "pins": [
+       "mEf7qu2sxignfLDTAsJ9KlW9MQpceX5deZcqPVM72xY="
+      ]
+     }
+    }
+   ],
+   "revoked_instances": [],
+   "genesis_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_key": "8NbYxXfg2_Q7YWoWxP3P_DKzGQKAtkXkjlvqraSpEhM",
+   "root_chain": [],
+   "signature": "zWLTSJeLCreQKzwKN3f_eBHFmEY4Ka0Xxuk51gnDwtCAkOZHMx1E0jFGYn9-QhUTu4JJlV9lhV4hgKSUJVJ3Zw"
+  },
+  "identity_hex_signature": {
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "instance_id": "L1",
+   "host": "local.example.org",
+   "nonce": "n1-ep-local",
+   "authz_age_s": 0,
+   "id_scope": "deployment",
+   "catalogue_version": 1,
+   "signature": "sig:0123456789abcdef0123456789abcdef"
+  },
+  "grant_short_signature": {
+   "iss": "L1",
+   "aud": "C1",
+   "user": "u1",
+   "jti": "L1-j1",
+   "exp": 60,
+   "session_exp": 604800,
+   "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+   "signature": "KubsIneiRRdV8G-RZVssxH2_8pP57i-v4GqI5N0KLGvmRTdZSEI56Rziu0QHA2QTmVXGAkKRyWuzHc1teEhXS"
+  },
+  "exchange_answer_text_expires": {
+   "expires": "43200"
+  },
+  "exchange_answer_with_session": {
+   "expires": 43200,
+   "session_id": "L1-s1"
   },
   "grant_without_audience": {
    "iss": "L1",
@@ -364,10 +592,10 @@
    "exp": 60,
    "session_exp": 604800,
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
-   "signature": "sig:5c4d3cda54e78558e7b7ca9c02c8cc25"
+   "signature": "KubsIneiRRdV8G-RZVssxH2_8pP57i-v4GqI5N0KLGvmRTdZSEI56Rziu0QHA2QTmVXGAkKRyWuzHc1teEhXSg"
   },
   "handoff_with_a_credential": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "from": "ep-local",
    "to": "ep-cloud",
@@ -376,7 +604,7 @@
    "session_id": "L1-s1"
   },
   "handoff_bad_attempt_state": {
-   "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+   "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
    "from": "ep-local",
    "to": "ep-cloud",

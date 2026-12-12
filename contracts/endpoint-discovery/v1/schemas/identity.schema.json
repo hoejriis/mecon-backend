@@ -15,6 +15,6 @@
     "authz_age_s": {"type": "integer", "minimum": 0, "description": "Seconds since the instance last converged with a peer; 0 for an instance with no peers."},
     "catalogue_version": {"type": "integer", "minimum": 1, "description": "The version of the catalogue the instance serves. A client holding a lower one fetches the catalogue before it sends a credential to anyone."},
     "id_scope": {"enum": ["deployment", "instance"]},
-    "signature": {"type": "string", "minLength": 1}
+    "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."}
   }
 }

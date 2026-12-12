@@ -16,16 +16,18 @@
       "type": "array",
       "maxItems": 16,
       "description": "Links from the genesis key to the root key, each signed by the key it leaves.",
-      "items": {"type": "object", "required": ["from", "to", "signature"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/publicKey"}, "to": {"$ref": "#/$defs/publicKey"}, "signature": {"type": "string"}}}
+      "items": {"type": "object", "required": ["from", "to", "signature"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/publicKey"}, "to": {"$ref": "#/$defs/publicKey"}, "signature": {"$ref": "#/$defs/signature"}}}
     },
     "version": {"type": "integer", "minimum": 1, "description": "Rises with every change; a lower one is a rollback."},
     "issued_at": {"type": "integer", "minimum": 0, "description": "Unix seconds, UTC."},
     "expires_at": {"type": "integer", "minimum": 1, "description": "Unix seconds, UTC; at most 30 days after issued_at."},
     "endpoints": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/endpoint"}},
     "revoked_instances": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Instances to forget at once, with every endpoint of them."},
-    "signature": {"type": "string", "minLength": 1}
+    "signature": {"$ref": "#/$defs/signature"}
   },
   "$defs": {
+    "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."},
+    "pin": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The SHA-256 of the DER SubjectPublicKeyInfo of the leaf certificate as base64url without padding: 43 characters."},
     "publicKey": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "An Ed25519 public key: 32 raw bytes as base64url without padding."},
     "endpoint": {
       "type": "object",
@@ -40,7 +42,7 @@
         "tls": {
           "oneOf": [
             {"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {"mode": {"const": "public_ca"}}},
-            {"type": "object", "required": ["mode", "pins"], "additionalProperties": false, "properties": {"mode": {"const": "pinned_spki"}, "pins": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "minLength": 1}}}}
+            {"type": "object", "required": ["mode", "pins"], "additionalProperties": false, "properties": {"mode": {"const": "pinned_spki"}, "pins": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/pin"}}}}
           ]
         },
         "rtt_hint_ms": {"type": "integer", "minimum": 0, "description": "Optional starting value for the tie-break within a kind; the client's own measurement replaces it."}

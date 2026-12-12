@@ -1,0 +1,371 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+ "synthetic": true,
+ "note": "Real Ed25519 and SPKI-pin vectors made with node:crypto from fixed synthetic seeds, and the request and answer shapes of the wire details. Nothing here is secret: every seed is derived from a made-up label, every host is a reserved example name. The validator verifies each vector with node:crypto.",
+ "seed_rule": "The seed of a label is the SHA-256 (32 bytes) of the UTF-8 text mecon-test-seed:<label>, used as the Ed25519 private key seed. The P-256 scalar of a label is the same 32 bytes.",
+ "text_rules": {
+  "signature": "base64url without padding of the 64 raw Ed25519 bytes, 86 characters",
+  "public_key": "base64url without padding of the 32 raw bytes, 43 characters",
+  "pin": "base64url without padding of the SHA-256 of the DER SubjectPublicKeyInfo, 43 characters",
+  "canonical_form": "RFC 8785 (JCS) of the document without its signature field: for objects, arrays, strings and integers, keys sorted by UTF-16 code unit and no white space"
+ },
+ "vectors": [
+  {
+   "id": "w-01",
+   "rule": "wire-key",
+   "kind": "keys",
+   "title": "Public key text and the Deployment id derived from the genesis key",
+   "keys": [
+    {
+     "label": "genesis",
+     "seed_hex": "14254d750cc81985c31850c85e007fe76492046694e4e37f7054b21ada48c307",
+     "public_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs"
+    },
+    {
+     "label": "root-2",
+     "seed_hex": "4960fd5592cbdc362946abf4cb3a979c092cc830621e143e223a7a4b027f70c2",
+     "public_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504"
+    },
+    {
+     "label": "instance-local",
+     "seed_hex": "566242ee2b95d6b0c96de3a506cbf32baeb6027f0397f5ad50a3e73efccf4fe0",
+     "public_key": "twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0"
+    },
+    {
+     "label": "instance-cloud",
+     "seed_hex": "cd045a82b90c9239dcb8a9e2c364330d598953db110e0593c221f9a014000610",
+     "public_key": "aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y"
+    }
+   ],
+   "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+   "deployment_genesis": "genesis"
+  },
+  {
+   "id": "w-02",
+   "rule": "wire-signature",
+   "kind": "signed_document",
+   "title": "A root-chain link from the genesis key to the second root key, signed by the genesis key",
+   "schema": "root_link",
+   "document": {
+    "from": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+    "to": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+    "signature": "Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw"
+   },
+   "signed_by": "genesis",
+   "public_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+   "jcs": "{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}",
+   "signature": "Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw"
+  },
+  {
+   "id": "w-03",
+   "rule": "wire-signature",
+   "kind": "signed_document",
+   "title": "A full-form catalogue, with a pinned endpoint, signed by the second root key",
+   "schema": "catalogue",
+   "document": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+    "form": "full",
+    "genesis_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+    "root_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+    "root_chain": [
+     {
+      "from": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+      "to": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+      "signature": "Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw"
+     }
+    ],
+    "version": 7,
+    "issued_at": 1800000000,
+    "expires_at": 1802592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-lan",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0",
+      "origin": "https://192.168.1.20:8443",
+      "tls": {
+       "mode": "pinned_spki",
+       "pins": [
+        "J_bl_7N4oiJzyWf3o0nar2yvI72MKs_C8wt1TB_uPRk"
+       ]
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "signature": "HZwOPlX7G8xnvps0a7NP0amsB9sb-L9xrLxlTtWvt7b979lOs8nzFTbzn9zcTeNRi618ITD7mVB3Z-XWVswsCg"
+   },
+   "signed_by": "root-2",
+   "public_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.3\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-lan\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://192.168.1.20:8443\",\"tls\":{\"mode\":\"pinned_spki\",\"pins\":[\"J_bl_7N4oiJzyWf3o0nar2yvI72MKs_C8wt1TB_uPRk\"]}}],\"expires_at\":1802592000,\"form\":\"full\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
+   "signature": "HZwOPlX7G8xnvps0a7NP0amsB9sb-L9xrLxlTtWvt7b979lOs8nzFTbzn9zcTeNRi618ITD7mVB3Z-XWVswsCg"
+  },
+  {
+   "id": "w-04",
+   "rule": "wire-signature",
+   "kind": "signed_document",
+   "title": "A public-form catalogue signed by the second root key",
+   "schema": "catalogue",
+   "document": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+    "form": "public",
+    "genesis_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+    "root_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+    "root_chain": [
+     {
+      "from": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
+      "to": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+      "signature": "Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw"
+     }
+    ],
+    "version": 7,
+    "issued_at": 1800000000,
+    "expires_at": 1802592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "signature": "MSxeP8viWvPlImcMA9dyQV727CGlSuclMaa1IG6Kmsk04zxU9Z52cifM0ueuxIMXgpaXiBQ8cSNsbqMYzdj9Bg"
+   },
+   "signed_by": "root-2",
+   "public_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
+   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.3\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}}],\"expires_at\":1802592000,\"form\":\"public\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
+   "signature": "MSxeP8viWvPlImcMA9dyQV727CGlSuclMaa1IG6Kmsk04zxU9Z52cifM0ueuxIMXgpaXiBQ8cSNsbqMYzdj9Bg"
+  },
+  {
+   "id": "w-05",
+   "rule": "wire-signature",
+   "kind": "signed_document",
+   "title": "An identity answer signed by an instance key",
+   "schema": "identity",
+   "document": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+    "instance_id": "C1",
+    "host": "cloud.example.org",
+    "nonce": "n1-wire-vector",
+    "authz_age_s": 0,
+    "id_scope": "deployment",
+    "catalogue_version": 7,
+    "signature": "Mzw6f1E6jCiSEL4LcTg28c6_0mMjp3S5A4YMhSWM9xL_oqkhhqUDjaZUnvHpNHfzQA_LM0_mWhorkuG706PIBA"
+   },
+   "signed_by": "instance-cloud",
+   "public_key": "aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y",
+   "jcs": "{\"authz_age_s\":0,\"catalogue_version\":7,\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.3\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"host\":\"cloud.example.org\",\"id_scope\":\"deployment\",\"instance_id\":\"C1\",\"nonce\":\"n1-wire-vector\"}",
+   "signature": "Mzw6f1E6jCiSEL4LcTg28c6_0mMjp3S5A4YMhSWM9xL_oqkhhqUDjaZUnvHpNHfzQA_LM0_mWhorkuG706PIBA"
+  },
+  {
+   "id": "w-06",
+   "rule": "wire-signature",
+   "kind": "signed_document",
+   "title": "A grant signed by an instance key",
+   "schema": "grant",
+   "document": {
+    "iss": "L1",
+    "aud": "C1",
+    "user": "u1",
+    "jti": "L1-j1",
+    "exp": 1800000060,
+    "session_exp": 1800604800,
+    "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+    "signature": "D5PypsrG4P8DadQ39v9WTRpxvR1--Y_pkxMS9MFMjrZ3pUc7NY_oqKGnCTzt5caP7_r85XgaUPwfx-ZntR9dAw"
+   },
+   "signed_by": "instance-local",
+   "public_key": "twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0",
+   "jcs": "{\"aud\":\"C1\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"exp\":1800000060,\"iss\":\"L1\",\"jti\":\"L1-j1\",\"session_exp\":1800604800,\"user\":\"u1\"}",
+   "signature": "D5PypsrG4P8DadQ39v9WTRpxvR1--Y_pkxMS9MFMjrZ3pUc7NY_oqKGnCTzt5caP7_r85XgaUPwfx-ZntR9dAw"
+  },
+  {
+   "id": "w-07",
+   "rule": "wire-pin",
+   "kind": "pin",
+   "title": "The pin of a leaf certificate key: SHA-256 of the DER SubjectPublicKeyInfo",
+   "curve": "P-256",
+   "scalar_label": "leaf-lan",
+   "spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhBTebsLtQvcx8obDscYCzC58tI46ZPAFKBHMEB+p5turmA/umU1QslCBCCNGh6WIo2D+U1fBZbNTwmoOWpsoQQ==",
+   "pin": "J_bl_7N4oiJzyWf3o0nar2yvI72MKs_C8wt1TB_uPRk",
+   "pinned_in": "w-03"
+  },
+  {
+   "id": "w-08",
+   "rule": "wire-grant",
+   "kind": "exchange_shape",
+   "title": "Asking the signed-in endpoint for a grant",
+   "request": {
+    "method": "POST",
+    "path": "/api/endpoints/v1/grants",
+    "cookies": [
+     "__Host-mecon_session"
+    ],
+    "headers": [
+     "X-CSRF-Token",
+     "Origin",
+     "Content-Type"
+    ],
+    "csrf_token_from": "GET /api/reader/v1/session of the same endpoint",
+    "origin": "on that endpoint's allowlist",
+    "body": {
+     "audience_instance_id": "C1"
+    }
+   },
+   "answer": {
+    "status": 200,
+    "body_schema": "grant",
+    "body_from": "w-06"
+   }
+  },
+  {
+   "id": "w-09",
+   "rule": "wire-exchange",
+   "kind": "exchange_shape",
+   "title": "Presenting a grant to its audience: no cookie, no CSRF token, and the session cookie in the answer",
+   "request": {
+    "method": "POST",
+    "path": "/api/endpoints/v1/exchange",
+    "cookies": [],
+    "headers": [
+     "Origin",
+     "Content-Type"
+    ],
+    "origin": "on the audience endpoint's allowlist",
+    "body": {
+     "grant": {
+      "iss": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "L1-j1",
+      "exp": 1800000060,
+      "session_exp": 1800604800,
+      "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
+      "signature": "D5PypsrG4P8DadQ39v9WTRpxvR1--Y_pkxMS9MFMjrZ3pUc7NY_oqKGnCTzt5caP7_r85XgaUPwfx-ZntR9dAw"
+     }
+    }
+   },
+   "answer": {
+    "status": 200,
+    "set_cookie": {
+     "name": "__Host-mecon_session",
+     "attributes": [
+      "Secure",
+      "HttpOnly",
+      "SameSite=Strict",
+      "Path=/"
+     ],
+     "domain": "absent",
+     "value": "never in the body"
+    },
+    "body": {
+     "expires": 1800043200
+    },
+    "body_schema": "exchange_answer"
+   }
+  },
+  {
+   "id": "w-10",
+   "rule": "wire-endpoint-session",
+   "kind": "exchange_shape",
+   "title": "Checking the session of an endpoint that is not active, which also gives that endpoint's CSRF token",
+   "request": {
+    "method": "GET",
+    "path": "/api/reader/v1/session",
+    "cookies": [
+     "__Host-mecon_session"
+    ],
+    "headers": [],
+    "body": null
+   },
+   "answer": {
+    "status": 200,
+    "body_has": [
+     "csrf_token"
+    ],
+    "note": "The token belongs to the endpoint whose cookie was sent and is sent to that endpoint only."
+   }
+  },
+  {
+   "id": "w-11",
+   "rule": "wire-endpoint-session",
+   "kind": "exchange_shape",
+   "title": "Signing out of an endpoint that is not active",
+   "request": {
+    "method": "POST",
+    "path": "/api/reader/v1/logout",
+    "cookies": [
+     "__Host-mecon_session"
+    ],
+    "headers": [
+     "X-CSRF-Token",
+     "Origin"
+    ],
+    "body": null
+   },
+   "answer": {
+    "status": 204,
+    "body": null
+   }
+  },
+  {
+   "id": "w-12",
+   "rule": "wire-endpoint-session",
+   "kind": "exchange_shape",
+   "title": "Signing out where the session is already gone: 401, which counts as signed out",
+   "request": {
+    "method": "POST",
+    "path": "/api/reader/v1/logout",
+    "cookies": [
+     "__Host-mecon_session"
+    ],
+    "headers": [
+     "X-CSRF-Token",
+     "Origin"
+    ],
+    "body": null
+   },
+   "answer": {
+    "status": 401,
+    "meaning": "already gone; nothing is queued for retry"
+   }
+  }
+ ]
+}

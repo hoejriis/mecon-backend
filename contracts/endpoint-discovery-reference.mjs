@@ -4,13 +4,13 @@
 // endpoint's identity by challenge, monitors the configured endpoints, chooses one, holds a session per endpoint,
 // switches with hysteresis, reconciles events and handles sends. The signature scheme is a stand-in for Ed25519: a key
 // pair is named by a label, its public key is 32 bytes derived from the label (written as base64url, as a document
-// carries it), a signature is a hash of the public key and the payload, and a verifier recomputes it from the public
+// carries it), a signature is a 64-byte hash of the public key and the payload written as a real one is (86 characters), and a verifier recomputes it from the public
 // key alone. Canonical form is RFC 8785 (JCS): for the documents here (objects, arrays, strings, integers) sorting
 // keys and JSON.stringify give exactly it. Time is whole seconds, one tick per second, and there is no jitter.
 // Nothing here talks to a network.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.3';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
 /** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
 export const WEB_KINDS = ['cloud', 'proxy'];
@@ -109,8 +109,15 @@ export const canon = (o) => JSON.stringify(sortKeys(o));
 export const sha = (s) => createHash('sha256').update(s).digest('hex');
 /** The public key of a key pair named by a label: 32 bytes, base64url without padding. */
 export const pub = (label) => Buffer.from(sha(`public-key:${label}`), 'hex').toString('base64url');
-export const sign = (label, payload) => `sig:${sha(pub(label) + canon(payload)).slice(0, 32)}`;
-export const verifySig = (publicKey, payload, sig) => typeof sig === 'string' && sig === `sig:${sha(publicKey + canon(payload)).slice(0, 32)}`;
+/** The text of a signature: the 64 raw bytes of an Ed25519 signature as base64url without padding, 86 characters. The stand-in makes 64 bytes the way a real signature has them: the SHA-512 of the public key and the payload. */
+export const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{86}$/;
+/** The text of a pin of a leaf certificate's key: the SHA-256 of its DER SubjectPublicKeyInfo as base64url without padding, 43 characters. */
+export const PIN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const standIn = (publicKey, payload) => createHash('sha512').update(publicKey + canon(payload)).digest('base64url');
+export const sign = (label, payload) => standIn(pub(label), payload);
+export const verifySig = (publicKey, payload, sig) => typeof sig === 'string' && sig === standIn(publicKey, payload);
+/** The pin of a key pair named by a label, in the stand-in world: 32 bytes as base64url without padding. */
+export const pinOf = (label) => createHash('sha256').update(`pin:${label}`).digest('base64url');
 /** The Deployment id: dep_ and the first 32 hex digits (128 bits) of the SHA-256 of the genesis public key's 32 raw bytes. */
 export const deploymentIdOf = (genesisPublicKey) => `dep_${createHash('sha256').update(Buffer.from(genesisPublicKey, 'base64url')).digest('hex').slice(0, 32)}`;
 export const digestOf = (doc) => sha(canon(strip(doc)));

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-endpoint-discovery/1.0.0-draft.2",
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
  "synthetic": true,
  "group": "trust",
  "cases": [
@@ -770,7 +770,7 @@
     {
      "do": "swap_pin",
      "endpoint": "ep-lan",
-     "spki": "pin-other"
+     "spki": "8fD6Haa7zZxEEljjfpxKRYIvPRdYN9Ptfm_mX1-3QqY"
     },
     {
      "do": "advance",
@@ -791,7 +791,7 @@
     {
      "do": "swap_pin",
      "endpoint": "ep-lan",
-     "spki": "pin-lan"
+     "spki": "mEf7qu2sxignfLDTAsJ9KlW9MQpceX5deZcqPVM72xY"
     },
     {
      "do": "advance",

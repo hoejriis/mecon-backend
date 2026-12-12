@@ -341,6 +341,62 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.listCoverageSources",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/coverage-sources",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.createCoverageSource",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/coverage-sources",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.getCoverageSource",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/coverage-sources/{source_id}",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.recordCoverageConsent",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/coverage-sources/{source_id}/consent",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.withdrawCoverageConsent",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/coverage-sources/{source_id}/consent/withdraw",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.rotateCoverageCredential",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/coverage-sources/{source_id}/credentials",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.revokeCoverageCredential",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/coverage-sources/{source_id}/credentials/{credential_id}/revoke",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "observations.listObservers",
    "contract": "observations/v1",
    "method": "GET",

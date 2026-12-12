@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.21
+  version: 1.0.0-draft.22
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -57,6 +57,17 @@ info:
       of it keeps working; a client uses none of it unless the session
       advertises it. See the "Device assignment offers" section of
       docs/READER_API_CONTRACT.md.
+    * **M10** (native coverage credentials) is a draft and additive: `GET`
+      and `POST /coverage-sources`, `GET /coverage-sources/{source_id}`,
+      `POST .../consent` and `.../consent/withdraw`, `POST .../credentials`
+      (rotation), `POST .../credentials/{credential_id}/revoke`, the
+      `CoverageSource` family of schemas and `capabilities.coverage_sources`.
+      A signed-in user's own app install gets a source and a `native`
+      ingestion credential of the coverage ingestion contract, records and
+      withdraws its consent, lists, rotates and revokes it. A client that
+      knows none of it keeps working; a client uses none of it unless the
+      session advertises it. See the "Native coverage credentials" section
+      of docs/READER_API_CONTRACT.md.
     * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
       mailed or handed-over link opens (its token in the URL fragment),
       `POST /login/link`, the confirmation from that page, and `POST
@@ -132,6 +143,8 @@ tags:
     description: M6 draft. Web Push subscriptions, preferences and what a push carries.
   - name: offers
     description: M8 draft. Device assignment offers made to the caller, and their accept and decline.
+  - name: coverage
+    description: M10 draft. A signed-in user's own coverage sources, their native ingestion credentials and their consent.
 
 paths:
   /health:
@@ -1479,6 +1492,320 @@ paths:
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /coverage-sources:
+    get:
+      tags: [coverage]
+      operationId: listCoverageSources
+      summary: (M10 draft) The caller's own coverage sources, with their credentials and consent
+      description: |
+        Native coverage credentials. Served only when
+        `capabilities.coverage_sources` is `available`; otherwise 404
+        (`not_found`).
+
+        Lists the sources the caller's account owns in this Deployment, newest
+        first, each with its credentials and its consent record. Another
+        account's source is never listed, whoever the caller is (an Instance
+        Admin included), and no answer of this API ever carries a credential's
+        value except the one that issues it (`native-once`). Not paged.
+        A source of scope `fleet` or `global` is not listed: this API manages
+        a person's own app install only (`native-scope`).
+      responses:
+        '200':
+          description: The caller's sources
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageSourceList' }
+              examples:
+                one: { externalValue: fixtures/coverage-sources.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [coverage]
+      operationId: createCoverageSource
+      summary: (M10 draft) Create a source for this app install and issue its native credential
+      description: |
+        Native coverage credentials. Served only when
+        `capabilities.coverage_sources` is `available`; otherwise 404.
+
+        Creates one source of scope `user`, owned by the session's account,
+        in the session's Deployment, and one credential of kind `native` for
+        it (`native-issue`). The Backend sets the `source_id` (`src_` and 16
+        hex digits); a client never names one. The answer is 201 with the
+        source id, the credential's id, its `expires_at` (`null` when it has
+        none) and **its value, this once** (`native-once`): the value is the
+        bearer secret the app sends to `POST /api/coverage/v1/observations`,
+        no answer of any operation shows it again, and a client that did not
+        store it rotates the credential. The source accepts no upload yet: it
+        has no consent record, and an upload answers 403 `consent_required`
+        until `POST /coverage-sources/{source_id}/consent` records one
+        (`native-consent`).
+
+        **Idempotent.** The same `Idempotency-Key` with the same request
+        replays the first answer as 200 and **never carries the value again**:
+        it names the source and the credential as it now stands (`native-idempotent`).
+        The same key with another request (another body, or another operation)
+        is 409 `conflict`. Keys are scoped to the caller. A refusal records
+        nothing, its key included.
+
+        Only the account itself, with the cookie session, may do this. An
+        agent token is 403 `forbidden`: a credential that writes data is
+        never minted by a script on the account's behalf (`native-session`).
+        Sources of a fleet or a global source are not created here (`native-scope`);
+        a body that asks for one is 422 `invalid`.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A client-chosen key, unique per creation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller.
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CoverageSourceCreate' }
+      responses:
+        '201':
+          description: The source and its credential, with the value this once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssuedCoverageCredential' }
+              examples:
+                issued: { externalValue: fixtures/coverage-credential-issued.json }
+        '200':
+          description: 'The replay of the same request: the source and the credential as it stands, never the value'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageCredentialRef' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /coverage-sources/{source_id}:
+    get:
+      tags: [coverage]
+      operationId: getCoverageSource
+      summary: (M10 draft) One of the caller's sources
+      description: |
+        Served only when `capabilities.coverage_sources` is `available`;
+        otherwise 404. A source of another account, and one that does not
+        exist, is 404 `not_found`, never 403 (`native-own`).
+      parameters:
+        - $ref: '#/components/parameters/CoverageSourceId'
+      responses:
+        '200':
+          description: The source
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageSource' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /coverage-sources/{source_id}/consent:
+    post:
+      tags: [coverage]
+      operationId: recordCoverageConsent
+      summary: (M10 draft) Record the holder's consent for this source
+      description: |
+        Served only when `capabilities.coverage_sources` is `available`;
+        otherwise 404.
+
+        Records the consent coverage ingestion requires before it accepts the
+        source's first record (`consent-record`): who gave it (the session's
+        account, set by the Backend), when (the Backend's clock), the
+        identifier of the notice the holder was shown (`notice_version`) and
+        that it covers storage in this Deployment only (`scope`, which the
+        client must send as `deployment_storage`: any other value is 422
+        `invalid`). The answer is the `ConsentRecord` of the coverage
+        ingestion contract (`native-consent`).
+
+        **Repeating it.** While consent is granted, recording it again is
+        200 with the record that stands, unchanged: the first notice stays
+        the one agreed to. After a withdrawal **without** deletion it records
+        a new consent, 201, with no `withdrawn_at`: uploads are accepted
+        again. After a withdrawal **with** deletion the source is retired for
+        good and a new consent is a new source: 409 `source_retired`.
+
+        Uploads before this answer 403 `consent_required`, after a
+        withdrawal 403 `consent_withdrawn` (the coverage ingestion codes).
+        Refused at the first of: the capability (404); CSRF and origin (403);
+        an agent token (403 `forbidden`); another account's source or an
+        unknown one (404 `not_found`); the body (422 `invalid`);
+        `source_retired` (409) (`native-order`).
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/CoverageSourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CoverageConsentRequest' }
+      responses:
+        '201':
+          description: Consent recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageConsent' }
+              examples:
+                consent: { externalValue: fixtures/coverage-consent.json }
+        '200':
+          description: 'Consent was already granted; the record that stands'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageConsent' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CoverageConflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /coverage-sources/{source_id}/consent/withdraw:
+    post:
+      tags: [coverage]
+      operationId: withdrawCoverageConsent
+      summary: (M10 draft) Withdraw consent, with or without deletion
+      description: |
+        Served only when `capabilities.coverage_sources` is `available`;
+        otherwise 404.
+
+        Withdraws the holder's consent (`native-withdraw`), with the meaning
+        of section 7.4 of the coverage ingestion contract. The answer is the
+        `ConsentRecord` with `withdrawn_at` and `withdrawn_with_deletion`.
+
+        * **`with_deletion: false`.** Future uploads are refused 403
+          `consent_withdrawn`; what was delivered stays. The source and its
+          credentials remain, and consent may be recorded again.
+        * **`with_deletion: true`.** The source is retired for good: its
+          records are deleted on every peer, no later record of it is
+          accepted, **every credential of the source is revoked** (an upload
+          answers 401 `credential_revoked`), and a new consent is a new
+          source (`source_retired`).
+
+        Withdrawing again is 200 with the record that stands, except that a
+        withdrawal with deletion of a source whose consent was withdrawn
+        without it retires the source. A source that never had a consent
+        record is 409 `consent_not_recorded`.
+
+        Deleting an account does the same for each of its sources, with
+        deletion (`native-account`).
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/CoverageSourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CoverageWithdrawRequest' }
+      responses:
+        '200':
+          description: 'Withdrawn (or already withdrawn); the record that stands'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageConsent' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CoverageConflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /coverage-sources/{source_id}/credentials:
+    post:
+      tags: [coverage]
+      operationId: rotateCoverageCredential
+      summary: (M10 draft) Issue a new native credential for the same source; the previous one is revoked
+      description: |
+        Served only when `capabilities.coverage_sources` is `available`;
+        otherwise 404.
+
+        Rotation (`native-rotate`): issues a new credential for the **same
+        source**, so the `source_id` is unchanged, and in the same operation
+        revokes the source's previous credential, so a source never holds two
+        active credentials and a failed rotation changes nothing. The answer
+        is 201 with the new credential's value, once. The consent of the
+        source is unchanged. A client that lost its value, or suspects it
+        leaked, calls this.
+
+        Idempotent like the creation: the same `Idempotency-Key` with the
+        same request replays the first answer as 200 without the value; with
+        another request it is 409 `conflict`. A retired source is 409
+        `source_retired`. Cookie session only: an agent token is 403
+        `forbidden`.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/CoverageSourceId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A client-chosen key, unique per rotation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller.
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      responses:
+        '201':
+          description: The new credential, with its value this once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssuedCoverageCredential' }
+        '200':
+          description: 'The replay of the same request: the credential as it stands, never the value'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageCredentialRef' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CoverageConflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /coverage-sources/{source_id}/credentials/{credential_id}/revoke:
+    post:
+      tags: [coverage]
+      operationId: revokeCoverageCredential
+      summary: (M10 draft) Revoke one credential, effective at once
+      description: |
+        Served only when `capabilities.coverage_sources` is `available`;
+        otherwise 404.
+
+        Revokes the credential (`native-revoke`). From the moment this
+        answers, `POST /api/coverage/v1/observations` with it is refused 401
+        `credential_revoked`; the data it already delivered stays (coverage
+        ingestion, `cred-revocation`). Revoking a revoked credential is 200
+        and changes nothing. A credential of another account's source, or an
+        unknown one, is 404. The source stays, with its consent: to stop
+        collection for good, withdraw consent with deletion. An app calls
+        this on sign-out for its own credential, because sign-out and session
+        revocation do not revoke it (`native-session`). Cookie session only.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/CoverageSourceId'
+        - name: credential_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      responses:
+        '200':
+          description: Revoked (or already revoked)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoverageCredential' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /send-attempts:
     post:
       tags: [messaging]
@@ -1991,6 +2318,12 @@ components:
       in: query
       required: false
       schema: { type: string, maxLength: 512 }
+    CoverageSourceId:
+      name: source_id
+      in: path
+      required: true
+      description: A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404.
+      schema: { $ref: '#/components/schemas/CoverageSourceId' }
     Limit:
       name: limit
       in: query
@@ -2019,6 +2352,15 @@ components:
         `device.assign` on the device), `device_assigned` (on an accept: the
         device is assigned to another account), or `conflict` (the
         `Idempotency-Key` was used for another request). Always
+        `retryable: false`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    CoverageConflict:
+      description: |
+        The request conflicts with the source's state, and nothing changed:
+        `source_retired` (consent was withdrawn with deletion; the source
+        takes no new consent and no new credential), `consent_not_recorded`
+        (on a withdrawal: the source has no consent record), or `conflict`
+        (the `Idempotency-Key` was used for another request). Always
         `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Gone:
@@ -2082,7 +2424,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
@@ -2249,6 +2591,16 @@ components:
                 client reads an absent member as `unavailable`. A client calls
                 these operations only when this is `available`; otherwise they
                 answer 404.
+            coverage_sources:
+              allOf:
+                - $ref: '#/components/schemas/CapabilityState'
+              description: |
+                Native coverage credentials: `GET` and `POST /coverage-sources`,
+                `GET /coverage-sources/{source_id}`, the consent routes, the
+                rotation and the revocation of a credential. A Backend that does
+                not serve them omits this member, and a client reads an absent
+                member as `unavailable`. A client calls these operations only when
+                this is `available`; otherwise they answer 404 (`native-capability`).
         contract_version:
           type: string
           pattern: '^1\.[0-9]+$'
@@ -2908,6 +3260,137 @@ components:
           required: [items]
           properties:
             items: { type: array, items: { $ref: '#/components/schemas/AssignmentOffer' } }
+
+    CoverageSourceCreate:
+      description: |
+        What a creation may say. Exactly these members: a body that names a
+        scope, a fleet, an owner or a source id is 422 `invalid`, because the
+        source is always a `user` source of the session's account and its id
+        is the Backend's.
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: A name the person gives this install, to tell their sources apart.
+    CoverageCredential:
+      description: |
+        A credential as its owner sees it: never its value.
+      type: object
+      required: [id, kind, created_at, expires_at, state, revoked_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        kind: { type: string, const: native }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the credential stops working, or null when it has no expiry. A credential at or past it is `expired` and is refused as an unknown credential (401 `unauthenticated`).
+        state:
+          type: string
+          enum: [active, revoked, expired]
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+          description: When it was revoked, or null.
+    IssuedCoverageCredential:
+      description: |
+        The answer that issues a credential: the only place its value appears (`native-once`).
+      type: object
+      required: [source_id, credential]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/CoverageSourceId' }
+        credential:
+          type: object
+          required: [id, kind, created_at, expires_at, value]
+          additionalProperties: false
+          properties:
+            id: { $ref: '#/components/schemas/OpaqueId' }
+            kind: { type: string, const: native }
+            created_at: { $ref: '#/components/schemas/Timestamp' }
+            expires_at:
+              type: [string, 'null']
+              format: date-time
+            value:
+              type: string
+              minLength: 32
+              maxLength: 512
+              description: The bearer secret for `POST /api/coverage/v1/observations`. Shown once; never logged by the Backend, never in any later answer, and worth nothing elsewhere. The format is the Backend's.
+    CoverageCredentialRef:
+      description: 'The replay of an issuing request: the source and the credential as it stands now, with no value.'
+      type: object
+      required: [source_id, credential]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/CoverageSourceId' }
+        credential: { $ref: '#/components/schemas/CoverageCredential' }
+    CoverageSourceId:
+      description: A source's id, as coverage ingestion names it. Set by the Backend and stable across rotation.
+      type: string
+      pattern: '^src_[0-9a-f]{16}$'
+    CoverageConsentRequest:
+      type: object
+      required: [notice_version, scope]
+      additionalProperties: false
+      properties:
+        notice_version: { type: string, minLength: 1, maxLength: 64, description: 'The identifier of the notice the holder was shown.' }
+        scope: { type: string, const: deployment_storage, description: 'What the holder agreed to: storage in this Deployment only.' }
+    CoverageWithdrawRequest:
+      type: object
+      required: [with_deletion]
+      additionalProperties: false
+      properties:
+        with_deletion: { type: boolean, description: 'True retires the source and deletes its records on every peer; false only stops future uploads.' }
+    CoverageConsent:
+      description: |
+        The `ConsentRecord` of the coverage ingestion contract, verbatim: the
+        same members, the same types (Unix seconds, not a `Timestamp`).
+        `granted_by` is the id of the account (`GET /session` `user.id`).
+      type: object
+      required: [source_id, granted_by, granted_at, notice_version, scope]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/CoverageSourceId' }
+        granted_by: { type: string, minLength: 1, maxLength: 64 }
+        granted_at: { type: integer, minimum: 1577836800 }
+        notice_version: { type: string, minLength: 1, maxLength: 64 }
+        scope: { type: string, const: deployment_storage }
+        withdrawn_at: { type: integer, minimum: 1577836800 }
+        withdrawn_with_deletion: { type: boolean }
+    CoverageSource:
+      description: |
+        One of the caller's sources. `scope` is always `user` here. `state`
+        is `retired` once consent was withdrawn with deletion: every credential
+        is then revoked and nothing more is accepted. `consent` is null until
+        consent is first recorded.
+      type: object
+      required: [source_id, scope, label, created_at, state, consent, credentials]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/CoverageSourceId' }
+        scope: { type: string, const: user }
+        label: { type: [string, 'null'], maxLength: 64 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        state: { type: string, enum: [active, retired] }
+        consent:
+          oneOf:
+            - { type: 'null' }
+            - { $ref: '#/components/schemas/CoverageConsent' }
+        credentials:
+          type: array
+          description: Every credential of the source, newest first, the revoked ones included. At most one is `active`.
+          items: { $ref: '#/components/schemas/CoverageCredential' }
+    CoverageSourceList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/CoverageSource' } }
 
     PushTestResult:
       type: object

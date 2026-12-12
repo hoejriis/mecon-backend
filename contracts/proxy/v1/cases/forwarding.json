@@ -596,6 +596,184 @@
        }
       }
      }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/coverage-sources",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listCoverageSources",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/coverage-sources",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-cov-createCoverageSource"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createCoverageSource",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-cov-createCoverageSource"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getCoverageSource",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.recordCoverageConsent",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent/withdraw",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.withdrawCoverageConsent",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/consent/withdraw",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-cov-rotateCoverageCredential"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.rotateCoverageCredential",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-cov-rotateCoverageCredential"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials/ccr-1/revoke",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.revokeCoverageCredential",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/coverage-sources/src_0123456789abcdef/credentials/ccr-1/revoke",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf"
+       }
+      }
+     }
     }
    ]
   },

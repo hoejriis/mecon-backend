@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.21",
+  "contract": "mecon-reader-api/1.0.0-draft.22",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1323,6 +1323,43 @@
         }
       },
       "now": "2030-01-01T00:00:00Z"
+    },
+    "native-coverage": {
+      "description": "Native coverage credentials (draft 22). Three accounts, ordinary members of one fleet that none of them owns, and with no device: Ada and Ben each have an app install that will get a source of their own, and Dora is an Instance Admin, who may be given an agent token (the `agent-token` action) and has no more right over another account's sources than anyone. The world holds no source: each case creates what it needs through the API. The capability is on at the start of every case. The Deployment's coverage ingestion route is reached by the runner's `native-upload` action, which sends one valid observation with the credential it is given as `Authorization: Bearer` and records the answer in the observable `native-uploads`; the observable `retired-sources` lists the source ids whose records were deleted. Every name and address is made up.",
+      "fleets": [
+        "north"
+      ],
+      "users": {
+        "ada": {
+          "email": "ada@example.test",
+          "display_name": "Ada (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        },
+        "ben": {
+          "email": "ben@example.test",
+          "display_name": "Ben (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": [],
+          "role": "instance_admin"
+        }
+      },
+      "switches": {
+        "coverage_sources": "on"
+      },
+      "observables": [
+        "native-uploads",
+        "retired-sources"
+      ]
     }
   },
   "actions": {
@@ -1344,7 +1381,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off. `assignment_offers`: on, or off (the Backend does not serve device assignment offers: the session reports the capability `unavailable` and every offer operation answers 404)."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off. `assignment_offers`: on, or off (the Backend does not serve device assignment offers: the session reports the capability `unavailable` and every offer operation answers 404). `coverage_sources`: on, or off (the Backend does not serve native coverage credentials: the session reports the capability `unavailable` and every coverage source operation answers 404)."
     },
     "events-checkpoint": {
       "args": [],
@@ -1531,6 +1568,18 @@
         "age_s"
       ],
       "description": "(M9 draft) Capture a login request id of the Backend's own well-formed kind that it never issued (a guess, or a decoy), as if its request had started `age_s` seconds ago (0: now), by whatever means the Backend's tests use. Never one any request has."
+    },
+    "native-upload": {
+      "args": [
+        "value"
+      ],
+      "description": "The runner uploads one valid observation to the Deployment's coverage ingestion route (`POST /api/coverage/v1/observations`), with `value` as `Authorization: Bearer`, and appends what the route answered to the observable `native-uploads`: `credential` (the value sent), `status`, `code` (the `Error` code, null on 200) and `stored` (1 when the observation was stored, otherwise 0). The route is the coverage ingestion contract's; this world only decides which credentials and consents it knows. A runner may pass a value no credential has (answered 401 `unauthenticated`)."
+    },
+    "delete-account": {
+      "args": [
+        "user"
+      ],
+      "description": "`user`'s account is deleted, by the implementation's own means (how an account is deleted is not defined here): their sessions end, every credential of their sources is revoked and consent is withdrawn with deletion for each of their sources (`native-account`). Another account's sources are unchanged."
     }
   },
   "observables": {
@@ -1549,6 +1598,21 @@
         "/bytes"
       ],
       "description": "What the push service accepted from the Backend, one record per push: `endpoint` (the subscription's endpoint), the decrypted `PushPayload` members (`kind`, `conversation_id`, `conversation_kind`, `sender_label`, `text`, `truncated`), the headers the push service sees in the clear (`topic`, null when none is sent; `urgency`; `ttl` in seconds) and `bytes`, the size of the payload before encryption. An implementation observes it with a stand-in push service that decrypts what it receives with the subscription's keys."
+    },
+    "native-uploads": {
+      "fields": [
+        "/credential",
+        "/status",
+        "/code",
+        "/stored"
+      ],
+      "description": "What the coverage ingestion route answered to each `native-upload`, one record per upload, in order: `credential` (the value sent), `status`, `code` (the `Error` code; null on 200) and `stored` (1 or 0)."
+    },
+    "retired-sources": {
+      "fields": [
+        "/source_id"
+      ],
+      "description": "The source ids whose records were deleted and which accept nothing more, one record each: a source whose consent was withdrawn with deletion, or whose account was deleted."
     }
   }
 }

@@ -454,6 +454,46 @@ describe('device page: firmware update', () => {
     expect(region('Firmware update').getByText(/not known/)).toBeInTheDocument();
     expect(region('Firmware update').getByRole('button', { name: 'Look again' })).toBeInTheDocument();
   });
+  const setVisibility = (v: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  afterEach(() => Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }));
+  it('reads a spent follow again when the page is shown, and settles on the outcome without Look again', async () => {
+    const b = backend();
+    await applyLongUpdate(b);
+    await settle(JOB_LONG_POLL_MAX_MS + JOB_POLL_SLOW_MS * 2);
+    expect(region('Firmware update').getByText(/not known/)).toBeInTheDocument();
+    const polled = count(b, 'GET /jobs/job-5');
+    route(b, 'GET', '/jobs/job-5', json(updateJob('job-5', 'succeeded', 'confirmed', null, { updated_at: T0 + 1020, outcome: outcome('device_final', T0 + 1020) })));
+    setVisibility('hidden');
+    await settle(JOB_POLL_SLOW_MS);
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled);
+    setVisibility('visible');
+    await settle();
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled + 1);
+    expect(region('Firmware update').getByText(`Firmware update job-5: Succeeded at ${t(T0 + 1020)}.`)).toBeInTheDocument();
+    expect(region('Firmware update').queryByText(/not known/)).toBeNull();
+    // Shown once more: the job has settled, so nothing is read again.
+    setVisibility('hidden');
+    setVisibility('visible');
+    await settle(JOB_POLL_SLOW_MS * 2);
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled + 1);
+  });
+  it('follows a still-open job on when the page is shown after the follow was spent', async () => {
+    const b = backend();
+    await applyLongUpdate(b);
+    await settle(JOB_LONG_POLL_MAX_MS + JOB_POLL_SLOW_MS * 2);
+    const polled = count(b, 'GET /jobs/job-5');
+    setVisibility('hidden');
+    setVisibility('visible');
+    await settle();
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled + 1);
+    expect(region('Firmware update').queryByText(/not known/)).toBeNull();
+    expect(region('Firmware update').getByText('Firmware update job-5: The device is working on it, no result yet.')).toBeInTheDocument();
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled + 4);
+  });
   it('offers only newer releases, then previews, applies once and follows the phases to the confirming hello', async () => {
     const b = backend();
     route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));

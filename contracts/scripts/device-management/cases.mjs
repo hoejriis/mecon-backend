@@ -68,7 +68,7 @@ const LOGS = (lines) => ({ operation: 'logs.read', ...(lines === undefined ? {} 
 const helloOf = (label, nonce, o = {}, signer = label, uidOf = label) => {
   const uid = syntheticUid(uidOf ?? label);
   const key = syntheticKey(label);
-  return { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(signer === label ? key : syntheticKey(signer), uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'update.ota'], ...o };
+  return { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(signer === label ? key : syntheticKey(signer), uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'mqtt.profile.anchor', 'update.ota'], ...o };
 };
 /** A bind of the device `label` over the USB cable, for the enrolment the step names; `x.nonceOf` signs another enrolment's nonce, `x.signer` signs with another device's key and `x.uidOf` presents another device's id. */
 const bindBody = (fleet, label, o = {}, transport = 'usb', x = {}) => (enr) => {
@@ -629,6 +629,13 @@ const enrolment = file('enrol', [
     getEnrol('u-user-4', 'enr-5', e(200, null, { body: { state: 'open', binding_nonce: nonceFor('peer-a', 'enr-5') } })),
     world('user', { user: 'u-owner-a', set: { disabled: true } }),
     getEnrol('u-user-4', 'enr-5', e(200, null, { body: { state: 'open', binding_nonce: null } })),
+  ]),
+  c('enr-36', 'A device whose hello does not list mqtt.profile.anchor has no MQTT in its build: its bind answer has no broker steps and its deployment no broker_roles, its provisioning is only the deployment and its text, a repeat of the bind gives the same bytes, and its confirmation is checked as every one is and completes', ['dm-enrol-no-mqtt', 'dm-enrol-provisioning', 'dm-enrol-proof'], [
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-1', role: 'repeater' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0062', { role: 'repeater', capabilities: ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'reboot'] }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', provisioning: { before: [], deployment: { deployment_id: DEP, node_public_key: syntheticKey('new-0062').public_hex } } } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0062', { role: 'repeater', capabilities: ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'reboot'] }), e(200, null, { same_body_as: 2 })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0062'), e(200, null, { body: { state: 'completed', device_id: 'dev-101', device_refusal: null } })),
+    device('u-owner-a', 'dev-101', e(200, null, { body: { role: 'repeater', assigned_user_id: null } })),
   ]),
 ]);
 

@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.16';
+export const CONTRACT_VERSION = '1.0.0-draft.17';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -441,6 +441,8 @@ const HARDWARE = /^[\x20-\x7e]{1,64}$/;
 /** The kinds of step, as the firmware's step-by-step enrolment lists its requests: Wi-Fi where the board has it, then a broker profile and its anchor. */
 export const STEP_KINDS = ['broker_profile', 'ca_anchor', 'wifi_profile'];
 /** The kinds the Backend issues in `before`. The person's own Wi-Fi comes first and is never the Backend's: it has no such step to give. */
+/** The capability the device's `hello` lists if and only if its build has MQTT (the firmware's device interface rule): the signal the provisioning follows. */
+export const MQTT_CAPABILITY = 'mqtt.profile.anchor';
 export const ISSUED_STEP_KINDS = ['broker_profile', 'ca_anchor'];
 /** The keys of `mqtt.profile.<n>.*` the firmware documents, with the kind of value each takes here; no other key is a step's. */
 export const BROKER_PROFILE_KEYS = { type: 'string', host: 'string', port: 'integer', tls: 'boolean', transport: 'string', path: 'string', site: 'string', user: 'string', pwd: 'string', priority: 'integer' };
@@ -488,10 +490,17 @@ export function stepProblems(step) {
  * What is wrong with the provisioning a bind hands out, as a list of sentences: its steps are numbered from 1 in order, are all
  * of a kind the Backend issues (the person's own Wi-Fi is not among them), each broker profile is written once, each anchor
  * names a broker profile written before it, and every profile that `broker_roles` names exists among the steps, because the
- * device refuses `deployment.provision` with `bad_broker_roles` for one it does not hold.
+ * device refuses `deployment.provision` with `bad_broker_roles` for one it does not hold. A device whose `hello` does not list
+ * `mqtt.profile.anchor` (no MQTT in its build) is given no step and no `broker_roles` at all: `capabilities` are the ones its
+ * `hello` listed, and the rules of the broker apply only to a device that lists it.
  */
-export function provisioningProblems(p) {
+export function provisioningProblems(p, capabilities = [MQTT_CAPABILITY]) {
   const bad = [];
+  if (!capabilities.includes(MQTT_CAPABILITY)) {
+    if (p.before.length > 0) bad.push(`the device lists no ${MQTT_CAPABILITY}, so it is given no step before deployment.provision`);
+    if (Object.hasOwn(p.deployment, 'broker_roles')) bad.push(`the device lists no ${MQTT_CAPABILITY}, so its deployment has no broker_roles`);
+    return bad;
+  }
   const profiles = new Set();
   p.before.forEach((s, i) => {
     for (const m of stepProblems(s)) bad.push(`step ${i + 1}: ${m}`);
@@ -504,8 +513,9 @@ export function provisioningProblems(p) {
     if (s.kind === 'ca_anchor' && !profiles.has(s.profile)) bad.push(`step ${i + 1} anchors profile ${s.profile}, which no step before it writes`);
   });
   const roles = p.deployment.broker_roles;
+  if (!Array.isArray(roles)) bad.push(`the device lists ${MQTT_CAPABILITY}, so its deployment has broker_roles`);
   const named = new Set();
-  for (const r of roles) {
+  for (const r of Array.isArray(roles) ? roles : []) {
     if (!profiles.has(r.profile)) bad.push(`broker_roles names profile ${r.profile}, which no step writes: the device refuses it (bad_broker_roles)`);
     if (named.has(r.profile)) bad.push(`broker_roles names profile ${r.profile} twice`);
     named.add(r.profile);
@@ -1523,13 +1533,15 @@ export class Backend {
       broker: { profile: 1, role: 'primary', keys: { host: 'broker.example.invalid', port: 8883, tls: true }, ca: syntheticCa(this.id) },
     };
   }
-  /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, as typed steps, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
+  /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, as typed steps (none for a device that lists no `mqtt.profile.anchor`), then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
   provisioningFor(en) {
     const r = this.deploymentRecord();
-    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }], ...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {}) };
+    // a device whose hello lists no `mqtt.profile.anchor` has no MQTT in its build: no broker steps and no broker_roles, only the deployment
+    const mqtt = en.hello.capabilities.includes(MQTT_CAPABILITY);
+    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, ...(mqtt ? { broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] } : {}), ...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {}) };
     return {
       expires_at: en.provisioning_expires_at,
-      before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }],
+      before: mqtt ? [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }] : [],
       deployment,
       deployment_text: JSON.stringify(deployment),
     };
@@ -2631,7 +2643,7 @@ export class Backend {
     for (const e of this.audit) if ((e.config_keys !== undefined) !== (e.action === 'config_requested')) bad.push(`audit entry ${e.id} names keys without being a configuration request, or is one that names none`);
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
-    for (const en of this.enrolments.values()) if (en.bound_answer) for (const m of provisioningProblems(en.bound_answer.provisioning)) bad.push(`the provisioning of ${en.id}: ${m}`);
+    for (const en of this.enrolments.values()) if (en.bound_answer) for (const m of provisioningProblems(en.bound_answer.provisioning, en.hello.capabilities)) bad.push(`the provisioning of ${en.id}: ${m}`);
     const nonces = [...this.enrolments.values()].map((en) => en.nonce);
     if (new Set(nonces).size !== nonces.length) bad.push('two enrolments share a binding nonce');
     const keys = Object.values(this.devices).map((d) => d.node_key).filter(Boolean);

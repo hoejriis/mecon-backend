@@ -183,7 +183,9 @@ export interface paths {
          *     record takes its first provisioning over the USB cable only, so a bind over BLE is `cable_required` and the enrolment
          *     stays open. The answer names the device the Backend now knows it as and carries the provisioning the Reader writes over
          *     the same connection, in order: the steps of `before`, each a typed request (a broker profile, then the anchor of its
-         *     broker), then `deployment.provision` with `deployment_text`, whose `broker_roles` name only profiles the steps wrote. The job is
+         *     broker), then `deployment.provision` with `deployment_text`, whose `broker_roles` name only profiles the steps wrote. A device
+         *     whose `hello` does not list `mqtt.profile.anchor` has no MQTT in its build: its answer has no step in `before` and its
+         *     `deployment` has no `broker_roles` member, so that its provisioning is only `deployment.provision` with `deployment_text`. The job is
          *     then `dispatched` and the nonce is spent; the same device presenting the same signed answer again gets the same answer,
          *     byte for byte.
          */
@@ -1095,7 +1097,8 @@ export interface components {
             authority_set_sig: string;
             /** @description Optional. The device's local unlock secret (the firmware's authority contract, sections 6.1 and 10): 32 random bytes as 64 lowercase hex characters, which is how the firmware reads it. It appears in the answer of the bind, and in a repeat of that answer, and in no other answer of this API: no read returns it, and no audit entry carries it. The device accepts it over the USB cable only. */
             unlock_secret?: string;
-            broker_roles: {
+            /** @description Optional. The roles of the broker profiles the steps of `before` wrote. The member is left out, not null, of the deployment of a device whose `hello` does not list `mqtt.profile.anchor` (no MQTT in its build); the answer then has no step in `before` either. It is present, and names only profiles the steps wrote, for every other device. */
+            broker_roles?: {
                 profile: number;
                 /** @enum {string} */
                 role: "primary" | "secondary" | "local";

@@ -53,6 +53,7 @@ ENROLMENT_TTL_S = 900
 MAX_DEVICES_PER_ACCOUNT = store.SLOTS
 READ_BACK_MAX_BYTES = 4096
 PROVISION_MAX_BYTES = 4096
+MQTT_CAPABILITY = "mqtt.profile.anchor"  # in a hello if and only if the build has MQTT (the firmware's device interface)
 ROLES = ("companion", "repeater")
 ID = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,64}")
 HARDWARE = re.compile(r"[\x20-\x7e]{1,64}")
@@ -163,14 +164,18 @@ class Enrolments:
 
     def provisioning(self, en: dict) -> dict:
         """What the Reader writes over the same cable, in order: the broker profile and its anchor as typed steps,
-        then ``deployment.provision`` with ``deployment_text``, the exact text of ``deployment``."""
+        then ``deployment.provision`` with ``deployment_text``, the exact text of ``deployment``. A device whose
+        ``hello`` does not list ``mqtt.profile.anchor`` has no MQTT in its build (the firmware's device interface lists
+        it if and only if it has): it gets no step and no ``broker_roles`` member, only the ``deployment`` and its text."""
         r = self.deployment
         b = r["broker"]
+        mqtt = MQTT_CAPABILITY in json.loads(en["hello"])["capabilities"]
         deployment = {"contract_version": 1, "deployment_id": r["deployment_id"],
                       "deployment_name": r["deployment_name"], "node_public_key": en["node_key"],
                       "provision_revision": 1, "dak": r["dak"], "authority_epoch": r["authority_epoch"],
-                      "authority_set": r["authority_set"], "authority_set_sig": r["authority_set_sig"],
-                      "broker_roles": [{"profile": b["profile"], "role": b["role"]}]}
+                      "authority_set": r["authority_set"], "authority_set_sig": r["authority_set_sig"]}
+        if mqtt:
+            deployment["broker_roles"] = [{"profile": b["profile"], "role": b["role"]}]
         anchor = {"step": 2, "kind": "ca_anchor", "profile": b["profile"]}
         anchor.update({"ca": b["ca"]} if "ca" in b else {"fingerprint": b["fingerprint"]})
         text = json.dumps(deployment, separators=(",", ":"), ensure_ascii=False)
@@ -178,7 +183,7 @@ class Enrolments:
             raise Refused("unavailable")
         return {"expires_at": en["provisioning_expires_at"],
                 "before": [{"step": 1, "kind": "broker_profile", "profile": b["profile"], "keys": dict(b["keys"])},
-                           anchor],
+                           anchor] if mqtt else [],
                 "deployment": deployment, "deployment_text": text}
 
     # ---- the audit, in the caller's transaction ---------------------------------------------------------------------

@@ -126,12 +126,13 @@ class World:
         assert status == 201, out
         return out
 
-    def bind_body(self, out: dict, key: Key, uid: str, transport: str = "usb") -> dict:
+    def bind_body(self, out: dict, key: Key, uid: str, transport: str = "usb",
+                  caps: tuple = ("health.read",)) -> dict:
         return {"fleet_id": self.fleet, "binding_nonce": out["binding_nonce"], "connection": {"transport": transport},
                 "device": {"device_uid": uid, "node_key": key.public,
                            "device_id_sig_nonce": key.bind(uid, out["binding_nonce"]), "hardware": "Test board",
                            "role": "companion", "deployment_state": "none", "firmware_version": "0.4.0",
-                           "capabilities": ["health.read"]}}
+                           "capabilities": list(caps)}}
 
     def read_back(self, key: Key, uid: str, **over) -> dict:
         result = {"state": "provisioned", "device_id": uid, "node_key": key.public, "deployment_id": "dep-test-1",
@@ -173,6 +174,27 @@ def test_an_enrolled_device_keeps_its_own_id_its_node_key_and_the_binding_proof(
     assert devices_api.device_identity(w.conn, device) == {"device_uid": FW_UID, "node_key": MADE_UP.public}
     assert w.conn.execute("SELECT account_id FROM devices_assignments WHERE device_id = ? AND ended_at IS NULL",
                           (device,)).fetchone()[0] == w.user
+
+
+def test_a_device_that_lists_no_mqtt_anchor_gets_no_broker_steps_and_no_broker_roles(w):
+    out = w.open(w.user)
+    status, lora = w.do("bind", w.user, out["enrolment_id"], w.bind_body(out, MADE_UP, FW_UID))
+    p = lora["provisioning"]
+    assert status == 200 and p["before"] == [] and "broker_roles" not in p["deployment"]
+    assert json.loads(p["deployment_text"]) == p["deployment"]
+    assert p["deployment"]["node_public_key"] == MADE_UP.public and lora["state"] == "bound"
+    status, again = w.do("bind", w.user, out["enrolment_id"], w.bind_body(out, MADE_UP, FW_UID))
+    assert status == 200 and again == lora  # the same bytes for a repeat
+    status, done = w.do("confirm", w.user, out["enrolment_id"], w.read_back(MADE_UP, FW_UID))
+    assert status == 200 and done["state"] == "completed"
+    # a device that lists it gets the steps and the roles, as before
+    other = Key("33" * 32)
+    out2 = w.open(w.user, key="k-2")
+    status, mq = w.do("bind", w.user, out2["enrolment_id"],
+                      w.bind_body(out2, other, "e" * 32, caps=("health.read", "mqtt.profile.anchor")))
+    p2 = mq["provisioning"]
+    assert status == 200 and [s["kind"] for s in p2["before"]] == ["broker_profile", "ca_anchor"]
+    assert p2["deployment"]["broker_roles"] == [{"profile": 1, "role": "primary"}]
 
 
 def test_the_nonce_is_drawn_fresh_for_each_enrolment(w):

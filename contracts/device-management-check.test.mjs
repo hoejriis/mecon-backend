@@ -38,7 +38,7 @@ const signedBind = (w, enr, label = 'new-0001', o = {}, dev = {}) => {
   const nonce = nonceFor(w.instance, enr);
   const key = syntheticKey(label);
   const uid = syntheticUid(label);
-  return { fleet_id: 'fl-a', binding_nonce: nonce, connection: { transport: 'usb' }, device: { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(key, uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'], ...dev }, ...o };
+  return { fleet_id: 'fl-a', binding_nonce: nonce, connection: { transport: 'usb' }, device: { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(key, uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'mqtt.profile.anchor'], ...dev }, ...o };
 };
 /** The device `label`'s signed read-back of its first provisioning at the peer `w`, signed by `signer`'s node key. */
 const readBack = (w, label = 'new-0001', o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signEnvelope(syntheticKey(signer), op, { state: 'provisioned', device_id: syntheticUid(label), node_key: syntheticKey(label).public_hex, deployment_id: w.id, provision_revision: 1, ...o }) });
@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 268 cases', () => {
+test('the Device Management API contract validates, with 269 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 268);
+  assert.equal(r.cases, 269);
   assert.ok(r.cases >= 40);
 });
 
@@ -484,7 +484,7 @@ test('an enrolment binds the device it was shown and no other: the body, the sig
   assert.equal(done.status, 200);
   const d = w.devices[done.body.device_id];
   assert.deepEqual([d.fleet, d.role, d.hardware, d.assigned, d.fingerprint, d.uid, d.node_key, d.provision_revision, d.usig, d.firmware, d.capabilities, d.online],
-    ['fl-a', 'companion', 'hw-a', 'u-owner-a', fingerprintOf(syntheticKey('new-0001').public_hex), syntheticUid('new-0001'), syntheticKey('new-0001').public_hex, 1, { boot: 1, seq: 1 }, '0.3.18', ['health.read'], true]);
+    ['fl-a', 'companion', 'hw-a', 'u-owner-a', fingerprintOf(syntheticKey('new-0001').public_hex), syntheticUid('new-0001'), syntheticKey('new-0001').public_hex, 1, { boot: 1, seq: 1 }, '0.3.18', ['health.read', 'mqtt.profile.anchor'], true]);
   assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).error.code, 'enrolment_state');
 });
 
@@ -1281,7 +1281,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.16', 'version: 1.0.0-draft.17')), /version 1\.0\.0-draft\.17 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.17', 'version: 1.0.0-draft.18')), /version 1\.0\.0-draft\.18 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1451,11 +1451,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and sixty-eight cases, in sixteen files', () => {
+test('the case files are what the README says: two hundred and sixty-nine cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 268);
-  assert.equal(ctx.files['enrol.json'].cases.length, 35);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 269);
+  assert.equal(ctx.files['enrol.json'].cases.length, 36);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
@@ -4165,6 +4165,38 @@ test('the provisioning a bind hands out is typed steps in order that name the pr
   } finally { Backend.prototype.provisioningFor = orig; }
 });
 
+test('a device that lists no mqtt.profile.anchor is given no broker step and no broker_roles, one that lists it is given both, and the rest of the bind is the same', () => {
+  const lora = { capabilities: ['health.read', 'reboot'] };
+  const w = world();
+  openKey(w, 'k1');
+  const r = w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1', 'new-0070', {}, lora));
+  assert.equal(r.status, 200);
+  const p = r.body.provisioning;
+  assert.deepEqual(p.before, []);
+  assert.equal(Object.hasOwn(p.deployment, 'broker_roles'), false);
+  assert.equal(p.deployment_text, JSON.stringify(p.deployment));
+  assert.equal(r.body.state, 'bound');
+  assert.deepEqual(provisioningProblems(p, lora.capabilities), []);
+  assert.deepEqual(w.invariants([]), []);
+  // the same device again gets the same bytes, and its confirmation completes
+  assert.deepEqual(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1', 'new-0070', {}, lora)).body, r.body);
+  const ctx = buildContext();
+  assert.equal(ctx.check.BindResult(r.body), true);
+  // a device that lists it is told what a LoRa-only device is not, and the validator refuses each mismatch
+  const m = clone(p);
+  m.before = [{ step: 1, kind: 'broker_profile', profile: 1, keys: { host: 'h' } }];
+  assert.ok(provisioningProblems(m, lora.capabilities).some((x) => /lists no mqtt\.profile\.anchor, so it is given no step/.test(x)));
+  const n = clone(p);
+  n.deployment.broker_roles = [];
+  assert.ok(provisioningProblems(n, lora.capabilities).some((x) => /so its deployment has no broker_roles/.test(x)));
+  assert.ok(provisioningProblems(p, ['mqtt.profile.anchor']).some((x) => /so its deployment has broker_roles/.test(x)));
+  const w2 = world();
+  openKey(w2, 'k1');
+  const q = w2.bindEnrolment('u-owner-a', 'enr-1', signedBind(w2, 'enr-1', 'new-0071')).body.provisioning;
+  assert.equal(q.before.length, 2);
+  assert.deepEqual(q.deployment.broker_roles, [{ profile: 1, role: 'primary' }]);
+});
+
 test('the replay checks a read of an enrolment and a list of accounts: a nonce, an address and a stranger are refused, and the coverage needs each issued step', () => {
   const run = (method, impl, caseFile, id, re, stubs = []) => {
     const orig = Backend.prototype[method];
@@ -4412,7 +4444,7 @@ import { DEVICE_ID_BINDING_FOREIGN, DEVICE_ID_BINDING_NONCE, UPLINK_RESULT } fro
 const claimBind = (w, enr, label, uid) => {
   const nonce = nonceFor(w.instance, enr);
   const key = syntheticKey(label);
-  return { fleet_id: 'fl-a', binding_nonce: nonce, connection: { transport: 'usb' }, device: { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(key, uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'] } };
+  return { fleet_id: 'fl-a', binding_nonce: nonce, connection: { transport: 'usb' }, device: { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(key, uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'mqtt.profile.anchor'] } };
 };
 const NODE = syntheticKey('fw-device-node');
 const INSTANCE_A = syntheticKey('fw-instance-a');

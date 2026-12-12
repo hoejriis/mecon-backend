@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.16",
+ "contract": "mecon-device-management/1.0.0-draft.17",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -69,6 +69,7 @@
        "firmware_version": "0.3.18",
        "capabilities": [
         "health.read",
+        "mqtt.profile.anchor",
         "update.ota"
        ]
       }

@@ -43,6 +43,17 @@ export function filterConversations(items: Conversation[], filter: FilterId): Co
   }
 }
 
+/**
+ * The title a conversation is shown under. A direct conversation is named like its contact (the caller's label, else the
+ * name the contact advertises), as the contact route names it, wherever the Reader has loaded that contact; otherwise,
+ * and for a channel, the Backend's own title stands (Issue #532).
+ */
+export function conversationTitle(c: Conversation, contactsById: ReadonlyMap<string, Contact>): string {
+  if (c.target.kind !== 'contact') return c.title;
+  const k = contactsById.get(c.target.id);
+  return k ? (k.label ?? k.display_name) : c.title;
+}
+
 const fmtTime = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
@@ -55,8 +66,9 @@ export function ChatsList({ state }: { state: CapabilityState }) {
   const online = useOnline();
   const current = FILTERS.find((f) => f.id === filter)!;
   const m = useMessaging();
-  const { conversations, channels } = m;
+  const { conversations, channels, contacts } = m;
   const { loadConversations, loadChannels, loadIdentities, loadContacts } = m;
+  const contactsById = useMemo(() => new Map(contacts.items.map((k) => [k.id, k] as const)), [contacts.items]);
   const available = state === 'available';
 
   useEffect(() => {
@@ -106,7 +118,7 @@ export function ChatsList({ state }: { state: CapabilityState }) {
             <Link to={`/chats/c/${encodeURIComponent(c.id)}`} className="conv row-line">
               {/* The spaces between the spans are not drawn (they sit between flex items), but keep the
                   link's accessible name from running the title, its facts and the unread count together. */}
-              <span className="conv-title row-title">{c.title}</span>{' '}
+              <span className="conv-title row-title">{conversationTitle(c, contactsById)}</span>{' '}
               <span className="conv-meta row-meta">
                 {c.target.kind === 'channel' ? 'Channel' : 'Direct'} · {fmtTime(c.last_activity_at)}
               </span>
@@ -749,8 +761,9 @@ function ConversationView({
 
 function ConversationRoute() {
   const { conversationId = '' } = useParams();
-  const { conversations, deepLinkFor, loadConversation } = useMessaging();
+  const { conversations, contacts, deepLinkFor, loadConversation } = useMessaging();
   const online = useOnline();
+  const contactsById = useMemo(() => new Map(contacts.items.map((k) => [k.id, k] as const)), [contacts.items]);
   const listed = conversations.items.find((c) => c.id === conversationId) ?? null;
   const listSettled = conversations.status === 'ready' || conversations.status === 'error';
   // A deep link outside the loaded pages is fetched by id once the list has settled.
@@ -760,7 +773,7 @@ function ConversationRoute() {
   const link = deepLinkFor(conversationId);
   const conv = listed ?? (link?.status === 'ready' ? link.conversation : null);
   if (conv) {
-    return <ConversationView key={conversationId} conversation={conv} target={conv.target} title={conv.title} />;
+    return <ConversationView key={conversationId} conversation={conv} target={conv.target} title={conversationTitle(conv, contactsById)} />;
   }
   let body;
   if (link?.status === 'notfound') {

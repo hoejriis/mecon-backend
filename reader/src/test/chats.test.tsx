@@ -1106,6 +1106,37 @@ describe('composer: region scope', () => {
   });
 });
 
+describe('a direct conversation is titled like its contact (Issue #532)', () => {
+  it('the list and the heading use the contact\'s label, else its name, else the Backend title', async () => {
+    routes();
+    b.on('GET /contacts?limit=200', json(page([{ ...contacts[0]!, label: 'My label' }, contacts[1]!])));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    const row = await screen.findByRole('link', { name: /My label/ });
+    expect(screen.queryByRole('link', { name: /Demo Peer \(merged pair\)/ })).not.toBeInTheDocument();
+    // A channel keeps the Backend's title.
+    expect(screen.getByRole('link', { name: /Demo Channel/ })).toBeInTheDocument();
+    await user.click(row);
+    await screen.findByText('Hello from the peer');
+    expect(screen.getByRole('heading', { name: /My label/ })).toBeInTheDocument();
+  });
+
+  it('with no label the contact\'s advertised name is used', async () => {
+    routes();
+    b.on('GET /contacts?limit=200', json(page(contacts)));
+    mount();
+    expect(await screen.findByRole('link', { name: /^Demo Peer(?! \(merged pair\))/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /merged pair/ })).not.toBeInTheDocument();
+  });
+
+  it('a contact the Reader has not loaded keeps the Backend title', async () => {
+    routes();
+    b.on('GET /contacts?limit=200', json(page([contacts[1]!])));
+    mount();
+    expect(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ })).toBeInTheDocument();
+  });
+});
+
 describe('a direct message to a contact with no conversation yet (Issue #529)', () => {
   const newPeer = { id: 'contact_demo_0009', display_name: 'New Peer', public_key_prefix: 'c3c3c3', kind: 'companion' as const, last_heard_at: null };
   const withContacts = () => {

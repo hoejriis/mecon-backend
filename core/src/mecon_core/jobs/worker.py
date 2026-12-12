@@ -16,7 +16,9 @@ The store runs with ``redeliver_unanswered`` off (``WORKER_SETTINGS``): the brok
 same request again by itself, so an unanswered request is never re-sent; it is read with a status read when quiet and
 otherwise ends ``unknown`` at the abandon deadline. Only a device's plain ``busy`` (nothing ran) brings the identical
 bytes out again, as an explicit retry. A delivery on a route this transport does not carry (``reader_bridge``,
-``lora_relay``) is not sent and is logged.
+``lora_relay``) is not sent and is logged. A request the signer refuses (``signer.SignerRefused``: an unknown device,
+one over the broker's request bound, a sensitive operation with no channel nonce) rolls the delivery back: nothing is
+numbered, stored or counted, the reason is logged once per change, and the job ends at its expiry if it never clears.
 
 A handover the transport refused before publishing anything (``NEVER_SENT``: no broker counts the device online any
 more, its presence is unknown, the route is not ``direct``, the device has no topic id, or the link refused the publish)
@@ -41,6 +43,7 @@ from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
 from .ports import Clock, Signer, wall_clock
 from .routes import ROUTE_DEFAULTS, RouteSettings
+from .signer import SignerRefused
 from .store import Answer, JobStore, Settings
 
 LOG = logging.getLogger("mecon_core.jobs.worker")
@@ -86,10 +89,19 @@ class BrokerWorker:
                     self.held[job_id] = why
                     self.log.info("job %s not delivered now: %s", job_id, why)
                 continue
-            self.held.pop(job_id, None)
             if self._store(lambda s: s.claim(self.name, job_id)).response["outcome"] != "claimed":
                 continue
-            a: Answer = self._store(lambda s: s.deliver(self.name, job_id))
+            try:
+                a: Answer = self._store(lambda s: s.deliver(self.name, job_id))
+            except SignerRefused as e:
+                # Nothing was signed, numbered or counted (the operation rolled back); the job stays as it was and
+                # ends at its expiry unless the refusal clears (a device enrolled, a nonce wired).
+                why = f"not signed: {e.reason}"
+                if self.held.get(job_id) != why:
+                    self.held[job_id] = why
+                    self.log.warning("job %s not delivered: %s", job_id, e)
+                continue
+            self.held.pop(job_id, None)
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
             for h in a.deliveries:
                 out.append(self.hand(device, h, retry))

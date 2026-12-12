@@ -144,6 +144,9 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
 - The optional `[broker]` table attaches the jobs module's broker worker (see
   [The broker transport](#the-broker-transport)). Without it nothing of the worker is built.
+- The optional `[signer]` table names the manager key that signs device requests (see
+  [The device-request signer](#the-device-request-signer)). `[broker]` needs it: without it a core with `[broker]`
+  refuses to start.
 
 ## Health
 
@@ -794,15 +797,16 @@ poll_s = 1                    # how often the worker looks for due jobs
   client wrote it to the broker's connection), and is never a device answer.
 - **Storage.** Every store and presence write goes through the writer of the jobs module's file; the store's
   operations join the writer's transaction.
-- **Not real yet: signing.** The three `Envelopes` ports are `Signer`, `Verifier` and `DeviceIds`. `DeviceIds`
-  (`jobs.api.DeviceTopicIds`) and `Verifier` (`jobs.api.DeviceVerifier`) read what each device proved at its
-  enrolment: its own id on the topics, and its node key, with which a `resp` envelope's `usig` is verified. The
-  verifier reads the envelope's members as the dispatch result (`id`, `job_id`, `status`, `error`, and `state`,
-  `mark`, `epoch`, `outcome`, `duty_held`, `rf_count` and `data` from `result`): that mapping is this core's reading,
-  as no contract here says where a firmware answer carries its job state or replay mark, and an event (`ev`) is not
-  opened, as its signed bytes are not specified here. This core holds no signing key custody for device requests, so
-  there is no `Signer`, and **a core with `[broker]` configured still refuses to start** and says why; the tests use a
-  clearly named test-only stand-in.
+- **Envelopes.** The three `Envelopes` ports are `Signer`, `Verifier` and `DeviceIds`. The `Signer` is
+  `jobs.api.DeviceSigner`, with the manager key of `[signer]` (see
+  [The device-request signer](#the-device-request-signer)). `DeviceIds` (`jobs.api.DeviceTopicIds`) and `Verifier`
+  (`jobs.api.DeviceVerifier`) read what each device proved at its enrolment: its own id on the topics, and its node
+  key, with which a `resp` envelope's `usig` is verified. The verifier reads the envelope's members as the dispatch
+  result (`id`, `job_id`, `status`, `error`, and `state`, `mark`, `epoch`, `outcome`, `duty_held`, `rf_count` and
+  `data` from `result`): that mapping is this core's reading, as no contract here says where a firmware answer carries
+  its job state or replay mark, and an event (`ev`) is not opened, as its signed bytes are not specified here. A core
+  with `[broker]` and no `[signer]` refuses to start and says why. The broker tests use a clearly named test-only
+  stand-in signer; `tests/test_jobs_signer.py` runs the real one.
 - **Tests.** `tests/test_jobs_broker.py` runs the transport and the worker in process against fake brokers with the
   contract's ACL, retained and will semantics and an injected clock: the identical bytes, one broker, QoS 0 and not
   retained; acceptance never a device answer; a `resp` ending the job; a forged answer dropped; a retained online
@@ -814,6 +818,54 @@ poll_s = 1                    # how often the worker looks for due jobs
   `tests/test_jobs_broker_mosquitto.py` runs one job end to end through a real mosquitto with the contract's ACLs
   (skipped without a `mosquitto` binary; CI installs it). `scripts/mutation-jobs.py` breaks the transport's rules one
   at a time too.
+
+### The device-request signer
+
+`jobs.api.DeviceSigner` signs each device request with this Backend's own **manager key**, following the firmware's
+management authority contract (`docs/contract/AUTHORITY.md` in hoejriis/mecon-firmware, sections 2, 3.3, 7 and 8).
+A device runs a request only from a manager that the Deployment's current authority set (signed by the Deployment
+authority key, which this core does not hold) lists; how that set is issued is outside this core.
+
+```toml
+[signer]                      # optional; [broker] needs it
+manager_key_file = "/run/secrets/manager_key"   # the Ed25519 seed; mode 600, owned by the core's user, not a link
+deployment_id = "<32 lowercase hex>"            # the Deployment the devices belong to
+authority_revision = 1                          # the authority-set revision this manager signs under
+```
+
+- **What is signed.** The request travels as the exact `body` text of a wrapper,
+  `{"mecon_auth":1,"issuer":"<instance_id>","sig":"<88 base64 characters>","body":"<text>"}`. The body is `v` (1), `id`
+  (the request id), `op` and `args`, then `issuer`, `deployment_id`, `authority_revision`, `issued_at` (the core's
+  clock), `target_public_key` (the device's node key, as its enrolment stored it) and `job_id`, and `channel_nonce` on
+  a sensitive operation only, as compact UTF-8 JSON. The signature is Ed25519 over `MECON-DEVMSG-v1`, 0x00, `iface`,
+  0x00 and the body's bytes. The firmware's public vector `iface_request` is reproduced byte for byte in the tests
+  (`tests/fixtures/`, copied unchanged from the firmware). The vector's issuer id is not derived from its key, so that
+  one test passes it through a private constructor parameter (`_issuer_for_vector`) that nothing else uses.
+- **The instance id is derived, never configured.** It is the first 16 bytes of the SHA-256 of the manager key's
+  Ed25519 public key (its 32 raw bytes), written as 32 lowercase hex digits (the join-recovery contract). There is no
+  `instance_id` in `[signer]`; a config that still sets it is refused, naming `signer.instance_id`.
+- **The job id** is the job store's per-device job number (`jobs_device_numbers`), stored in the same transaction as
+  the signed bytes, so it increases strictly per device across restarts. After a `replay` refusal, the one new attempt
+  the store allows is numbered above the refusal's `result.mark`, and so is every later request to the device. A retry
+  of the same attempt resends its stored bytes and never signs again. The firmware's plain reads (`job.get`,
+  `status.get` and the rest of its list) may go without a job id; every other operation needs one, from 1 to
+  4294967294.
+- **Refusals.** Nothing is signed, numbered or stored for a refused request, and nothing is truncated: a device with no
+  node key on record (`unknown_device`; never signed with an empty key); an operation that needs a job id and has
+  none (`job_id_required`) or one out of range (`job_id_out_of_range`, also once a device's numbers are used up); a
+  sensitive operation (an identity key export, a BLE PIN read, a private stream and the rest of the contract's list),
+  since this core has no source of the link's channel nonce yet (`no_channel_nonce`); and a wrapper over the 1,551
+  bytes a request over a broker may have (`too_large`). The broker worker logs the reason once per job and goes on
+  with the next; such a job ends at its expiry.
+- **Custody.** The key file holds the 32-byte seed as 64 lowercase hex characters and an optional newline. At start
+  the core refuses it, naming `signer.manager_key_file` but never the path or the content, unless it is a regular
+  file, not a symbolic link, owned by the user the core runs as, with no permission bit outside 0600 (0400 is
+  accepted). It is read once; the key is never written to the database, a log, an exception, `repr` or an answer. A
+  core with `[signer]` and no `[broker]` checks the file at start all the same.
+- **One key per Backend instance**, never shared. `mecon-core signer keygen FILE` creates a new key file (mode 600;
+  an existing file is never replaced) and prints only the public key and the instance id derived from it. A key
+  whose id's first 6 bytes (by which a job names its issuer) equal those of any `--avoid` id is drawn again, at most
+  16 tries, then the command fails and writes no file. The public key and instance id go into the authority set.
 
 ### Device dispatch
 
@@ -875,6 +927,7 @@ mecon-core [--config PATH] migrate up [--module M [--to N]]
 mecon-core [--config PATH] migrate down --module M [--to N]   # one step down unless --to says otherwise
 mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # see Identity
 mecon-core [--config PATH] fleet | device | assign | unassign | access audit ...  # see Devices and access
+mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see The device-request signer
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -899,6 +952,7 @@ python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
+MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg20
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

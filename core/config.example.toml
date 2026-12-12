@@ -38,7 +38,7 @@ port = 8080
 # enabled = true
 
 # The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
-# This core holds no device-request signing keys yet, so a core with [broker] refuses to start and says why.
+# It needs [signer] below: without it a core with [broker] refuses to start and says why.
 # [broker]
 # urls = ["mqtts://broker-a.example.org:8883", "wss://broker-b.example.org/mqtt"]
 # login = "backend-a"                                # the Backend's login and client id on every broker
@@ -46,3 +46,11 @@ port = 8080
 # ca_file = "/etc/mecon-core/broker-ca.pem"          # optional; the system's trust anchors by default
 # keepalive_s = 30
 # poll_s = 1
+
+# The manager key that signs device requests (core/README.md, "The device-request signer"). [broker] needs it.
+# Make the key file with:   mecon-core signer keygen /run/secrets/manager-key   (it prints the instance id, which is
+# derived from the key and is never configured)
+# [signer]
+# manager_key_file = "/run/secrets/manager-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
+# deployment_id = "<32 lowercase hex>"
+# authority_revision = 1

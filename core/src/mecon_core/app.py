@@ -22,6 +22,12 @@ signs device requests, ``jobs.api.device_envelopes``): without ``[signer]``, or 
 checks, the start is refused. ``[signer]`` without ``[broker]`` has its key file checked at start too, and nothing else
 is built. Without ``[broker]`` nothing of the worker is built and the core runs exactly as before.
 
+With ``[deployment]`` this peer is its Deployment's authority (Issue #520; ``federation.api``): the root key file is
+loaded with the manager key's custody checks (refusals name ``deployment.root_key_file``, never the path), the data
+directory's Deployment and current root must be the configured ones, and the held authority set must list the manager
+key of ``[signer]`` at the revision ``[signer]`` signs under. The first start signs and stores the first set (epoch 1,
+revision 1). Any mismatch refuses the start and says which setting disagrees. ``app.state.authority`` is the held set.
+
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
 """
@@ -43,6 +49,7 @@ from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .devices import api as devices_api
+from .federation import api as federation_api
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
@@ -96,6 +103,30 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         raise StartRefused(str(e)) from None
 
 
+def build_authority(core: Core) -> "federation_api.HeldSet | None":
+    """The held authority set when ``[deployment]`` is configured, checked and, at the first start, signed; None
+    without it. Refuses the start (``StartRefused``) on a root key file that fails its custody checks, a manager key
+    file that does, or a Deployment, root, revision or member that is not the configured one. The reason never carries
+    a key or a path."""
+    cfg, signer = core.cfg.deployment, core.cfg.signer
+    if cfg is None:
+        return None
+    try:
+        root = federation_api.load_root_key(cfg.root_key_file)
+        manager = jobs_api.load_manager_key(signer.manager_key_file)  # type: ignore[union-attr]
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+    if federation_api.MODULE.name in core.at_head_missing():
+        raise StartRefused("[deployment] needs the federation module at its head")
+    now = int(core.clock())
+    try:
+        return core.writers[federation_api.MODULE.file].call(
+            lambda c: federation_api.ensure_first_set(c, root, cfg.deployment_id, manager.public_key,
+                                                      signer.authority_revision, now), timeout=60)
+    except federation_api.AuthorityRefused as e:
+        raise StartRefused(f"[deployment] refused: {e}") from None
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
@@ -107,6 +138,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     routes; nothing configures one yet, so a core started from its config serves no enrolment."""
     if identity is None:
         identity = build_identity(core)
+    authority = build_authority(core)
     if broker is None:
         broker = build_broker(core)
     interval = core.cfg.health_probe_interval_s
@@ -191,4 +223,5 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     app.state.core = core
     app.state.identity = identity
     app.state.broker = broker
+    app.state.authority = authority
     return app

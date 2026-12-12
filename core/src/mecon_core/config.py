@@ -44,6 +44,10 @@
     deployment_id = "<32 lowercase hex>"                # the Deployment the devices belong to
     authority_revision = 1        # the authority-set revision this manager signs under
 
+    [deployment]                  # optional; this peer is its Deployment's authority (needs [signer])
+    root_key_file = "/run/secrets/root_key"             # the root (DAK) Ed25519 seed, 64 hex characters (mode 600)
+    deployment_id = "dep_<32 lowercase hex>"            # as mecon-core deployment create printed it
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
 it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
@@ -99,6 +103,10 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "deployment_id": (str, True, None),
         "authority_revision": (int, True, (1, 4_294_967_295)),
     },
+    "deployment": {
+        "root_key_file": (str, True, None),
+        "deployment_id": (str, True, None),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -108,7 +116,8 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "tls": (str, False, None),
     },
 }
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer")  # absent: the feature is off
+# absent: the feature is off
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer", "deployment")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -117,6 +126,7 @@ BROKER_SCHEMES = {"mqtts": (8883, True, False), "wss": (443, True, True), "mqtt"
                   "ws": (80, False, True)}  # scheme -> (default port, TLS, WebSocket)
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
+DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
 
 
 class ConfigError(Exception):
@@ -174,6 +184,14 @@ class SignerConfig:
 
 
 @dataclass(frozen=True)
+class DeploymentConfig:
+    """This peer as its Deployment's authority: the root key's file and the Deployment id (``dep_`` form). The key
+    is read at start only, with the manager key's custody checks."""
+    root_key_file: str
+    deployment_id: str
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -188,6 +206,7 @@ class Config:
     broker: BrokerConfig | None = None
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
     signer: SignerConfig | None = None
+    deployment: DeploymentConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -316,6 +335,20 @@ def _signer(values: dict[str, dict[str, object]]) -> SignerConfig | None:
                         authority_revision=int(s["authority_revision"]))  # type: ignore[arg-type]
 
 
+def _deployment(values: dict[str, dict[str, object]], signer: SignerConfig | None) -> DeploymentConfig | None:
+    d = values.get("deployment")
+    if d is None:
+        return None
+    dep = str(d["deployment_id"])
+    if not DEP_ID.fullmatch(dep):
+        raise ConfigError("deployment.deployment_id is not dep_ and 32 lowercase hex characters")
+    if signer is None:
+        raise ConfigError("[deployment] needs [signer]: the authority set lists this peer's manager key")
+    if signer.deployment_id != dep[4:]:
+        raise ConfigError("signer.deployment_id is not deployment.deployment_id without its dep_ prefix")
+    return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep)
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -357,10 +390,12 @@ def parse(data: dict) -> Config:
     identity = _identity(tables)
     broker = _broker(tables)
     signer = _signer(tables)
+    deployment = _deployment(tables, signer)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     coverage = tables.get("coverage_sources")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, signer=signer,
+                  deployment=deployment,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 

@@ -37,6 +37,19 @@
                                                            a new manager key in the new file FILE (mode 600); prints
                                                            only the public key and the instance id derived from it,
                                                            whose first 6 bytes differ from --avoid's (16 tries)
+    mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE
+                                                           a new Deployment in this data directory: the root key
+                                                           in the new file ROOT_KEY_FILE (mode 600) and the
+                                                           genesis key wrapped by a passphrase (asked twice at the
+                                                           terminal) in the new file RECOVERY_FILE; prints only
+                                                           public values
+    mecon-core [--config PATH] deployment show             the held authority set and its Deployment (public)
+    mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
+                                                           checks that a backup's sealed root opens with the
+                                                           recovery key (passphrase asked at the terminal) and is
+                                                           the root it names; prints the root's public key only
+
+A passphrase is read only at the terminal (``getpass``), never from an argument or the environment.
 
 A printed link goes to stdout only when stdout is a terminal; otherwise the command is refused before it changes
 anything unless --print-link-to-file names a new file, which is created mode 600 and receives the link instead.
@@ -47,6 +60,7 @@ Exit status: 0 done, 1 refused or failed (the reason is printed), 2 usage.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import re
@@ -55,9 +69,10 @@ import sys
 
 from . import backup as B
 from .config import ConfigError, config_path, load
-from .db import connect
+from .db import connect, transaction
 from .devices import api as devices_api
 from .errors import StartRefused
+from .federation import api as federation_api
 from .identity import api as identity_api
 from .registry import MODULES
 from .service import Core, secure_process
@@ -132,6 +147,15 @@ def _parser() -> argparse.ArgumentParser:
     kg.add_argument("file", help="the key file to create; an existing file is never replaced")
     kg.add_argument("--avoid", action="append", default=[], metavar="INSTANCE_ID",
                     help="another member's instance id whose first 6 bytes the new one must not share")
+    dp = sub.add_parser("deployment", help="this peer as its Deployment's authority").add_subparsers(
+        dest="action", required=True)
+    dc = dp.add_parser("create", help="a new Deployment: root key file, recovery file; prints only public values")
+    dc.add_argument("root_key_file", help="the root key file to create (mode 600); an existing file is never replaced")
+    dc.add_argument("recovery_file", help="the recovery file to create; an existing file is never replaced")
+    dp.add_parser("show", help="the held authority set and its Deployment (public values only)")
+    do = dp.add_parser("open-sealed-root", help="check that a backup's sealed root opens with the recovery key")
+    do.add_argument("backup", help="a backup directory, or its root-seal.json")
+    do.add_argument("recovery_file")
     return p
 
 
@@ -146,6 +170,8 @@ def _say(msg: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     secure_process()
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    if args.command == "deployment" and args.action == "open-sealed-root":
+        return _open_sealed_root(args)
     if args.command == "restore-check":
         try:
             report = B.restore_check(args.file, MODULES)
@@ -169,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "signer":
         return _signer(cfg, args)
     core = Core(cfg)
+    if args.command == "deployment":
+        return _deployment(core, args)
     if args.command == "serve":
         return _serve(core)
     if args.command == "check":
@@ -222,6 +250,93 @@ def _signer(cfg, args: argparse.Namespace) -> int:
         _say(f"signer keygen failed: the key file cannot be created ({type(e).__name__})")
         return 1
     print(json.dumps({"instance_id": key.instance_id, "public_key": key.public_key}, sort_keys=True))
+    return 0
+
+
+def read_passphrase(prompt: str) -> str:
+    """A passphrase from the terminal. Never an argument, never the environment."""
+    return getpass.getpass(prompt)
+
+
+def _open_sealed_root(args: argparse.Namespace) -> int:
+    """``deployment open-sealed-root``: needs no config and no database; prints public values only."""
+    passphrase = read_passphrase("recovery passphrase: ")
+    try:
+        out = federation_api.open_sealed_root(args.backup, args.recovery_file, passphrase)
+    except federation_api.SealInvalid as e:
+        _say(f"deployment open-sealed-root refused: {e.code} (the seal, the recovery file or the passphrase is "
+             f"not the Deployment's)")
+        return 1
+    finally:
+        del passphrase
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+def _deployment(core: Core, args: argparse.Namespace) -> int:
+    """``deployment create`` and ``deployment show`` on this host's data directory."""
+    name = f"deployment {args.action}"
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    conn = connect(core.path(federation_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        if args.action == "show":
+            held = federation_api.held_set(conn)
+            dep = federation_api.deployment_row(conn)
+            if dep is None:
+                _say(f"{name}: this data directory has no Deployment")
+                return 1
+            out = {"deployment_id": dep["deployment_id"], "genesis_public_key": dep["genesis_public_key"]}
+            if held is None:
+                _say(f"{name}: no authority set is held yet; the core signs the first at its first start with "
+                     f"[deployment]")
+            else:
+                out.update(dak=held.dak, authority_epoch=held.authority_epoch,
+                           authority_revision=held.authority_revision, authority_set=held.authority_set,
+                           authority_set_sig=held.authority_set_sig)
+            print(json.dumps(out, sort_keys=True))
+            return 0
+        if federation_api.deployment_row(conn) is not None:
+            _say(f"{name} refused: this data directory already has a Deployment (deployment_exists)")
+            return 1
+        for path in (args.root_key_file, args.recovery_file):
+            if os.path.lexists(path):
+                _say(f"{name} refused: a file exists where a new one would go; an existing file is never replaced")
+                return 1
+        passphrase = read_passphrase("recovery passphrase (at least 12 characters): ")
+        again = read_passphrase("the same passphrase again: ")
+        if passphrase != again:
+            _say(f"{name} refused: the two passphrases differ; nothing was made")
+            return 1
+        del again
+        now = int(core.clock())
+
+        def record(dep: str, genesis: str, root: str) -> None:
+            with transaction(conn):
+                federation_api.record_deployment(conn, dep, genesis, root, now)
+
+        try:
+            out = federation_api.create_deployment(args.root_key_file, args.recovery_file, passphrase, record)
+        except federation_api.RecoveryRefused as e:
+            _say(f"{name} refused: {e.code}; nothing was made")
+            return 1
+        except federation_api.AuthorityRefused as e:
+            _say(f"{name} refused: {e.code}; nothing was made")
+            return 1
+        except FileExistsError:
+            _say(f"{name} refused: a file exists where a new one would go; an existing file is never replaced")
+            return 1
+        except OSError as e:
+            _say(f"{name} failed: a file cannot be created ({type(e).__name__}); nothing was made")
+            return 1
+        finally:
+            del passphrase
+    finally:
+        conn.close()
+    _say(f"{name}: keep the recovery file and its passphrase apart, off this host; the core never holds them. Then "
+         f"set [deployment] root_key_file and deployment_id, and [signer] deployment_id = the id without dep_")
+    print(json.dumps(out, sort_keys=True), flush=True)
     return 0
 
 

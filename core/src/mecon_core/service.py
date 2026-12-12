@@ -20,9 +20,10 @@ from contextlib import contextmanager
 from . import __version__
 from . import backup as B
 from . import migrations as M
-from .config import Config
+from .config import Config, ConfigError
 from .db import connect
 from .errors import StartRefused
+from .federation import api as federation
 from .integrity import full_check, start_check
 from .operations import api as operations
 from .registry import MODULES
@@ -290,8 +291,25 @@ class Core:
         return out
 
     def backup(self, out_dir: str) -> str:
+        """``mecon-core backup``: every file, and with ``[deployment]`` the root sealed to the recovery key
+        (``jr-backup-root-seal``). A root key file that fails its checks, or a root that is not the Deployment's
+        current one, fails the backup: a peer that holds the root never makes a backup without it."""
         return B.backup({f: self.path(f) for f in self.files}, out_dir,
-                        busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock)
+                        busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock, sealed_root=self._sealed_root())
+
+    def _sealed_root(self) -> bytes | None:
+        cfg = self.cfg.deployment
+        if cfg is None:
+            return None
+        try:
+            root = federation.load_root_key(cfg.root_key_file)
+        except ConfigError as e:
+            raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
+        try:
+            with self.read(federation.MODULE.file) as c:
+                return federation.sealed_root(c, root)
+        except (federation.AuthorityRefused, sqlite3.DatabaseError) as e:
+            raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
 
 
 def write_probe(now: int) -> Callable[[sqlite3.Connection], None]:

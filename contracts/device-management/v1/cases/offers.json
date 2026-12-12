@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.18",
+ "contract": "mecon-device-management/1.0.0-draft.19",
  "synthetic": true,
  "group": "offers",
  "cases": [
@@ -171,6 +171,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -2287,6 +2290,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -2697,6 +2703,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -3305,6 +3314,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -5114,6 +5126,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",
@@ -5368,6 +5383,9 @@
    ],
    "setup": {
     "devices": {
+     "dev-m1": {
+      "assigned": null
+     },
      "dev-l1": {
       "fleet": "fl-a",
       "role": "companion",

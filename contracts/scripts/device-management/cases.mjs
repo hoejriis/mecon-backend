@@ -104,8 +104,8 @@ const BAD_TOKEN = 'ct_00000000000000000000000000000000';
 const mergeSetup = (a, b) => mergeWorld(a, b);
 const COOWNERS = { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } };
 const TWO = { peers: ['peer-a', 'peer-b'] };
-/** n Companions, all assigned to u-user-4, in the fleet of the world: the account is that many devices towards its five. */
-const devs = (n) => ({ devices: Object.fromEntries(Array.from({ length: n }, (_, i) => [`dev-l${i + 1}`, { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: `fp-l-000${i + 1}`, firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }])) });
+/** n Companions, all assigned to u-user-4, in the fleet of the world: the account is that many devices towards its five (the world's own device of the account, `dev-m1`, is unassigned, so that it counts for none). */
+const devs = (n) => ({ devices: Object.fromEntries([['dev-m1', { assigned: null }], ...Array.from({ length: n }, (_, i) => [`dev-l${i + 1}`, { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: `fp-l-000${i + 1}`, firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }])]) });
 const DEMOTE_A = { fleet: 'fl-a', set: { owners: ['u-owner-a2'], members: ['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a'] } };
 /** The whole update of dev-1 by owner-a, up to and including its apply: the preview is `prv-<n>`, the job `job-<n>`. */
 const startUpdate = (n, rel = 'rel-3', method, dev = 'dev-1') => [
@@ -230,7 +230,7 @@ const enrolment = file('enrol', [
     confirm('u-user-4', 'enr-1', confirmBody('new-0002'), e(200, null, { body: { state: 'completed', job: { state: 'succeeded' } } })),
     device('u-user-4', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-user-4', fleet_id: 'fl-a', firmware_version: '0.3.19' } })),
     device('u-owner-a', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-user-4' } })),
-    caps('u-user-4', e(200, null, { device_ids: ['dev-101'], devices: { 'dev-101': { principals: ['assigned_user'], operations: [{ operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'health.read', allowed: true, availability: 'available' }] } } })),
+    caps('u-user-4', e(200, null, { device_ids: ids('dev-m1', 'dev-101'), devices: { 'dev-101': { principals: ['assigned_user'], operations: [{ operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'health.read', allowed: true, availability: 'available' }] } } })),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', caller_id: 'u-owner-a' } })),
     job('u-user-4', 'job-1', e(200, null, { body: { state: 'succeeded', caller_id: 'u-owner-a', enrolment_id: 'enr-1' } })),
     jobs('u-user-4', e(200, null, { body: { jobs: [{ id: 'job-1' }] } })),
@@ -317,7 +317,7 @@ const enrolment = file('enrol', [
     bind('u-user-4', 'enr-1', bindBody('fl-a', 'new-0009'), e(409, 'assignment_limit')),
     enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(409, 'assignment_limit')),
     enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201)),
-  ], { devices: { 'dev-l1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0001', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l2': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0002', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l3': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0003', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l4': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0004', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null } } }),
+  ], { devices: { 'dev-m1': { assigned: null }, 'dev-l1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0001', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l2': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0002', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l3': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0003', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l4': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0004', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null } } }),
   c('enr-10', 'An enrolment is cancelled by its creator before it is bound and not after, and only by the one who made it', ['dm-enrol-state', 'dm-update-cancel'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
     cancel('u-user-1', 'job-1', e(404, 'not_found')),
@@ -688,7 +688,7 @@ const assign = file('assign', [
     bad(preview('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: '' }, e(422, 'invalid_value'))),
     preview('u-owner-a', 'dev-3', UNASSIGN, e(409, 'not_assigned')),
     peek('jobs', { count: 0 }),
-  ], { devices: { 'dev-l1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0001', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l2': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0002', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l3': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0003', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l4': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0004', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l5': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0005', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null } } }),
+  ], { devices: { 'dev-m1': { assigned: null }, 'dev-l1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0001', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l2': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0002', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l3': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0003', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l4': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0004', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }, 'dev-l5': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: 'fp-l-0005', firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null } } }),
   c('asg-03', 'Unassigning shows whose authorization it revokes; once applied the former assignee has no access to the device', ['dm-assign', 'dm-assign-immediate', 'dm-revoke-now'], [
     preview('u-owner-a', 'dev-1', UNASSIGN, e(200, null, { body: { change: { assigned_user_before: 'u-user-1', assigned_user_after: null, authorization_revoked_for: ['u-user-1'], identity_job: true } } }), 'p1'),
     apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { operation: 'device.unassign', args: { user_id: 'u-user-1' } } } }), '$p1'),
@@ -1533,7 +1533,7 @@ const jobsCases = file('jobs', [
 
 const discovery = file('discovery', [
   c('cap-01', 'A Fleet Owner is told every device of their fleets, the operations of the allowlist for each with whether they are available, and the features of this version', ['dm-capabilities', 'dm-allowlist'], [
-    caps('u-owner-a', e(200, null, { fixture: 'capabilities', device_ids: ids('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8'), body: { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: 'u-owner-a', is_admin: false, owned_fleets: ['fl-a'] } }, features: { enrolment: { state: 'available' }, firmware_update: { state: 'available' }, downgrade: { state: 'not_enabled' } }, devices: { 'dev-1': { principals: ['fleet_owner'], needs_recovery: false, operations: [
+    caps('u-owner-a', e(200, null, { fixture: 'capabilities', device_ids: ids('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8', 'dev-m1'), body: { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: 'u-owner-a', is_admin: false, owned_fleets: ['fl-a'] } }, features: { enrolment: { state: 'available' }, firmware_update: { state: 'available' }, downgrade: { state: 'not_enabled' } }, devices: { 'dev-1': { principals: ['fleet_owner'], needs_recovery: false, operations: [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
@@ -1560,10 +1560,10 @@ const discovery = file('discovery', [
       ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS,
     ] } } }), 'dev-4'),
   ]),
-  c('cap-04', 'An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none; an outsider is told not_found', ['dm-capabilities', 'dm-no-widen', 'dm-hide'], [
+  c('cap-04', 'An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none toward a device that is not theirs (and its own device only); an outsider is told not_found', ['dm-capabilities', 'dm-no-widen', 'dm-hide'], [
     caps('u-admin', e(200, null, { device_ids: [] })),
     caps('u-admin', e(200, null, { devices: { 'dev-1': { principals: ['instance_admin'], operations: [] } } }), 'dev-1'),
-    caps('u-user-4', e(200, null, { device_ids: [] })),
+    caps('u-user-4', e(200, null, { device_ids: ids('dev-m1') })),
     caps('u-user-4', e(200, null, { devices: { 'dev-3': { principals: [], operations: [] } } }), 'dev-3'),
     caps('u-outsider', e(404, 'not_found'), 'dev-3'),
     caps('u-both', e(200, null, { body: { caller: { is_admin: true, owned_fleets: ['fl-c'] } }, device_ids: ['dev-9'] })),
@@ -1632,11 +1632,11 @@ const devIds = (...ids) => ids.map((device_id) => ({ device_id }));
 const fleetCases = file('fleets', [
   c('flt-01', 'A Fleet Owner lists exactly the fleets they own, each with its name, its number of devices and of owners, an empty fleet with 0', ['dm-fleets-list', 'dm-members'], [
     fleets('u-owner-b', e(200, null, { fixture: 'fleets', body: { items: [fl('fl-b', EAST, 1, 1), fl('fl-d', EMPTY, 0, 1)] } })),
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 1)] } })),
   ]),
   c('flt-02', 'Every owner of a fleet lists it alike, and the number of owners counts them all', ['dm-fleets-list', 'dm-co-equal', 'dm-members'], [
-    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
+    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 2)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 2)] } })),
   ], COOWNERS),
   c('flt-03', 'A Device User, a member and an outsider own no fleet and are told so with an empty list, not a refusal', ['dm-fleets-list', 'dm-no-widen'], [
     fleets('u-user-1', e(200, null, { body: { items: [] } })),
@@ -1648,7 +1648,7 @@ const fleetCases = file('fleets', [
     fleets('u-both', e(200, null, { body: { items: [fl('fl-c', ADMINF, 1, 1)] } })),
   ]),
   c('flt-05', 'Being a member of another fleet adds nothing to the fleets an owner lists', ['dm-fleets-list', 'dm-no-widen'], [
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 1)] } })),
   ], { fleets: { 'fl-b': { members: ['u-user-3', 'u-owner-a'] } } }),
   c('flt-06', 'Without a session, or with the session of a disabled account, the fleets are not listed', ['dm-session', 'dm-fleets-list'], [
     fleets(null, e(401, 'unauthenticated')),
@@ -1660,10 +1660,10 @@ const fleetCases = file('fleets', [
     fleets('u-owner-b', e(200, null, { body: { items: [fl('fl-b', EMPTY, 1, 1), fl('fl-d', EMPTY, 0, 1)] } })),
   ], { fleets: { 'fl-b': { name: 'Zulu fleet (synthetic)' } } }),
   c('flt-08', 'An owner who was demoted lists the fleet no more, from that request on', ['dm-fleets-list', 'dm-revoke-now'], [
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 2)] } })),
     world('fleet', DEMOTE_A),
     fleets('u-owner-a', e(200, null, { body: { items: [] } })),
-    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 8, 1)] } })),
   ], COOWNERS),
   c('inv-01', 'The inventory of an owned fleet holds its devices and no other, in the order of their ids, each with what it reported and null where it reported nothing', ['dm-inventory', 'dm-inventory-private'], [
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { next_cursor: null, items: [
@@ -1674,6 +1674,7 @@ const fleetCases = file('fleets', [
       { device_id: 'dev-6', fleet_id: 'fl-a', role: 'repeater', ...NOTHING },
       { device_id: 'dev-7', fleet_id: 'fl-a', ...NOTHING },
       { device_id: 'dev-8', fleet_id: 'fl-a', online: false, ...NOTHING },
+      { device_id: 'dev-m1', fleet_id: 'fl-a', assigned_user_id: 'u-user-4', ...NOTHING },
     ] } })),
     inventory('u-owner-b', 'fl-b', e(200, null, { body: { next_cursor: null, items: [{ device_id: 'dev-5', fleet_id: 'fl-b', ...DEV5_REPORTED }] } })),
   ]),
@@ -1681,12 +1682,12 @@ const fleetCases = file('fleets', [
     inventory('u-owner-a', 'fl-a', e(200, null, { fixture: 'fleet-inventory', body: { items: [{ device_id: 'dev-1', ...DEV1_REPORTED }, { device_id: 'dev-2', ...DEV2_REPORTED }], next_cursor: 'dev-2' } }), { limit: 2, as: 'c1' }),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-3', 'dev-4'), next_cursor: 'dev-4' } }), { limit: 2, cursor: '$c1', as: 'c2' }),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-6', 'dev-7'), next_cursor: 'dev-7' } }), { limit: 2, cursor: '$c2', as: 'c3' }),
-    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-8'), next_cursor: null } }), { limit: 2, cursor: '$c3' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-8', 'dev-m1'), next_cursor: null } }), { limit: 2, cursor: '$c3' }),
   ]),
   c('inv-03', 'A page exactly as long as what is left is the last: its cursor is null, and a cursor past the end gives an empty page', ['dm-inventory-page'], [
-    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8'), next_cursor: null } }), { limit: 7 }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8', 'dev-m1'), next_cursor: null } }), { limit: 8 }),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7'), next_cursor: 'dev-7' } }), { limit: 6 }),
-    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [], next_cursor: null } }), { cursor: 'dev-8' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [], next_cursor: null } }), { cursor: 'dev-m1' }),
   ]),
   c('inv-04', 'An empty fleet has an empty inventory', ['dm-inventory'], [
     inventory('u-owner-b', 'fl-d', e(200, null, { body: { items: [], next_cursor: null } })),
@@ -2201,7 +2202,7 @@ const lifecycleCases = file('lifecycle', [
     apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { device_rev: 1, job: null } }), '$p1'),
     device('u-owner-a', 'dev-3', e(200, null, { body: { fleet_id: 'fl-e', assigned_user_id: null, lifecycle: 'active', device_rev: 1 } })),
     inventory('u-owner-a', 'fl-e', e(200, null, { body: { items: [{ device_id: 'dev-3', fleet_id: 'fl-e' }], next_cursor: null } })),
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 6, 1), fl('fl-e', WEST_NAME, 1, 1)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1), fl('fl-e', WEST_NAME, 1, 1)] } })),
     peek('events', { count: 0 }),
     peek('audit', { count: 1, items: [{ action: 'device_moved', actor_id: 'u-owner-a', device_id: 'dev-3', fleet_id: 'fl-e', from_fleet_id: 'fl-a', preview_id: 'prv-1' }] }),
   ], WEST),
@@ -2270,9 +2271,9 @@ const lifecycleCases = file('lifecycle', [
     device('u-owner-a', 'dev-1', e(404, 'not_found')),
     device('u-user-1', 'dev-1', e(404, 'not_found')),
     device('u-admin', 'dev-1', e(404, 'not_found')),
-    caps('u-owner-a', e(200, null, { device_ids: ids('dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8') })),
-    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 6, 1)] } })),
-    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-2' }, { device_id: 'dev-3' }, { device_id: 'dev-4' }, { device_id: 'dev-6' }, { device_id: 'dev-7' }, { device_id: 'dev-8' }], next_cursor: null } })),
+    caps('u-owner-a', e(200, null, { device_ids: ids('dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8', 'dev-m1') })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-2' }, { device_id: 'dev-3' }, { device_id: 'dev-4' }, { device_id: 'dev-6' }, { device_id: 'dev-7' }, { device_id: 'dev-8' }, { device_id: 'dev-m1' }], next_cursor: null } })),
     audit('u-owner-a', { device: 'dev-1' }, e(404, 'not_found')),
     audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ id: 'aud-1', action: 'device_removed', actor_id: 'u-owner-a', device_id: 'dev-1', fleet_id: 'fl-a', preview_id: 'prv-1', target_user_id: 'u-user-1' }] } })),
     peek('events', { count: 1, items: [{ data: { device_id: 'dev-1', fleet_id: 'fl-a', user_id: null } }] }),
@@ -2445,7 +2446,7 @@ const lifecycleCases = file('lifecycle', [
     at('peer-a', device('u-user-4', 'dev-2', e(403, 'forbidden'))),
     at('peer-a', device('u-owner-a', 'dev-1', e(200, null, { body: { assigned_user_id: null, lifecycle: 'revoked' } }))),
     at('peer-a', device('u-owner-a', 'dev-2', e(200, null, { body: { assigned_user_id: null, lifecycle: 'lost' } }))),
-    at('peer-a', caps('u-user-4', e(200, null, { device_ids: [] }))),
+    at('peer-a', caps('u-user-4', e(200, null, { device_ids: ids('dev-m1') }))),
     at('peer-a', peek('jobs', { count: 0 })),
   ], TWO),
 ]);
@@ -3412,7 +3413,7 @@ const healthCases = file('health', [
     device('u-user-1', 'dev-1', e(200, null, { body: { health: null, presence: PRES('online', null, null, 990000) } })),
     device('u-owner-a', 'dev-8', e(200, null, { body: { online: false, health: null, presence: PRES('offline', null, null, 995000) } })),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-1', health: null, presence: PRES('online', null, null, 990000) }] } }), { limit: 1 }),
-    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-8', health: null, presence: PRES('offline', null, null, 995000) }] } }), { cursor: 'dev-7' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-8', health: null, presence: PRES('offline', null, null, 995000) }] } }), { cursor: 'dev-7', limit: 1 }),
   ]),
   c('hlt-02', 'A first health check is shown with when it was received, the fleet\'s interval and not overdue, in the device view and in the inventory', ['dm-health'], [
     checkIn('dev-1', 999000),

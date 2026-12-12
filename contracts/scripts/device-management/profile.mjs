@@ -1,7 +1,7 @@
 // Generates profile.json: the contract's data, with the allowlist and the numbers taken from the reference. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import {
-  CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
+  CONTRACT_VERSION, MEMBERSHIP, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, CAPABILITIES_MAX, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX,
   CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS,
@@ -199,7 +199,7 @@ const profile = {
   feature_states: FEATURE_STATES,
   audit_actions: AUDIT_ACTIONS,
   errors: ERRORS,
-  parameters: { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, capabilities_max: CAPABILITIES_MAX, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER, offer_ttl_default_s: OFFER_TTL_DEFAULT_S, offer_ttl_min_s: OFFER_TTL_MIN_S, offer_ttl_max_s: OFFER_TTL_MAX_S },
+  parameters: { membership: MEMBERSHIP, preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, capabilities_max: CAPABILITIES_MAX, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER, offer_ttl_default_s: OFFER_TTL_DEFAULT_S, offer_ttl_min_s: OFFER_TTL_MIN_S, offer_ttl_max_s: OFFER_TTL_MAX_S },
   rules: rules.map(([id, text]) => ({ id, text })),
   decisions: decisions.map(([id, by, decision, r]) => ({ id, by, decision, rules: r })),
   unchanged: {

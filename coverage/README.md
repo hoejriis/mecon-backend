@@ -186,8 +186,9 @@ the two share a host or a volume. If they cannot, the same `Authority` over an i
 - **Fail closed.** A database that cannot be opened or read, or has no such view (the core's migrations are behind),
   is `503 storage_unavailable` with `Retry-After`, nothing judged and nothing stored, never read as "no credential".
 - The maintenance pass first retires, in the store, each source the core has retired (`apply_retirements`): its
-  records are deleted and none is stored again, so a source withdrawn with deletion, or an account that was ended,
-  loses what it uploaded.
+  records are deleted and none is stored again, so a source withdrawn with deletion, or one retired when its account is deleted
+  (the core's `retire_account`), loses what it uploaded. A disabled account is not deleted: its credentials are revoked
+  (uploads are refused) but its sources stay active and nothing of theirs is removed until the deletion retires them.
 
 **The authority file** (`fileauthority.py`) is for a test deployment, until the service is wired into the Backend's
 own directory of credentials and sources. It holds the Deployment id, the sources with their consent records, and

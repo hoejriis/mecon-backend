@@ -156,7 +156,7 @@ def test_a_retired_source_is_refused_even_if_its_credential_was_not_revoked(worl
     assert code(authority.authenticate(value, "native")) == (401, "credential_revoked")
 
 
-def test_a_disabled_account_s_credentials_are_refused_and_another_accounts_are_not(world, authority):
+def test_a_deleted_account_s_credentials_are_refused_and_another_accounts_are_not(world, authority):
     a_sid, _, a_value = world.issue("ada", "ka")
     b_sid, _, b_value = world.issue("ben", "kb")
     for who, sid in (("ada", a_sid), ("ben", b_sid)):

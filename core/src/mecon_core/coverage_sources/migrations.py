@@ -10,9 +10,11 @@ may skip:
 - A consent record is never edited except to withdraw it; a source's consent is its newest record.
 - ``coverage_sources_v_authority`` is the module's public SQL: one row per credential with its source's state and its
   source's current consent, which the coverage service reads (read only) to decide an upload. It holds no value.
-- Disabling an account (the identity audit entry, action ``disable``) retires every source the account owns in the
-  same transaction: consent withdrawn with deletion, every credential revoked (reason ``account_disabled``), the source
-  retired. ``retire_account`` runs the same statements for the code that will delete an account.
+- Disabling an account (the identity audit entry, action ``disable``) revokes every credential of the sources the
+  account owns, in the same transaction (reason ``account_disabled``), so an upload is refused at once. Disabling is
+  not deleting: consent is untouched, the sources stay active and nothing is deleted. ``retire_account`` is the
+  deletion: it withdraws consent with deletion, revokes the credentials and retires the sources. No trigger calls it;
+  the code that deletes an account (at ``delete_after``) will.
 """
 from __future__ import annotations
 
@@ -22,9 +24,18 @@ from ..migrations import Step
 _REASONS = "'revoked', 'rotated', 'retired', 'account_disabled'"
 
 
+def revoke_credentials_statement(account: str, at: str) -> str:
+    """The statement a disable runs (the trigger): every live credential of the account's active sources is revoked."""
+    mine = f"SELECT source_id FROM coverage_sources_sources WHERE owner_id = {account} AND state = 'active'"
+    return statements(f"""
+UPDATE coverage_sources_credentials SET revoked_at = {at}, revoked_reason = 'account_disabled'
+ WHERE revoked_at IS NULL AND source_id IN ({mine});
+""")[0]
+
+
 def retire_account_statements(account: str, at: str) -> list[str]:
-    """The three statements that retire every source of an account, with ``account`` and ``at`` as SQL expressions
-    (``NEW.target`` in the trigger, ``:account`` when run by ``retire_account``)."""
+    """The three statements that retire every source of an account (the deletion), with ``account`` and ``at`` as SQL
+    expressions (``:account`` and ``:at`` when run by ``retire_account``)."""
     mine = f"SELECT source_id FROM coverage_sources_sources WHERE owner_id = {account} AND state = 'active'"
     return statements(f"""
 UPDATE coverage_sources_consents
@@ -38,7 +49,7 @@ UPDATE coverage_sources_sources SET state = 'retired', retired_at = {at}
 """)
 
 
-_TRIGGER_BODY = "\n".join(retire_account_statements("NEW.target", "NEW.at"))
+_TRIGGER_BODY = revoke_credentials_statement("NEW.target", "NEW.at")
 
 STEPS: tuple[Step, ...] = (
     Step(

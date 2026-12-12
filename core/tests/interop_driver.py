@@ -176,8 +176,14 @@ class CoreDriver:
                               "stored": store.count_all() - before})
 
     async def delete_account(self, user: str) -> None:
-        """The account's end in this core is the disable: the module's trigger revokes and retires in that transaction."""
+        """The account's deletion: the account is disabled (its sessions end, its credentials are revoked by the module's
+        trigger), then ``retire_account`` runs as the code that deletes the account at ``delete_after`` will: consent is
+        withdrawn with deletion and the sources are retired. A disable alone deletes nothing."""
+        from mecon_core.coverage_sources import api as cs_api
+        account_id = self._account(user)
         await self.disable_account(user)
+        now = self.identity.now()
+        await self.identity.write(lambda c: cs_api.retire_account(c, account_id, now))
 
     async def native_observations(self, name: str) -> list[dict]:
         if self.coverage is None:

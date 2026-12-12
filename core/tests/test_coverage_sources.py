@@ -2,7 +2,9 @@
 the core: the seven operations in the contract's order of checks, the value shown once and stored only as its hash,
 a key's replay without the value, another account's source as ``not_found``, the capability off as 404, writes refused
 to an agent token, rotation and revocation, consent, and the retirement of an account's sources."""
+import pathlib
 import re
+import sys
 
 import pytest
 
@@ -394,27 +396,56 @@ def _two_accounts_with_sources(w):
     return out
 
 
-def test_disabling_an_account_revokes_its_credentials_and_retires_its_sources_and_no_other(w):
+def test_disabling_an_account_revokes_its_credentials_and_deletes_nothing_and_touches_no_other(w):
     made = _two_accounts_with_sources(w)
     extra = w.create("alice", "k-extra").json()  # a source that never had consent
     w.rig.clock.advance(30)
     now = int(w.rig.clock())
     from devices_helpers import tx
     tx(w.c, istore.disable, w.id["alice"], now)
-    assert w.authority(made["alice"]["credential"]["value"])[:2] == (1, 1)
-    assert w.authority(extra["credential"]["value"])[:2] == (1, 1)
+    assert w.authority(made["alice"]["credential"]["value"])[:2] == (1, 0)  # revoked, and not retired
+    assert w.authority(extra["credential"]["value"])[:2] == (1, 0)
     assert w.authority(made["dora"]["credential"]["value"])[:2] == (0, 0)
     rows = w.c.execute("SELECT s.source_id, s.state, s.retired_at, k.withdrawn_at, k.withdrawn_with_deletion, "
                        "c.revoked_reason FROM coverage_sources_sources s JOIN coverage_sources_credentials c "
                        "ON c.source_id = s.source_id LEFT JOIN coverage_sources_consents k ON k.source_id = s.source_id "
                        "WHERE s.owner_id = ? ORDER BY s.seq", (w.id["alice"],)).fetchall()
-    assert rows == [(made["alice"]["source_id"], "retired", now, now, 1, "account_disabled"),
-                    (extra["source_id"], "retired", now, None, None, "account_disabled")]
+    # the sources stay active, consent stays granted (never withdrawn), and only the credentials are revoked
+    assert rows == [(made["alice"]["source_id"], "active", None, None, None, "account_disabled"),
+                    (extra["source_id"], "active", None, None, None, "account_disabled")]
     # the other account's source is untouched
     assert w.get("dora", made["dora"]["source_id"]).json()["state"] == "active"
 
 
-def test_retire_account_does_what_the_disable_trigger_does_for_the_code_that_deletes_an_account(w):
+def test_after_a_disable_the_source_is_active_consent_granted_and_the_coverage_service_deletes_nothing(w, tmp_path):
+    """A disable is not a deletion: `delete_after` is 30 days on and nothing is deleted today. The coverage service's
+    maintenance (`apply_retirements`) therefore finds no retired source for the account and removes no record."""
+    made = _two_accounts_with_sources(w)
+    from devices_helpers import tx
+    tx(w.c, istore.disable, w.id["alice"], int(w.rig.clock()))
+    assert w.c.execute("SELECT state FROM coverage_sources_sources WHERE source_id = ?",
+                       (made["alice"]["source_id"],)).fetchone() == ("active",)
+    row = w.authority(made["alice"]["credential"]["value"])
+    assert row[0] == 1 and row[1] == 0 and row[2] is not None and row[3] is None  # revoked; consent granted, not withdrawn
+    sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "coverage" / "src"))
+    from mecon_coverage.coreauthority import CoreAuthority, apply_retirements
+    from mecon_coverage.store import Store
+    authority = CoreAuthority(w.rig.core.path("core"), "dep_test")
+    store = Store(str(tmp_path / "store"), clock=lambda: 1_900_000_000)
+    try:
+        assert authority.retired_sources() == []
+        assert apply_retirements(store, authority) == 0
+        assert not store.is_retired(made["alice"]["source_id"])
+        # the deletion, when it comes, is what retires: then the maintenance pass does delete
+        tx(w.c, cs_api.retire_account, w.id["alice"], int(w.rig.clock()))
+        assert authority.retired_sources() == [made["alice"]["source_id"]]
+        assert apply_retirements(store, authority) == 1
+    finally:
+        authority.close()
+        store.close()
+
+
+def test_retire_account_is_the_deletion_the_code_that_deletes_an_account_calls(w):
     made = _two_accounts_with_sources(w)
     from devices_helpers import tx
     n = tx(w.c, cs_api.retire_account, w.id["dora"], w.now + 5)

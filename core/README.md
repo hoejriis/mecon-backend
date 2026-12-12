@@ -45,7 +45,7 @@ The core is one process with nine modules, each a subpackage of `mecon_core`:
   change.
 - `coverage_sources` holds a person's coverage sources, their native credentials (as sha256 only), their consent
   records and the keys that replay an issuing request (see [Coverage sources](#coverage-sources)). Its step depends on
-  identity: its trigger on the identity audit log retires an account's sources in the transaction of the disable.
+  identity: its trigger on the identity audit log revokes an account's credentials in the transaction of the disable (deleting the account's sources is `retire_account`, called by no trigger).
 - `jobs` holds jobs, their attempts, controls and events, each device's job numbers, and the dispatcher's requests,
   deliveries and multi-gateway sends (see [Jobs](#jobs)). It depends on no other module: a caller and a device are
   opaque ids to it, and the facts a route needs come through a port.
@@ -661,11 +661,13 @@ module holds no fleet or global source.
 - **Consent.** The newest consent record of a source is its consent. Recording consent while it is granted is 200 and
   the first notice stands; withdrawing without deletion stops uploads and keeps the source, and consent may then be
   recorded again; withdrawing with deletion retires the source for good and revokes its credentials.
-- **Account deletion.** The core has no account deletion yet: its closest act is the operator's `disable`. The
-  module's trigger on the identity audit log (`action = 'disable'`) withdraws consent with deletion, revokes every
-  credential (reason `account_disabled`) and retires every source of that account in the transaction of the disable.
-  `coverage_sources.api.retire_account` runs the same statements for the code that will delete an account, and says
-  how many sources it retired.
+- **Disable and deletion.** Disabling an account is not deleting it: it records `delete_after` 30 days on, and the core
+  deletes nothing yet. The module's trigger on the identity audit log (`action = 'disable'`) therefore only revokes
+  every live credential of the account's sources (reason `account_disabled`), in the transaction of the disable, so an
+  upload is refused 401 `credential_revoked` at once. Consent is untouched, the sources stay `active` and no record is
+  deleted (the coverage service's maintenance finds no retired source). `coverage_sources.api.retire_account` is the
+  deletion: it withdraws consent with deletion, revokes the credentials and retires the sources, and answers how many it
+  retired. No trigger calls it; the code that deletes an account at `delete_after`, which is not built, is to call it.
 - **The coverage service's authority.** `coverage_sources_v_authority` is the module's public SQL: one row per
   credential with its hash, kind, revocation, expiry, its source's state and its source's newest consent. The coverage
   service (`coverage/`, `CoreAuthority`) opens the core's database file read only and reads that view on every upload,

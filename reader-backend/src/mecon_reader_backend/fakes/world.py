@@ -198,6 +198,8 @@ class World:
     push_subs: dict[str, dict] = field(default_factory=dict)  # by subscription id
     push_prefs: dict[str, dict] = field(default_factory=dict)  # by user name
     push_log: list[dict] = field(default_factory=list)  # what the push service accepted, oldest first
+    # Native coverage credentials (Reader API draft 22): a world that lists the `coverage_sources` switch serves them.
+    coverage: bool = False
     push_gone: set[str] = field(default_factory=set)  # endpoints the push service answers 410 for
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
@@ -244,6 +246,7 @@ class World:
         w.writes = "invite_limits" in desc
         w.invite_limits = dict(desc.get("invite_limits", {}))
         w.push = "push_hosts" in desc
+        w.coverage = "coverage_sources" in desc.get("switches", {})
         w.push_hosts = tuple(desc.get("push_hosts", ()))
         w.push_key_id = "vapid_" + secrets.token_hex(6)
         w.switches.update(desc.get("switches", {}))

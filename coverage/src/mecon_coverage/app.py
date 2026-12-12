@@ -49,6 +49,14 @@ _MESSAGES = {
 }
 
 
+def denied(d: Denied) -> Response:
+    """An authority's refusal. A 503 is the authority's own store being unreadable: nothing was judged or stored, and
+    the same request may be sent again."""
+    if d.status == 503:
+        return error(503, d.code, retryable=True, retry_after=P.STORAGE_RETRY_AFTER_S)
+    return error(d.status, d.code)
+
+
 class Admission:
     """A bound on requests being judged or waiting for their group's write at once. Over it, a request is answered 429 before anything is stored.
     ``forced`` turns every request away (operations and tests)."""
@@ -123,7 +131,7 @@ class Ingest:
         """Served only to an authenticated peer of this Deployment."""
         granted = self.authority.authenticate(self._credential(request, "peer"), "peer")
         if isinstance(granted, Denied):
-            return error(granted.status, granted.code)
+            return denied(granted)
         try:
             limit = parse_limit(request.query_params.get("limit"))
             page = serve(self.store, request.query_params.get("after"), limit)
@@ -144,7 +152,7 @@ class Ingest:
                      judge: Callable[..., Judged]) -> Response:
         granted = self.authority.authenticate(self._credential(request, kind), kind)
         if isinstance(granted, Denied):
-            return error(granted.status, granted.code)
+            return denied(granted)
         try:
             raw = await _read_bounded(request, P.MAX_BODY_BYTES)
         except _TooLarge:

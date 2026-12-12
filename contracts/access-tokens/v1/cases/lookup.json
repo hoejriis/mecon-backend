@@ -5,7 +5,7 @@
  "cases": [
   {
    "id": "lookup-01",
-   "title": "Session lookup 1.0.0-draft.9: an agent token is a Caller with credential agent_token, its token as session_ref, and every area outside the token forbidden",
+   "title": "Session lookup 1.0.0-draft.10: an agent token is a Caller with credential agent_token, its token as session_ref, and every area outside the token forbidden",
    "rules": [
     "at-lookup-agent"
    ],

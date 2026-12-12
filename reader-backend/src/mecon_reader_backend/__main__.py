@@ -5,8 +5,8 @@
 - `--core-url` wires in the HTTP adapters: `HttpSessionLookup` (contracts/session-lookup/v1, at `--lookup-url`,
   default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). The reader core gets the service token read
   from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
-  given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke) uses the core URL and the
-  reader core's token. Every option also reads an environment variable (named in `--help`).
+  given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke) and `HttpCoverageCore` (the core's
+  native coverage credential operations) use the core URL and the reader core's token. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -74,15 +74,17 @@ def build(args: argparse.Namespace):
 
         with open(args.world, encoding="utf-8") as f:
             desc = json.load(f)["worlds"][args.name]
-        from .fakes import FakeTokenCore
+        from .fakes import FakeCoverageCore, FakeTokenCore
 
         world, lookup, core = build_fake(desc)
         world.reader_origins = (args.origin,)
         cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy))
-        return create_app(lookup, core, cfg, token_core=FakeTokenCore(world)), lookup, core
+        coverage = FakeCoverageCore(world) if world.coverage else None
+        return create_app(lookup, core, cfg, token_core=FakeTokenCore(world), coverage_core=coverage), lookup, core
 
     from .http_core import HttpReaderCore
     from .http_lookup import HttpSessionLookup
+    from .http_coverage import HttpCoverageCore
     from .http_tokens import HttpTokenCore
 
     lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.lookup_token_file or args.token_file,
@@ -94,7 +96,8 @@ def build(args: argparse.Namespace):
                        lookup_timeout_s=args.lookup_timeout_s + 0.5,
                        core_timeout_s=args.core_timeout_s + args.events_margin_s + 1.0)
     tokens = HttpTokenCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
-    return create_app(lookup, core, cfg, token_core=tokens), lookup, core
+    coverage = HttpCoverageCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    return create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage), lookup, core
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -11,8 +11,9 @@ The detail (instance id, versions) is behind the local operator command ``mecon-
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
 the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
-access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), each declared through
-``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
+access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), and, with
+``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), each declared
+through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
@@ -38,6 +39,7 @@ from starlette.routing import Route
 
 from . import access
 from .config import ConfigError
+from .coverage_sources import api as coverage_sources_api
 from .devices import api as devices_api
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
@@ -172,6 +174,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += devices_api.routes(identity, cursors)
         routes += messaging_api.routes(identity)
         routes += tokens_api.routes(identity)
+        routes += coverage_sources_api.routes(identity)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)

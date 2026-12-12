@@ -578,7 +578,7 @@ All five are `retryable: false`. The operations also use `conflict` (409, the ke
 
 ## Native coverage credentials (M10 draft)
 
-**Draft, additive, target, not built.** Added in version `1.0.0-draft.22` of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 29 new cases (`reader-native-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.coverage_sources`.
+**Draft, additive, target, not built.** Added in version `1.0.0-draft.22` of the OpenAPI document. A reference model in `contracts/` executes the 29 new cases (`reader-native-reference.mjs`), which proves that the written rules and the cases agree. The public core (`core/`, module `coverage_sources`) and the public facade (`reader-backend/`) serve it and replay the 29 cases: in process, over HTTP against a stub core and over HTTP against the core, where the coverage service reads the core's own records for the uploads; no deployment serves it.
 
 The coverage ingestion contract defines a credential of kind `native` for a source, the route it uploads to and the consent that route checks, and says nobody has defined how a person's app gets either. This section does: a signed-in person's own app install is given a source and its `native` credential, records and withdraws the consent the upload route checks, lists, rotates and revokes it. The credential's value is the bearer secret of `POST /api/coverage/v1/observations`; every other word about that route stays in its own contract.
 

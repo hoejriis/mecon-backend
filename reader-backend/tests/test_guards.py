@@ -32,10 +32,10 @@ def test_every_world_action_is_mapped():
     # `observe-outbound`, `observe-echo`, `observe-ack`, `transmit-pending`, `set-reachability` and `set-duty-cycle`
     # belong to the chat send extensions, and `expire-device-writes` and `expire-invites` to the contact and channel
     # writes, and `renew-session`, `receive-direct`, `receive-channel`, `push-service-gone` and `rotate-push-key` to Web
-    # Push, and `advance-clock`, `expire-offers`, `withdraw-offer` and `lose-assign-right` to the device assignment offers, and `native-upload` and `delete-account` to the native coverage credentials, which the
+    # Push, and `advance-clock`, `expire-offers`, `withdraw-offer` and `lose-assign-right` to the device assignment offers, which the
     # facade does not serve: they are unmapped here, and the cases that
     # use them are not applicable or fail as listed (tests/test_cases.py).
-    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-echo-lower", "observe-ack", "transmit-pending", "set-reachability", "set-duty-cycle", "set-owner", "expire-held", "set-already-heard", "expire-device-writes", "expire-invites", "renew-session", "receive-direct", "receive-channel", "push-service-gone", "rotate-push-key", "advance-clock", "expire-offers", "withdraw-offer", "lose-assign-right", "native-upload", "delete-account"}
+    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-echo-lower", "observe-ack", "transmit-pending", "set-reachability", "set-duty-cycle", "set-owner", "expire-held", "set-already-heard", "expire-device-writes", "expire-invites", "renew-session", "receive-direct", "receive-channel", "push-service-gone", "rotate-push-key", "advance-clock", "expire-offers", "withdraw-offer", "lose-assign-right"}
 
 
 def test_every_case_world_exists():

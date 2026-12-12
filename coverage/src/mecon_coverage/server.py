@@ -5,10 +5,17 @@ The config file, a JSON object, is named by ``MECON_COVERAGE_CONFIG``:
     {"store_dir": "/data/store", "authority_file": "/etc/mecon-coverage/authority.json",
      "retention_days": 365, "maintenance": true}
 
+or, to take the Backend's own credentials, sources and consent records (``coreauthority.py``):
+
+    {"store_dir": "/data/store", "core_database": "/core-data/core.sqlite3", "deployment_id": "dep_...",
+     "retention_days": 365, "maintenance": true}
+
 - **Off by default.** With no config file, one that cannot be read or checked, or one that names no authority, no
-  coverage route exists: every request is 404 and ``/healthz`` answers 503 with the reason. Nothing is stored.
-- **On:** the store at ``store_dir`` (created if missing), the authority file (``fileauthority.py``), and the hourly
-  maintenance pass unless ``"maintenance": false``. ``/healthz`` answers 200.
+  coverage route exists: every request is 404 and ``/healthz`` answers 503 with the reason. Nothing is stored. Exactly
+  one authority is named: ``authority_file`` (a test deployment) or ``core_database`` with ``deployment_id``.
+- **On:** the store at ``store_dir`` (created if missing), the authority, and the hourly maintenance pass unless
+  ``"maintenance": false``. With the core's database the pass also retires, in the store, the sources the core retired.
+  ``/healthz`` answers 200.
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .app import create_app
+from .coreauthority import CoreAuthority, apply_retirements
 from .fileauthority import FileAuthority
 from .maintenance import Maintenance
 from .store import Store
@@ -30,7 +38,7 @@ from .store import Store
 log = logging.getLogger(__name__)
 
 CONFIG_ENV = "MECON_COVERAGE_CONFIG"
-KEYS = {"store_dir", "authority_file", "retention_days", "maintenance"}
+KEYS = {"store_dir", "authority_file", "core_database", "deployment_id", "retention_days", "maintenance"}
 
 
 class ConfigError(Exception):
@@ -52,8 +60,17 @@ def read_config(path: str | None) -> dict:
     unknown = set(cfg) - KEYS
     if unknown:
         raise ConfigError(f"unknown config keys: {sorted(unknown)}")
-    if not isinstance(cfg.get("authority_file"), str) or not cfg["authority_file"]:
-        raise ConfigError("no authority_file: the service stays off")
+    named = [k for k in ("authority_file", "core_database") if cfg.get(k) is not None]
+    if not named:
+        raise ConfigError("no authority_file or core_database: the service stays off")
+    if len(named) > 1:
+        raise ConfigError("authority_file and core_database are both named: name one authority")
+    if not isinstance(cfg[named[0]], str) or not cfg[named[0]]:
+        raise ConfigError(f"{named[0]} is not a path")
+    if named[0] == "core_database" and (not isinstance(cfg.get("deployment_id"), str) or not cfg["deployment_id"]):
+        raise ConfigError("core_database needs a deployment_id")
+    if named[0] == "authority_file" and "deployment_id" in cfg:
+        raise ConfigError("deployment_id belongs to core_database (the authority file names its own)")
     if not isinstance(cfg.get("store_dir"), str) or not cfg["store_dir"]:
         raise ConfigError("no store_dir")
     r = cfg.get("retention_days", 365)
@@ -80,8 +97,13 @@ def build(config_path: str | None, clock=lambda: int(time.time())) -> Starlette:
         log.warning("coverage service off: %s", e)
         return off_app(str(e))
     store = Store(cfg["store_dir"], clock=clock, retention_days=cfg.get("retention_days", 365))
-    authority = FileAuthority(cfg["authority_file"])
-    maintenance = Maintenance(store) if cfg.get("maintenance", True) else None
+    retirements = None
+    if "core_database" in cfg:
+        authority = CoreAuthority(cfg["core_database"], cfg["deployment_id"], clock=clock)
+        retirements = lambda s: apply_retirements(s, authority)  # noqa: E731
+    else:
+        authority = FileAuthority(cfg["authority_file"])
+    maintenance = Maintenance(store, retirements=retirements) if cfg.get("maintenance", True) else None
     app = create_app(store, authority, maintenance=maintenance)
 
     async def healthz(request: Request) -> JSONResponse:

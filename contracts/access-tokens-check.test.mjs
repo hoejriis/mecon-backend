@@ -699,7 +699,7 @@ test('the validator refuses a document, a profile or a fixture that disagrees wi
 
 test('the validator refuses a session lookup document without draft 9', () => {
   const edit = (from, to) => (r, w, dir, root) => { const p = join(root, 'session-lookup/v1/openapi.yaml'); const t = readFileSync(p, 'utf8'); assert.ok(t.includes(from), from); writeFileSync(p, t.replace(from, to)); };
-  refuses(edit('version: 1.0.0-draft.9', 'version: 1.0.0-draft.8'), /presents agent tokens through 1.0.0-draft.9/, 'draft 8');
+  refuses(edit('version: 1.0.0-draft.10', 'version: 1.0.0-draft.8'), /presents agent tokens through 1.0.0-draft.10/, 'draft 8');
   refuses(edit('enum: [expired, revoked, unknown, csrf_failed, origin_rejected, out_of_scope]', 'enum: [expired, revoked, unknown, csrf_failed, origin_rejected]'), /session-lookup Denied has no out_of_scope/, 'no out_of_scope');
   refuses(edit('enum: [cookie, agent_token]', 'enum: [cookie]'), /no credential_kind/, 'no agent_token kind');
   refuses(edit('enum: [session, agent_token]', 'enum: [session]'), /session-lookup Caller has no optional credential/, 'no agent_token caller');

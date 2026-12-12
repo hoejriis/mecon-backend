@@ -151,7 +151,8 @@ def test_a_file_without_the_framework_tables_has_nothing_applied(tmp_path):
 
 def test_every_real_module_has_a_public_interface_and_a_migration_set():
     assert [m.name for m in MODULES] == ["messaging", "identity", "devices", "observations", "federation", "operations",
-                                         "tokens", "jobs"]
+                                         "tokens", "jobs", "coverage_sources"]
     assert {m.name: m.head for m in MODULES} == {"messaging": 2, "identity": 1, "devices": 3, "observations": 0,
-                                                  "federation": 0, "operations": 1, "tokens": 1, "jobs": 3}
+                                                  "federation": 0, "operations": 1, "tokens": 1, "jobs": 3,
+                                                  "coverage_sources": 1}
     assert all(m.file == "core" for m in MODULES)

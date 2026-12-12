@@ -377,6 +377,7 @@ class StubReaderCore:
         self.validators = {op_id: o["request"] for op_id, o in OPERATIONS.items() if o["request"] is not None}
         self.served: list[tuple[str, int]] = []
         self.requests: list[dict[str, Any]] = []  # every routed request: operation, parsed body, token accepted
+        self.coverage = None  # a FakeCoverageCore, to serve the native coverage credential operations
 
     def _send_envelope_ok(self, body: Any, member: str = "request") -> bool:
         """createSendAttempt's body is `{caller, request}` and reportLocalSend's `{caller, report}`, each with a valid
@@ -392,6 +393,8 @@ class StubReaderCore:
         if scope["type"] != "http":
             return
         raw = await read_body(receive)
+        if self.coverage is not None and scope["path"].startswith("/coverage-sources/"):
+            return await self._coverage(scope, raw, send)
         op = self.routes.get((scope["method"], scope["path"]))
         if op is None:
             return await respond(send, 404, json.dumps({"code": "not_found", "retryable": False}).encode())
@@ -423,4 +426,41 @@ class StubReaderCore:
         await respond(send, status, json.dumps(wire).encode())
 
 
+    async def _coverage(self, scope, raw: bytes, send) -> None:
+        """The core's seven native coverage credential operations, over the fake (the facade's `HttpCoverageCore`)."""
+        op = COVERAGE_ROUTES.get(scope["path"]) if scope["method"] == "POST" else None
+        if op is None:
+            return await respond(send, 404, json.dumps({"code": "not_found", "retryable": False}).encode())
+        if not self._authorized(dict(scope["headers"])):
+            return await respond(send, 401, json.dumps(SERVICE_UNAUTHORIZED).encode())
+        try:
+            b = json.loads(raw)
+            c = caller_from(b["caller"])
+        except (ValueError, KeyError, TypeError):
+            return await respond(send, 422, json.dumps(MALFORMED).encode())
+        fake = self.coverage
+        try:
+            if op == "list":
+                res = await fake.list_sources(c)
+            elif op == "create":
+                res = await fake.create_source(c, b.get("key"), b.get("body"))
+            elif op == "get":
+                res = await fake.get_source(c, b["source_id"])
+            elif op == "consent":
+                res = await fake.record_consent(c, b["source_id"], b.get("body"))
+            elif op == "withdraw":
+                res = await fake.withdraw_consent(c, b["source_id"], b.get("body"))
+            elif op == "rotate":
+                res = await fake.rotate_credential(c, b["source_id"], b.get("key"))
+            else:
+                res = await fake.revoke_credential(c, b["source_id"], b["credential_id"])
+        except CoreError as e:
+            status = {"not_found": 404, "forbidden": 403, "invalid": 422, "conflict": 409, "throttled": 429}.get(
+                e.kind, 503)
+            return await respond(send, status, json.dumps({"code": e.code, "retryable": e.retryable}).encode())
+        await respond(send, res.status, json.dumps(res.body).encode())
+
+
+COVERAGE_ROUTES = {f"/coverage-sources/{n}": n for n in ("list", "create", "get", "consent", "withdraw", "rotate",
+                                                           "revoke")}
 _NOT_JSON = object()

@@ -32,6 +32,11 @@ port = 8080
 # password_file = "/run/secrets/smtp-password"
 # tls = "starttls"
 
+# Native coverage credentials (core/README.md, "Coverage sources"). Without this table the capability is not reported
+# and the routes answer 404; with `enabled = false` it is reported `unavailable`. Needs [identity].
+# [coverage_sources]
+# enabled = true
+
 # The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
 # This core holds no device-request signing keys yet, so a core with [broker] refuses to start and says why.
 # [broker]

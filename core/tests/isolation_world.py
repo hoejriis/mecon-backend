@@ -111,6 +111,8 @@ class World:
             who = self.holder(key)
             out[self.dev[key]] = who
             out[self.label[key]] = who
+        for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
+            out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         return out
 
     def forbidden(self, who: str | None) -> set[str]:

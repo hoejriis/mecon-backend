@@ -1,6 +1,6 @@
 """One test per published Reader API case, replayed against the facade over the fake adapters.
 
-A case either passes, or is one of the relay cases (draft 12), the device assignment offer cases (draft 16) or the native coverage credential cases (draft 22) the facade does not serve yet. The chat send extensions' routes (`GET /send-options`, `POST /local-send-reports`), the contact and channel writes (draft 13: all 66 cases of `contacts.json` and `channels.json`) and Web Push (draft 14: the seven `/push` routes, all 40 cases of `push.json`) are served by forwarding to the core; the cases that remain here are the ones the fake core cannot express. Those are
+A case either passes, or is one of the relay cases (draft 12) or the device assignment offer cases (draft 16) the facade does not serve yet. The chat send extensions' routes (`GET /send-options`, `POST /local-send-reports`), the contact and channel writes (draft 13: all 66 cases of `contacts.json` and `channels.json`) Web Push (draft 14: the seven `/push` routes, all 40 cases of `push.json`) and the native coverage credentials (draft 22: the seven `/coverage-sources` routes, all 29 cases of `native.json`) are served by forwarding to the core; the cases that remain here are the ones the fake core cannot express. Those are
 recorded below as strict expected failures with their reason, never as passes: a listed case that passes fails the
 suite (so the entry is removed when the facade catches up), and a case that fails without being listed fails it too.
 A case the runner cannot express is not applicable, with its reason.
@@ -20,15 +20,11 @@ NO_RELAY = "the fake core serves no relay path: paths.relay, relay_origin on an 
 NO_OFFERS = "device assignment offers are not served: the facade answers 404 where the extension lists the offers or answers 200 or its own refusal"
 NO_OFFERS_CAPABILITY = "the session does not advertise capabilities.assignment_offers, which the extension adds"
 
-NO_NATIVE = "native coverage credentials are not served: the facade answers 404 where the extension issues, lists, consents, rotates or revokes, and the session does not advertise capabilities.coverage_sources"
-
 # case id -> why the facade does not pass it yet. Only the extension cases may be listed.
 EXPECTED_FAILURES = {
     "relay-01": NO_RELAY,
     "offers-01": NO_OFFERS_CAPABILITY,
     **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
-    # native-02 is not applicable (the switch) and native-03 passes: the facade answers every anonymous request 401.
-    **{f"native-{n:02d}": NO_NATIVE for n in (1, *range(4, 30))},
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {
@@ -47,7 +43,6 @@ NOT_APPLICABLE = {
     "paths-15": "action observe-outbound is not mapped for reader-api",
     **{f"relay-{n:02d}": "action set-reachability is not mapped for a world that serves no contact and channel writes: the fake models a Companion offline only to queue those writes, and serves no relay" for n in range(2, 27)},
     "offers-11": "unknown switch assignment_offers",
-    "native-02": "unknown switch coverage_sources",
 }
 
 

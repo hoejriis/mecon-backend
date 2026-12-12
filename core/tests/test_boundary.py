@@ -116,7 +116,14 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/reader/events/read": ("readEvents", "events.read"),
                       "/tokens/mint": ("mintToken", "tokens.manage"),
                       "/tokens/list": ("listTokens", "tokens.manage"),
-                      "/tokens/revoke": ("revokeToken", "tokens.manage")}
+                      "/tokens/revoke": ("revokeToken", "tokens.manage"),
+                      "/coverage-sources/list": ("listCoverageSources", "coverage_sources.read"),
+                      "/coverage-sources/create": ("createCoverageSource", "coverage_sources.write"),
+                      "/coverage-sources/get": ("getCoverageSource", "coverage_sources.read"),
+                      "/coverage-sources/consent": ("recordCoverageConsent", "coverage_sources.write"),
+                      "/coverage-sources/withdraw": ("withdrawCoverageConsent", "coverage_sources.write"),
+                      "/coverage-sources/rotate": ("rotateCoverageCredential", "coverage_sources.write"),
+                      "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write")}
 
 
 def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811

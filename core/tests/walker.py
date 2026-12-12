@@ -23,22 +23,27 @@ from dataclasses import dataclass, field
 from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
+from mecon_core.coverage_sources import store as cstore
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
 # Each core_operation's class, by its operation name.
 OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "tokens", "listTokens": "tokens",
-              "revokeToken": "tokens"}
+              "revokeToken": "tokens", "listCoverageSources": "coverage", "createCoverageSource": "coverage",
+              "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
+              "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
+              "revokeCoverageCredential": "coverage"}
 # The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
-ANY_SUCCESS = frozenset({"mintToken", "revokeToken"})
+ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
+                         "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "tokens", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "logout"})
+ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "tokens", "coverage", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -151,6 +156,26 @@ class Walker:
                 others = [t for owner, ids in self.w.tokens.items() if owner != who for t in ids]
                 return [{"caller": ref, "token_id": t} for t in (minted, *others)]
             return [{"caller": ref}]
+        if route.cls == "coverage":
+            # Each caller's own source (made by ``prepare``), then every other caller's source and credential: the
+            # answers for those must be the same not_found, and hold none of the other caller's ids or values.
+            mine = self.w.coverage[who]
+            others = [m for owner, m in self.w.coverage.items() if owner != who]
+            op = route.operation
+            if op == "listCoverageSources":
+                return [{"caller": ref}]
+            if op == "createCoverageSource":
+                return [{"caller": ref, "key": f"walk-{who}", "body": {"label": "walk"}}]
+            if op == "rotateCoverageCredential":
+                return [{"caller": ref, "source_id": m["source_id"], "key": f"walk-rot-{who}-{i}"}
+                        for i, m in enumerate([mine, *others])]
+            if op == "revokeCoverageCredential":
+                return [{"caller": ref, "source_id": m["source_id"], "credential_id": m["credential"]["id"]}
+                        for m in (mine, *others)]
+            body = {"recordCoverageConsent": {"notice_version": "walk", "scope": "deployment_storage"},
+                    "withdrawCoverageConsent": {"with_deletion": False}}.get(op)
+            return [{"caller": ref, "source_id": m["source_id"], **({} if body is None else {"body": body})}
+                    for m in (mine, *others)]
         if route.cls == "logout":
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
@@ -230,6 +255,11 @@ def prepare(w: World) -> None:
     her list keeps it with no device id), its status again and dora's token for it, so the log holds rows of every
     device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
+    w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
+    w.coverage = {}
+    for who in CALLERS:
+        _, made = tx(w.c, cstore.create, w.id[who], f"prep-{who}", {"label": "world"}, int(w.rig.clock()))
+        w.coverage[who] = made
 
     def bridge(key: str) -> None:
         who = w.holder(key)

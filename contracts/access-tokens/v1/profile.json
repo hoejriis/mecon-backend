@@ -8,7 +8,7 @@
   "admin_api": "admin-api/v1",
   "settings_scopes": "settings-scopes/v1"
  },
- "session_lookup_version": "1.0.0-draft.9",
+ "session_lookup_version": "1.0.0-draft.10",
  "classes": [
   {
    "class": "agent",
@@ -203,7 +203,7 @@
   },
   {
    "id": "at-lookup-agent",
-   "text": "A facade that receives `Authorization: Bearer <token>` passes it to the session lookup with `credential_kind: agent_token` (session-lookup/v1 1.0.0-draft.9). The core answers a `Caller` with `credential: agent_token`, the token id as `session_ref` and every capability outside the token's areas `forbidden`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is `unknown`."
+   "text": "A facade that receives `Authorization: Bearer <token>` passes it to the session lookup with `credential_kind: agent_token` (session-lookup/v1 1.0.0-draft.10). The core answers a `Caller` with `credential: agent_token`, the token id as `session_ref` and every capability outside the token's areas `forbidden`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is `unknown`."
   },
   {
    "id": "at-lookup-scope",

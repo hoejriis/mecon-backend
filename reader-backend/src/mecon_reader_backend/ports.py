@@ -21,7 +21,9 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # `contact_channel_writes` (session lookup draft 6, Reader API draft 13) gates eight: the contact and channel writes, the
 # channel catalogue and the device writes are served only while the lookup says `available`. `web_push` (session lookup
 # draft 7, Reader API draft 14) gates seven: the key, the subscriptions and the preferences of Web Push.
-OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push")
+# `coverage_sources` (session lookup draft 10, Reader API draft 22) gates seven: the native coverage credential operations
+# are served only while the lookup says `available`.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push", "coverage_sources")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -394,3 +396,37 @@ class TokenCore(Protocol):
     async def revoke_token(self, caller: Caller, token_id: str) -> dict[str, Any]:
         """The revoked `Token`; another person's token id is `not_found`, as one that does not exist."""
         ...
+
+
+@dataclass(frozen=True)
+class CoverageResult:
+    """One answer of the core's native coverage credential operations: the Reader API's own body and its status (200,
+    or 201 where the operation issued something)."""
+    status: int
+    body: dict[str, Any]
+
+
+@runtime_checkable
+class CoverageCore(Protocol):
+    """The core's seven native coverage credential operations (Reader API draft 22), which the facade calls for the
+    caller's session. The facade passes the request as it arrived: a path member as sent, `key` the `Idempotency-Key`
+    (None when absent) and `body` the JSON body (None when it is not JSON), because the core judges them in the
+    contract's order (`native-order`). A refusal raises CoreError with the contract's code: `not_found` (404),
+    `forbidden` (403, an agent token on a write), `invalid` (422), `conflict`, `source_retired` and
+    `consent_not_recorded` (409), `session_ended`, `rate_limited` or `core_unavailable`. Only an issuing answer (201)
+    carries a credential's value.
+    """
+
+    async def list_sources(self, caller: Caller) -> CoverageResult: ...
+
+    async def create_source(self, caller: Caller, key: str | None, body: Any) -> CoverageResult: ...
+
+    async def get_source(self, caller: Caller, source_id: str) -> CoverageResult: ...
+
+    async def record_consent(self, caller: Caller, source_id: str, body: Any) -> CoverageResult: ...
+
+    async def withdraw_consent(self, caller: Caller, source_id: str, body: Any) -> CoverageResult: ...
+
+    async def rotate_credential(self, caller: Caller, source_id: str, key: str | None) -> CoverageResult: ...
+
+    async def revoke_credential(self, caller: Caller, source_id: str, credential_id: str) -> CoverageResult: ...

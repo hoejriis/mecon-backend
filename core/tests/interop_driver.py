@@ -32,9 +32,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import pathlib
+import secrets
 import shutil
 import socket
+import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
@@ -50,6 +53,15 @@ from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
 from mecon_core.service import Core
+
+# The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "coverage" / "src"))
+
+try:  # the harness's own class, so a hook that cannot express an action is reported not applicable
+    from replay import NotApplicable
+except ImportError:  # the driver used without the harness
+    class NotApplicable(Exception):
+        pass
 
 READER_ORIGIN = "https://reader.example.test"  # the harness's browser origin
 PUBLIC_BASE_URL = READER_ORIGIN + "/api/reader/v1"
@@ -76,6 +88,8 @@ class CoreDriver:
         self.accounts: dict[str, str] = {}  # world user name -> account id
         self.devices: dict[str, str] = {}  # world device name -> device id
         self._read = None
+        self._uploads: list[dict] = []
+        self.coverage = None  # (Store, CoreAuthority, TestClient) while the world serves native coverage credentials
 
     @contextlib.asynccontextmanager
     async def case(self, world_name: str, world: dict) -> AsyncIterator[Endpoint]:
@@ -89,6 +103,7 @@ class CoreDriver:
             self.mailer = Recorder()
             self.identity = identity_api.Identity(self.core, cfg, mailer=self.mailer, heartbeat_s=1.0)
             self._read = self.identity._read
+            self._open_coverage(tmp, world)
             await self._seed(world)
             port = _free_port()
             server = uvicorn.Server(uvicorn.Config(
@@ -108,10 +123,78 @@ class CoreDriver:
                 server.should_exit = True
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(task, 10)
+            self._close_coverage()
             if self.core is not None:
                 self.core.close()
             shutil.rmtree(tmp, ignore_errors=True)
-            self.accounts, self.devices = {}, {}
+            self.accounts, self.devices, self._uploads = {}, {}, []
+
+    def _open_coverage(self, tmp: pathlib.Path, world: dict) -> None:
+        """A world that lists the `coverage_sources` switch serves native coverage credentials: the core's capability
+        follows the switch, and the coverage service runs in process over this core's own database file."""
+        switch = world.get("switches", {}).get("coverage_sources")
+        if switch is None:
+            return
+        self.identity.coverage_sources = switch == "on"
+        from starlette.testclient import TestClient
+        from mecon_coverage.app import create_app as coverage_app
+        from mecon_coverage.coreauthority import CoreAuthority
+        from mecon_coverage.store import Store
+        authority = CoreAuthority(self.core.path("core"), "dep_interop")
+        store = Store(str(tmp / "coverage-store"), clock=time.time)
+        client = TestClient(coverage_app(store, authority))
+        client.__enter__()
+        self.coverage = (store, authority, client)
+
+    def _close_coverage(self) -> None:
+        if self.coverage is not None:
+            store, authority, client = self.coverage
+            with contextlib.suppress(Exception):
+                client.__exit__(None, None, None)
+            authority.close()
+            store.close()
+            self.coverage = None
+
+    async def set_switch(self, switch: str, value: Any) -> None:
+        if switch != "coverage_sources" or self.coverage is None:
+            raise NotApplicable(f"switch {switch}: this core has no such hook")
+        self.identity.coverage_sources = value == "on"
+
+    async def native_upload(self, value: str) -> None:
+        """One valid observation to the coverage ingestion route with `value` as the bearer; the answer is kept."""
+        if self.coverage is None:
+            raise NotApplicable("this world serves no native coverage credentials")
+        store, _, client = self.coverage
+        item = {"observation_id": "n_" + secrets.token_hex(16), "kind": "rx", "captured_at": int(time.time()) - 60,
+                "position": {"lat": 11.1, "lon": 21.1}, "heard": [{"repeater_id": "4E", "id_bytes": 1, "snr_db": 5}]}
+        before = store.count_all()
+        r = await asyncio.to_thread(lambda: client.post("/api/coverage/v1/observations", json={"observations": [item]},
+                                                        headers={"authorization": f"Bearer {value}"}))
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        self._uploads.append({"credential": value, "status": r.status_code,
+                              "code": None if r.status_code == 200 else body.get("code"),
+                              "stored": store.count_all() - before})
+
+    async def delete_account(self, user: str) -> None:
+        """The account's deletion: the account is disabled (its sessions end, its credentials are revoked by the module's
+        trigger), then ``retire_account`` runs as the code that deletes the account at ``delete_after`` will: consent is
+        withdrawn with deletion and the sources are retired. A disable alone deletes nothing."""
+        from mecon_core.coverage_sources import api as cs_api
+        account_id = self._account(user)
+        await self.disable_account(user)
+        now = self.identity.now()
+        await self.identity.write(lambda c: cs_api.retire_account(c, account_id, now))
+
+    async def native_observations(self, name: str) -> list[dict]:
+        if self.coverage is None:
+            raise NotApplicable("this world serves no native coverage credentials")
+        store, authority, _ = self.coverage
+        if name == "native-uploads":
+            return [dict(r) for r in self._uploads]
+        from mecon_coverage.coreauthority import apply_retirements
+        await asyncio.to_thread(apply_retirements, store, authority)  # the service's maintenance pass
+        return [{"source_id": sid} for sid in await asyncio.to_thread(authority.retired_sources)
+                if store.is_retired(sid)]
 
     async def _seed(self, world: dict) -> None:
         """Every user of the world as an invited account whose (mailed) invitation was confirmed: active, with no

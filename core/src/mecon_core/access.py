@@ -103,6 +103,13 @@ CAPABILITIES: dict[str, Capability] = _rows(
                source="core", area="events"),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with
+    # the ``observations`` area; the writes mint, change and end a credential that writes data, so no token reaches
+    # them (no area). Both are served only while the core's ``[coverage_sources]`` capability is on.
+    Capability("coverage_sources.read", "account", frozenset({"self"}), content=False, served=True, source="core",
+               area="observations"),
+    Capability("coverage_sources.write", "account", frozenset({"self"}), content=False, served=True, source="core",
+               write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),

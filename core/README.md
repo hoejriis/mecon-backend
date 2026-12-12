@@ -49,7 +49,9 @@ The core is one process with nine modules, each a subpackage of `mecon_core`:
 - `jobs` holds jobs, their attempts, controls and events, each device's job numbers, and the dispatcher's requests,
   deliveries and multi-gateway sends (see [Jobs](#jobs)). It depends on no other module: a caller and a device are
   opaque ids to it, and the facts a route needs come through a port.
-- `observations` and `federation` are empty skeletons with no migration steps.
+- `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
+  and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
+- `observations` is an empty skeleton with no migration steps.
 
 ## Storage
 
@@ -105,6 +107,13 @@ foreign key, an index and a trigger.
 
   The set goes into a new directory `mecon-core-<UTC time>` under `<dir>`. It is written as `.partial` and renamed
   only when every copy has passed. `<dir>` can be the deployment's export directory, which is synced off the host.
+- **A backup carries one secret.** With `[deployment]`, the set also holds `root-seal.json` (mode 600, with its
+  `.sha256`): the Deployment's root key sealed to the recovery key (see
+  [The Deployment authority](#the-deployment-authority)). Only the recovery file with its passphrase opens it. The
+  backup holds no other key: no manager key, no genesis key, no session or credential value. A core with
+  `[deployment]` whose root key file fails its checks, or is not the Deployment's current root, makes no backup.
+  `mecon-core deployment open-sealed-root <backup> <recovery file>` checks that the seal opens (the passphrase is asked
+  at the terminal) and prints the root's public key only. The backups `migrate` takes first carry no seal.
 - `mecon-core restore-check <file>` checks a copy without changing it:
   - the sha256 file, when there is one, must match;
   - a scratch copy must pass the full integrity check;
@@ -147,6 +156,9 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
 - The optional `[signer]` table names the manager key that signs device requests (see
   [The device-request signer](#the-device-request-signer)). `[broker]` needs it: without it a core with `[broker]`
   refuses to start.
+- The optional `[deployment]` table makes this peer its Deployment's authority (see
+  [The Deployment authority](#the-deployment-authority)). It needs `[signer]`, whose `deployment_id` must be
+  `[deployment]`'s without `dep_`.
 
 ## Health
 
@@ -824,7 +836,8 @@ poll_s = 1                    # how often the worker looks for due jobs
 `jobs.api.DeviceSigner` signs each device request with this Backend's own **manager key**, following the firmware's
 management authority contract (`docs/contract/AUTHORITY.md` in hoejriis/mecon-firmware, sections 2, 3.3, 7 and 8).
 A device runs a request only from a manager that the Deployment's current authority set (signed by the Deployment
-authority key, which this core does not hold) lists; how that set is issued is outside this core.
+authority key) lists. A core with `[deployment]` holds that key and signs the set (see
+[The Deployment authority](#the-deployment-authority)); otherwise the set comes from elsewhere.
 
 ```toml
 [signer]                      # optional; [broker] needs it
@@ -854,11 +867,12 @@ authority_revision = 1                          # the authority-set revision thi
   node key on record (`unknown_device`; never signed with an empty key); an operation that needs a job id and has
   none (`job_id_required`) or one out of range (`job_id_out_of_range`, also once a device's numbers are used up); a
   sensitive operation (an identity key export, a BLE PIN read, a private stream and the rest of the contract's list),
-  since this core has no source of the link's channel nonce yet (`no_channel_nonce`); and a wrapper over the 1,551
-  bytes a request over a broker may have (`too_large`). The broker worker logs the reason once per job and goes on
+  since this core has no source of the link's channel nonce yet (`no_channel_nonce`); `deployment.authority_update`,
+  which the root signs and which goes to the device with no manager signature (`not_manager_signed`); and a wrapper
+  over the 1,551 bytes a request over a broker may have (`too_large`). The broker worker logs the reason once per job and goes on
   with the next; such a job ends at its expiry.
-- **Custody.** The key file holds the 32-byte seed as 64 lowercase hex characters and an optional newline. At start
-  the core refuses it, naming `signer.manager_key_file` but never the path or the content, unless it is a regular
+- **Custody** (`mecon_core.keyfile`, shared with the root key). The key file holds the 32-byte seed as 64 lowercase
+  hex characters and an optional newline. At start the core refuses it, naming `signer.manager_key_file` but never the path or the content, unless it is a regular
   file, not a symbolic link, owned by the user the core runs as, with no permission bit outside 0600 (0400 is
   accepted). It is read once; the key is never written to the database, a log, an exception, `repr` or an answer. A
   core with `[signer]` and no `[broker]` checks the file at start all the same.
@@ -866,6 +880,62 @@ authority_revision = 1                          # the authority-set revision thi
   an existing file is never replaced) and prints only the public key and the instance id derived from it. A key
   whose id's first 6 bytes (by which a job names its issuer) equal those of any `--avoid` id is drawn again, at most
   16 tries, then the command fails and writes no file. The public key and instance id go into the authority set.
+
+### The Deployment authority
+
+A single core peer can be its Deployment's authority, as the join-recovery contract (draft.2) has it: its root key is
+the firmware's Deployment authority key (DAK), and it signs the authority set the devices follow. The multi-peer
+parts (a join, retiring a peer, rotating the root across peers, a cold recovery) are not built here.
+
+```toml
+[deployment]                  # optional; needs [signer]
+root_key_file = "/run/secrets/root_key"   # the root's Ed25519 seed; mode 600, owned by the core's user, not a link
+deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
+```
+
+- **Creating a Deployment.** `mecon-core deployment create ROOT_KEY_FILE RECOVERY_FILE` draws a genesis key and a
+  root key. The Deployment id is `dep_` and the first 16 bytes of the SHA-256 of the genesis public key, in hex; the
+  firmware's `deployment_id` is the same 32 digits without `dep_`. It asks twice, at the terminal, for a passphrase
+  of at least 12 characters, never from an argument or the environment. It then writes two new files, neither
+  replacing anything:
+  - the recovery file: the genesis seed (the recovery key) wrapped by the passphrase. The key is Argon2id of the
+    passphrase (64 MiB, 3 passes, 4 lanes, a random salt, all in the file), and the seal ChaCha20-Poly1305 with the
+    Deployment id and genesis public key as associated data. Nothing keeps the passphrase or a check value: a wrong
+    one is found only by the seal not opening;
+  - the root key file, mode 600, like the manager key's.
+
+  It records the Deployment and its first root (public keys only) in the data directory, and prints the Deployment
+  id, the genesis and root public keys and the recovery file's path. The core never keeps the genesis key: move the
+  recovery file off the host and keep the passphrase apart from it. Losing either loses any recovery. A data directory
+  holds one Deployment; a second `create` is refused.
+- **The start.** The root key file has the manager key's custody checks, naming `deployment.root_key_file`. The data
+  directory's Deployment and current root must be the configured ones. The first start signs the first authority set
+  and stores it. Every later start checks the held set: it verifies against its root, lists the manager key of
+  `[signer]`, and has the revision `[signer]` signs under. Any mismatch refuses the start and says which.
+- **The authority set** is the firmware's set text (its `AUTHORITY.md`, section 3.1), compact JSON in its field
+  order, signed with the root over `MECON-AUTHSET-v1`, 0x00 and the text. The first set has epoch 1 and revision 1,
+  and lists this peer's manager key under the instance id the signer derives, admitted at revision 1. The firmware's
+  public vectors `authority_set_rev1` and `authority_set_rev2` are reproduced byte for byte in the tests. A signed set
+  is stored once, as the exact bytes signed, and never changes: a device refuses a different text at a revision it
+  holds. A new revision (another member, a revocation) comes with the multi-peer work.
+- **Devices.** `federation.api.provisioning_record` builds the Deployment record of `devices.api.Enrolments` (the
+  firmware id, `dak`, `authority_epoch`, `authority_set`, `authority_set_sig` as held, and the broker part) for a
+  first provisioning by cable. `federation.api.authority_update_request` builds the plain
+  `deployment.authority_update` request that brings an enrolled device to the held set: no wrapper, no manager
+  signature, no job id. Nothing in the core composes `Enrolments` from its config yet, and the job store cannot
+  deliver this request yet: the dispatch catalogue has no such operation, and every job gets a job number that the
+  device's answer to an unsigned request does not carry.
+- **The sealed root.** `mecon-core backup` adds the root sealed to the recovery key (`mecon-jr-root-seal-v1`). The
+  recipient is the X25519 form of the genesis key: the Montgomery u of its Ed25519 public key by the birational map
+  of RFC 7748, computed with integers (a key that is not a curve point is refused). Its private side is the clamped
+  SHA-512 scalar of the genesis seed. Each seal draws a fresh X25519 key, and an all-zero shared secret is refused.
+  The key is HKDF-SHA256 with salt = the ephemeral then the recipient public key, and info = `MECON-JR-ROOTSEAL-v1`,
+  0x00, the 16-byte Deployment id and the 4-byte big-endian epoch. The root's 32-byte seed is sealed with
+  ChaCha20-Poly1305 under a zero nonce, with the info and the root public key as associated data.
+- **Commands.** `deployment show` prints the Deployment and the held set (public values only).
+  `deployment open-sealed-root BACKUP RECOVERY_FILE` asks for the passphrase at the terminal and opens the seal. It
+  checks that the seed is the root the seal names, and prints the Deployment id, the epoch and the root public key.
+  A wrong backup, recovery file or passphrase is refused as `sealed_root_invalid`.
 
 ### Device dispatch
 
@@ -928,6 +998,9 @@ mecon-core [--config PATH] migrate down --module M [--to N]   # one step down un
 mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # see Identity
 mecon-core [--config PATH] fleet | device | assign | unassign | access audit ...  # see Devices and access
 mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see The device-request signer
+mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
+mecon-core [--config PATH] deployment show
+mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -952,7 +1025,8 @@ python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
-MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg20
+MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg25
+python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

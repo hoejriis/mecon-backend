@@ -605,3 +605,38 @@ def test_with_tls_the_facade_serves_https_and_its_secure_cookie_signs_in():
                 cookie = r.headers["set-cookie"]
                 assert cookie.startswith("__Host-") and "Secure" in cookie and "HttpOnly" in cookie
                 assert c.get("/session").status_code == 200  # the client kept the Secure cookie over https
+
+
+def test_the_endpoint_serves_native_coverage_credentials_over_http():
+    """The world lists `coverage_sources`: a signed-in account creates a source and gets its credential once, a replay
+    of the create carries no value, and the source is listed as its own."""
+    import time
+
+    import httpx
+
+    ep = make(approve_after_s=0.1)
+    with short_dir() as d:
+        cert, key = _throwaway_cert(d)  # the session cookie is Secure: the client keeps it only over https
+        with Running(ep, os.path.join(d, "c.sock"), tls=(cert, key)) as running:
+            with httpx.Client(base_url=running.url + "/api/reader/v1", verify=cert, headers={"Origin": ORIGIN},
+                              timeout=10) as c:
+                rid = c.post("/login", json={"email": "alice@example.org"}).json()["request_id"]
+                for _ in range(100):
+                    r = c.get(f"/login/{rid}")
+                    if r.json()["state"] == "approved":
+                        break
+                    time.sleep(0.05)
+                (code,) = ep.codes(rid)["codes"]
+                assert c.post(f"/login/{rid}/confirm", json={"code": code}).status_code == 204
+                s = c.get("/session").json()
+                assert s["capabilities"]["coverage_sources"] == "available"
+                w = {"X-CSRF-Token": s["csrf_token"], "Idempotency-Key": "app-test-coverage-1"}
+                first = c.post("/coverage-sources", json={}, headers=w)
+                assert first.status_code == 201, first.text
+                body = first.json()
+                assert body["credential"]["value"] and body["source_id"].startswith("src_")
+                again = c.post("/coverage-sources", json={}, headers=w)
+                assert again.status_code == 200 and "value" not in again.json()["credential"]
+                listed = c.get("/coverage-sources").json()
+                assert body["source_id"] in json.dumps(listed)
+                assert body["credential"]["value"] not in json.dumps(listed)

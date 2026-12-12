@@ -9,8 +9,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
+import { FakeWorld, FakeClient, PARAMS, ROUTES, SIGNATURE_PATTERN, PIN_PATTERN, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
+import { SEED_PREFIX, publicKeyOf, jcsOf, verifyText, spkiOf, isP256Spki } from './endpoint-discovery-wire.mjs';
+import { createHash } from 'node:crypto';
 
 const ACTION_ONLY = new Set(['advance', 'jump', 'advance_until', 'swap_pin', 'net', 'instance', 'roam', 'lossy', 'serve_identity', 'clear_identity', 'serve_catalogue', 'disable_user', 'converge', 'partition', 'heal', 'draft', 'emit', 'restart_client', 'login_silent']);
 
@@ -103,6 +105,104 @@ export function replayCase(c, spec) {
   return errors;
 }
 
+const SESSION_COOKIE = '__Host-mecon_session';
+const SESSION_COOKIE_ATTRIBUTES = ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/'];
+const WIRE_SCHEMA_ID = { catalogue: 'urn:mecon:endpoint-discovery:v1:catalogue', identity: 'urn:mecon:endpoint-discovery:v1:identity', grant: 'urn:mecon:endpoint-discovery:v1:grant' };
+
+/**
+ * Verifies the real wire vectors with node:crypto, each against its schema. `ajv` already holds the schemas of the
+ * contract. Returns { messages, cited }: a message for each vector that does not hold, and the rules the vectors cite.
+ */
+export function checkWire(wire, ajv, ruleIds) {
+  const messages = [];
+  const cited = new Set();
+  const bad = (v, m) => messages.push(`fixtures/wire.json ${v.id}: ${m}`);
+  const byId = Object.fromEntries(wire.vectors.map((v) => [v.id, v]));
+  const keysVector = wire.vectors.find((v) => v.kind === 'keys');
+  const genesisKey = keysVector?.keys.find((k) => k.label === keysVector.deployment_genesis)?.public_key;
+  const fullCatalogue = wire.vectors.find((v) => v.kind === 'signed_document' && v.schema === 'catalogue' && v.document.form === 'full');
+  const schemaOf = (name) => ajv.getSchema(name === 'root_link' ? `${WIRE_SCHEMA_ID.catalogue}#/properties/root_chain/items` : name === 'grant' ? `${WIRE_SCHEMA_ID.grant}#/$defs/grant` : WIRE_SCHEMA_ID[name]);
+  const grantPart = (ref) => ajv.getSchema(`${WIRE_SCHEMA_ID.grant}#${ref}`);
+  const ids = new Set();
+  for (const v of wire.vectors) {
+    if (ids.has(v.id)) bad(v, 'id repeats');
+    ids.add(v.id);
+    if (!ruleIds.has(v.rule)) bad(v, `cites a rule that does not exist: ${v.rule}`);
+    cited.add(v.rule);
+    if (v.kind === 'keys') {
+      for (const k of v.keys) {
+        if (k.seed_hex !== createHash('sha256').update(`${SEED_PREFIX}${k.label}`).digest('hex')) bad(v, `the seed of ${k.label} is not the SHA-256 of the seed text`);
+        if (!/^[A-Za-z0-9_-]{43}$/.test(k.public_key)) bad(v, `the public key of ${k.label} is not 43 base64url characters`);
+        if (k.public_key !== publicKeyOf(k.label)) bad(v, `the public key of ${k.label} is not the Ed25519 public key of its seed`);
+      }
+      if (v.deployment_id !== deploymentIdOf(genesisKey)) bad(v, 'the Deployment id is not derived from the genesis key');
+    } else if (v.kind === 'signed_document') {
+      const sig = v.document.signature;
+      if (!SIGNATURE_PATTERN.test(v.signature) || Buffer.from(v.signature, 'base64url').length !== 64) bad(v, 'the signature is not 86 base64url characters of 64 raw bytes');
+      if (sig !== v.signature) bad(v, 'the document carries another signature than the vector');
+      if (v.jcs !== jcsOf(v.document)) bad(v, 'the canonical bytes are not the canonical form of the document without its signature');
+      if (v.public_key !== publicKeyOf(v.signed_by)) bad(v, `the public key is not the key of ${v.signed_by}`);
+      if (!verifyText(v.public_key, v.jcs, v.signature)) bad(v, 'the signature does not verify over the canonical bytes with the public key');
+      const check = schemaOf(v.schema);
+      if (!check(v.document)) bad(v, `the document does not match its schema: ${JSON.stringify(check.errors)}`);
+      const d = v.document;
+      if (v.schema === 'root_link' && d.from !== v.public_key) bad(v, 'the link is not signed by the key it leaves');
+      if (v.schema === 'catalogue') {
+        if (d.root_key !== v.public_key) bad(v, 'the catalogue is not signed by its root key');
+        if (d.genesis_key !== genesisKey || d.deployment_id !== deploymentIdOf(d.genesis_key)) bad(v, 'the catalogue names a Deployment id that is not the hash of its genesis key');
+        for (const l of d.root_chain) {
+          const link = wire.vectors.find((x) => x.schema === 'root_link' && x.document.signature === l.signature);
+          if (!link || link.jcs !== jcsOf(l)) bad(v, 'a link of the root chain is not a vector of its own');
+        }
+      } else if (v.schema === 'identity' || v.schema === 'grant') {
+        const inst = v.schema === 'identity' ? d.instance_id : d.iss;
+        const listed = fullCatalogue?.document.endpoints.find((e) => e.instance_id === inst)?.instance_key;
+        if (listed !== v.public_key) bad(v, 'the signing key is not the one the full catalogue lists for the instance');
+        if (d.deployment_id !== keysVector?.deployment_id) bad(v, 'the document names another Deployment than the keys vector');
+      }
+    } else if (v.kind === 'pin') {
+      const der = Buffer.from(v.spki_der_base64, 'base64');
+      if (!isP256Spki(der)) bad(v, 'the DER is not the SubjectPublicKeyInfo of a P-256 key');
+      if (!der.equals(spkiOf(v.scalar_label))) bad(v, 'the DER is not the key of the stated scalar');
+      if (!PIN_PATTERN.test(v.pin)) bad(v, 'the pin is not 43 base64url characters');
+      if (v.pin !== createHash('sha256').update(der).digest('base64url')) bad(v, 'the pin is not the SHA-256 of the DER SubjectPublicKeyInfo');
+      const pinned = byId[v.pinned_in]?.document.endpoints.some((e) => e.tls?.pins?.includes(v.pin));
+      if (!pinned) bad(v, 'the catalogue the pin is said to be in does not list it');
+    } else if (v.kind === 'exchange_shape') {
+      const { request: rq, answer: an } = v;
+      const names = (rq.headers ?? []).map((h) => h.toLowerCase());
+      if (v.rule === 'wire-grant') {
+        if (rq.method !== 'POST' || rq.path !== '/api/endpoints/v1/grants') bad(v, 'not the grant route');
+        if (!rq.cookies.includes(SESSION_COOKIE) || !names.includes('x-csrf-token') || !names.includes('origin')) bad(v, 'the grant request lacks the session cookie, the CSRF token or the Origin');
+        if (!grantPart('/properties/grant_request')(rq.body)) bad(v, 'the request body does not match the grant request schema');
+        if (an.status !== 200) bad(v, 'the grant answer is not 200');
+        const g = byId[an.body_from];
+        if (!g || !grantPart('/$defs/grant')(g.document)) bad(v, 'the answer is not a grant document');
+        else if (g.document.aud !== rq.body.audience_instance_id) bad(v, 'the grant is not for the audience asked for');
+      } else if (v.rule === 'wire-exchange') {
+        if (rq.method !== 'POST' || rq.path !== '/api/endpoints/v1/exchange') bad(v, 'not the exchange route');
+        if (rq.cookies.length || names.includes('x-csrf-token') || names.includes('cookie') || !names.includes('origin')) bad(v, 'the exchange request must carry an Origin and no cookie and no CSRF token');
+        if (!grantPart('/properties/exchange_request')(rq.body)) bad(v, 'the request body does not match the exchange request schema');
+        if (an.status !== 200) bad(v, 'the exchange answer is not 200');
+        if (an.set_cookie?.name !== SESSION_COOKIE || JSON.stringify([...(an.set_cookie?.attributes ?? [])].sort()) !== JSON.stringify([...SESSION_COOKIE_ATTRIBUTES].sort()) || an.set_cookie?.domain !== 'absent') bad(v, 'the cookie is not the session cookie with the attributes of a Reader API sign-in');
+        if (!grantPart('/$defs/exchange_answer')(an.body)) bad(v, 'the answer body does not match the exchange answer schema');
+        else if (an.body.expires > rq.body.grant.session_exp) bad(v, 'the exchanged session outlives the session the grant came from');
+      } else if (v.rule === 'wire-endpoint-session') {
+        const route = `${rq.method} ${rq.path}`;
+        if (route === 'GET /api/reader/v1/session') {
+          if (!rq.cookies.includes(SESSION_COOKIE) || an.status !== 200 || !an.body_has?.includes('csrf_token')) bad(v, 'the session check needs the cookie and answers 200 with csrf_token');
+        } else if (route === 'POST /api/reader/v1/logout') {
+          if (!rq.cookies.includes(SESSION_COOKIE) || !names.includes('x-csrf-token') || !names.includes('origin')) bad(v, 'the sign-out needs the cookie, the CSRF token and the Origin');
+          if (![204, 401].includes(an.status)) bad(v, 'the sign-out answers 204 or 401');
+        } else bad(v, `an unknown route: ${route}`);
+      }
+    } else bad(v, `an unknown kind: ${v.kind}`);
+  }
+  const statuses = wire.vectors.filter((v) => v.rule === 'wire-endpoint-session' && v.request.method === 'POST').map((v) => v.answer.status).sort();
+  if (JSON.stringify(statuses) !== JSON.stringify([204, 401])) messages.push('fixtures/wire.json: the sign-out must be shown with both 204 and 401');
+  return { messages, cited };
+}
+
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
 const scan = (name, text, fail) => {
   if (/#\d+/.test(text)) fail(`${name}: contains an issue-style number reference`);
@@ -152,11 +252,13 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
     const text = readFileSync(file, 'utf8');
     if (!text.includes(ver) || !name.startsWith('mecon-')) fail(`builds_on.${key} names ${profile.builds_on[key]}, which ${file} does not carry`);
   }
+  if (profile.wire.signature.pattern !== SIGNATURE_PATTERN.source || profile.wire.pin.pattern !== PIN_PATTERN.source || profile.wire.public_key.pattern !== '^[A-Za-z0-9_-]{43}$') fail('profile.json wire patterns differ from the reference');
   ok('profile.json parameters, routes and the versions it builds on');
 
   const examples = readJson('fixtures/examples.json');
-  const schemas = { catalogue: 'schemas/catalogue.schema.json', identity: 'schemas/identity.schema.json', grant: 'schemas/grant.schema.json', handoff: 'schemas/handoff.schema.json', invitation: 'schemas/invitation.schema.json' };
+  const schemas = { catalogue: 'schemas/catalogue.schema.json', identity: 'schemas/identity.schema.json', grant: 'schemas/grant.schema.json', handoff: 'schemas/handoff.schema.json', invitation: 'schemas/invitation.schema.json', wire: 'schemas/wire.schema.json' };
   const v = Object.fromEntries(Object.entries(schemas).map(([k, f]) => [k, ajv.compile(readJson(f))]));
+  const wire = readJson('fixtures/wire.json');
   const validations = [
     ['catalogue', examples.catalogue, true], ['identity', examples.identity, true], ['grant', examples.grant_documents, true], ['handoff', examples.handoff, true], ['invitation', examples.invitation, true],
     ['catalogue', examples.invalid.catalogue_http_origin, false], ['catalogue', examples.invalid.catalogue_origin_with_path, false], ['catalogue', examples.invalid.catalogue_unknown_kind, false],
@@ -164,7 +266,12 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
     ['invitation', examples.invalid.invitation_http_origin, false], ['invitation', examples.invalid.invitation_origin_with_path, false], ['invitation', examples.invalid.invitation_short_token, false],
     ['invitation', examples.invalid.invitation_padded_token, false], ['invitation', examples.invalid.invitation_without_token_field, false],
     ['identity', examples.invalid.identity_without_nonce, false], ['identity', examples.invalid.identity_bad_scope, false],
-    ['grant', { grant: examples.invalid.grant_without_audience, grant_request: { audience_instance_id: 'C1' }, exchange_request: { grant: examples.invalid.grant_without_audience } }, false],
+    ['grant', { ...examples.grant_documents, grant: examples.invalid.grant_without_audience, exchange_request: { grant: examples.invalid.grant_without_audience } }, false],
+    ['catalogue', examples.invalid.catalogue_short_signature, false], ['catalogue', examples.invalid.catalogue_padded_signature, false], ['catalogue', examples.invalid.catalogue_old_chain_signature, false],
+    ['catalogue', examples.invalid.catalogue_short_pin, false], ['catalogue', examples.invalid.catalogue_padded_pin, false], ['identity', examples.invalid.identity_hex_signature, false],
+    ['grant', { ...examples.grant_documents, grant: examples.invalid.grant_short_signature, exchange_request: { grant: examples.invalid.grant_short_signature } }, false],
+    ['grant', { ...examples.grant_documents, exchange_answer: examples.invalid.exchange_answer_text_expires }, false], ['grant', { ...examples.grant_documents, exchange_answer: examples.invalid.exchange_answer_with_session }, false],
+    ['wire', wire, true],
     ['handoff', examples.invalid.handoff_with_a_credential, false], ['handoff', examples.invalid.handoff_bad_attempt_state, false],
   ];
   for (const [k, doc, want] of validations) if (v[k](doc) !== want) fail(`fixtures/examples.json: a ${k} example that should ${want ? 'pass' : 'be refused'} does not`);
@@ -183,7 +290,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
 
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');
   const caseFiles = readdirSync(join(dir, 'cases')).filter((f) => f.endsWith('.json') && f !== 'cases.schema.json').sort();
-  const files = ['profile.json', 'profile.schema.json', ...Object.values(schemas), 'fixtures/world.json', 'fixtures/examples.json', 'cases/cases.schema.json', ...caseFiles.map((f) => `cases/${f}`)];
+  const files = ['profile.json', 'profile.schema.json', ...Object.values(schemas), 'fixtures/world.json', 'fixtures/examples.json', 'fixtures/wire.json', 'cases/cases.schema.json', ...caseFiles.map((f) => `cases/${f}`)];
   for (const f of files) if (!readme.includes(f)) fail(`README.md does not reference ${f}`);
   if (!readme.includes(`Version \`${profile.version}\``)) fail('README.md does not state the profile version');
   for (const d of profile.decisions) {
@@ -191,7 +298,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
     for (const r of d.rules) if (!profile.rules.some((x) => x.id === r)) fail(`decision ${d.id} names a rule that does not exist: ${r}`);
   }
   for (const b of profile.browser_constraints) if (!readme.includes(b.id)) fail(`README.md does not list the browser constraint ${b.id}`);
-  for (const [n, text] of [['README.md', readme], ['profile.json', JSON.stringify(profile)], ['fixtures/world.json', JSON.stringify(world)], ['fixtures/examples.json', JSON.stringify(examples)]]) scan(n, text, fail);
+  for (const [n, text] of [['README.md', readme], ['profile.json', JSON.stringify(profile)], ['fixtures/world.json', JSON.stringify(world)], ['fixtures/examples.json', JSON.stringify(examples)], ['fixtures/wire.json', JSON.stringify(wire)]]) scan(n, text, fail);
   ok('README.md references every file, open choice and browser constraint; no unreserved host name or address, issue number or token');
 
   const ruleIds = new Set(profile.rules.map((r) => r.id));
@@ -201,6 +308,11 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const cited = new Set();
   const seenIds = new Set();
   const asserted = { invitation: new Set(), waits: new Set(), catalogue: new Set(), identity: new Set(), grant: new Set(), route: new Set(), kinds: new Set(), states: new Set(), attempts: new Set() };
+  const wired = checkWire(wire, ajv, ruleIds);
+  for (const m of wired.messages) fail(m);
+  for (const r of wired.cited) cited.add(r);
+  if (wire.contract !== `mecon-endpoint-discovery/${profile.version}` || wire.synthetic !== true) fail('fixtures/wire.json: contract or synthetic flag');
+  if (!wired.messages.length) ok(`fixtures/wire.json (${wire.vectors.length} vectors verified with node:crypto)`);
   let caseCount = 0;
   for (const f of caseFiles) {
     const doc = readJson(`cases/${f}`);

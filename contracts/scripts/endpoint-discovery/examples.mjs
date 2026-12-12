@@ -1,6 +1,6 @@
 // Generates fixtures/examples.json: golden documents signed by the reference, and documents each schema must refuse. Run by gen-endpoint-discovery.mjs.
 import { emit, readJson } from './common.mjs';
-import { signCatalogue, sign, deploymentIdOf, pub, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
+import { signCatalogue, sign, pinOf, deploymentIdOf, pub, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
 const w = readJson('fixtures/world.json');
 const dep = deploymentIdOf(pub('key-d1-root'));
 const idBody = { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, instance_id: 'L1', host: 'local.example.org', nonce: 'n1-ep-local', authz_age_s: 0, id_scope: 'deployment', catalogue_version: 1 };
@@ -12,7 +12,7 @@ const ex = {
   note: 'Golden examples of each document, and documents each schema must refuse. The signed ones are what the reference produces for the made-up world.',
   catalogue: cat,
   identity: { ...idBody, signature: sign('key-l1', idBody) },
-  grant_documents: { grant, grant_request: { audience_instance_id: 'C1' }, exchange_request: { grant } },
+  grant_documents: { grant, grant_request: { audience_instance_id: 'C1' }, exchange_request: { grant }, exchange_answer: { expires: 43200 } },
   handoff: { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, from: 'ep-local', to: 'ep-cloud', drafts: [{ id: 'd1', text: 'a draft' }], attempts: { a1: { state: 'ambiguous', instance: 'L1' } } },
   invitation: inv,
   invalid: {
@@ -26,8 +26,17 @@ const ex = {
     catalogue_unknown_kind: { ...cat, endpoints: [{ ...cat.endpoints[0], kind: 'satellite' }] },
     catalogue_pinned_without_pins: { ...cat, endpoints: [{ ...cat.endpoints[0], tls: { mode: 'pinned_spki' } }] },
     catalogue_nine_endpoints: { ...cat, endpoints: Array.from({ length: 9 }, (_, i) => ({ ...cat.endpoints[0], id: `ep-${i}` })) },
-    identity_without_nonce: (({ nonce, ...r }) => r)({ ...idBody, signature: 'x' }),
-    identity_bad_scope: { ...idBody, id_scope: 'global', signature: 'x' },
+    identity_without_nonce: (({ nonce, ...r }) => r)({ ...idBody, signature: 'A'.repeat(86) }),
+    identity_bad_scope: { ...idBody, id_scope: 'global', signature: 'A'.repeat(86) },
+    catalogue_short_signature: { ...cat, signature: cat.signature.slice(0, 85) },
+    catalogue_padded_signature: { ...cat, signature: `${cat.signature.slice(0, 84)}==` },
+    catalogue_old_chain_signature: { ...cat, root_chain: [{ from: cat.root_key, to: cat.root_key, signature: 'sig:0123456789abcdef0123456789abcdef' }] },
+    catalogue_short_pin: { ...cat, endpoints: [{ ...cat.endpoints[0], tls: { mode: 'pinned_spki', pins: [pinOf('lan').slice(0, 42)] } }] },
+    catalogue_padded_pin: { ...cat, endpoints: [{ ...cat.endpoints[0], tls: { mode: 'pinned_spki', pins: [`${pinOf('lan')}=`] } }] },
+    identity_hex_signature: { ...idBody, signature: 'sig:0123456789abcdef0123456789abcdef' },
+    grant_short_signature: { ...grant, signature: grant.signature.slice(0, 85) },
+    exchange_answer_text_expires: { expires: '43200' },
+    exchange_answer_with_session: { expires: 43200, session_id: 'L1-s1' },
     grant_without_audience: (({ aud, ...r }) => r)(grant),
     handoff_with_a_credential: { ...{ contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, from: 'ep-local', to: 'ep-cloud', drafts: [], attempts: {} }, session_id: 'L1-s1' },
     handoff_bad_attempt_state: { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, from: 'ep-local', to: 'ep-cloud', drafts: [], attempts: { a1: { state: 'queued', instance: 'L1' } } },

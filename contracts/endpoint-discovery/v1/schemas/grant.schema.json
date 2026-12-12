@@ -3,8 +3,8 @@
   "$id": "urn:mecon:endpoint-discovery:v1:grant",
   "title": "Session exchange grant and its two operations",
   "type": "object",
-  "required": ["grant", "grant_request", "exchange_request"],
-  "description": "The three bodies of the exchange. A grant is returned by POST /api/endpoints/v1/grants and presented in the body of POST /api/endpoints/v1/exchange.",
+  "required": ["grant", "grant_request", "exchange_request", "exchange_answer"],
+  "description": "The four bodies of the exchange. A grant is returned by POST /api/endpoints/v1/grants (the answer to a grant request) and presented in the body of POST /api/endpoints/v1/exchange, which answers with the end of the exchanged session.",
   "additionalProperties": false,
   "properties": {
     "grant": {"$ref": "#/$defs/grant"},
@@ -15,9 +15,15 @@
     "exchange_request": {
       "type": "object", "required": ["grant"], "additionalProperties": false,
       "properties": {"grant": {"$ref": "#/$defs/grant"}}
-    }
+    },
+    "exchange_answer": {"$ref": "#/$defs/exchange_answer"}
   },
   "$defs": {
+    "exchange_answer": {
+      "type": "object", "required": ["expires"], "additionalProperties": false,
+      "description": "The 200 body of POST /api/endpoints/v1/exchange; the session cookie is in Set-Cookie, never in the body.",
+      "properties": {"expires": {"type": "integer", "minimum": 1, "description": "Unix seconds: the end of the exchanged session, which is the earlier of the end of the session it came from (the grant's session_exp) and twelve hours after the exchange."}}
+    },
     "grant": {
       "type": "object",
       "required": ["iss", "aud", "user", "jti", "exp", "session_exp", "deployment_id", "signature"],
@@ -30,7 +36,7 @@
         "exp": {"type": "integer", "description": "Unix seconds; at most 60 seconds after issue."},
         "session_exp": {"type": "integer", "description": "When the session it came from ends; the exchanged session never outlives it."},
         "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
-        "signature": {"type": "string", "minLength": 1}
+        "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."}
       }
     }
   }

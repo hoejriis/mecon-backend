@@ -1,4 +1,4 @@
-import { pub } from '../../endpoint-discovery-reference.mjs';
+import { pub, pinOf, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
 const ROOT_N1 = pub('key-d1-n1');
 // The cases of the endpoint discovery contract, first half: catalogue, trust, sessions. Imported by cases.mjs.
 const ALL = ['ep-local', 'ep-cloud', 'ep-proxy'];
@@ -7,7 +7,7 @@ const web = (at = 'ep-cloud', extra = {}) => ({ client: 'web', enrolled: { via: 
 const bare = (extra = {}) => ({ client: 'native', ...extra });
 const files = {};
 const add = (group, prefix, list) => {
-  files[group] = { contract: 'mecon-endpoint-discovery/1.0.0-draft.2', synthetic: true, group, cases: list.map((c, i) => ({ id: `${prefix}-${String(i + 1).padStart(2, '0')}`, ...c })) };
+  files[group] = { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, synthetic: true, group, cases: list.map((c, i) => ({ id: `${prefix}-${String(i + 1).padStart(2, '0')}`, ...c })) };
 };
 const adv = (s, expect) => ({ do: 'advance', s, ...(expect ? { expect } : {}) });
 const chk = (expect, extra = {}) => ({ do: 'check', expect, ...extra });
@@ -220,9 +220,9 @@ add('trust', 'tr', [
   rogueCase('An endpoint that relays the genuine answer of another endpoint is refused: the signed host is not the origin probed', { relay_of: 'ep-local' }, 'host_mismatch', 'id-refusals', 'ep-proxy'),
   rogueCase('An endpoint that repeats an earlier answer is refused: the signed nonce is not the challenge', { replay: true }, 'nonce_mismatch', 'id-refusals', 'ep-cloud', true),
   T('A native client pins a local endpoint by public key; a changed key is refused and nothing is sent', ['tls-pin', 'id-refusals'], nat({ default_catalogue: 'cat-v2' }), [
-    { do: 'swap_pin', endpoint: 'ep-lan', spki: 'pin-other' },
+    { do: 'swap_pin', endpoint: 'ep-lan', spki: pinOf('other') },
     adv(2, { status: { 'ep-lan': 'refused', 'ep-local': 'up' }, refused: { 'ep-lan': 'pin_mismatch' }, credentialed: { 'ep-lan': 0 } }),
-    { do: 'swap_pin', endpoint: 'ep-lan', spki: 'pin-lan' },
+    { do: 'swap_pin', endpoint: 'ep-lan', spki: pinOf('lan') },
     ctl(adv(16, { status: { 'ep-lan': 'up' }, refused: {} })),
   ]),
   T('A web client cannot pin: a pinned endpoint is unsupported, not down, and the others work', ['tls-web'], web('ep-cloud', { default_catalogue: 'cat-v2' }), [

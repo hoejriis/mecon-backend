@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:wire",
+  "title": "Wire vectors of the endpoint discovery contract",
+  "description": "The shape of fixtures/wire.json: real Ed25519 and SPKI-pin test vectors and the request and answer shapes of the grant, the exchange and the session of an endpoint that is not active. The signed documents inside are checked against their own schemas.",
+  "type": "object",
+  "required": ["contract", "synthetic", "note", "seed_rule", "text_rules", "vectors"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "note": {"type": "string"},
+    "seed_rule": {"type": "string"},
+    "text_rules": {"type": "object"},
+    "vectors": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["id", "rule", "kind", "title"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^w-\\d{2}$"},
+          "rule": {"enum": ["wire-key", "wire-signature", "wire-pin", "wire-grant", "wire-exchange", "wire-endpoint-session"]},
+          "kind": {"enum": ["keys", "signed_document", "pin", "exchange_shape"]},
+          "title": {"type": "string"}
+        },
+        "allOf": [
+          {"if": {"properties": {"kind": {"const": "signed_document"}}}, "then": {"required": ["schema", "document", "signed_by", "public_key", "jcs", "signature"], "properties": {"schema": {"enum": ["root_link", "catalogue", "identity", "grant"]}, "public_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}, "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$"}, "jcs": {"type": "string"}}}},
+          {"if": {"properties": {"kind": {"const": "pin"}}}, "then": {"required": ["curve", "scalar_label", "spki_der_base64", "pin", "pinned_in"], "properties": {"curve": {"const": "P-256"}, "pin": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}}},
+          {"if": {"properties": {"kind": {"const": "keys"}}}, "then": {"required": ["keys", "deployment_id", "deployment_genesis"], "properties": {"deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"}, "keys": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["label", "seed_hex", "public_key"], "additionalProperties": false, "properties": {"label": {"type": "string"}, "seed_hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "public_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}}}}}},
+          {"if": {"properties": {"kind": {"const": "exchange_shape"}}}, "then": {"required": ["request", "answer"], "properties": {"request": {"type": "object", "required": ["method", "path", "cookies", "headers"]}, "answer": {"type": "object", "required": ["status"], "properties": {"status": {"type": "integer"}}}}}}
+        ]
+      }
+    }
+  }
+}

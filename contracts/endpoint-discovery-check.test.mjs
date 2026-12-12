@@ -9,8 +9,11 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateEndpointDiscovery, replayCase } from './validate-endpoint-discovery.mjs';
-import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, digestOf, sha, pub, DEFINITE_REFUSALS, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { validateEndpointDiscovery, replayCase, checkWire } from './validate-endpoint-discovery.mjs';
+import { jcsOf, publicKeyOf, signText, verifyText, seedOf, spkiOf, pinOfSpki } from './endpoint-discovery-wire.mjs';
+import { checkCatalogue, routeAllowed, sign, verifySig, pinOf, deploymentIdOf, signCatalogue, digestOf, sha, pub, DEFINITE_REFUSALS, INVITATION, parseInvitation, typedUrl, scanQr, qrPayload, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -62,6 +65,11 @@ test('the signature stand-in binds the key and every field, and the Deployment i
   const raw = Buffer.alloc(32, 1);
   assert.equal(deploymentIdOf(raw.toString('base64url')), 'dep_72cd6e8422c407fb6d098690f1130b7d');
   assert.notEqual(deploymentIdOf(raw.toString('base64url')), `dep_${sha(raw.toString('base64url')).slice(0, 32)}`);
+  assert.match(s, /^[A-Za-z0-9_-]{86}$/, 'a signature is 64 bytes as base64url without padding');
+  assert.equal(Buffer.from(s, 'base64url').length, 64);
+  assert.equal(verifySig(pub('k1'), { a: 1, b: [2] }, `${s.slice(0, 85)}`), false, 'a short signature is refused');
+  assert.equal(verifySig(pub('k1'), { a: 1, b: [2] }, `sig:${'0'.repeat(32)}`), false, 'the old text is refused');
+  assert.match(pinOf('x'), /^[A-Za-z0-9_-]{43}$/);
   assert.equal(sha('abc').length, 64);
   assert.equal(digestOf({ b: 1, a: 2, signature: 'x' }), digestOf({ a: 2, b: 1 }), 'the digest is of the canonical form without the signature');
   assert.equal(hostOf('https://192.168.1.20:8443'), '192.168.1.20');
@@ -100,7 +108,7 @@ test('the catalogue check: an enrolled client, rollback, rotation by chain, expi
   assert.deepEqual(checkCatalogue(cat('cat-rot-new'), ctx()), { ok: true });
   assert.equal(checkCatalogue(cat('cat-rot-unannounced'), ctx()).reason, 'unknown_root');
   assert.equal(checkCatalogue(cat('cat-v4-old-root'), ctx({ pinned: { ...pinned, root_key: pub('key-d1-n1') } })).reason, 'unknown_root');
-  const broken = { ...cat('cat-rot-new'), root_chain: [{ from: pub('key-d1-root'), to: pub('key-d1-n1'), signature: 'sig:forged' }] };
+  const broken = { ...cat('cat-rot-new'), root_chain: [{ from: pub('key-d1-root'), to: pub('key-d1-n1'), signature: 'A'.repeat(86) }] };
   assert.equal(checkCatalogue(broken, ctx()).reason, 'bad_chain');
   const skipped = signCatalogue({ ...world.catalogues['cat-rot-new'], chain: [['key-d1-root', 'key-d1-other']] });
   assert.equal(checkCatalogue(skipped, ctx()).reason, 'bad_chain', 'a chain that does not end at the signing key');
@@ -198,7 +206,7 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.9'; w('profile.json', p); }, /version 1.0.0-draft.9/, 'a version that is not the reference');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');
-  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.2`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
+  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.3`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
 });
 
 test('the validator refuses a world, an example or a case that the schemas must refuse', () => {
@@ -729,4 +737,131 @@ test('the client: an endpoint that is up stays up through repeated 429s, one tha
   cold.c.advance(60);
   assert.equal(cold.c.eps['ep-local'].status, 'unknown', 'a 429 proves nothing');
   assert.equal(cold.c.eps['ep-local'].fails, 0);
+});
+
+// The real wire vectors (fixtures/wire.json): each check of checkWire is shown to refuse what it must.
+const SESSION = '__Host-mecon_session';
+const wireOf = () => JSON.parse(readFileSync('endpoint-discovery/v1/fixtures/wire.json', 'utf8'));
+const vec = (w, id) => w.vectors.find((v) => v.id === id);
+const ajvOf = () => {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  for (const f of ['catalogue', 'identity', 'grant']) ajv.compile(JSON.parse(readFileSync(`endpoint-discovery/v1/schemas/${f}.schema.json`, 'utf8')));
+  return ajv;
+};
+const RULES = new Set(['wire-key', 'wire-signature', 'wire-pin', 'wire-grant', 'wire-exchange', 'wire-endpoint-session']);
+const wireRefuses = (edit, re, why) => {
+  const w = wireOf();
+  edit(w);
+  const r = checkWire(w, ajvOf(), RULES);
+  assert.ok(r.messages.length > 0 && re.test(r.messages.join('\n')), `${why}: ${r.messages.join(' | ')}`);
+};
+
+test('the wire vectors are real: every signature verifies with node:crypto over the stated bytes, with the exact lengths', () => {
+  const w = wireOf();
+  const r = checkWire(w, ajvOf(), RULES);
+  assert.deepEqual(r.messages, []);
+  assert.deepEqual([...r.cited].sort(), [...RULES].sort(), 'every wire rule is cited');
+  assert.equal(w.vectors.length, 12);
+  for (const v of w.vectors.filter((x) => x.kind === 'signed_document')) {
+    assert.equal(v.signature.length, 86);
+    assert.equal(v.public_key.length, 43);
+    assert.equal(verifyText(v.public_key, v.jcs, v.signature), true, v.id);
+    assert.equal(v.jcs, jcsOf(v.document), v.id);
+    assert.ok(!v.jcs.includes(' ') || /"(host|nonce|user|jti|title)/.test(v.jcs), 'no white space between tokens');
+  }
+  // Independent of the vectors file: the seed, the key and the signature are what the rule says.
+  assert.equal(seedOf('genesis').toString('hex'), sha('mecon-test-seed:genesis'));
+  assert.equal(publicKeyOf('genesis'), vec(w, 'w-01').keys[0].public_key);
+  assert.equal(signText('genesis', 'x'), signText('genesis', 'x'), 'Ed25519 is deterministic');
+  assert.equal(verifyText(publicKeyOf('genesis'), 'x', signText('genesis', 'x')), true);
+  assert.equal(verifyText(publicKeyOf('root-2'), 'x', signText('genesis', 'x')), false);
+  assert.equal(verifyText(publicKeyOf('genesis'), 'x', signText('genesis', 'y')), false);
+  assert.equal(verifyText(publicKeyOf('genesis'), 'x', `${signText('genesis', 'x')}=`), false, 'a padded signature is refused');
+  assert.equal(verifyText(publicKeyOf('genesis').slice(1), 'x', signText('genesis', 'x')), false, 'a short key is refused, not thrown at');
+  assert.equal(verifyText(publicKeyOf('genesis'), 'x', signText('genesis', 'x').slice(1)), false, 'a short signature is refused');
+  assert.equal(verifyText(publicKeyOf('genesis'), 'x', undefined), false);
+  assert.equal(pinOfSpki(spkiOf('leaf-lan')), vec(w, 'w-07').pin);
+  assert.equal(vec(w, 'w-01').deployment_id, deploymentIdOf(publicKeyOf('genesis')));
+});
+
+test('the validator refuses a wire vector whose signature, bytes, key, pin or shape is wrong', () => {
+  const redo = (v) => { v.document.signature = v.signature; return v; };
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.document.nonce = 'n2-tampered'; v.jcs = jcsOf(v.document); }, /does not verify/, 'a changed document with matching bytes');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.signature = vec(w, 'w-06').signature; redo(v); }, /does not verify/, 'another signature of the right shape');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.jcs = `${v.jcs} `; }, /not the canonical form/, 'bytes that are not the canonical form');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.signature = v.signature.slice(0, 85); redo(v); }, /86 base64url/, 'a short signature');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.signature = `${v.signature.slice(0, 84)}==`; redo(v); }, /86 base64url/, 'a padded signature');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.document.signature = vec(w, 'w-06').signature; }, /another signature than the vector/, 'a document with another signature');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.public_key = publicKeyOf('genesis'); }, /not the key of/, 'a public key that is not the signer\'s');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.signed_by = 'instance-local'; v.public_key = publicKeyOf('instance-local'); v.signature = signText('instance-local', v.jcs); redo(v); }, /full catalogue lists/, 'an identity answer signed by the wrong instance key');
+  wireRefuses((w) => { const v = vec(w, 'w-03'); v.document.deployment_id = `dep_${'0'.repeat(32)}`; v.jcs = jcsOf(v.document); v.signature = signText(v.signed_by, v.jcs); redo(v); }, /not the hash of its genesis key/, 'a catalogue with a Deployment id that is not the genesis hash');
+  wireRefuses((w) => { const v = vec(w, 'w-02'); v.signed_by = 'root-2'; v.public_key = publicKeyOf('root-2'); v.signature = signText('root-2', v.jcs); redo(v); }, /key it leaves/, 'a link signed by the wrong key');
+  wireRefuses((w) => { const v = vec(w, 'w-03'); v.document.root_chain[0].signature = vec(w, 'w-06').signature; v.jcs = jcsOf(v.document); v.signature = signText(v.signed_by, v.jcs); redo(v); }, /link of the root chain/, 'a chain link that is no vector');
+  wireRefuses((w) => { const v = vec(w, 'w-04'); v.document.root_key = publicKeyOf('genesis'); v.jcs = jcsOf(v.document); v.signature = signText(v.signed_by, v.jcs); redo(v); }, /root key/, 'a catalogue not signed by its root key');
+  wireRefuses((w) => { vec(w, 'w-01').keys[0].seed_hex = '0'.repeat(64); }, /seed/, 'a wrong seed');
+  wireRefuses((w) => { vec(w, 'w-01').keys[0].public_key = publicKeyOf('root-2'); }, /Ed25519 public key of its seed/, 'a wrong public key');
+  wireRefuses((w) => { vec(w, 'w-01').keys[1].public_key = publicKeyOf('root-2').slice(1); }, /43 base64url/, 'a short public key');
+  wireRefuses((w) => { vec(w, 'w-01').deployment_id = `dep_${'1'.repeat(32)}`; }, /not derived from the genesis key/, 'a wrong Deployment id');
+  wireRefuses((w) => { const v = vec(w, 'w-05'); v.document.id_scope = 'global'; v.jcs = jcsOf(v.document); v.signature = signText(v.signed_by, v.jcs); redo(v); }, /does not match its schema/, 'a signed document of another shape');
+  wireRefuses((w) => { vec(w, 'w-06').document.deployment_id = `dep_${'1'.repeat(32)}`; const v = vec(w, 'w-06'); v.jcs = jcsOf(v.document); v.signature = signText(v.signed_by, v.jcs); redo(v); }, /another Deployment than the keys/, 'a grant of another Deployment');
+  wireRefuses((w) => { vec(w, 'w-07').pin = pinOfSpki(Buffer.from('x')); }, /not the SHA-256/, 'a pin that is not the hash');
+  wireRefuses((w) => { vec(w, 'w-07').pin = `${vec(w, 'w-07').pin}=`; }, /43 base64url/, 'a padded pin');
+  wireRefuses((w) => { vec(w, 'w-07').pin = vec(w, 'w-07').pin.slice(1); }, /43 base64url/, 'a short pin');
+  wireRefuses((w) => { vec(w, 'w-07').scalar_label = 'other'; }, /stated scalar/, 'a pin of another key');
+  wireRefuses((w) => { vec(w, 'w-07').spki_der_base64 = Buffer.from('not a key').toString('base64'); }, /P-256/, 'a DER that is no P-256 key');
+  wireRefuses((w) => { vec(w, 'w-07').pinned_in = 'w-04'; }, /does not list it/, 'a catalogue that does not list the pin');
+  wireRefuses((w) => { vec(w, 'w-08').request.cookies = []; }, /lacks the session cookie/, 'a grant request with no cookie');
+  wireRefuses((w) => { vec(w, 'w-08').request.headers = ['Origin']; }, /lacks the session cookie, the CSRF token/, 'a grant request with no CSRF token');
+  wireRefuses((w) => { vec(w, 'w-08').request.headers = ['X-CSRF-Token']; }, /lacks the session cookie, the CSRF token or the Origin/, 'a grant request with no Origin');
+  wireRefuses((w) => { vec(w, 'w-08').request.body = { audience: 'C1' }; }, /grant request schema/, 'a grant request body of another shape');
+  wireRefuses((w) => { vec(w, 'w-08').request.body = { audience_instance_id: 'L1' }; }, /not for the audience/, 'a grant for another audience');
+  wireRefuses((w) => { vec(w, 'w-08').answer.status = 201; }, /not 200/, 'a grant answer of another status');
+  wireRefuses((w) => { vec(w, 'w-08').answer.body_from = 'w-05'; }, /not a grant document/, 'a grant answer that is an identity answer');
+  wireRefuses((w) => { vec(w, 'w-09').request.path = '/api/endpoints/v1/exchanges'; }, /not the exchange route/, 'another exchange route');
+  wireRefuses((w) => { vec(w, 'w-08').request.path = '/api/endpoints/v1/grant'; }, /not the grant route/, 'another route');
+  wireRefuses((w) => { vec(w, 'w-09').request.cookies = [SESSION]; }, /no cookie and no CSRF/, 'an exchange with a cookie');
+  wireRefuses((w) => { vec(w, 'w-09').request.headers.push('Cookie'); }, /no cookie and no CSRF/, 'an exchange with a Cookie header');
+  wireRefuses((w) => { vec(w, 'w-09').request.headers.push('X-CSRF-Token'); }, /no cookie and no CSRF/, 'an exchange with a CSRF token');
+  wireRefuses((w) => { vec(w, 'w-09').request.headers = ['Content-Type']; }, /Origin/, 'an exchange with no Origin');
+  wireRefuses((w) => { vec(w, 'w-09').request.body = { grant: { aud: 'C1' } }; }, /exchange request schema/, 'an exchange body that is no grant');
+  wireRefuses((w) => { vec(w, 'w-09').answer.status = 204; }, /not 200/, 'an exchange answer of another status');
+  wireRefuses((w) => { vec(w, 'w-09').answer.set_cookie.attributes = ['Secure', 'Path=/']; }, /attributes of a Reader API sign-in/, 'a cookie without HttpOnly and SameSite');
+  wireRefuses((w) => { vec(w, 'w-09').answer.set_cookie.domain = 'example.org'; }, /attributes of a Reader API sign-in/, 'a cookie with a Domain');
+  wireRefuses((w) => { vec(w, 'w-09').answer.set_cookie.name = 'session'; }, /attributes of a Reader API sign-in/, 'another cookie name');
+  wireRefuses((w) => { vec(w, 'w-09').answer.body = { expires: '1800043200' }; }, /exchange answer schema/, 'an expiry as text');
+  wireRefuses((w) => { vec(w, 'w-09').answer.body = { expires: vec(w, 'w-09').request.body.grant.session_exp + 1 }; }, /outlives/, 'an exchanged session that outlives its source');
+  wireRefuses((w) => { vec(w, 'w-10').request.cookies = []; }, /session check needs the cookie/, 'a session check with no cookie');
+  wireRefuses((w) => { vec(w, 'w-10').answer.status = 204; }, /session check needs the cookie/, 'a session check answering 204');
+  wireRefuses((w) => { vec(w, 'w-10').answer.body_has = []; }, /csrf_token/, 'a session check answer with no CSRF token');
+  wireRefuses((w) => { vec(w, 'w-11').request.headers = ['Origin']; }, /sign-out needs/, 'a sign-out with no CSRF token');
+  wireRefuses((w) => { vec(w, 'w-11').request.headers = ['X-CSRF-Token']; }, /sign-out needs/, 'a sign-out with no Origin');
+  wireRefuses((w) => { vec(w, 'w-11').request.cookies = []; }, /sign-out needs/, 'a sign-out with no cookie');
+  wireRefuses((w) => { vec(w, 'w-11').answer.status = 200; }, /204 or 401/, 'a sign-out answering 200');
+  wireRefuses((w) => { vec(w, 'w-12').answer.status = 204; }, /both 204 and 401/, 'a sign-out shown only with 204');
+  wireRefuses((w) => { vec(w, 'w-12').request.path = '/api/reader/v1/logoff'; }, /unknown route/, 'an unknown route');
+  wireRefuses((w) => { vec(w, 'w-12').kind = 'other'; }, /unknown kind/, 'an unknown kind');
+  wireRefuses((w) => { vec(w, 'w-12').rule = 'wire-zz'; }, /rule that does not exist/, 'a vector citing no rule');
+  wireRefuses((w) => { vec(w, 'w-12').id = 'w-11'; }, /id repeats/, 'a repeated id');
+});
+
+test('the validator refuses a wire file, a profile or an example that differs from the signature, pin and exchange texts', () => {
+  refuses((r, w) => { const x = r('fixtures/wire.json'); x.synthetic = false; w('fixtures/wire.json', x); }, /wire.json: contract or synthetic flag/, 'a wire file not marked synthetic');
+  refuses((r, w) => { const x = r('fixtures/wire.json'); x.contract = 'mecon-endpoint-discovery/9.9.9'; w('fixtures/wire.json', x); }, /wire.json: contract or synthetic flag/, 'a wire file of another version');
+  refuses((r, w) => { const x = r('fixtures/wire.json'); x.vectors = x.vectors.filter((v) => v.rule !== 'wire-pin'); w('fixtures/wire.json', x); }, /no case exercises the rule wire-pin/, 'a wire rule no vector cites');
+  refuses((r, w) => { const x = r('fixtures/wire.json'); x.vectors[0].id = 'x-1'; w('fixtures/wire.json', x); }, /wire example/, 'a vector id of another form');
+  refuses((r, w) => { const x = r('fixtures/wire.json'); x.vectors[1].document.host = 'www.realsite.com'; w('fixtures/wire.json', x); }, /not reserved: www.realsite.com/, 'a real host in the wire file');
+  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').split('fixtures/wire.json').join('fixtures/w.json')); void r; void w; }, /does not reference fixtures\/wire.json/, 'a README that omits the wire file');
+  refuses((r, w) => { const p = r('profile.json'); p.wire.signature.pattern = '^[A-Za-z0-9_-]{88}$'; w('profile.json', p); }, /wire patterns differ/, 'a signature pattern that differs from the reference');
+  refuses((r, w) => { const p = r('profile.json'); p.wire.pin.pattern = '^[A-Za-z0-9_-]{44}$'; w('profile.json', p); }, /wire patterns differ/, 'a pin pattern that differs from the reference');
+  refuses((r, w) => { const p = r('profile.json'); p.wire.public_key.pattern = '^[A-Za-z0-9_-]{44}$'; w('profile.json', p); }, /wire patterns differ/, 'a key pattern that differs from the reference');
+  for (const k of ['catalogue_short_signature', 'catalogue_padded_signature', 'catalogue_old_chain_signature', 'catalogue_short_pin', 'catalogue_padded_pin']) {
+    refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid[k] = x.catalogue; w('fixtures/examples.json', x); }, /should be refused/, `${k} that passes`);
+  }
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.identity_hex_signature = x.identity; w('fixtures/examples.json', x); }, /should be refused/, 'an identity answer with the old signature text that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.grant_short_signature = x.grant_documents.grant; w('fixtures/examples.json', x); }, /should be refused/, 'a grant with a short signature that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.exchange_answer_text_expires = x.grant_documents.exchange_answer; w('fixtures/examples.json', x); }, /should be refused/, 'an exchange answer with text expiry that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.exchange_answer_with_session = x.grant_documents.exchange_answer; w('fixtures/examples.json', x); }, /should be refused/, 'an exchange answer that carries a session that passes');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.grant_documents.exchange_answer = { expires: 'soon' }; w('fixtures/examples.json', x); }, /should pass/, 'a golden exchange answer that fails');
+  refuses((r, w) => { const x = r('fixtures/examples.json'); x.catalogue.signature = x.catalogue.signature.slice(1); w('fixtures/examples.json', x); }, /should pass/, 'a golden catalogue with a short signature');
 });

@@ -1,6 +1,6 @@
 // Generates profile.json from the reference's parameters and the text below. Run by gen-endpoint-discovery.mjs.
 import { emit } from './common.mjs';
-import { PARAMS, ROUTES, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION } from '../../endpoint-discovery-reference.mjs';
+import { PARAMS, ROUTES, DEFINITE_REFUSALS, CONTRACT_VERSION, INVITATION, SIGNATURE_PATTERN, PIN_PATTERN } from '../../endpoint-discovery-reference.mjs';
 const R = (id, text) => ({ id, text });
 const profile = {
   contract: 'mecon-endpoint-discovery',
@@ -23,8 +23,8 @@ const profile = {
   parameters: PARAMS,
   catalogue: {
     route: 'GET /.well-known/mecon/endpoints/v1/catalogue',
-    algorithm: 'Ed25519 over the RFC 8785 (JCS) canonical form of the document without its signature field; the reference uses a stand-in with the same interface',
-    key_encoding: 'A public key is the 32 raw bytes of an Ed25519 public key, written as base64url without padding (43 characters).',
+    algorithm: 'Ed25519 over the RFC 8785 (JCS) canonical form of the document without its signature field; the reference uses a stand-in with the same interface. The signature is written as the 64 raw bytes of the Ed25519 signature in base64url without padding, 86 characters; fixtures/wire.json carries real vectors',
+    key_encoding: 'A public key is the 32 raw bytes of an Ed25519 public key, written as base64url without padding (43 characters). A signature is the 64 raw bytes, written the same way (86 characters).',
     deployment_id: 'dep_ followed by 32 hex digits (128 bits): the first 32 hex digits of the SHA-256 of the 32 raw bytes of the genesis public key (the base64url text decoded, not the text), so a Deployment id proves its first root key and a key id that merely carries the same name proves nothing',
     max_endpoints: PARAMS.max_endpoints,
     max_validity_s: PARAMS.catalogue_max_validity_s,
@@ -49,16 +49,26 @@ const profile = {
     refusals: ['deployment_mismatch', 'instance_mismatch', 'host_mismatch', 'nonce_mismatch', 'bad_signature', 'pin_mismatch', 'catalogue_unproven'],
     id_scopes: ['deployment', 'instance'],
   },
+  wire: {
+    vectors: 'fixtures/wire.json',
+    signature: { pattern: SIGNATURE_PATTERN.source, text: 'base64url without padding of the 64 raw Ed25519 bytes, 86 characters' },
+    public_key: { pattern: '^[A-Za-z0-9_-]{43}$', text: 'base64url without padding of the 32 raw Ed25519 bytes, 43 characters' },
+    pin: { pattern: PIN_PATTERN.source, text: 'base64url without padding of the SHA-256 of the DER SubjectPublicKeyInfo of the leaf certificate, 43 characters' },
+    canonical_form: 'RFC 8785 (JCS) of the document without its signature field',
+    grant_request: 'POST /api/endpoints/v1/grants: session cookie, X-CSRF-Token from that endpoint\'s GET /api/reader/v1/session, Origin on its allowlist; body {"audience_instance_id"}; answer 200 with the grant',
+    exchange: 'POST /api/endpoints/v1/exchange: no cookie, no CSRF token, Origin on the audience endpoint\'s allowlist; body {"grant"}; answer 200, Set-Cookie __Host-mecon_session (host-only, Secure, HttpOnly, SameSite=Strict, Path=/), body {"expires"}',
+    endpoint_session: 'check: GET /api/reader/v1/session with that endpoint\'s cookie (also yields its csrf_token); sign-out: POST /api/reader/v1/logout with cookie, X-CSRF-Token, Origin; 204 revoked, 401 already gone',
+  },
   tls: {
     modes: ['public_ca', 'pinned_spki'],
     web: 'public_ca only. A browser page cannot pin a key and cannot add a trust anchor, so an endpoint whose mode is pinned_spki is unsupported there.',
-    native: 'Either. In pinned_spki the client accepts the endpoint only when the public key it presents is listed in the catalogue entry, and never falls back to the system store.',
+    native: 'Either. In pinned_spki the client accepts the endpoint only when the pin of the public key its leaf certificate presents is listed in the catalogue entry, and never falls back to the system store. A pin is the SHA-256 of the DER SubjectPublicKeyInfo of the leaf certificate, written as base64url without padding (43 characters).',
   },
   routes: [
-    { id: 'catalogue', method: 'GET', path: '/.well-known/mecon/endpoints/v1/catalogue', auth: 'none', cors: 'any origin, no credentials', note: 'Served by every full Backend instance of the Deployment, in the public or the full form of the same signed document. A caller that presents the invite token of an invitation in the Mecon-Invite request header is given the full form. Cacheable by version and form.' },
+    { id: 'catalogue', method: 'GET', path: '/.well-known/mecon/endpoints/v1/catalogue', auth: 'none', cors: 'any origin, no credentials', note: 'Served by every full Backend instance of the Deployment, in the public or the full form of the same signed document. A caller that presents the invite token of an invitation in the Mecon-Invite request header, or the session cookie of that instance\'s origin, is given the full form; a request with neither is given the public form. Cacheable by version and form.' },
     { id: 'identity', method: 'GET', path: '/.well-known/mecon/endpoints/v1/identity', auth: 'none', cors: 'any origin, no credentials; answers a Private Network Access preflight on a private-network origin', note: 'Never cached. One fresh signature per challenge.' },
-    { id: 'grant', method: 'POST', path: '/api/endpoints/v1/grants', auth: 'session cookie and CSRF token', cors: 'same origin only', note: 'Asks the signed-in instance for a one-use grant for another instance of the same Deployment, or another origin of itself.' },
-    { id: 'exchange', method: 'POST', path: '/api/endpoints/v1/exchange', auth: 'a grant; no session yet; Origin allowlisted', cors: 'same origin only', note: 'Presents a grant to its audience instance and receives that instance\'s own session cookie, as the Reader API login does.' },
+    { id: 'grant', method: 'POST', path: '/api/endpoints/v1/grants', auth: 'session cookie, X-CSRF-Token and an allowlisted Origin, as the Reader API requires of any state-changing request', cors: 'same origin only', note: 'Asks the signed-in instance for a one-use grant for another instance of the same Deployment, or another origin of itself. Request body {"audience_instance_id": "<instance id>"}; the answer is 200 with the grant document. The token comes from GET /api/reader/v1/session of that endpoint.' },
+    { id: 'exchange', method: 'POST', path: '/api/endpoints/v1/exchange', auth: 'a grant; no cookie and no CSRF token; an Origin on the audience endpoint\'s allowlist', cors: 'same origin only', note: 'Presents a grant to its audience instance. Request body {"grant": <the grant document as received>}. The answer is 200 and sets the audience instance\'s own session cookie __Host-mecon_session with the attributes of a Reader API sign-in (host-only, Secure, HttpOnly, SameSite=Strict, Path=/); its body is {"expires": <unix seconds>}, the end of the exchanged session.' },
   ],
   client_routes: ROUTES,
   route_refusals: ['route_not_allowed', 'path_not_normal'],
@@ -106,7 +116,13 @@ const profile = {
     R('id-catalogue-version', 'An identity answer names the version of the catalogue the instance serves. A client that sees a version higher than the one it holds fetches the catalogue from that endpoint at once, before any credential is sent to any endpoint in that round, and applies it. If the endpoint cannot show a valid catalogue of at least that version, the endpoint is refused and gets nothing. So a client that was offline during a revocation learns of it on its first contact with any honest endpoint, and a revoked endpoint that claims an old version is still dropped by the catalogue the honest one serves.'),
     R('id-rate', 'The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The keeping is bounded: an endpoint that has answered only 429 since its last proven answer for longer than 45 seconds (the down window, three probe intervals) is counted down, so a Proxy that answers 429 in front of a dead instance does not keep it ranked for the next failover. The Proxy must pass the source address on, or apply the limit itself.'),
     R('id-refusals', 'An identity answer that fails in any of these ways marks the endpoint refused and sends it nothing: another Deployment, another instance, another host (a relayed answer), another challenge (a replayed answer), a signature the listed key does not make, or, for a pinned endpoint, another public key. A later right answer clears the refusal.'),
-    R('tls-pin', 'A native client accepts a pinned endpoint only for a listed public key and checks it before the identity exchange; it never falls back to the system store.'),
+    R('tls-pin', 'A native client accepts a pinned endpoint only when the pin of the leaf certificate\'s key is listed in the catalogue entry, and checks it before the identity exchange; it never falls back to the system store.'),
+    R('wire-key', 'A public key is the 32 raw bytes of an Ed25519 public key as base64url without padding, 43 characters; the Deployment id is dep_ and the first 32 hex digits of the SHA-256 of the genesis key\'s 32 raw bytes.'),
+    R('wire-signature', 'A signature (of a catalogue, a root-chain link, an identity answer or a grant) is the 64 raw bytes of an Ed25519 signature as base64url without padding, exactly 86 characters, over the UTF-8 bytes of the RFC 8785 (JCS) canonical form of the document without its signature field. A link of the root chain is signed over its from and to fields.'),
+    R('wire-pin', 'A pin in a pinned_spki entry is the SHA-256 of the DER SubjectPublicKeyInfo of the leaf certificate, as base64url without padding, 43 characters.'),
+    R('wire-grant', 'POST /api/endpoints/v1/grants is a state-changing request with the session cookie: the Reader API rule applies unchanged. It carries the session cookie __Host-mecon_session, X-CSRF-Token taken from GET /api/reader/v1/session of that endpoint, and an Origin on that endpoint\'s allowlist. The body is {"audience_instance_id": "<instance id>"} and the answer is 200 with the grant document.'),
+    R('wire-exchange', 'POST /api/endpoints/v1/exchange carries no cookie and no CSRF token, an Origin on the audience endpoint\'s allowlist, and the body {"grant": <the grant document as received>}. The answer is 200 and sets __Host-mecon_session with the attributes of a Reader API sign-in (host-only, Secure, HttpOnly, SameSite=Strict, Path=/); its body is {"expires": <unix seconds>}, the end of the exchanged session.'),
+    R('wire-endpoint-session', 'For an endpoint that is not active, the session check is the Reader API\'s GET /api/reader/v1/session with that endpoint\'s cookie, which also yields that endpoint\'s csrf_token. Sign-out is POST /api/reader/v1/logout with the cookie, X-CSRF-Token and Origin: 204 when revoked; 401 means the session is already gone and counts as signed out.'),
     R('tls-web', 'A web client marks a pinned endpoint unsupported, without probing it. That is not a failure and the endpoint is not a candidate.'),
     R('web-no-local', 'A web client never probes or selects a local endpoint, whatever its state, and never uses an endpoint that needs a pinned key. Its candidates are cloud and proxy endpoints only, in that order; it reaches the Local Backend through the proxy endpoint.'),
     R('web-navigate', 'A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff and a visible notice. An origin with no session needs a sign-in there.'),
@@ -185,11 +201,12 @@ const profile = {
     { id: 'dc-invite-fields', by: 'the contract\'s author', decision: 'An invitation has the version v=1, the Deployment id d, the percent-encoded bootstrap origin o and an optional invite token i, as & separated pairs. A repeated known field is refused, an unknown name is ignored, the whole is at most 2048 characters, and the refusal is one code of a closed list of seven.', rules: ['inv-fields', 'inv-result'] },
     { id: 'dc-invite-origin', by: 'the contract\'s author', decision: 'The bootstrap origin of an invitation is an explicit field validated on its own, and is not required to equal the origin of the link: a universal link works only on domains fixed in the app, so the link host is one project domain while each Deployment\'s bootstrap origin is its own, often self-hosted.', rules: ['inv-origin'] },
     { id: 'dc-invite-token', by: 'the contract\'s author', decision: 'The invite token is an opaque base64url value of 22 to 86 characters, presented only on the bootstrap catalogue fetch in the Mecon-Invite request header and never logged by a client. It is what entitles that fetch to the full catalogue form.', rules: ['inv-token', 'cat-forms'] },
+    { id: 'dc-wire', by: 'the contract\'s author, the texts confirmed on the contract\'s Issue', decision: 'A signature is written as base64url without padding of its 64 raw bytes (86 characters), a pin as base64url without padding of the SHA-256 of the leaf certificate\'s DER SubjectPublicKeyInfo (43 characters). The grant request is an ordinary state-changing request with the session cookie (cookie, CSRF token, allowlisted Origin); the exchange carries a grant and no cookie and answers with the session cookie and the end of the session; an endpoint that is not active is checked and signed out of through the Reader API routes with its own cookie and token. Real vectors for each are in fixtures/wire.json.', rules: ['wire-signature', 'wire-pin', 'wire-grant', 'wire-exchange', 'wire-endpoint-session'] },
     { id: 'dc-invite-qr', by: 'the contract\'s author', decision: 'The QR payload is the invitation URL as text, with no scheme of its own, and the app parses the fragment of any https URL it scans, so that a code does not depend on the link domain. A typed https URL with no d field is not an invitation but a single self-hosted endpoint, and a typed http URL is refused.', rules: ['inv-qr', 'inv-typed'] },
   ],
   not_established: [
     'No implementation of any part exists; the cases run against a fake client and fake Backends only.',
-    'The signature is a stand-in with the interface of Ed25519; no real key or signature is produced or tested. Canonical form is RFC 8785 as in the coverage contract; the reference\'s sorted-key JSON agrees with it only for documents of objects, arrays, strings and integers, which these are.',
+    'The cases run against a stand-in signature with the interface of Ed25519; fixtures/wire.json carries the real Ed25519 and SPKI-pin vectors, verified with node:crypto, but no client or Backend has been tested against them. Canonical form is RFC 8785 as in the coverage contract; the reference\'s sorted-key JSON agrees with it only for documents of objects, arrays, strings and integers, which these are.',
     'The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.',
     'Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.',
     'The measured availability, round trip and probe cost of real endpoints are unknown; the numbers are reference values.',

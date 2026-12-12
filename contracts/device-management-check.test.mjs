@@ -1485,6 +1485,8 @@ test('a Backend replays the cases its declared membership meets, and skips, coun
   assert.deepEqual(findCase(f, 'fac-06').requires, { membership: 'assignment' });
   refuses((read, write) => { const g = read('cases/fleets.json'); const c = g.cases.find((x) => x.id === 'fac-06'); c.steps.find((x) => x.do === 'accounts').expect.body.items.pop(); write('cases/fleets.json', g); }, /as membership assignment: fac-06/, 'a case that requires assignment is replayed as assignment');
   refuses((read, write) => { const g = read('cases/assign.json'); delete g.cases.find((x) => x.id === 'asg-15').requires; write('cases/assign.json', g); }, /as membership assignment: asg-15/, 'a case that needs a recorded member is not run as assignment without its requires');
+  // a case only the declared kind replays fails on its own run, not only on the other kind's
+  refuses((read, write) => { const g = read('cases/assign.json'); g.cases.find((x) => x.id === 'asg-15').steps[4].expect.status = 200; write('cases/assign.json', g); }, /^(?!as membership)[^\n]*asg-15[^\n]*status 403, expected 200/m, 'a case that requires recorded fails on the run as recorded');
   refuses((read, write) => { const g = read('profile.json'); g.parameters.membership = 'assignment'; write('profile.json', g); }, /parameters differ from the reference/, 'a profile that declares the other kind than the reference');
   refuses((read, write) => { const g = read('cases/assign.json'); g.cases[0].requires = { membership: 'elsewhere' }; write('cases/assign.json', g); }, /cases\/assign\.json/, 'a requirement the schema does not know');
 });

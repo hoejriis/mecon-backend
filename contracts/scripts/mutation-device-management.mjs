@@ -622,6 +622,9 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('y67', 'a coverage gap in the peeks passes', V, "if (!seen.peeks.has(w)) gaps.push(", "if (false) gaps.push("),
   M('y68', 'no planted literal passes', V, "if (new Set(planted).size < 1) gaps.push(", "if (false) gaps.push("),
   // the system unassignment: an account disable on the accepting peer
+  M('sp25', 'the reference takes at most 32 capabilities in a bind again', R, "d.capabilities.length <= CAPABILITIES_MAX", "d.capabilities.length <= 32"),
+  M('sp26', 'the reference looks for mqtt.profile.anchor only in the first 32 capabilities of the hello', R, "const mqtt = en.hello.capabilities.includes(MQTT_CAPABILITY);", "const mqtt = en.hello.capabilities.slice(0, 32).includes(MQTT_CAPABILITY);"),
+  M('sy2', 'the schema bounds the capabilities of a bind at 32 again', Y, "capabilities: { type: array, maxItems: 256,", "capabilities: { type: array, maxItems: 32,"),
   M('sy1', 'the system job is made by a Fleet Owner', R, "this.makeJob('device.unassign', SYSTEM, dev, deviceId,", "this.makeJob('device.unassign', 'u-owner-a', dev, deviceId,"),
   M('sy2', 'the audit entry of the system names a peer', R, "this.writeAudit(SYSTEM, 'device_unassigned',", "this.writeAudit(this.instance, 'device_unassigned',"),
   M('sy3', 'the audit entry does not name the revocation', R, "target_user_id: userId, revocation_id: revocationId };", "target_user_id: userId };"),

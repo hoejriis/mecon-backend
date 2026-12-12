@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.17
+  version: 1.0.0-draft.18
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -1540,7 +1540,7 @@ components:
             role: { $ref: '#/components/schemas/Role' }
             deployment_state: { type: string, enum: [none, provisioned, corrupt] }
             firmware_version: { $ref: '#/components/schemas/Version' }
-            capabilities: { type: array, maxItems: 32, items: { type: string, pattern: '^[a-z0-9_.]{1,48}$' } }
+            capabilities: { type: array, maxItems: 256, description: 'The device''s whole capability list: every page of its `hello` joined in order, not the first page. Real firmware lists about 90 capabilities across pages, and the firmware''s list grows with each release; `mqtt.profile.anchor`, which decides whether the bind answer carries broker steps, comes well after the 32nd. A Backend that held to fewer would never see that the device has MQTT. At most 256.', items: { type: string, pattern: '^[a-z0-9_.]{1,48}$' } }
 
     BrokerProfileKeys:
       type: object

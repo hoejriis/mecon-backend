@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.17",
+ "contract": "mecon-device-management/1.0.0-draft.18",
  "synthetic": true,
  "group": "assign",
  "cases": [
@@ -1301,7 +1301,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
-     "idem": "k-e58",
+     "idem": "k-e60",
      "expect": {
       "status": 201
      }
@@ -2317,7 +2317,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e59",
+     "idem": "k-e61",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
@@ -2361,7 +2361,7 @@
       "role": "companion",
       "assign_to": "system"
      },
-     "idem": "k-e60",
+     "idem": "k-e62",
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"

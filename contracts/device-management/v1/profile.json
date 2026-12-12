@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.17",
+ "version": "1.0.0-draft.18",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -469,6 +469,7 @@
   "read_ttl_s": 600,
   "abandon_s": 3600,
   "max_devices_per_user": 5,
+  "capabilities_max": 256,
   "max_open_reads": 3,
   "log_lines_default": 50,
   "log_lines_max": 200,
@@ -587,6 +588,10 @@
   {
    "id": "dm-enrol-no-mqtt",
    "text": "The device's `hello`, as reported in the bind (`BindRequest.device`, its `capabilities`), decides whether the provisioning has the broker steps. If its capabilities do not contain `mqtt.profile.anchor`, the bind answer's provisioning has no `broker_profile` step and no `ca_anchor` step (`before` is the empty list) and its `deployment` has no `broker_roles` member (left out, not null, as `unlock_secret` is left out when none is issued): the provisioning is only the `deployment` object and its exact `deployment.provision` text, which still fits the firmware's 4,096-byte message. A device that lists `mqtt.profile.anchor` is given the steps and `broker_roles` of `dm-enrol-steps`. The signal is the firmware's device interface rule: a device lists `mqtt.profile.anchor` in its `hello` capabilities if and only if its build has MQTT. `net.profile.clear` and `net.restart` mean Wi-Fi or MQTT, so they are not the signal. The rest of the bind is unchanged: the same checks in the same order, the nonce spent, the job dispatched, the same bytes for a repeat of the bind. The confirmation of such a device is checked against what every confirmation is: the signed read-back proves the provisioning for this Deployment, this revision, this device id and this node key, and nothing about a broker is checked, because the provisioning wrote none. The validator fails a bind answer that gives broker steps or `broker_roles` to a device that does not list the capability, and one that gives none to a device that does."
+  },
+  {
+   "id": "dm-enrol-capabilities",
+   "text": "A bind's `device.capabilities` is the device's whole list: every page of its `hello` joined in order, at most 256 (`parameters.capabilities_max`), because real firmware lists about 90 and its list grows with each release. The whole list is read, never a prefix: `mqtt.profile.anchor` comes well after the 32nd, and a Backend that read only the first 32 would never see that the device has MQTT and would send no broker steps (`dm-enrol-no-mqtt`). A list of more than 256 is `invalid_value` and the enrolment stays open."
   },
   {
    "id": "dm-enrol-steps",

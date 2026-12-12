@@ -1028,6 +1028,7 @@ export interface components {
                 /** @enum {string} */
                 deployment_state: "none" | "provisioned" | "corrupt";
                 firmware_version: components["schemas"]["Version"];
+                /** @description The device's whole capability list: every page of its `hello` joined in order, not the first page. Real firmware lists about 90 capabilities across pages, and the firmware's list grows with each release; `mqtt.profile.anchor`, which decides whether the bind answer carries broker steps, comes well after the 32nd. A Backend that held to fewer would never see that the device has MQTT. At most 256. */
                 capabilities: string[];
             };
         };

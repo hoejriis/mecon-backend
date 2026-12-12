@@ -39,6 +39,7 @@ from typing import Any
 
 from ..fakes import FakeReaderCore, FakeSessionLookup, World
 from ..fakes.coverage import FakeCoverageCore
+from ..fakes.discovery import ORIGIN as DISCOVERY_ORIGIN, Discovery
 from ..fakes.stubs import StubCore, StubReaderCore, serve
 from ..fakes.world import iso, now
 
@@ -194,6 +195,11 @@ class Endpoint:
         world.login_lifetime = timedelta(seconds=login_lifetime_s)
         lookup = AppTestLookup(world)
         core = AppTestCore(world, rules, commit)
+        if DISCOVERY_ORIGIN.fullmatch(origin):
+            # Endpoint discovery for a synthetic Deployment whose one cloud endpoint is this origin (keys from the
+            # labels app-test-genesis, app-test-root and app-test-instance). An http origin (a local run) cannot be
+            # in a catalogue, so the routes are then not served.
+            core.discovery = Discovery(origin, label="app-test")
         any_user = next(iter(world.users.values()))
         return cls(world, rules, lookup, core, origin, tuple(lookup.capabilities(any_user)))
 
@@ -311,11 +317,13 @@ def new_service_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def facade_args(core_url: str, token_file: str, origin: str, trusted_proxies: list[str]) -> argparse.Namespace:
+def facade_args(core_url: str, token_file: str, origin: str, trusted_proxies: list[str],
+                endpoint_discovery: bool = False) -> argparse.Namespace:
     """The options `mecon_reader_backend.__main__.build` takes for a facade over the HTTP adapters."""
     return argparse.Namespace(world=None, core_url=core_url, lookup_url=None, token_file=token_file, lookup_token_file=None,
                               core_timeout_s=5.0, events_margin_s=5.0, lookup_timeout_s=2.0, origin=origin,
-                              trusted_proxy=list(trusted_proxies))
+                              trusted_proxy=list(trusted_proxies), endpoint_discovery=endpoint_discovery,
+                              identity_rate_per_min=600)
 
 
 async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, trusted_proxies: list[str],
@@ -341,7 +349,8 @@ async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, 
                                reader_stub)
         async with serve(internal, "127.0.0.1", 0, capture_signals=False) as internal_url:
             app, lookup, core = facade_main.build(facade_args(internal_url, token_file, endpoint.origin,
-                                                              trusted_proxies))
+                                                              trusted_proxies,
+                                                              endpoint_discovery=endpoint.core.discovery is not None))
             try:
                 async with serve_control(endpoint, control_socket):
                     async with serve(app, host, port, log_level="info", capture_signals=False,

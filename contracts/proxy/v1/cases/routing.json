@@ -1248,6 +1248,32 @@
      "do": "request",
      "public_name": "site-a",
      "method": "POST",
+     "target": "/reader/endpoint-discovery/catalogue",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/endpoint-discovery/identity",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
      "target": "/internal/lookup",
      "body_bytes": 10,
      "expect": {

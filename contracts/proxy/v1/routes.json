@@ -683,6 +683,18 @@
    "path_template": "/reader/leases/keys"
   },
   {
+   "id": "reader-core.endpointCatalogue",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/endpoint-discovery/catalogue"
+  },
+  {
+   "id": "reader-core.endpointIdentity",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/endpoint-discovery/identity"
+  },
+  {
    "id": "coverage-ingestion.catchUpCoverageEvents",
    "contract": "coverage-ingestion/v1",
    "method": "GET",

@@ -121,6 +121,11 @@ class FacadeConfig:
     login_decoy_lifetime_s: int = 900  # the expires_at of the 202 answered when the core says rate_limited
     reader_home: str = "/"  # where a sign-in link's confirmation sends a browser it signed in (same origin)
     max_streams_per_user: int = 5  # concurrent GET /events streams per user; one more ends that user's oldest
+    # Endpoint discovery (contracts/endpoint-discovery/v1, slice 1a): the two public routes under /.well-known/mecon/. Off
+    # by default; on, the core must serve the two endpoint-discovery operations of reader-core draft 17 (a core that does
+    # not answers 404 and so do the routes). The identity route answers at most this many requests a minute per source.
+    endpoint_discovery: bool = False
+    identity_rate_per_min: int = 600
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -999,6 +1004,12 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         from . import tokens
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
+
+    if cfg.endpoint_discovery:
+        from . import endpoint_discovery as discovery
+
+        routes += discovery.discovery_routes(sessions, core, core_timeout_s=cfg.core_timeout_s,
+                                             rate_per_min=cfg.identity_rate_per_min, address_of=address_of)
 
     async def not_found(request: Request, exc: Exception) -> Response:
         status = getattr(exc, "status_code", 404)

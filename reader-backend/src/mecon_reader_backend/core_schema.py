@@ -17,7 +17,7 @@ from .reader_core_schemas import SCHEMAS
 
 KEYWORDS = frozenset(("type", "$ref", "properties", "required", "additionalProperties", "minLength", "maxLength",
                       "items", "allOf", "anyOf", "oneOf", "not", "enum", "const", "minimum", "maximum", "format",
-                      "pattern", "uniqueItems", "maxItems"))
+                      "pattern", "uniqueItems", "minItems", "maxItems"))
 FORMATS = frozenset(("date-time", "email", "ipv4", "ipv6"))
 
 
@@ -153,6 +153,9 @@ def check(schema: dict, v: Any) -> bool:
                 return False
         elif k == "pattern":
             if isinstance(v, str) and compiled(s).search(v) is None:
+                return False
+        elif k == "minItems":
+            if isinstance(v, list) and len(v) < s:
                 return False
         elif k == "maxItems":
             if isinstance(v, list) and len(v) > s:

@@ -23,7 +23,8 @@ NOT_APPLICABLE = {
     "fake": {"transport-01": FAKE_NO_TOKEN, "transport-02": FAKE_NO_TOKEN, "transport-03": FAKE_NO_SCHEMA,
              "transport-04": FAKE_NO_TOKEN, "transport-05": FAKE_NO_SCHEMA,
              "send-08": FAKE_NO_SCHEMA, "extensions-17": FAKE_NO_SCHEMA, "writes-52": FAKE_NO_SCHEMA,
-             "push-12": FAKE_NO_SCHEMA, "push-13": FAKE_NO_SCHEMA, "push-22": FAKE_NO_SCHEMA},
+             "push-12": FAKE_NO_SCHEMA, "push-13": FAKE_NO_SCHEMA, "push-22": FAKE_NO_SCHEMA,
+             "discovery-04": FAKE_NO_TOKEN, "discovery-05": FAKE_NO_SCHEMA},
 }
 
 

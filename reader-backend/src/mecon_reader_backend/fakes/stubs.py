@@ -359,6 +359,10 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return 200, await core.create_lease(c)
         if op == "listLeaseKeys":
             return 200, await core.list_lease_keys(c)
+        if op == "endpointCatalogue":
+            return 200, {"catalogue": await core.endpoint_catalogue(b["form"])}
+        if op == "endpointIdentity":
+            return 200, {"identity": await core.endpoint_identity(b["nonce"], b["host"])}
     except CoreError as e:
         return error_wire(e)
     raise KeyError(op)

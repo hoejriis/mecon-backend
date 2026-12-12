@@ -9,6 +9,7 @@ It holds no real users, devices or keys, and no real core sits behind it: every 
 - The Reader API v1 under `/api/reader/v1/`, as the facade serves it on main. The contract version is the Reader API document on main when the image was built (`1.0.0-draft.22` now). `GET /session` states it as `contract_version: "1.0"`, the form its schema allows (major and minor only); `GET /health` gives the image's commit in `commit`.
 - Sign-in is the real flow: `POST /login`, then poll `GET /login/{request_id}` until it reads `approved` (a poll never carries a session), then `POST /login/{request_id}/confirm` with the 8-character confirmation code, which answers 204 with the `__Host-mecon_session` cookie. A wrong code answers 422 `code_rejected` with `attempts_left`; the fifth wrong code ends the request. After the confirmation every poll reads `delivered`. There is no mailbox: the endpoint approves by itself (below), and the code the mailed link's page would show is read with the operator command `code` (or from the answer of `approve`).
 - `GET /events` runs live: `POST /conversations/{id}/read` produces a `conversation` event; an operator session end closes an open stream after one `session_revoked` envelope, and the next request answers 401 with the cookie cleared.
+- Endpoint discovery ([`contracts/endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md), served when `APP_TEST_ORIGIN` is an https origin): `GET /.well-known/mecon/endpoints/v1/catalogue` and `GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>`, outside `/api/reader/v1/`. The stub core signs a catalogue of one Deployment with Ed25519 keys made from fixed public labels (`app-test-genesis`, `app-test-root`, `app-test-instance`: the seed is the SHA-256 of `mecon-test-seed:<label>`, as in the contract's wire vectors): one `cloud` endpoint at `APP_TEST_ORIGIN`, version 1, valid 30 days from the start. A request with no session gets the public form; one with a valid session cookie of this endpoint gets the full form, which adds a synthetic pinned local endpoint at a documentation address. The `Mecon-Invite` header is not supported yet and is ignored. The identity route signs the host the request arrived for (its `Host` header, lower case, no port) and the nonce, and answers at most 600 requests a minute per source address (429 with `Retry-After`). Both routes answer any origin with no credentials (CORS) and a Private Network Access preflight; the Reader API routes still send no CORS header. The keys are public and regenerated identically on every start, so the catalogue's signatures prove nothing about who serves it: a client may pin this Deployment only for tests.
 - The facade's own rules hold as in production: the login and write Origin check, the CSRF token on writes, `Cache-Control: no-store`, and the cookie set `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, host-only. The cookie is `Secure`, so the endpoint must be reached over https.
 
 **What the app sends:** `Origin: <APP_TEST_ORIGIN>` on `POST /login` and on every write (a request with no Origin and no `Sec-Fetch-Site: same-origin` is refused 403 `origin_rejected`), and `X-CSRF-Token` with the token from `GET /session` on every write.
@@ -57,7 +58,7 @@ Prerequisites: Docker Engine with the compose plugin, a DNS name for the test (t
    | `APP_TEST_ORIGIN` | none (required) | the https origin the app sends; the facade's allowed origin |
    | `APP_TEST_BIND` | `127.0.0.1` | the host address the port is published on |
    | `APP_TEST_PORT` | `8787` | the host port |
-   | `APP_TEST_TRUSTED_PROXY` | none | an address or CIDR whose `X-Forwarded-For` is believed (optional: the endpoint applies no login limit, so it only changes the client address the stub core is told) |
+   | `APP_TEST_TRUSTED_PROXY` | none | an address or CIDR whose `X-Forwarded-For` is believed (optional; set it to the reverse proxy's address, or every client behind the proxy shares one address and so one identity limit of 600 a minute) |
    | `APP_TEST_APPROVE_AFTER_S` | `3` | seconds before a world account's login is approved |
    | `APP_TEST_EXPIRE_AFTER_S` | `30` | the lifetime of `expire@example.org`'s request |
    | `APP_TEST_LOGIN_LIFETIME_S` | `900` | the lifetime of every other login request |
@@ -69,10 +70,13 @@ Prerequisites: Docker Engine with the compose plugin, a DNS name for the test (t
    curl -s http://127.0.0.1:8787/api/reader/v1/health      # {"status":"ok","commit":"<the commit>",...}
    ```
    The container runs as uid 10001 with a read-only root, no capabilities and `no-new-privileges`; it writes only to its `/tmp` tmpfs. It needs no secret: the service token between the facade and the stub cores is made at random on each start, kept in a mode-600 file under `/tmp`, never printed and removed at exit.
-4. Point the reverse proxy at it. Only the Reader API path is needed. The proxy terminates TLS, forwards the `Origin` header unchanged and does not buffer `text/event-stream` answers. With Caddy (which does all three by default and gets a publicly trusted certificate itself):
+4. Point the reverse proxy at it. The Reader API path and the endpoint-discovery path are needed. The proxy terminates TLS, forwards the `Origin` and `Host` headers unchanged (the identity answer is signed for the `Host` it receives) and the client's address in `X-Forwarded-For` (list the proxy in `APP_TEST_TRUSTED_PROXY` so the identity limit counts per client), does not buffer `text/event-stream` answers and does not cache the discovery routes. With Caddy (which does all of that by default and gets a publicly trusted certificate itself):
    ```
    <test name> {
        handle /api/reader/v1/* {
+           reverse_proxy 127.0.0.1:8787
+       }
+       handle /.well-known/mecon/endpoints/v1/* {
            reverse_proxy 127.0.0.1:8787
        }
        respond 404
@@ -81,6 +85,8 @@ Prerequisites: Docker Engine with the compose plugin, a DNS name for the test (t
 5. Check from outside, over https:
    ```sh
    curl -s https://<test name>/api/reader/v1/health
+   curl -s https://<test name>/.well-known/mecon/endpoints/v1/catalogue      # "form":"public", one cloud endpoint
+   curl -s "https://<test name>/.well-known/mecon/endpoints/v1/identity?nonce=abcdefgh12345678"   # "host":"<test name>"
    curl -s -X POST -H 'Origin: https://<test name>' -H 'Content-Type: application/json' \
         -d '{"email":"nobody@example.org"}' https://<test name>/api/reader/v1/login     # 202
    ```

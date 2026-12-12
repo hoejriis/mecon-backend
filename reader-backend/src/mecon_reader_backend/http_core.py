@@ -93,7 +93,7 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
 # `retry_after_s`) on every caller-scoped operation but logout. Health and the login operations carry no caller (their
 # own 429s are above), and an agent token never logs out (the facade refuses that itself).
 AGENT_RATE_OPS = frozenset(OPERATIONS) - {"getHealth", "startLogin", "pollLogin", "approveLogin", "confirmLogin",
-                                          "logout"}
+                                          "logout", "endpointCatalogue", "endpointIdentity"}
 
 
 def refusal_codes(op: str, status: int) -> set[str]:
@@ -432,6 +432,14 @@ class HttpReaderCore:
 
     async def list_lease_keys(self, caller: Caller) -> dict[str, Any]:
         return (await self._call("listLeaseKeys", {"caller": caller_ref(caller)}))[1]
+
+    # ---- endpoint discovery (draft 17): no caller; the answers are checked against the contract's schemas in _call ----
+
+    async def endpoint_catalogue(self, form: str) -> dict[str, Any]:
+        return (await self._call("endpointCatalogue", {"form": form}))[1]["catalogue"]
+
+    async def endpoint_identity(self, nonce: str, host: str) -> dict[str, Any]:
+        return (await self._call("endpointIdentity", {"nonce": nonce, "host": host}))[1]["identity"]
 
 
 _NOT_JSON = object()

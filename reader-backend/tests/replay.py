@@ -141,9 +141,9 @@ COVERAGE_SWITCHES = ("coverage_sources",)
 
 
 def set_switch(w, switch: str, value: str) -> None:
-    """`sending`, `lease_signing`, in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
+    """`sending`, `lease_signing`, `endpoint_discovery` (reader-core draft 17), in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
     `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
-    if (switch in ("sending", "lease_signing") or (switch in WRITE_SWITCHES and w.writes)
+    if (switch in ("sending", "lease_signing", "endpoint_discovery") or (switch in WRITE_SWITCHES and w.writes)
             or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)):
         w.switches[switch] = value
         return

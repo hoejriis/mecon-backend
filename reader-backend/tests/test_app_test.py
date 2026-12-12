@@ -640,3 +640,57 @@ def test_the_endpoint_serves_native_coverage_credentials_over_http():
                 listed = c.get("/coverage-sources").json()
                 assert body["source_id"] in json.dumps(listed)
                 assert body["credential"]["value"] not in json.dumps(listed)
+
+
+def test_the_endpoint_signs_a_catalogue_for_its_own_origin_with_the_published_key_scheme():
+    from mecon_reader_backend.fakes.discovery import key_of, public_text
+
+    ep = make()
+    cat = run(ep.core.endpoint_catalogue("public"))
+    assert [(e["kind"], e["origin"], e["tls"]) for e in cat["endpoints"]] == [("cloud", ORIGIN, {"mode": "public_ca"})]
+    assert cat["version"] == 1 and cat["expires_at"] - cat["issued_at"] == 30 * 86400
+    assert cat["genesis_key"] == public_text(key_of("app-test-genesis")) and cat["root_key"] == public_text(key_of("app-test-root"))
+    assert cat["endpoints"][0]["instance_key"] == public_text(key_of("app-test-instance"))
+    # an http origin (a local run) cannot be in a catalogue: the core then has no endpoint discovery
+    local = make(origin="http://127.0.0.1:8787")
+    assert local.core.discovery is None
+    with pytest.raises(CoreError) as e:
+        run(local.core.endpoint_catalogue("public"))
+    assert e.value.kind == "not_found"
+
+
+@pytest.mark.interop
+def test_the_endpoint_serves_the_discovery_routes_over_http_and_the_full_form_needs_the_session():
+    import base64
+    import time
+
+    import httpx
+
+    from mecon_reader_backend.fakes.discovery import jcs
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    ep = make(approve_after_s=0.1)
+    with short_dir() as d:
+        cert, key = _throwaway_cert(d)
+        with Running(ep, os.path.join(d, "c.sock"), tls=(cert, key)) as running:
+            with httpx.Client(base_url=running.url, verify=cert, headers={"Origin": ORIGIN}, timeout=10) as c:
+                public = c.get("/.well-known/mecon/endpoints/v1/catalogue")
+                assert public.status_code == 200 and public.json()["form"] == "public"
+                assert public.headers["access-control-allow-origin"] == "*"
+                rid = c.post("/api/reader/v1/login", json={"email": "alice@example.org"}).json()["request_id"]
+                for _ in range(100):
+                    if c.get(f"/api/reader/v1/login/{rid}").json()["state"] == "approved":
+                        break
+                    time.sleep(0.05)
+                (code,) = ep.codes(rid)["codes"]
+                assert c.post(f"/api/reader/v1/login/{rid}/confirm", json={"code": code}).status_code == 204
+                full = c.get("/.well-known/mecon/endpoints/v1/catalogue")
+                assert full.json()["form"] == "full"
+                ident = c.get("/.well-known/mecon/endpoints/v1/identity", params={"nonce": "synthetic-nonce-1"})
+                assert ident.status_code == 200
+                doc = ident.json()
+                instance_key = public.json()["endpoints"][0]["instance_key"]
+                body = {k: v for k, v in doc.items() if k != "signature"}
+                Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(instance_key + "=")).verify(
+                    base64.urlsafe_b64decode(doc["signature"] + "=="), jcs(body))
+                assert doc["host"] == "127.0.0.1" and doc["nonce"] == "synthetic-nonce-1"

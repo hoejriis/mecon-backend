@@ -16,7 +16,7 @@ export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListM
   'ChannelWrite', 'ChannelCatalogueEntry', 'ChannelCatalogue', 'ChannelInviteRequest', 'ChannelInvite',
   'PushKey', 'PushSubscriptionCreate', 'PushSubscription', 'PushSubscriptionList', 'PushTestResult', 'PushPreferences', 'PushPreferencesUpdate'];
 // Pre-session operations: no caller reference.
-const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin', 'approveLogin', 'confirmLogin']);
+const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin', 'approveLogin', 'confirmLogin', 'endpointCatalogue', 'endpointIdentity']);
 
 export function validateReaderCore(dir = 'reader-core/v1', apiDir = 'reader-api/v1') {
   let checked = 0;
@@ -40,6 +40,29 @@ export function validateReaderCore(dir = 'reader-core/v1', apiDir = 'reader-api/
       if (!SHARED.includes(target)) fail(`${dir}: shared ${name} references ${target}, which is not shared`);
     }
   }
+
+  // The endpoint-discovery documents the core signs are copies of that contract's schemas (draft 17): same
+  // constraints, with its $defs turned into the components named here.
+  const DISCOVERY = { signature: 'EndpointDiscoverySignature', pin: 'EndpointDiscoveryPin', publicKey: 'EndpointDiscoveryKey', endpoint: 'EndpointDiscoveryEndpoint' };
+  const bare = (v) => {
+    if (Array.isArray(v)) return v.map(bare);
+    if (!v || typeof v !== 'object') return v;
+    const o = {};
+    for (const [k, c] of Object.entries(v)) {
+      if (k === 'description' || k === 'title' || k === '$schema' || k === '$id' || k === '$defs') continue;
+      o[k] = k === '$ref' ? `#/components/schemas/${DISCOVERY[c.split('/').pop()]}` : bare(c);
+    }
+    return o;
+  };
+  const bareCopy = (v) => (Array.isArray(v) ? v.map(bareCopy) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'description').map(([k, c]) => [k, bareCopy(c)])) : v);
+  for (const [file, name] of [['schemas/catalogue.schema.json', 'EndpointCatalogueDocument'], ['schemas/identity.schema.json', 'EndpointIdentityDocument']]) {
+    const src = JSON.parse(readFileSync(`endpoint-discovery/v1/${file}`, 'utf8'));
+    if (!isDeepStrictEqual(bareCopy(schemas[name]), bareCopy(bare(src)))) fail(`${dir}: ${name} differs from endpoint-discovery's ${file}`);
+    if (name === 'EndpointCatalogueDocument') {
+      for (const [d, comp] of Object.entries(DISCOVERY)) if (!isDeepStrictEqual(bareCopy(schemas[comp]), bareCopy(bare(src.$defs[d])))) fail(`${dir}: ${comp} differs from endpoint-discovery's $defs ${d}`);
+    }
+  }
+  ok(`${dir}: the endpoint-discovery documents are identical to that contract's schemas`);
 
   const resolveResponse = (r) => (r?.$ref ? core.components.responses[r.$ref.split('/').pop()] : r);
   const bodySchema = (op) => {

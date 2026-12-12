@@ -1336,6 +1336,13 @@ const MUTANTS = [
     edits: [['/^\\/fleet\\/(d\\/[^/]+|overview)\\/?$/.test(pathname)', '/^\\/fleet\\/(d\\/[^/]+)\\/?$/.test(pathname)']] },
   { id: 'fph5', description: 'the phone entry is shown beside the list on a wide screen', file: 'src/styles/app.css', tests: T.compact,
     edits: [['@media (min-width: 900px) { .fleet-entry { display: none; } }', '@media (min-width: 900px) { .fleet-entry { display: block; } }']] },
+  // Issue #532: one re-read of the lists per contact add, and a direct conversation titled like its contact.
+  { id: 'rr1', description: 'a queued device write reloads the lists on accept as well as when it ends', file: 'src/writes/deviceWrites.tsx', tests: T.writes,
+    edits: [["if (w.status !== 'queued') reload();", 'reload();']] },
+  { id: 'rr2', description: 'loadContacts follows the actions memo, so a session change reads the contacts again', file: 'src/messaging/MessagingContext.tsx', tests: T.chats,
+    edits: [['const loadContacts = useCallback(() => void fetchContacts(), [fetchContacts]);', 'const loadContacts = useCallback(() => void fetchContacts(), [fetchContacts, send]);']] },
+  { id: 'dmt1', description: 'a direct conversation keeps the Backend title though its contact is loaded', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["if (c.target.kind !== 'contact') return c.title;", 'return c.title;']] },
 ];
 
 const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);

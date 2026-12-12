@@ -4,10 +4,12 @@
 and a ``worker.BrokerWorker`` that runs a round every ``poll_s`` on its own thread. Every store and presence write
 goes through the core's writer of the jobs module's file.
 
-It is built only when ``[broker]`` is configured, and refuses (``ConfigError``) without ``Envelopes``: this core holds
-no signing key custody for device requests, no verifier of device signatures and no device-id map yet, so a running
-core has nothing to sign with and the worker does not start. The credential file is read once at build so that a
-missing or open file refuses the start; the refusal names the config key, never the path or the value.
+It is built only when ``[broker]`` is configured, and refuses (``ConfigError``) without ``Envelopes``. A running core
+builds them with ``device_envelopes`` from ``[signer]``: the ``DeviceSigner`` with the manager key read once from its
+file (``signer.load_manager_key``: a regular file, not a link, owned by the running user, mode 600 or stricter), the
+``DeviceVerifier`` and the ``DeviceTopicIds`` of the devices module. Without ``[signer]`` there is nothing to sign with
+and the start is refused. The credential file is read once at build so that a missing or open file refuses the start;
+every refusal names the config key, never the path or the value.
 """
 from __future__ import annotations
 
@@ -15,15 +17,34 @@ import logging
 import threading
 from collections.abc import Callable
 
-from ..config import BrokerConfig, BrokerUrl, ConfigError, read_secret_file
+from ..config import BrokerConfig, BrokerUrl, ConfigError, SignerConfig, read_secret_file
+from ..devices import api as devices_api
 from .broker import BrokerTransport, Link
+from .device_ports import DeviceTopicIds, DeviceVerifier, Read
 from .ports import Clock, Envelopes, wall_clock
+from .signer import DeviceSigner, load_manager_key
 from .worker import BrokerWorker, Write
 
 LOG = logging.getLogger("mecon_core.jobs.service")
-NO_ENVELOPES = ("[broker] is configured, but this core has no device-request signer, no verifier of device "
-                "signatures and no map of device ids yet; the broker worker does not start without them (remove "
-                "[broker] to start the core without it)")
+NO_ENVELOPES = ("[broker] is configured, but [signer] is not: this core has no manager key to sign device requests "
+                "with, and the broker worker does not start without one (configure [signer], or remove [broker] to "
+                "start the core without it)")
+
+
+def device_envelopes(cfg: SignerConfig, read: Read, *, clock: Clock = wall_clock) -> Envelopes:
+    """The running core's ``Envelopes``: requests signed with the manager key of ``[signer]`` for the node key each
+    device proved at its enrolment, answers verified with that key, and the devices' own ids on the topics, each read
+    now through ``read`` (a read connection to the core's file). Refuses (``ConfigError``) a key file that fails the
+    custody checks."""
+    key = load_manager_key(cfg.manager_key_file)
+
+    def node_key(device: str) -> str | None:
+        ident = read(lambda c: devices_api.device_identity(c, device))
+        return ident["node_key"] if isinstance(ident, dict) else None
+
+    signer = DeviceSigner(key, instance_id=cfg.instance_id, deployment_id=cfg.deployment_id,
+                          authority_revision=cfg.authority_revision, node_key=node_key, clock=clock)
+    return Envelopes(signer=signer, verifier=DeviceVerifier(read), device_ids=DeviceTopicIds(read))
 
 
 def paho_link(url: BrokerUrl, cfg: BrokerConfig, transport: BrokerTransport) -> Link:

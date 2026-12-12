@@ -17,8 +17,10 @@ through ``access.core_operation``. The event log is pruned to its retention, and
 revocation feed, once per sweep interval.
 
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
-stopped before the files close. It needs the device-request ``Envelopes``, which this core does not hold yet: without
-them the start is refused. Without ``[broker]`` nothing of it is built and the core runs exactly as before.
+stopped before the files close. It needs the device-request ``Envelopes``, built from ``[signer]`` (the manager key that
+signs device requests, ``jobs.api.device_envelopes``): without ``[signer]``, or with a key file that fails its custody
+checks, the start is refused. ``[signer]`` without ``[broker]`` has its key file checked at start too, and nothing else
+is built. Without ``[broker]`` nothing of the worker is built and the core runs exactly as before.
 
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
@@ -70,17 +72,25 @@ def build_identity(core: Core) -> "identity_api.Identity | None":
 
 def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
                  **kw) -> "jobs_api.BrokerService | None":
-    """The broker worker when ``[broker]`` is configured, else None. Refuses the start (``StartRefused``) without
-    ``envelopes``, with the jobs or devices module behind its head, or with an unusable credential file; the reason
-    never carries the credential."""
-    cfg = core.cfg.broker
-    if cfg is None:
-        return None
-    behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name)]
-    if behind:
-        raise StartRefused(f"[broker] needs the {' and '.join(behind)} module(s) at their head")
-    writer = core.writers[jobs_api.MODULE.file]
+    """The broker worker when ``[broker]`` is configured, else None. ``envelopes`` default to the ones ``[signer]``
+    builds. Refuses the start (``StartRefused``) with no envelopes (no ``[signer]``), with a manager key file that fails
+    its custody checks, with the jobs or devices module behind its head, or with an unusable credential file; the
+    reason never carries the key, the credential or their paths."""
+    cfg, signer = core.cfg.broker, core.cfg.signer
     try:
+        if cfg is None:
+            if signer is not None:
+                jobs_api.load_manager_key(signer.manager_key_file)  # a bad key file refuses the start all the same
+            return None
+        behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name)]
+        if behind:
+            raise StartRefused(f"[broker] needs the {' and '.join(behind)} module(s) at their head")
+        if envelopes is None and signer is not None:
+            def read(fn):
+                with core.read(jobs_api.MODULE.file) as c:
+                    return fn(c)
+            envelopes = jobs_api.device_envelopes(signer, read, clock=core.clock)
+        writer = core.writers[jobs_api.MODULE.file]
         return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, **kw)
     except ConfigError as e:
         raise StartRefused(str(e)) from None
@@ -92,7 +102,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                broker: "jobs_api.BrokerService | None" = None,
                enrolments: "devices_api.Enrolments | None" = None) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
-    ``[broker]`` configures (none without it, and a refused start with it, until the core holds ``Envelopes``).
+    ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; nothing configures one yet, so a core started from its config serves no enrolment."""
     if identity is None:

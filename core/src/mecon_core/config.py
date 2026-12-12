@@ -39,6 +39,12 @@
     keepalive_s = 30              # optional
     poll_s = 1                    # optional; how often the worker looks for due jobs
 
+    [signer]                      # optional; the manager key that signs device requests (needed with [broker])
+    manager_key_file = "/run/secrets/manager_key"       # the Ed25519 seed, 64 hex characters (mode 600, own user)
+    instance_id = "<32 lowercase hex>"                  # this manager's instance id in the authority set
+    deployment_id = "<32 lowercase hex>"                # the Deployment the devices belong to
+    authority_revision = 1        # the authority-set revision this manager signs under
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
 it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
@@ -89,6 +95,12 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "signer": {
+        "manager_key_file": (str, True, None),
+        "instance_id": (str, True, None),
+        "deployment_id": (str, True, None),
+        "authority_revision": (int, True, (1, 4_294_967_295)),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -98,7 +110,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "tls": (str, False, None),
     },
 }
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources")  # absent: the feature is off
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer")  # absent: the feature is off
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -106,6 +118,7 @@ LOOPBACK_NAMES = ("localhost",)
 BROKER_SCHEMES = {"mqtts": (8883, True, False), "wss": (443, True, True), "mqtt": (1883, False, False),
                   "ws": (80, False, True)}  # scheme -> (default port, TLS, WebSocket)
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+HEX_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class ConfigError(Exception):
@@ -153,6 +166,16 @@ class BrokerConfig:
 
 
 @dataclass(frozen=True)
+class SignerConfig:
+    """The manager key that signs device requests (the firmware's authority contract): where its file is, and the
+    instance id, Deployment and authority-set revision it signs under. The key itself is read at start only."""
+    manager_key_file: str
+    instance_id: str
+    deployment_id: str
+    authority_revision: int
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -166,6 +189,7 @@ class Config:
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
+    signer: SignerConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -284,6 +308,18 @@ def _broker(values: dict[str, dict[str, object]]) -> BrokerConfig | None:
                         poll_s=int(b.get("poll_s", 1)))  # type: ignore
 
 
+def _signer(values: dict[str, dict[str, object]]) -> SignerConfig | None:
+    s = values.get("signer")
+    if s is None:
+        return None
+    for k in ("instance_id", "deployment_id"):
+        if not HEX_ID.fullmatch(str(s[k])):
+            raise ConfigError(f"signer.{k} is not 32 lowercase hex characters")
+    return SignerConfig(manager_key_file=str(s["manager_key_file"]), instance_id=str(s["instance_id"]),
+                        deployment_id=str(s["deployment_id"]),
+                        authority_revision=int(s["authority_revision"]))  # type: ignore[arg-type]
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -321,10 +357,11 @@ def parse(data: dict) -> Config:
             values.update(got)
     identity = _identity(tables)
     broker = _broker(tables)
+    signer = _signer(tables)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     coverage = tables.get("coverage_sources")
-    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker,
+    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, signer=signer,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 

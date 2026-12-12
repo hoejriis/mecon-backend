@@ -22,8 +22,12 @@ then name the route and the delivery each handover went out on.
   (``[broker]`` in the config; ``broker``, ``worker``, ``mqtt``, ``service``). It needs ``Envelopes`` (the ``Signer``,
   a ``Verifier`` of device signatures and the ``DeviceIds`` on the topics). The ``DeviceIds`` and ``Verifier`` read
   the devices module (``DeviceTopicIds``, ``DeviceVerifier``: the id and the node key each device proved at its
-  enrolment); this core holds no request-signing key yet, so there is no ``Signer`` and the core still refuses to
-  start with ``[broker]`` configured. ``BrokerTransport`` and ``BrokerWorker`` are its parts.
+  enrolment). ``BrokerTransport`` and ``BrokerWorker`` are its parts.
+- ``DeviceSigner``: the ``Signer`` with this manager's Ed25519 key (``[signer]``; the firmware's authority contract,
+  section 3.3), refusing with ``SignerRefused``; ``ManagerKey``, ``load_manager_key`` (the key file's custody checks),
+  ``generate_key_file`` and ``new_instance_id`` (the operator command ``signer keygen``); and ``device_envelopes``,
+  the three ``Envelopes`` ports as the running core builds them from ``[signer]``. Without ``[signer]`` a core with
+  ``[broker]`` refuses to start.
 """
 from __future__ import annotations
 
@@ -34,7 +38,8 @@ from .dispatcher import Dispatcher, Sent
 from .migrations import STEPS
 from .broker import BrokerTransport, LinkDown
 from .ports import Authority, Clock, DeviceIds, Envelopes, Reach, Signer, Verifier, wall_clock
-from .service import BrokerService
+from .service import BrokerService, device_envelopes
+from .signer import DeviceSigner, ManagerKey, SignerRefused, generate_key_file, load_manager_key, new_instance_id
 from .worker import WORKER_SETTINGS, BrokerWorker
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .store import DEFAULTS, ERRORS, STATES, TERMINAL, TRANSITIONS, Answer, JobStore, Settings
@@ -59,4 +64,5 @@ __all__ = ["MODULE", "JobStore", "Answer", "Settings", "DEFAULTS", "Authority", 
            "CATALOGUE", "ERRORS", "STATES", "TERMINAL", "TRANSITIONS", "Dispatcher", "Sent", "Reach",
            "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",
-           "DeviceTopicIds", "DeviceVerifier"]
+           "DeviceTopicIds", "DeviceVerifier", "DeviceSigner", "ManagerKey", "SignerRefused", "generate_key_file",
+           "load_manager_key", "new_instance_id", "device_envelopes"]

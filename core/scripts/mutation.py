@@ -19,7 +19,11 @@ cascade). The walker's mutants edit the test helpers (``../../tests/...``); its 
 (contracts/device-management/v1): the binding verified for this enrolment's nonce, one device id and one node key
 (in the code and in the schema), a nonce spent by its bind, the nonce read by the enrolee only and only while open,
 the read-back's signature and its claims, the opener's authority, and the jobs ports that read an enrolled device's id
-and key. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
+and key. And the device-request signer (the firmware's authority contract): the domain, its NUL and the suffix, the
+device's own node key as the target and no signing without one, the job number increased and raised above a replay's
+mark, a retry's stored bytes, the key file's mode, owner and link checks, the key out of ``repr``, the broker bound,
+the channel nonce, the job id's range and need, the generated file's mode, the core's wiring and the worker's
+refusal handling. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -41,6 +45,7 @@ SRC = ROOT / "src" / "mecon_core"
 
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
+SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -881,6 +886,57 @@ MUTANTS = [
         ("en22", "the verifier opens an answer with no device signature check", "jobs/device_ports.py",
          [('        env = devices_api.open_signed_result(raw, ident["node_key"])',
            '        env = json.loads(raw[:raw.rindex(\',"usig":\')] + "}")')]),
+    ]],
+    # ---- the device-request signer (the firmware's authority contract, sections 3.3, 7 and 8): its own tests only ----
+    *[(mid, desc, f, edits, SIGNER_TESTS) for mid, desc, f, edits in [
+        ("sg1", "the signed bytes carry another domain string", "jobs/signer.py",
+         [('DOMAIN = b"MECON-DEVMSG-v1"', 'DOMAIN = b"MECON-DEVMSG-v2"')]),
+        ("sg2", "the NUL between the domain and the suffix is missing", "jobs/signer.py",
+         [(r'    return DOMAIN + b"\x00" + SUFFIX + b"\x00" + body.encode("utf-8")',
+           r'    return DOMAIN + SUFFIX + b"\x00" + body.encode("utf-8")')]),
+        ("sg3", "the signed bytes carry another suffix", "jobs/signer.py",
+         [('SUFFIX = b"iface"', 'SUFFIX = b"result"')]),
+        ("sg4", "the target_public_key is this manager's key, not the device's node key", "jobs/signer.py",
+         [('"target_public_key": target}', '"target_public_key": self._key.public_key}')]),
+        ("sg5", "a device with no node key is signed for (an empty target_public_key)", "jobs/signer.py",
+         [('        if not isinstance(target, str) or not HEX64.fullmatch(target):\n'
+           '            raise SignerRefused("unknown_device", device)\n', "")]),
+        ("sg6", "a job number is not increased (the device's last number used again)", "jobs/store.py",
+         [("        n = (row[0] if row else 0) + 1\n", "        n = row[0] if row else 1\n")]),
+        ("sg7", "a replay refusal's mark is not wired into the next number", "jobs/store.py",
+         [('                self.raise_number(j.device, r["mark"])\n', "")]),
+        ("sg8", "a retry hands over newly signed bytes, not the stored ones", "jobs/store.py",
+         [("""a["request_seq"], a["job_number"], a["bytes"],\n                  a["deliveries"])""",
+           """a["request_seq"], a["job_number"],\n                  self.s.signer.sign(j.device, f"rq_{a['request_seq']}", a["job_number"], j.command),\n                  a["deliveries"])""")]),
+        ("sg9", "a key file with any mode is accepted", "jobs/signer.py",
+         [("        if st.st_mode & 0o177:\n", "        if False:\n")]),
+        ("sg10", "a key file that the owner may execute is accepted (group and other only)", "jobs/signer.py",
+         [("        if st.st_mode & 0o177:\n", "        if st.st_mode & 0o077:\n")]),
+        ("sg11", "a key file owned by another user is accepted", "jobs/signer.py",
+         [("        if st.st_uid != uid:\n", "        if False:\n")]),
+        ("sg12", "a key file reached through a symbolic link is accepted", "jobs/signer.py",
+         [("        if stat.S_ISLNK(os.lstat(path).st_mode):\n", "        if False:\n"),
+          ("os.O_RDONLY | os.O_NOFOLLOW | ", "os.O_RDONLY | ")]),
+        ("sg13", "the manager key's repr shows the private key", "jobs/signer.py",
+         [('        return f"ManagerKey(public_key={self.public_key})"',
+           '        return f"ManagerKey(seed={self._key.private_bytes_raw().hex()})"')]),
+        ("sg14", "a request over the broker bound is signed (or truncated) instead of refused", "jobs/signer.py",
+         [("        if size > self.bound:\n", "        if False:\n")]),
+        ("sg15", "a sensitive operation is signed with no channel nonce", "jobs/signer.py",
+         [('            if not isinstance(nonce, str) or not nonce:\n'
+           '                raise SignerRefused("no_channel_nonce", device)\n', "")]),
+        ("sg16", "job id 4294967295 is signed", "jobs/signer.py",
+         [("not JOB_ID_MIN <= job_number <= JOB_ID_MAX:", "not JOB_ID_MIN <= job_number:")]),
+        ("sg17", "an operation that needs a job id is signed without one", "jobs/signer.py",
+         [('            if op not in PLAIN_READS and not (op == "sub.start" and is_sensitive):\n',
+           "            if False:\n")]),
+        ("sg18", "a generated key file is created readable by others", "jobs/signer.py",
+         [('getattr(os, "O_CLOEXEC", 0), 0o600)', 'getattr(os, "O_CLOEXEC", 0), 0o644)'),
+          ("        os.fchmod(fd, 0o600)\n", "        os.fchmod(fd, 0o644)\n")]),
+        ("sg19", "a core with [broker] and [signer] builds no signer (the start is refused)", "app.py",
+         [("            envelopes = jobs_api.device_envelopes(signer, read, clock=core.clock)\n", "            pass\n")]),
+        ("sg20", "a refused signing stops the worker's round", "jobs/worker.py",
+         [("            except SignerRefused as e:", "            except ZeroDivisionError as e:")]),
     ]],
 ]
 

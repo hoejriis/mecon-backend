@@ -16,10 +16,13 @@ Issue #213 can slot in here). The store reaches the world only through them.
   envelope opened and its signature checked against the device's own key, and the device's own id on the broker
   topics. ``Envelopes`` carries the three together.
 
-**No signing key custody exists in this core yet.** Nothing here signs a device request. A device's own 16-byte id
-and its node key are stored at its enrolment, and ``device_ports`` reads them (``DeviceTopicIds``, and
-``DeviceVerifier`` for a ``resp`` envelope's ``usig``). The three are injected; the tests use clearly named test
-stand-ins for the ``Signer``, and the core refuses to start its broker worker without all three (``jobs.service``).
+**The signer.** ``signer.DeviceSigner`` signs a device request with this manager's Ed25519 key (``[signer]``), bound to
+the node key the device proved at its enrolment and to the job number the store passes (the per-device counter in
+``jobs_device_numbers``, raised above a ``replay`` refusal's mark). A device's own 16-byte id and its node key are
+stored at its enrolment, and ``device_ports`` reads them (``DeviceTopicIds``, and ``DeviceVerifier`` for a ``resp``
+envelope's ``usig``). The three are injected (``jobs.service.device_envelopes`` in the running core); the store's
+tests use clearly named test stand-ins for the ``Signer``, and the core refuses to start its broker worker without
+all three (``jobs.service``).
 """
 from __future__ import annotations
 

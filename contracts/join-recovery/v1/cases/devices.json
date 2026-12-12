@@ -1,0 +1,1810 @@
+{
+ "contract": "mecon-join-recovery/1.0.0-draft.2",
+ "synthetic": true,
+ "group": "devices",
+ "cases": [
+  {
+   "id": "dev-01",
+   "title": "The root key is the devices' authority: the set at creation lists the full peers and no Proxy, a device is provisioned by cable from a peer that is not a signer with no new signature, a join admits the new peer's manager in the next set, an update brings the device to it, and a Proxy change makes no new set",
+   "rules": [
+    "jr-dak-is-root",
+    "jr-dak-mapping",
+    "jr-dak-domains",
+    "jr-authset-sign",
+    "jr-authset-join",
+    "jr-device-provision",
+    "jr-device-update"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local",
+      "signer": false
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ],
+    "proxies": [
+     {
+      "for": "peer-b",
+      "host": "proxy-1.example.org"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "held": true,
+      "epoch": 1,
+      "revision": 1,
+      "members": [
+       "peer-a",
+       "peer-b"
+      ],
+      "statements_held": 0,
+      "chain_length": 1,
+      "set_signed_by_root": true,
+      "deployment_id_is_the_id": true,
+      "member_ids_from_keys": true,
+      "domains_disjoint": true
+     }
+    },
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-b",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "peer": "peer-a",
+     "expect": {
+      "enrolled": true,
+      "epoch": 1,
+      "revision": 1,
+      "members": [
+       "peer-a",
+       "peer-b"
+      ],
+      "dak_is_root_of_peer": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-b",
+     "expect": {
+      "result": "accepted"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "inv-n1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "inv-n1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "inv-n1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "n1",
+     "approver": "peer-a",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "n1",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 1,
+      "revision": 2,
+      "members": [
+       "n1",
+       "peer-a",
+       "peer-b"
+      ],
+      "admitted": {
+       "peer-a": 1,
+       "peer-b": 1,
+       "n1": 2
+      },
+      "set_signed_by_root": true,
+      "member_ids_from_keys": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "n1",
+     "expect": {
+      "result": "unknown_issuer"
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 0,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "expect": {
+      "epoch": 1,
+      "revision": 2,
+      "members": [
+       "n1",
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "n1",
+     "expect": {
+      "result": "accepted"
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 0,
+      "duplicate": true
+     }
+    },
+    {
+     "do": "remove_proxy",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "host": "proxy-1.example.org",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "catalogue_version": 3,
+      "revision": 2,
+      "epoch": 1
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-b",
+     "expect": {
+      "revision": 2,
+      "members": [
+       "n1",
+       "peer-a",
+       "peer-b"
+      ],
+      "set_signed_by_root": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-02",
+   "title": "A removal revokes the manager in the next set, which the new root signs at the next epoch beside a statement from the old root; a peer takes both in with the catalogue, and a device that takes the update refuses the removed manager",
+   "rules": [
+    "jr-authset-retire",
+    "jr-dak-rotate",
+    "jr-retire-rotate",
+    "jr-catalogue-refresh",
+    "jr-device-update"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     },
+     "peer-c": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-c",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 2
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 2,
+      "revision": 2,
+      "members": [
+       "peer-a",
+       "peer-b"
+      ],
+      "revoked": [
+       "peer-c"
+      ],
+      "register_count": 1,
+      "statements_held": 1,
+      "statements_chain_ok": true,
+      "chain_length": 2,
+      "set_signed_by_root": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-c",
+     "expect": {
+      "result": "accepted"
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-b",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 0,
+      "duplicate": true
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "root_changed": true
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-b",
+     "expect": {
+      "epoch": 2,
+      "revision": 2,
+      "revoked": [
+       "peer-c"
+      ],
+      "statements_held": 1,
+      "statements_chain_ok": true,
+      "set_signed_by_root": true
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-b",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 1,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 2,
+      "revision": 2,
+      "members": [
+       "peer-a",
+       "peer-b"
+      ],
+      "revoked_count": 1,
+      "dak_is_root_of_peer": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-c",
+     "expect": {
+      "result": "issuer_revoked"
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-b",
+     "expect": {
+      "result": "accepted"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-03",
+   "title": "A peer keeps the newest eight statements: a device eight epochs behind is brought up in one update, one nine behind or never provisioned needs the cable, and after a factory reset the cable provisions it at the current root",
+   "rules": [
+    "jr-dak-window",
+    "jr-dak-rotate",
+    "jr-device-provision",
+    "jr-device-update"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "device",
+     "id": "d2"
+    },
+    {
+     "do": "device",
+     "id": "d3"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d2",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 2
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 3
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 4
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 5
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 6
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 7
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 8
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 9
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 9,
+      "revision": 9,
+      "chain_length": 9,
+      "statements_held": 8,
+      "statements_chain_ok": true
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 8,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 9,
+      "revision": 9,
+      "dak_is_root_of_peer": true
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 10
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 10,
+      "chain_length": 10,
+      "statements_held": 8,
+      "statements_chain_ok": true
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d2",
+     "expect": {
+      "status": 409,
+      "code": "device_needs_cable",
+      "behind": 9
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d2",
+     "expect": {
+      "epoch": 1,
+      "revision": 1
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 1
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d3",
+     "expect": {
+      "status": 409,
+      "code": "device_needs_cable"
+     }
+    },
+    {
+     "do": "factory_reset",
+     "device": "d2"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d2",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d2",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 10,
+      "revision": 10,
+      "dak_is_root_of_peer": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-04",
+   "title": "A set lists at most sixteen revoked ids: past that the oldest leaves the set and stays in every peer's register, its key is never admitted again, and a device refuses it as unknown instead of revoked",
+   "note": "Fourteen ids revoked before the case starts stand for a Deployment with a long history.",
+   "rules": [
+    "jr-authset-revoked-limit",
+    "jr-id-form",
+    "jr-authset-retire"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     },
+     "peer-c": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ],
+    "revoked": [
+     "old-01",
+     "old-02",
+     "old-03",
+     "old-04",
+     "old-05",
+     "old-06",
+     "old-07",
+     "old-08",
+     "old-09",
+     "old-10",
+     "old-11",
+     "old-12",
+     "old-13",
+     "old-14"
+    ]
+   },
+   "steps": [
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "revoked_count": 14,
+      "register_count": 14
+     }
+    },
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "old-01",
+     "expect": {
+      "result": "issuer_revoked"
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-b",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-a",
+     "target": "peer-b",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-b",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-a",
+     "target": "peer-b",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-c",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-a",
+     "target": "peer-c",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "revoked_count": 16,
+      "register_count": 16,
+      "revoked": [
+       "old-01",
+       "old-02",
+       "old-03",
+       "old-04",
+       "old-05",
+       "old-06",
+       "old-07",
+       "old-08",
+       "old-09",
+       "old-10",
+       "old-11",
+       "old-12",
+       "old-13",
+       "old-14",
+       "peer-b",
+       "peer-c"
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "cloud",
+     "as": "inv-n1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1",
+     "kind": "cloud"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "inv-n1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "inv-n1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "n1",
+     "approver": "peer-a",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "n1",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "n1",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-a",
+     "target": "n1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "n1",
+     "from": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "n1",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-a",
+     "target": "n1",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "revoked_count": 16,
+      "register_count": 17,
+      "revoked": [
+       "old-02",
+       "old-03",
+       "old-04",
+       "old-05",
+       "old-06",
+       "old-07",
+       "old-08",
+       "old-09",
+       "old-10",
+       "old-11",
+       "old-12",
+       "old-13",
+       "old-14",
+       "peer-b",
+       "peer-c",
+       "n1"
+      ],
+      "members": [
+       "peer-a"
+      ],
+      "epoch": 4
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 3,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "expect": {
+      "revoked_count": 16,
+      "members": [
+       "peer-a"
+      ]
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "old-01",
+     "expect": {
+      "result": "unknown_issuer"
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "n1",
+     "expect": {
+      "result": "issuer_revoked"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i9",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i9",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "i9",
+     "opt": {
+      "instance_key": {
+       "pub": "ik:old-01"
+      },
+      "proof_label": "ik:old-01"
+     },
+     "expect": {
+      "status": 409,
+      "code": "key_in_use"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-05",
+   "title": "A new manager id whose first six bytes are a member's is refused at approval, nothing is made, and another newcomer is then admitted as usual",
+   "note": "The grind step stands for an attacker who spent about 2^48 work on a key; the stand-in sets the manager id the key would have.",
+   "rules": [
+    "jr-authset-join"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "grind",
+     "joiner": "n1",
+     "like": "peer-b"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "expect": {
+      "status": 409,
+      "code": "manager_id_collision"
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 1,
+      "instances": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "revision": 1,
+      "members": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "inv-n2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "inv-n2",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "inv-n2",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n2",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "n2",
+     "approver": "peer-a",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "n2",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-a",
+     "expect": {
+      "revision": 2,
+      "members": [
+       "n2",
+       "peer-a",
+       "peer-b"
+      ],
+      "admitted": {
+       "n2": 2,
+       "peer-a": 1,
+       "peer-b": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-06",
+   "title": "Every backup carries the current root, sealed to the recovery key: a peer that does not hold the root makes none, the seal opens with the recovery key and not another, the root is not in the clear, and a backup whose seal is to another key recovers nothing",
+   "rules": [
+    "jr-backup-root-seal",
+    "jr-backup",
+    "jr-no-secrets-carried",
+    "jr-recovery-devices"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local",
+      "signer": false
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "backup",
+     "peer": "peer-b",
+     "as": "bk0",
+     "expect": {
+      "status": 403,
+      "code": "root_not_held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk1",
+     "expect": {
+      "status": 200,
+      "has_secret_field": false,
+      "has_sealed_root": true,
+      "sealed_epoch": 1,
+      "sealed_root_opens_with_recovery_key": true,
+      "sealed_root_opens_with_another_key": false,
+      "root_in_the_clear": false
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 2
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk2",
+     "expect": {
+      "status": 200,
+      "sealed_epoch": 2,
+      "sealed_root_opens_with_recovery_key": true,
+      "root_in_the_clear": false
+     }
+    },
+    {
+     "do": "forge_backup",
+     "from": "bk2",
+     "as": "bk-other",
+     "reseal": "G-other"
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "backup": "bk-other",
+     "expect": {
+      "status": 403,
+      "code": "sealed_root_invalid"
+     }
+    },
+    {
+     "do": "owner",
+     "expect": {
+      "peers": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "backup": "bk2",
+     "expect": {
+      "status": 200,
+      "devices_movable": true,
+      "authority_epoch": 3,
+      "holds_old_root": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-07",
+   "title": "A recovery from a backup opens the old root once to sign the devices' move to the new one: a device at the backup's root or behind it moves and then refuses the old peers, and one that took a rotation after the backup needs the cable",
+   "note": "d1 took the rotation the old chain made after the backup, so it is at an epoch the recovered set also has, under a root the recovery cannot continue: until someone resets it by cable it still obeys the old peers.",
+   "rules": [
+    "jr-recovery-devices",
+    "jr-dak-window",
+    "jr-recovery-version",
+    "jr-device-provision"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "device",
+     "id": "d2"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d2",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 1
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk1",
+     "expect": {
+      "status": 200,
+      "sealed_epoch": 2
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "statements_sent": 1
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "backup": "bk1",
+     "expect": {
+      "status": 200,
+      "catalogue_version": 1048578,
+      "devices_movable": true,
+      "authority_epoch": 3,
+      "holds_old_root": false
+     }
+    },
+    {
+     "do": "authority",
+     "peer": "peer-r",
+     "expect": {
+      "epoch": 3,
+      "revision": 1048578,
+      "members": [
+       "peer-r"
+      ],
+      "revoked": [
+       "peer-a",
+       "peer-b"
+      ],
+      "statements_held": 2,
+      "statements_chain_ok": true,
+      "chain_length": 1,
+      "set_signed_by_root": true
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-r",
+     "device": "d2",
+     "expect": {
+      "status": 200,
+      "statements_sent": 2,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d2",
+     "peer": "peer-r",
+     "expect": {
+      "epoch": 3,
+      "revision": 1048578,
+      "members": [
+       "peer-r"
+      ],
+      "revoked_count": 2,
+      "dak_is_root_of_peer": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d2",
+     "from": "peer-r",
+     "expect": {
+      "result": "accepted"
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d2",
+     "from": "peer-a",
+     "expect": {
+      "result": "issuer_revoked"
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-r",
+     "device": "d1",
+     "expect": {
+      "status": 409,
+      "code": "device_needs_cable",
+      "behind": 0
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-a",
+     "expect": {
+      "result": "accepted"
+     }
+    },
+    {
+     "do": "factory_reset",
+     "device": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-r",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-r",
+     "expect": {
+      "result": "accepted"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dev-08",
+   "title": "A recovery from the key alone has no old root: no enrolled device takes its set, the new peer is unknown to them, and each device is factory reset and provisioned again by cable",
+   "rules": [
+    "jr-recovery-devices",
+    "jr-recovery-matrix",
+    "jr-device-provision"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "device",
+     "id": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-a",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "known": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "status": 200,
+      "devices_movable": false,
+      "authority_epoch": 1,
+      "backup_used": false
+     }
+    },
+    {
+     "do": "update_device",
+     "peer": "peer-r",
+     "device": "d1",
+     "expect": {
+      "status": 409,
+      "code": "device_needs_cable",
+      "behind": 0
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-r",
+     "expect": {
+      "result": "unknown_issuer"
+     }
+    },
+    {
+     "do": "factory_reset",
+     "device": "d1"
+    },
+    {
+     "do": "provision",
+     "peer": "peer-r",
+     "device": "d1",
+     "expect": {
+      "status": 200,
+      "device_status": "ok"
+     }
+    },
+    {
+     "do": "device_state",
+     "device": "d1",
+     "peer": "peer-r",
+     "expect": {
+      "epoch": 1,
+      "members": [
+       "peer-r"
+      ],
+      "dak_is_root_of_peer": true
+     }
+    },
+    {
+     "do": "device_command",
+     "device": "d1",
+     "from": "peer-r",
+     "expect": {
+      "result": "accepted"
+     }
+    }
+   ]
+  }
+ ]
+}

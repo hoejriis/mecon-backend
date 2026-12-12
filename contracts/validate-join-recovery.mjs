@@ -2,20 +2,22 @@
 // invitation, join, package, retirement and recovery schemas against golden and negative examples, the case files against their
 // schema, and a replay of every case against the fake world of join-recovery-reference.mjs. A case that could pass without proving
 // anything is refused: a step with no expectation, a case that does not end on an assertion, a case citing no rule or a rule that
-// does not exist. Three invariants are checked after every step: a pairing code never appears in any peer's log, a Proxy never
-// holds the root key, and a wiped peer holds nothing. Every rule and every refusal of the profile must be asserted by a case.
+// does not exist. Four invariants are checked after every step: a pairing code never appears in any peer's log, a Proxy is listed
+// only for a Local Backend, a wiped peer holds nothing, and every authority set a peer holds is signed by the root its catalogue
+// names and lists exactly the full instances that catalogue lists. Every rule and every refusal of the profile must be asserted by a case.
 // Called from validate.mjs.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  JoinWorld, Joiner, chooseCatalogue, recoveryMarkerOk, fingerprintOf, FINGERPRINT_PATTERN, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_PATTERN, CODE_ALPHABET, FULL_KINDS, ACTIONS, MOVES, profileOf, makePackage, openPackage, invitationFromPackage, pub, deploymentIdOf, canon,
+  JoinWorld, Joiner, Device, chooseCatalogue, recoveryMarkerOk, fingerprintOf, FINGERPRINT_PATTERN, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_PATTERN, CODE_ALPHABET, FULL_KINDS, ACTIONS, MOVES, profileOf, makePackage, openPackage, invitationFromPackage, pub, deploymentIdOf, canon,
+  DOMAINS, verifyDomain, managerIdOf, hexOf, fwDeploymentId, openRoot,
 } from './join-recovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
 import { sha } from './endpoint-discovery-reference.mjs';
 
-const ACTION_ONLY = new Set(['advance', 'cut', 'heal', 'down', 'up', 'joiner', 'forge', 'unforge', 'sync', 'forge_backup', 'tamper_package']);
+const ACTION_ONLY = new Set(['advance', 'cut', 'heal', 'down', 'up', 'joiner', 'forge', 'unforge', 'sync', 'forge_backup', 'tamper_package', 'device', 'factory_reset', 'grind']);
 const refusalSet = new Set(REFUSALS);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
@@ -44,7 +46,14 @@ export function replayCase(c) {
         if (text.includes('secret_label')) errors.push(`${label}: a sealed root key is in the log of ${p.id}`);
       }
       for (const e of p.doc?.endpoints ?? []) if (e.kind === 'proxy' && !p.doc.endpoints.some((o) => o.kind === 'local' && o.instance_id === e.instance_id)) errors.push(`${label}: the catalogue of ${p.id} lists a Proxy for an instance that is not a Local Backend`);
-      if (p.wiped && (p.fed.log.length || p.rootLabel !== null || p.doc !== null)) errors.push(`${label}: ${p.id} is wiped and still holds data`);
+      if (p.wiped && (p.fed.log.length || p.rootLabel !== null || p.doc !== null || p.auth !== null)) errors.push(`${label}: ${p.id} is wiped and still holds data`);
+      if (p.doc && p.auth) {
+        const set = JSON.parse(p.auth.authority_set);
+        const listed = [...new Set(p.doc.endpoints.filter((e) => e.kind !== 'proxy').map((e) => world.managerIdOf(e.instance_key)))].sort();
+        if (!verifyDomain(p.doc.root_key, DOMAINS.authset, p.auth.authority_set, p.auth.authority_set_sig)) errors.push(`${label}: the authority set ${p.id} holds is not signed by the root its catalogue names`);
+        if (JSON.stringify(set.members.map((m) => m.instance_id).sort()) !== JSON.stringify(listed)) errors.push(`${label}: the authority set ${p.id} holds does not list exactly the full instances of its catalogue`);
+        if (set.deployment_id !== fwDeploymentId(p.doc.deployment_id) || set.authority_epoch !== p.auth.authority_epoch) errors.push(`${label}: the authority set ${p.id} holds names another Deployment or epoch`);
+      }
     }
   };
   c.steps.forEach((st, i) => {
@@ -128,17 +137,41 @@ export function replayCase(c) {
         r = o.status === 200 ? { status: 200, deployment_id_matches: o.package.deployment_id === world.depId, via: 'package' } : o;
         break;
       }
-      case 'backup': r = world.backup(st.peer, st.as); break;
+      case 'backup': {
+        r = world.backup(st.peer, st.as);
+        const b = world.owner.backups[st.as];
+        if (r.status === 200) r = { ...r, sealed_root_opens_with_recovery_key: openRoot(b.sealed_root, 'G') === peer(st.peer).rootLabel, sealed_root_opens_with_another_key: openRoot(b.sealed_root, 'G-other') !== null, root_in_the_clear: JSON.stringify(b).includes(`"${peer(st.peer).rootLabel}"`) };
+        break;
+      }
       case 'forge_backup': {
         const b = clone(world.owner.backups[st.from]);
-        if (st.set) { Object.assign(b, st.set); if (!st.tamper) { const { digest, sealed_with: sw, ...body } = b; void digest; void sw; b.digest = sha(canon(body)); } }
+        if (st.reseal) b.sealed_root = world.sealRootTo(pub(st.reseal), world.rootLabelFor(b.catalogue), b.device_authority.authority_epoch);
+        if (st.set || st.reseal) { Object.assign(b, st.set ?? {}); if (!st.tamper) { const { digest, sealed_with: sw, ...body } = b; void digest; void sw; b.digest = sha(canon(body)); } }
         world.owner.backups[st.as] = b;
         r = {};
         break;
       }
+      case 'device': world.devices[st.id] = new Device(st.id); r = {}; break;
+      case 'factory_reset': world.devices[st.device].factoryReset(); r = {}; break;
+      case 'grind': { const k = pub(`ik:${st.joiner}`); world.grind.set(k, managerIdOf(pub(`ik:${st.like}`)).slice(0, 12) + managerIdOf(k).slice(12)); r = {}; break; }
+      case 'provision': r = peer(st.peer).provisionDevice(world.devices[st.device]); break;
+      case 'update_device': r = peer(st.peer).updateDevice(world.devices[st.device]); break;
+      case 'authority': r = peer(st.peer).authorityView(); break;
+      case 'device_state': {
+        const d = world.devices[st.device];
+        const rec = d.record;
+        r = rec ? { enrolled: true, epoch: rec.epoch, revision: rec.revision, members: rec.members.map((m) => world.nameOfManager(m.instance_id)).sort(), revoked_count: rec.revoked.length, ...(st.peer ? { dak_is_root_of_peer: rec.dak === hexOf(peer(st.peer).doc.root_key) } : {}) } : { enrolled: false };
+        break;
+      }
+      case 'device_command': r = { result: world.devices[st.device].check(world.managerIdOf(pub(`ik:${st.from}`))) }; break;
       case 'recover': {
         r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, holder: st.holder, passphrase: st.passphrase === undefined ? 'owner-passphrase' : st.passphrase === 'none' ? undefined : st.passphrase, known: st.known, floor: st.floor });
-        if (r.status === 200) r = { ...r, serving: peer(st.host).serving, authz_age_s: peer(st.host).fed.authzAge(), marker_ok: peer(st.host).doc.recovery !== undefined && recoveryMarkerOk(peer(st.host).doc), recovery_at: peer(st.host).doc.recovery.at };
+        if (r.status === 200) {
+          const h = peer(st.host);
+          const bk = st.backup ? world.owner.backups[st.backup] : null;
+          const oldRoot = bk ? openRoot(bk.sealed_root, 'G') : null;
+          r = { ...r, serving: h.serving, authz_age_s: h.fed.authzAge(), marker_ok: h.doc.recovery !== undefined && recoveryMarkerOk(h.doc), recovery_at: h.doc.recovery.at, holds_old_root: oldRoot !== null && h.rootLabel === oldRoot };
+        }
         break;
       }
       default: errors.push(`${at(i, st)}: unknown step`); return;
@@ -226,6 +259,10 @@ export function validateJoinRecovery(dir = 'join-recovery/v1') {
     package: compile('package.schema.json'),
     wipe_report: compile('retirement.schema.json', 'wipe_report'),
     revoke_confirmation: compile('retirement.schema.json', 'revoke_confirmation'),
+    authority_set: compile('device-authority.schema.json', 'authority_set'),
+    rotation: compile('device-authority.schema.json', 'rotation'),
+    device_authority: compile('device-authority.schema.json', 'authority'),
+    sealed_root: compile('device-authority.schema.json', 'sealed_root'),
     backup: compile('recovery.schema.json', 'backup'),
     recovery_request: compile('recovery.schema.json', 'recovery_request'),
   };

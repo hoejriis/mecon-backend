@@ -8,15 +8,20 @@
 // discovery reference, so a join is shown to end in the state those contracts define. The signature is the stand-in of
 // endpoint discovery (a key is a name, a public key is a hash of the name, a signature is a hash of the public key and the
 // payload): it proves the checks run, not that the scheme is secure. "Sealing" to a key is a stand-in too: the sealed value
-// can be opened only by the holder of the private key of the public key it names.
-import { createHash } from 'node:crypto';
+// can be opened only by the holder of the private key of the public key it names. The device authority (the root key doubles as
+// the firmware's Deployment authority key) is modelled with the firmware's own texts: the authority set and the rotation
+// statement are the exact JSON texts of the firmware's authority contract, signed by the stand-in over the domain, a 0x00 byte
+// and the text; a fake device applies the firmware's checks to them. The copy of the root key a backup carries is sealed with a
+// real X25519, HKDF-SHA256 and ChaCha20-Poly1305; only the step from an Ed25519 key to its X25519 form is a stand-in (a table
+// the world publishes), and the plaintext is the label that stands for the root's private key, not a 32-byte seed.
+import { createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, createCipheriv, createDecipheriv } from 'node:crypto';
 import { canon, sha, pub, sign, verifySig, deploymentIdOf, checkCatalogue, digestOf as docDigest } from './endpoint-discovery-reference.mjs';
 import { World as FedWorld, Peer as FedPeer, CONFIRMATION_ACTION, isSecretName } from './federation-reference.mjs';
 
 const hasSecretName = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, c]) => isSecretName(k) || hasSecretName(c)) : false);
 
 export { canon, pub, sign, verifySig, deploymentIdOf };
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 export const contractOf = (v = CONTRACT_VERSION) => `mecon-join-recovery/${v}`;
 export const PARAMS = {
   code_ttl_s: 900,
@@ -31,6 +36,9 @@ export const PARAMS = {
   max_pending: 5,
   recovery_version_step: 1048576,
   hello_per_min: 20,
+  authority_max_members: 8,
+  authority_max_revoked: 16,
+  authority_window: 8,
 };
 /** The code alphabet is Crockford's base32 (no I, L, O or U); a code is 12 characters, written 4-4-4, 60 bits. */
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -47,6 +55,7 @@ export const REFUSALS = [
   'too_many_endpoints', 'not_listed', 'report_stale', 'package_passphrase', 'package_tampered', 'package_expired', 'no_remaining_peer', 'last_signer', 'retire_not_complete',
   'report_missing', 'bad_report', 'chain_full', 'recovery_key_required', 'recovery_key_wrong', 'recovery_backup_foreign', 'backup_tampered', 'recovery_passphrase_wrong',
   'recovery_not_needed', 'instance_revoked', 'unknown_root', 'unknown_session', 'confirmation_required', 'unreplicated_events', 'unknown_instance',
+  'manager_id_collision', 'device_needs_cable', 'sealed_root_invalid',
 ];
 /** The profile of a Deployment from the kinds its catalogue lists. Anything between two profiles is a move in progress. */
 export function profileOf(doc) {
@@ -122,6 +131,175 @@ export const link = (fromLabel, toLabel) => ({ from: pub(fromLabel), to: pub(toL
 /** The instances a catalogue lists, each once, with the kind of its own endpoint. */
 const instancesOf = (doc) => [...new Map(doc.endpoints.filter((e) => e.kind !== 'proxy').map((e) => [e.instance_id, { id: e.instance_id, kind: e.kind }])).values()];
 
+// ---- the device authority: the root key is also the firmware's Deployment authority key (DAK) ----
+/** The signature domains. The firmware's three are fixed by its authority contract; the seal's is this contract's. None begins with "{", the first byte of every JSON object the root, genesis and instance keys sign elsewhere. */
+export const DOMAINS = { authset: 'MECON-AUTHSET-v1', dakrot: 'MECON-DAKROT-v1', devmsg: 'MECON-DEVMSG-v1', rootseal: 'MECON-JR-ROOTSEAL-v1' };
+/** A public key as the firmware writes it: the same 32 raw bytes, as 64 lowercase hex digits. */
+export const hexOf = (k) => Buffer.from(k, 'base64url').toString('hex');
+const b64Of = (hex) => Buffer.from(hex, 'hex').toString('base64url');
+/** The firmware's 16-byte deployment_id: the Deployment id's own 32 hex digits, without dep_ (the first 16 bytes of the SHA-256 of the genesis public key). */
+export const fwDeploymentId = (depId) => depId.slice(4);
+/** A manager's 16-byte instance_id: the first 16 bytes of the SHA-256 of its instance public key's 32 raw bytes. Its first 8 bytes are the key's fingerprint. */
+export const managerIdOf = (instanceKey) => createHash('sha256').update(Buffer.from(instanceKey, 'base64url')).digest('hex').slice(0, 32);
+/** What a firmware signature covers: the domain, a 0x00 byte and the text. */
+export const signedBytes = (domain, text) => `${domain}\u0000${text}`;
+export const signDomain = (label, domain, text) => sign(label, signedBytes(domain, text));
+export const verifyDomain = (publicKey, domain, text, sig) => verifySig(publicKey, signedBytes(domain, text), sig);
+/** The authority set text, member for member in the firmware's order. */
+export const setText = ({ deploymentId, epoch, revision, issuedAt, members, revoked }) => JSON.stringify({
+  v: 1, deployment_id: deploymentId, authority_epoch: epoch, authority_revision: revision, issued_at: issuedAt,
+  members: members.map((m) => ({ instance_id: m.instance_id, public_key: m.public_key, admitted_revision: m.admitted_revision })), revoked: [...revoked],
+});
+/** The rotation statement text: from one epoch to the next, naming the new DAK. */
+export const rotationText = ({ deploymentId, fromEpoch, newKey, issuedAt }) => JSON.stringify({ v: 1, deployment_id: deploymentId, from_epoch: fromEpoch, to_epoch: fromEpoch + 1, new_public_key: hexOf(newKey), issued_at: issuedAt });
+/** A rotation statement as a peer keeps it for delivery: the text, the old DAK's signature, and the old DAK (which the text does not carry). */
+export const rotationOf = (fromLabel, toLabel, deploymentId, fromEpoch, now) => {
+  const text = rotationText({ deploymentId, fromEpoch, newKey: pub(toLabel), issuedAt: now });
+  return { rotation: text, sig: signDomain(fromLabel, DOMAINS.dakrot, text), from_key: hexOf(pub(fromLabel)) };
+};
+/** The members of the set for a catalogue: every full instance it lists, keyed by its instance key; one already a member keeps its admitted revision. */
+const membersFor = (doc, prevMembers, idOf, revision) => [...new Map(doc.endpoints.filter((e) => e.kind !== 'proxy').map((e) => [e.instance_id, e.instance_key])).values()].map((key) => {
+  const id = idOf(key);
+  return { instance_id: id, public_key: hexOf(key), admitted_revision: prevMembers.find((m) => m.instance_id === id)?.admitted_revision ?? revision };
+});
+/** Signs an authority set as a peer holds it, with what it needs to deliver it. */
+const signedAuthority = ({ signer, doc, epoch, members, register, statements, now }) => {
+  const text = setText({ deploymentId: fwDeploymentId(doc.deployment_id), epoch, revision: doc.version, issuedAt: now, members, revoked: register.slice(-PARAMS.authority_max_revoked) });
+  return { authority_set: text, authority_set_sig: signDomain(signer, DOMAINS.authset, text), authority_epoch: epoch, authority_revision: doc.version, statements: clone(statements), revocation_register: [...register] };
+};
+
+/**
+ * The next authority a catalogue version makes: a rotation adds a statement signed by the old root and moves the epoch on; the
+ * members follow the full instances the catalogue lists; a revoked instance's manager id joins the register, and the set carries
+ * the newest 16 of it. When nothing of that changes, the set stays as it was, at its own revision.
+ */
+export function nextAuthority(world, prev, prevDoc, doc, { signer, rotatedFrom = null, revoke = [], now }) {
+  const keyOf = new Map(prevDoc.endpoints.filter((e) => e.kind !== 'proxy').map((e) => [e.instance_id, e.instance_key]));
+  const fresh = revoke.map((id) => keyOf.get(id)).filter(Boolean).map((k) => world.managerIdOf(k)).filter((m) => !prev.revocation_register.includes(m));
+  const register = [...prev.revocation_register, ...fresh];
+  const before = JSON.parse(prev.authority_set);
+  let epoch = prev.authority_epoch;
+  let statements = prev.statements;
+  if (rotatedFrom) {
+    statements = [...statements, rotationOf(rotatedFrom, signer, fwDeploymentId(doc.deployment_id), epoch, now)].slice(-PARAMS.authority_window);
+    epoch += 1;
+  }
+  const members = membersFor(doc, before.members, (k) => world.managerIdOf(k), doc.version);
+  const revoked = register.slice(-PARAMS.authority_max_revoked);
+  if (!rotatedFrom && JSON.stringify(members) === JSON.stringify(before.members) && JSON.stringify(revoked) === JSON.stringify(before.revoked)) return { ...clone(prev), revocation_register: register };
+  return signedAuthority({ signer, doc, epoch, members, register, statements, now });
+}
+
+// The seal of the root key to the recovery key (mecon-jr-root-seal-v1). Real X25519, HKDF-SHA256 and ChaCha20-Poly1305; the
+// X25519 form of an Ed25519 key is a stand-in: a key pair derived from the label, whose public half the world publishes.
+const PKCS8_X25519 = Buffer.from('302e020100300506032b656e04220420', 'hex');
+const x25519Private = (label, salt = 'x25519') => createPrivateKey({ key: Buffer.concat([PKCS8_X25519, createHash('sha256').update(`${salt}:${label}`).digest()]), format: 'der', type: 'pkcs8' });
+const rawPublic = (privateKey) => Buffer.from(createPublicKey(privateKey).export({ format: 'jwk' }).x, 'base64url');
+const publicFromRaw = (raw) => createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: Buffer.from(raw).toString('base64url') }, format: 'jwk' });
+/** The X25519 public key of an Ed25519 key, by its label: in a real implementation the birational map of the public key, which needs no label. */
+export const montgomeryOf = (label) => rawPublic(x25519Private(label)).toString('base64url');
+const epochBytes = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+const sealContext = (env) => Buffer.concat([Buffer.from(DOMAINS.rootseal), Buffer.from([0]), Buffer.from(fwDeploymentId(env.deployment_id), 'hex'), epochBytes(env.authority_epoch)]);
+const sealKey = (shared, ephRaw, recipientRaw, env) => {
+  if (shared.every((x) => x === 0)) throw new Error('all-zero shared secret');
+  return Buffer.from(hkdfSync('sha256', shared, Buffer.concat([ephRaw, recipientRaw]), sealContext(env), 32));
+};
+const sealAad = (env) => Buffer.concat([sealContext(env), Buffer.from(env.root_key, 'base64url')]);
+/**
+ * Seals the root's private key to the recovery key: a fresh X25519 key pair, the shared secret with the recovery key's X25519
+ * public key, HKDF-SHA256 (salt: both public keys; info: the domain, 0x00, the 16-byte deployment id and the 4-byte epoch) to a
+ * 32-byte key, and ChaCha20-Poly1305 with a zero nonce (the key is used once) over the root's private key, the domain, Deployment,
+ * epoch and root public key as associated data. `nonceSource` stands for the fresh randomness of the ephemeral key.
+ */
+export function sealRoot({ deploymentId, epoch, rootLabel, recipient, nonceSource }) {
+  const env = { scheme: 'mecon-jr-root-seal-v1', deployment_id: deploymentId, authority_epoch: epoch, root_key: pub(rootLabel) };
+  const eph = x25519Private(nonceSource, 'ephemeral');
+  const ephRaw = rawPublic(eph);
+  const recipientRaw = Buffer.from(recipient, 'base64url');
+  const key = sealKey(diffieHellman({ privateKey: eph, publicKey: publicFromRaw(recipientRaw) }), ephRaw, recipientRaw, env);
+  const c = createCipheriv('chacha20-poly1305', key, Buffer.alloc(12), { authTagLength: 16 });
+  const plain = Buffer.from(rootLabel, 'utf8');
+  c.setAAD(sealAad(env), { plaintextLength: plain.length });
+  const ct = Buffer.concat([c.update(plain), c.final(), c.getAuthTag()]);
+  return { ...env, ephemeral_key: ephRaw.toString('base64url'), ciphertext: ct.toString('base64url') };
+}
+/** Opens a sealed root with the recovery key (its label stands for the unwrapped genesis private key). The label of the root, or null when it does not open or is not the root it names. */
+export function openRoot(env, recoveryLabel) {
+  try {
+    const own = x25519Private(recoveryLabel);
+    const ephRaw = Buffer.from(env.ephemeral_key, 'base64url');
+    const key = sealKey(diffieHellman({ privateKey: own, publicKey: publicFromRaw(ephRaw) }), ephRaw, rawPublic(own), env);
+    const ct = Buffer.from(env.ciphertext, 'base64url');
+    const d = createDecipheriv('chacha20-poly1305', key, Buffer.alloc(12), { authTagLength: 16 });
+    d.setAAD(sealAad(env), { plaintextLength: ct.length - 16 });
+    d.setAuthTag(ct.subarray(ct.length - 16));
+    const label = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]).toString('utf8');
+    return pub(label) === env.root_key ? label : null;
+  } catch { return null; }
+}
+
+/**
+ * A device as the firmware's authority contract has it, reduced to what this contract drives: a first provisioning by cable that
+ * pins the DAK, an authority update that applies up to 8 rotation statements and then a set by the checks of its section 5, and
+ * the check of a signed request's issuer. Nothing else of the firmware is modelled.
+ */
+export class Device {
+  constructor(id) { this.id = id; this.record = null; }
+  /** deployment.get, an open read: what the device holds of its Deployment. */
+  get() { return this.record ? clone({ deployment_id: this.record.deployment_id, dak: this.record.dak, epoch: this.record.epoch, revision: this.record.revision }) : null; }
+  provision(p, via = 'cable') {
+    if (this.record || via !== 'cable') return { status: 'refused', error: 'unauthenticated' };
+    const r = Device.accept({ deployment_id: p.deployment_id, dak: p.dak, epoch: p.authority_epoch, revision: 0, set: null, members: [], revoked: [] }, [], p.authority_set, p.authority_set_sig);
+    if (r.error) return { status: 'refused', error: r.error };
+    this.record = r.record;
+    return { status: 'ok' };
+  }
+  authorityUpdate({ rotations = [], authority_set: text, authority_set_sig: sig }) {
+    if (!this.record) return { status: 'refused', error: 'unauthenticated' };
+    const r = Device.accept(this.record, rotations, text, sig);
+    if (r.error) return { status: 'refused', error: r.error };
+    if (r.duplicate) return { status: 'ok', duplicate: true };
+    this.record = r.record;
+    return { status: 'ok' };
+  }
+  /** Check 2 of a signed request: a current member, a revoked one, or one the device does not know. */
+  check(managerId) { return !this.record ? 'unauthenticated' : this.record.members.some((m) => m.instance_id === managerId) ? 'accepted' : this.record.revoked.includes(managerId) ? 'issuer_revoked' : 'unknown_issuer'; }
+  factoryReset() { this.record = null; }
+  /** The firmware's section 5, in its order, after the rotations delivered with the set. */
+  static accept(rec, rotations, text, sig) {
+    let dak = rec.dak;
+    let epoch = rec.epoch;
+    if (rotations.length > PARAMS.authority_window) return { error: 'untrusted_authority_key' };
+    for (const st of rotations) {
+      let s;
+      try { s = JSON.parse(st.rotation); } catch { return { error: 'untrusted_authority_key' }; }
+      if (s.deployment_id !== rec.deployment_id) return { error: 'wrong_deployment' };
+      if (s.from_epoch !== epoch || s.to_epoch !== epoch + 1 || !verifyDomain(b64Of(dak), DOMAINS.dakrot, st.rotation, st.sig)) return { error: 'untrusted_authority_key' };
+      dak = s.new_public_key;
+      epoch += 1;
+    }
+    if (!verifyDomain(b64Of(dak), DOMAINS.authset, text, sig)) return { error: 'bad_authority_signature' };
+    let s;
+    try { s = JSON.parse(text); } catch { return { error: 'bad_authority_set' }; }
+    const hex = (x, n) => typeof x === 'string' && new RegExp(`^[0-9a-f]{${n}}$`).test(x);
+    const m = Array.isArray(s.members) ? s.members : null;
+    const rv = Array.isArray(s.revoked) ? s.revoked : null;
+    if (!m || !rv || m.length > PARAMS.authority_max_members || rv.length > PARAMS.authority_max_revoked || !Number.isInteger(s.authority_revision) || s.authority_revision < 1
+      || !Number.isInteger(s.authority_epoch) || s.authority_epoch < 1 || s.authority_epoch > 2 ** 31
+      || m.some((x) => !hex(x.instance_id, 32) || !hex(x.public_key, 64) || !Number.isInteger(x.admitted_revision) || x.admitted_revision > s.authority_revision || rv.includes(x.instance_id))
+      || new Set(m.map((x) => x.instance_id.slice(0, 12))).size !== m.length || new Set(m.map((x) => x.public_key)).size !== m.length || rv.some((x) => !hex(x, 32))) return { error: 'bad_authority_set' };
+    if (s.deployment_id !== rec.deployment_id) return { error: 'wrong_deployment' };
+    if (s.authority_epoch !== epoch) return { error: 'untrusted_authority_key' };
+    if (s.authority_revision < rec.revision) return { error: 'stale_revision' };
+    if (s.authority_revision === rec.revision) return text === rec.set ? { duplicate: true } : { error: 'bad_authority_set' };
+    for (const x of m) {
+      const held = rec.members.find((y) => y.instance_id === x.instance_id);
+      if (held ? x.admitted_revision < held.admitted_revision : x.admitted_revision <= rec.revision) return { error: 'bad_authority_set' };
+    }
+    return { record: { deployment_id: rec.deployment_id, dak, epoch, revision: s.authority_revision, set: text, members: clone(m), revoked: [...rv] } };
+  }
+}
+
 class JFedWorld extends FedWorld {
   constructor(spec) { super(spec); this.downSet = new Set(); }
   linked(a, b) { return super.linked(a, b) && !this.downSet.has(a) && !this.downSet.has(b); }
@@ -148,6 +326,8 @@ export class JPeer {
     this.wiped = false;
     this.forged = null;
     this.report = null;
+    /** The device authority this peer holds beside its catalogue: the set signed by the root, the statements kept for delivery and every manager id ever revoked. */
+    this.auth = null;
   }
   get up() { return !this.world.fed.downSet.has(this.id) && !this.wiped; }
   now() { return this.world.fed.now; }
@@ -251,6 +431,7 @@ export class JPeer {
     const known = new Set([...this.doc.endpoints.map((e) => e.instance_id), ...this.doc.revoked_instances, ...[...this.pending.values()].filter((p) => p.state === 'pending').map((p) => p.instance_id)]);
     if (known.has(req.instance_id)) return { status: 409, code: 'instance_id_taken' };
     if (this.doc.endpoints.some((e) => e.instance_key === req.instance_key)) return { status: 409, code: 'key_in_use' };
+    if (this.auth.revocation_register.includes(this.world.managerIdOf(req.instance_key))) return { status: 409, code: 'key_in_use' };
     const { proof, code: _code, ...signed } = req;
     void _code;
     if (!verifySig(req.instance_key, signed, proof)) return { status: 401, code: 'bad_possession_proof' };
@@ -272,6 +453,8 @@ export class JPeer {
     if (normFingerprint(fingerprint) !== rec.fingerprint) { rec.state = 'rejected'; return { status: 403, code: 'fingerprint_mismatch' }; }
     if (!this.canSign()) return { status: 403, code: 'root_not_held' };
     if (this.doc.endpoints.length >= PARAMS.max_endpoints) return { status: 409, code: 'too_many_endpoints' };
+    const managerId = this.world.managerIdOf(rec.instance_key);
+    if (JSON.parse(this.auth.authority_set).members.some((m) => m.instance_id.slice(0, 12) === managerId.slice(0, 12))) return { status: 409, code: 'manager_id_collision' };
     const isSigner = (signer ?? rec.signer) === true;
     const approval = { by: admin, at: this.now(), action: ACTIONS.approve, join_id: rec.join_id, signer: isSigner, fingerprint: rec.fingerprint };
     const r = this.fed.emit({ kind: 'peer', entity: rec.instance_id, data: { state: 'active', approval } });
@@ -292,6 +475,7 @@ export class JPeer {
   /** Makes the next catalogue version: the endpoints with some added and some removed, the revoked list with some added, signed by the current root. */
   publish({ add = [], remove = [], removeEndpoints = [], revoke = [], rotate = null }) {
     const doc = this.doc;
+    const before = this.rootLabel;
     let rootLabel = this.rootLabel;
     let chain = doc.root_chain;
     if (rotate) { chain = [...chain, link(this.rootLabel, rotate)]; rootLabel = rotate; }
@@ -299,6 +483,7 @@ export class JPeer {
     const next = buildCatalogue({ depId: doc.deployment_id, genesisLabel: this.world.genesisLabelOf(doc), rootLabel, chain, version: doc.version + 1, now: this.now(), endpoints: [...keep, ...add], revoked: [...doc.revoked_instances, ...revoke], recovery: doc.recovery });
     this.doc = next;
     if (rotate) this.rootLabel = rotate;
+    this.auth = nextAuthority(this.world, this.auth, doc, next, { signer: rootLabel, rotatedFrom: rotate ? before : null, revoke, now: this.now() });
     this.applyDoc();
     return next;
   }
@@ -319,6 +504,8 @@ export class JPeer {
     const ok = checkCatalogue(doc, { pinned: { deployment_id: this.world.depId, root_key: this.doc.root_key, version: this.doc.version, digests: { [this.doc.form]: docDigest(this.doc) } }, now: this.now() });
     if (!ok.ok) return { status: 409, code: 'catalogue_rejected', reason: ok.reason };
     this.doc = doc;
+    // The set comes with the catalogue, from the same peer, and is taken only if the root of that catalogue signed it.
+    if (src.auth && verifyDomain(doc.root_key, DOMAINS.authset, src.auth.authority_set, src.auth.authority_set_sig) && src.auth.authority_revision >= this.auth.authority_revision) this.auth = clone(src.auth);
     this.applyDoc();
     return { status: 200, version: doc.version, root_changed: doc.root_key !== before };
   }
@@ -331,7 +518,7 @@ export class JPeer {
     if (rec.state === 'pending') return this.now() - rec.presented_at > PARAMS.approval_window_s ? { status: 410, code: 'approval_expired' } : { status: 202, code: 'approval_required' };
     if (rec.state === 'rejected') return { status: 403, code: 'join_rejected' };
     if (rec.state === 'expired') return { status: 410, code: 'approval_expired' };
-    return { status: 200, doc: clone(this.forged?.doc ?? this.doc), signer: rec.signer };
+    return { status: 200, doc: clone(this.forged?.doc ?? this.doc), signer: rec.signer, auth: clone(this.auth) };
   }
 
   // ---- convergence and the root key ----
@@ -398,6 +585,7 @@ export class JPeer {
     this.wiped = true;
     this.rootLabel = null;
     this.doc = null;
+    this.auth = null;
     this.invites = new Map();
     this.pending = new Map();
     this.sessions = new Map();
@@ -455,6 +643,58 @@ export class JPeer {
     if (!ep) return { status: 404, code: 'not_listed' };
     const doc = this.publish({ removeEndpoints: [ep.id] });
     return { status: 200, version: doc.version, rotated: false, revoked: false };
+  }
+
+  // ---- devices: the set this peer holds, delivered by cable or as an update ----
+  /** A first provisioning by cable carries the set as this peer holds it, already signed by the root: no signature is made for it, and any peer can do it. */
+  provisionDevice(device) {
+    if (!this.up || !this.auth) return { status: 0, code: 'unreachable' };
+    const r = device.provision({ deployment_id: fwDeploymentId(this.doc.deployment_id), dak: hexOf(this.doc.root_key), authority_epoch: this.auth.authority_epoch, authority_set: this.auth.authority_set, authority_set_sig: this.auth.authority_set_sig });
+    return { status: r.status === 'ok' ? 200 : 409, device_status: r.status, ...(r.error ? { device_error: r.error } : {}) };
+  }
+  /**
+   * An authority update for a device that holds a record: the statements from the device's epoch to this peer's, then the set. It
+   * needs no signature beyond the root's, so any peer can deliver it. A device more than 8 epochs behind, whose DAK is not one this
+   * peer can continue, or that has never been provisioned needs the cable.
+   */
+  updateDevice(device) {
+    if (!this.up || !this.auth) return { status: 0, code: 'unreachable' };
+    const held = device.get();
+    if (!held) return { status: 409, code: 'device_needs_cable' };
+    if (held.deployment_id !== fwDeploymentId(this.doc.deployment_id)) return { status: 403, code: 'foreign_deployment' };
+    const behind = this.auth.authority_epoch - held.epoch;
+    const from = this.auth.statements.findIndex((x) => JSON.parse(x.rotation).from_epoch === held.epoch);
+    const continues = behind === 0 ? held.dak === hexOf(this.doc.root_key) : behind > 0 && behind <= PARAMS.authority_window && from >= 0 && this.auth.statements[from].from_key === held.dak;
+    if (!continues) return { status: 409, code: 'device_needs_cable', behind };
+    const rotations = behind === 0 ? [] : this.auth.statements.slice(from);
+    const r = device.authorityUpdate({ rotations: clone(rotations), authority_set: this.auth.authority_set, authority_set_sig: this.auth.authority_set_sig });
+    return { status: r.status === 'ok' ? 200 : 409, statements_sent: rotations.length, device_status: r.status, ...(r.duplicate ? { duplicate: true } : {}), ...(r.error ? { device_error: r.error } : {}) };
+  }
+
+  /** What this peer's device authority says, for a case to read: the set it holds, whether the root of its catalogue signed it, and the statements it keeps. */
+  authorityView() {
+    if (!this.auth) return { held: false };
+    const a = this.auth;
+    const s = JSON.parse(a.authority_set);
+    const names = (ids) => ids.map((id) => this.world.nameOfManager(id));
+    let prev = null;
+    const chainOk = a.statements.every((st) => {
+      const t = JSON.parse(st.rotation);
+      const ok = t.to_epoch === t.from_epoch + 1 && (prev === null || (t.from_epoch === prev.to_epoch && st.from_key === prev.new_public_key)) && verifyDomain(b64Of(st.from_key), DOMAINS.dakrot, st.rotation, st.sig) && t.deployment_id === s.deployment_id;
+      prev = t;
+      return ok;
+    }) && (prev === null || (prev.to_epoch === a.authority_epoch && prev.new_public_key === hexOf(this.doc.root_key)));
+    const { signature, ...body } = this.doc;
+    void signature;
+    return {
+      held: true, epoch: s.authority_epoch, revision: s.authority_revision, members: names(s.members.map((m) => m.instance_id)).sort(),
+      admitted: Object.fromEntries(s.members.map((m) => [this.world.nameOfManager(m.instance_id), m.admitted_revision])), revoked: names(s.revoked), revoked_count: s.revoked.length,
+      register_count: a.revocation_register.length, statements_held: a.statements.length, statements_chain_ok: chainOk, chain_length: this.doc.root_chain.length, catalogue_version: this.doc.version,
+      set_signed_by_root: verifyDomain(this.doc.root_key, DOMAINS.authset, a.authority_set, a.authority_set_sig),
+      deployment_id_is_the_id: s.deployment_id === fwDeploymentId(this.doc.deployment_id),
+      member_ids_from_keys: s.members.every((m) => m.instance_id === managerIdOf(b64Of(m.public_key)) && m.instance_id.slice(0, 16).toUpperCase() === fingerprintOf(b64Of(m.public_key)).replace(/-/g, '')),
+      domains_disjoint: signedBytes(DOMAINS.authset, a.authority_set).startsWith(`${DOMAINS.authset}\u0000{`) && canon(body).startsWith('{') && a.statements.every((st) => signedBytes(DOMAINS.dakrot, st.rotation).startsWith(`${DOMAINS.dakrot}\u0000{`)) && Object.values(DOMAINS).every((d) => !d.startsWith('{')),
+    };
   }
 
   // ---- sessions and grants of this instance only ----
@@ -543,6 +783,7 @@ export class Joiner {
     if (!ep || ep.instance_key !== pub(this.keyLabel)) return { status: 0, code: 'not_listed' };
     const peer = new JPeer(this.world, this.id, this.kind, { serving: false });
     peer.doc = r.doc;
+    peer.auth = clone(r.auth);
     this.world.peers[this.id] = peer;
     this.world.attachFed(peer, r.doc, approverId);
     this.peer = peer;
@@ -560,14 +801,22 @@ export class JoinWorld {
     this.peers = {};
     this.owner = { recovery_key: spec.owner?.recovery_key ?? 'G', passphrase: spec.owner?.passphrase ?? 'owner-passphrase', backups: {} };
     this.joiners = {};
+    this.devices = {};
     this.vars = {};
+    /** Instance keys a case has ground so that their manager id begins as another's does (the harness's stand-in for 2^48 work). */
+    this.grind = new Map();
+    /** The X25519 public keys of the Ed25519 keys this world knows, as the birational map would give them; the stand-in publishes a table. */
+    this.recipients = new Map([this.genesisLabel, 'G-other'].map((l) => [pub(l), montgomeryOf(l)]));
+    this.seals = 0;
     const rootLabel = spec.root ?? 'R1';
     const chain = [link(this.genesisLabel, rootLabel)];
     const proxies = (spec.proxies ?? []).map((x, n) => ({ id: x.for, kind: 'proxy', endpoint: `ep-proxy-${x.for}-${n + 1}`, origin: `https://${x.host}` }));
-    const doc = buildCatalogue({ depId: this.depId, genesisLabel: this.genesisLabel, rootLabel, chain, version: 1, now: 0, endpoints: [...Object.entries(spec.peers).map(([id, p]) => ({ id, kind: p.kind })), ...proxies] });
+    const doc = buildCatalogue({ depId: this.depId, genesisLabel: this.genesisLabel, rootLabel, chain, version: 1, now: 0, endpoints: [...Object.entries(spec.peers).map(([id, p]) => ({ id, kind: p.kind })), ...proxies], revoked: spec.revoked ?? [] });
+    const auth = signedAuthority({ signer: rootLabel, doc, epoch: 1, members: membersFor(doc, [], (k) => this.managerIdOf(k), 1), register: (spec.revoked ?? []).map((id) => this.managerIdOf(pub(`ik:${id}`))), statements: [], now: 0 });
     for (const [id, p] of Object.entries(spec.peers)) {
       const jp = new JPeer(this, id, p.kind);
       jp.doc = clone(doc);
+      jp.auth = clone(auth);
       jp.fed = this.fed.peers[id];
       jp.applyDoc();
       if (p.signer !== false) jp.rootLabel = rootLabel;
@@ -581,6 +830,18 @@ export class JoinWorld {
   }
   get now() { return this.fed.now; }
   genesisLabelOf() { return this.genesisLabel; }
+  /** The manager id of an instance key, unless the case ground the key to collide. */
+  managerIdOf(key) { return this.grind.get(key) ?? managerIdOf(key); }
+  /** The instance id a manager id stands for, among the instances this world has seen; for reading a case, not for any check. */
+  nameOfManager(id) {
+    const names = [...Object.keys(this.peers), ...Object.keys(this.joiners), ...(this.spec.revoked ?? [])];
+    return names.find((n) => this.managerIdOf(pub(`ik:${n}`)) === id) ?? id;
+  }
+  /** Seals a root's private key to an Ed25519 key's X25519 form, as a peer does for a backup. */
+  sealRootTo(recipientKey, rootLabel, epoch) {
+    this.seals += 1;
+    return sealRoot({ deploymentId: this.depId, epoch, rootLabel, recipient: this.recipients.get(recipientKey), nonceSource: `${this.depId}:${this.seals}` });
+  }
   /** The label of the private root key of a catalogue, as a test harness that made every key can tell. */
   rootLabelFor(doc) {
     const names = [this.spec.root ?? 'R1', ...Array.from({ length: 20 }, (_, k) => `R${k + 2}`), ...Array.from({ length: 20 }, (_, k) => `RC${k + 1}`)];
@@ -635,14 +896,17 @@ export class JoinWorld {
   backup(peerId, name) {
     const p = this.peers[peerId];
     if (!p.up || !p.fed) return { status: 0, code: 'unreachable' };
+    // A backup carries the current root, sealed to the recovery key: only a peer that holds that root can make one.
+    if (!p.canSign()) return { status: 403, code: 'root_not_held' };
     const origins = new Set([...Object.keys(p.fed.seen), ...Object.keys(p.fed.floor)]);
     const body = {
       contract: contractOf(), deployment_id: this.depId, taken_at: this.now, taken_from: peerId, catalogue: clone(p.doc),
       entries: clone(p.fed.compacted()), vector: Object.fromEntries([...origins].sort().map((o) => [o, p.fed.have(o)])),
+      device_authority: clone(p.auth), sealed_root: this.sealRootTo(p.doc.genesis_key, p.rootLabel, p.auth.authority_epoch),
     };
     const digest = sha(canon(body));
     this.owner.backups[name] = { ...body, digest, sealed_with: 'passphrase' };
-    return { status: 200, entries: body.entries.length, digest, has_secret_field: hasSecretName(body) };
+    return { status: 200, entries: body.entries.length, digest, has_secret_field: hasSecretName(body), has_sealed_root: true, sealed_epoch: body.sealed_root.authority_epoch };
   }
   /**
    * Cold recovery on a new host: only with the recovery key (the genesis private key), while no peer of the Deployment answers, with
@@ -663,6 +927,9 @@ export class JoinWorld {
       void _s;
       if (sha(canon(body)) !== digest) return { status: 409, code: 'backup_tampered' };
     }
+    // The old root opens only with the recovery key, and only to sign the devices' rotation to the new root; it is then dropped.
+    const oldRoot = backup ? openRoot(backup.sealed_root, key) : null;
+    if (backup && (!oldRoot || backup.sealed_root.authority_epoch !== backup.device_authority.authority_epoch || backup.sealed_root.root_key !== backup.catalogue.root_key)) return { status: 403, code: 'sealed_root_invalid' };
     const survivors = [...new Set([...(backup ? instancesOf(backup.catalogue).map((e) => e.id) : []), ...known])].filter((i) => this.peers[i]?.up);
     if (survivors.length) return { status: 409, code: 'recovery_not_needed', answering: survivors };
     const oldIds = backup ? [...instancesOf(backup.catalogue).map((e) => e.id), ...backup.catalogue.revoked_instances] : known;
@@ -675,6 +942,7 @@ export class JoinWorld {
     const jp = new JPeer(this, host, kind, { serving: true });
     jp.doc = doc;
     jp.rootLabel = rootLabel;
+    jp.auth = this.recoveredAuthority({ backup, oldRoot, rootLabel, doc });
     const fp = new FedPeer(host, this.fed, { key: jp.keyLabel });
     this.fed.peers[host] = fp;
     jp.fed = fp;
@@ -700,7 +968,21 @@ export class JoinWorld {
       }
     }
     fp.emit({ kind: 'peer', entity: host, data: { state: 'active', approval: { by, at: this.now, action: ACTIONS.recover, signer: true } } });
-    return { status: 200, deployment_id: depId, same_deployment: true, catalogue_version: version, root_chain_length: doc.root_chain.length, restored_entries: restored, retired_instances: retired.sort(), revoked_credentials: revokedCredentials, instances: [host], backup_used: Boolean(backup) };
+    return { status: 200, deployment_id: depId, same_deployment: true, catalogue_version: version, root_chain_length: doc.root_chain.length, restored_entries: restored, retired_instances: retired.sort(), revoked_credentials: revokedCredentials, instances: [host], backup_used: Boolean(backup), devices_movable: Boolean(oldRoot), authority_epoch: jp.auth.authority_epoch };
+  }
+  /**
+   * The device authority of a recovered Deployment. From a backup: the old root, opened from the backup, signs one statement to
+   * the new root at the next epoch, kept with the backup's statements; the set lists the new instance alone and revokes every
+   * manager the backup's catalogue lists. From the key alone there is no old root, so no statement: a set at epoch 1 that no
+   * enrolled device will take.
+   */
+  recoveredAuthority({ backup, oldRoot, rootLabel, doc }) {
+    const members = membersFor(doc, [], (k) => this.managerIdOf(k), doc.version);
+    if (!backup) return signedAuthority({ signer: rootLabel, doc, epoch: 1, members, register: [], statements: [], now: this.now });
+    const old = backup.device_authority;
+    const fresh = backup.catalogue.endpoints.filter((e) => e.kind !== 'proxy').map((e) => this.managerIdOf(e.instance_key)).filter((m, i, a) => a.indexOf(m) === i && !old.revocation_register.includes(m));
+    const statements = [...old.statements, rotationOf(oldRoot, rootLabel, fwDeploymentId(doc.deployment_id), old.authority_epoch, this.now)].slice(-PARAMS.authority_window);
+    return signedAuthority({ signer: rootLabel, doc, epoch: old.authority_epoch + 1, members, register: [...old.revocation_register, ...fresh], statements, now: this.now });
   }
 }
 

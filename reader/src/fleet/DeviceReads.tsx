@@ -49,41 +49,54 @@ export function useJobPoller(dm: DeviceManagementClient): Follow {
   const alive = useRef(true);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const gens = useRef(new Map<string, number>());
+  /** Follows that gave up with the job still open; read again when the page is shown (Issue #526). */
+  const spent = useRef(new Map<string, { job: DmJob; onJob: OnJob }>());
   useEffect(() => {
     // Set on every mount: StrictMode mounts, cleans up and mounts again.
     alive.current = true;
     const pending = timers.current;
+    const given = spent.current;
     return () => {
       alive.current = false;
       for (const t of pending) clearTimeout(t);
       pending.clear();
+      given.clear();
     };
   }, []);
-  return useCallback(
-    async (key, first, onJob) => {
+  const run = useCallback(
+    async (key: string, first: DmJob, onJob: OnJob, readNow: boolean) => {
       const mine = (gens.current.get(key) ?? 0) + 1;
       gens.current.set(key, mine);
+      spent.current.delete(key);
       const current = () => alive.current && gens.current.get(key) === mine;
+      const giveUp = (job: DmJob) => {
+        spent.current.set(key, { job, onJob });
+        onJob(job, true);
+      };
       const startedAt = Date.now();
       const limitMs = jobPollLimitMs(first, startedAt);
       let job = first;
+      let wait = !readNow;
       while (!isTerminal(job)) {
-        if (Date.now() - startedAt >= limitMs) {
-          onJob(job, true);
-          return;
+        if (wait) {
+          if (Date.now() - startedAt >= limitMs) {
+            giveUp(job);
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(() => {
+              timers.current.delete(t);
+              resolve();
+            }, jobPollDelayMs(job, Date.now() - startedAt));
+            timers.current.add(t);
+          });
+          if (!current()) return;
         }
-        await new Promise<void>((resolve) => {
-          const t = setTimeout(() => {
-            timers.current.delete(t);
-            resolve();
-          }, jobPollDelayMs(job, Date.now() - startedAt));
-          timers.current.add(t);
-        });
-        if (!current()) return;
+        wait = true;
         try {
           job = await dm.getJob(job.id);
         } catch {
-          if (current()) onJob(job, true);
+          if (current()) giveUp(job);
           return;
         }
         if (!current()) return;
@@ -92,6 +105,18 @@ export function useJobPoller(dm: DeviceManagementClient): Follow {
     },
     [dm],
   );
+  // A page shown again reads each job whose follow gave up, and follows it on if it is still open.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const given = [...spent.current.entries()];
+      spent.current.clear();
+      for (const [key, { job, onJob }] of given) void run(key, job, onJob, true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [run]);
+  return useCallback((key, first, onJob) => run(key, first, onJob, false), [run]);
 }
 
 /** A job's result: only what the contract types, never an untyped member or a raw blob. */

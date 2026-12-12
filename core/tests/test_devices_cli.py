@@ -186,7 +186,7 @@ def test_disable_from_the_command_line_ends_the_accounts_assignments(cfg, db, ca
 
 def test_migrate_down_identity_is_refused_while_devices_is_up(cfg, db, capsys):
     rc, _, err = run(cfg, capsys, "migrate", "down", "--module", "identity")
-    assert rc == 1 and "devices, tokens depends on identity" in err
+    assert rc == 1 and "devices, tokens, coverage_sources depends on identity" in err
     # tokens depends on devices: devices cannot go to step 0 under it (its step 2, presence, can go)
     assert run(cfg, capsys, "migrate", "down", "--module", "devices", "--to", "0")[0] == 1
     assert run(cfg, capsys, "migrate", "down", "--module", "tokens")[0] == 0

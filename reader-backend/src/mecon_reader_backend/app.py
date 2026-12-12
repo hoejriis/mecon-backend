@@ -80,6 +80,13 @@ DECLARED: dict[str, frozenset[int]] = {
     "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
     "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
     "declineAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "listCoverageSources": frozenset({200, 401, 404, 429, 503}),
+    "createCoverageSource": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "getCoverageSource": frozenset({200, 401, 404, 429, 503}),
+    "recordCoverageConsent": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "withdrawCoverageConsent": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "rotateCoverageCredential": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "revokeCoverageCredential": frozenset({200, 401, 403, 404, 429, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 429, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
     "listLeaseKeys": frozenset({200, 401, 404, 429, 503}),
@@ -817,7 +824,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         body = v.push_preferences_update(await json_body(request))
         return ok(await call_core("updatePushPreferences", core.update_push_preferences(c, body)))
 
-    # The device assignment offers are not served: 404 after the session and no `capabilities.assignment_offers`.
+    # The device assignment offers and the native coverage credentials are not served: 404 after the session and no
+    # `capabilities.assignment_offers` or `capabilities.coverage_sources`.
 
     def not_served(purpose: str, what: str):
         async def handler(request: Request) -> Response:
@@ -899,6 +907,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),
+        ("/coverage-sources", "GET", "listCoverageSources", not_served("read", "native coverage credentials")),
+        ("/coverage-sources", "POST", "createCoverageSource", not_served("write", "native coverage credentials")),
+        ("/coverage-sources/{source_id}", "GET", "getCoverageSource", not_served("read", "native coverage credentials")),
+        ("/coverage-sources/{source_id}/consent", "POST", "recordCoverageConsent", not_served("write", "native coverage credentials")),
+        ("/coverage-sources/{source_id}/consent/withdraw", "POST", "withdrawCoverageConsent", not_served("write", "native coverage credentials")),
+        ("/coverage-sources/{source_id}/credentials", "POST", "rotateCoverageCredential", not_served("write", "native coverage credentials")),
+        ("/coverage-sources/{source_id}/credentials/{credential_id}/revoke", "POST", "revokeCoverageCredential", not_served("write", "native coverage credentials")),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

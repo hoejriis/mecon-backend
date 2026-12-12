@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "source_id": "src_0123456789abcdef",
+      "scope": "user",
+      "label": "My phone (synthetic)",
+      "created_at": "2030-01-01T00:00:00Z",
+      "state": "active",
+      "consent": {
+        "source_id": "src_0123456789abcdef",
+        "granted_by": "usr_synthetic_1",
+        "granted_at": 1893456000,
+        "notice_version": "notice-synthetic-1",
+        "scope": "deployment_storage"
+      },
+      "credentials": [
+        { "id": "ccr_synthetic_2", "kind": "native", "created_at": "2030-01-02T00:00:00Z", "expires_at": null, "state": "active", "revoked_at": null },
+        { "id": "ccr_synthetic_1", "kind": "native", "created_at": "2030-01-01T00:00:00Z", "expires_at": null, "state": "revoked", "revoked_at": "2030-01-02T00:00:00Z" }
+      ]
+    }
+  ],
+  "next_cursor": null,
+  "as_of": "2030-01-02T00:00:01Z"
+}

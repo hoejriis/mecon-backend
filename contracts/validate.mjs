@@ -147,6 +147,13 @@ import { validateReaderOffers } from './validate-reader-offers.mjs';
 const offers = validateReaderOffers();
 checked += offers.checked;
 failures += offers.failures;
+
+// The Reader API's native coverage credential cases, executed against a reference Backend (sources, credentials, consent, rotation, revocation).
+import { validateReaderNative } from './validate-reader-native.mjs';
+const native = validateReaderNative();
+checked += native.checked;
+failures += native.failures;
+
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;

@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.21`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.22`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -43,6 +43,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test` | (M6 draft) The VAPID public key; the caller's browser subscriptions, registering and unregistering one, and a test push |
 | `GET` and `PATCH /push/preferences` | (M6 draft) What the caller is pushed: direct messages, channel messages, muted conversations |
 | `GET /assignment-offers`, `POST /assignment-offers/{offer_id}/accept`, `POST /assignment-offers/{offer_id}/decline` | (M8 draft) The device assignment offers made to the caller that are still open; accept one (the device is assigned to the caller) or decline it |
+| `GET` and `POST /coverage-sources`, `GET /coverage-sources/{source_id}`, `POST /coverage-sources/{source_id}/consent` and `.../consent/withdraw`, `POST /coverage-sources/{source_id}/credentials`, `POST /coverage-sources/{source_id}/credentials/{credential_id}/revoke` | (M10 draft) The caller's own coverage sources; issue a `native` ingestion credential for this app install (the value once); record and withdraw consent; rotate and revoke the credential |
 | `POST /send-attempts` | Explicit Backend-path send with idempotency key, selected identity, target and content |
 | `GET /send-attempts/{id}` | Send attempt and evidenced state |
 | `GET /send-options` | (M4 draft) The payload budget in bytes, region scopes and paths for one identity and target |
@@ -575,13 +576,95 @@ All five are `retryable: false`. The operations also use `conflict` (409, the ke
 - An offer of a device that is not a Companion: the schema allows every device role, and no case makes one.
 - Events: no event kind announces a new offer; the Reader reads the list again when it is opened.
 
+## Native coverage credentials (M10 draft)
+
+**Draft, additive, target, not built.** Added in version `1.0.0-draft.22` of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 29 new cases (`reader-native-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.coverage_sources`.
+
+The coverage ingestion contract defines a credential of kind `native` for a source, the route it uploads to and the consent that route checks, and says nobody has defined how a person's app gets either. This section does: a signed-in person's own app install is given a source and its `native` credential, records and withdraws the consent the upload route checks, lists, rotates and revokes it. The credential's value is the bearer secret of `POST /api/coverage/v1/observations`; every other word about that route stays in its own contract.
+
+**Scope of this section.** A source of scope `user`, owned by the session's account, in the session's Deployment (`native-scope`). A source of a fleet and a global source are not created, listed or managed here: how a fleet owner or an Instance Admin creates a credential for those (`cred-scope` in coverage ingestion) is not defined by this API, and a body that asks for one is 422 `invalid`.
+
+### Compatible with every older client and server
+
+- **New operations:** `GET` and `POST /coverage-sources`, `GET /coverage-sources/{source_id}`, `POST /coverage-sources/{source_id}/consent`, `POST /coverage-sources/{source_id}/consent/withdraw`, `POST /coverage-sources/{source_id}/credentials`, `POST /coverage-sources/{source_id}/credentials/{credential_id}/revoke`.
+- **New capability:** `capabilities.coverage_sources`. A Backend that does not serve them omits it, a client reads an absent member as `unavailable`, and the operations then answer 404 (`native-capability`).
+- **New schemas:** `CoverageSource`, `CoverageSourceList`, `CoverageSourceCreate`, `CoverageCredential`, `IssuedCoverageCredential`, `CoverageCredentialRef`, `CoverageConsent`, `CoverageConsentRequest`, `CoverageWithdrawRequest`, `CoverageSourceId`.
+- **New refusals:** 409 `source_retired`, `consent_not_recorded`.
+- A draft 21 client never calls these operations; nothing it reads changes.
+
+### The operations
+
+| Operation | Answers |
+|---|---|
+| `GET /coverage-sources` | 200 the caller's own sources, newest first, not paged |
+| `POST /coverage-sources` (`Idempotency-Key`, body `{label?}`) | 201 `{source_id, credential: {id, kind, created_at, expires_at, value}}`; 200 the replay, without the value; 409 `conflict`; 422 `invalid` |
+| `GET /coverage-sources/{source_id}` | 200 `CoverageSource` (the source, its consent record or null, every credential without its value); 404 |
+| `POST .../consent` (body `{notice_version, scope: "deployment_storage"}`) | 201 the `ConsentRecord`; 200 consent was already granted, the record that stands; 409 `source_retired`; 422; 404 |
+| `POST .../consent/withdraw` (body `{with_deletion}`) | 200 the record, now withdrawn; 409 `consent_not_recorded`; 422; 404 |
+| `POST .../credentials` (`Idempotency-Key`) | 201 the new credential with its value; 200 the replay, without the value; 409 `conflict`, `source_retired`; 404 |
+| `POST .../credentials/{credential_id}/revoke` | 200 the credential, now `revoked` (also when it already was); 404 |
+
+Every write is a write of the cookie session: a valid CSRF token and the Reader's own origin (403 `csrf_failed`, `origin_rejected`), and an agent token is refused (`native-session`). The three reads take either.
+
+### Rules
+
+- **`native-own`: only the caller's own sources.** The account lists, reads and changes the sources it owns. Another account's source is 404 `not_found`, the answer for one that does not exist, never 403, for every operation and every caller, an Instance Admin included; a malformed source id is 404 too. A credential belongs to one source and is revoked only through it: another source's credential id is 404.
+- **`native-issue`: one source, one credential.** `POST /coverage-sources` creates one source of scope `user` owned by the session's account, in the session's Deployment, and one `native` credential for it. The Backend sets the `source_id` (`src_` and 16 hex digits, stable for the life of the source and across rotation); no member of the body names a source, a scope, a fleet or an owner (`CoverageSourceCreate` allows only an optional `label` of 1 to 64 characters that tells the person's installs apart). `expires_at` is `null` when the credential has none. A source accepts nothing yet: until consent is recorded an upload is 403 `consent_required`.
+- **`native-once`: the value is shown once.** The value of a credential is in the 201 that issues it (a creation or a rotation) and in no other answer of any operation: not a replay, a list, a get, a revoke or a refusal. A Backend never logs it. A client that did not keep it rotates the credential. A credential has a state, `active`, `revoked` or `expired` (at or past `expires_at`: refused as an unknown credential, 401 `unauthenticated`; no case pins a lifetime).
+- **`native-idempotent`: a creation and a rotation are replayed by their key.** Both carry an `Idempotency-Key`, scoped to the caller. The same key with the same request replays the first answer as 200 **without the value**, naming the source and the credential as it now stands (a credential revoked since is `revoked`). The same key with another request (another body, or the other operation) is 409 `conflict` and changes nothing. A refusal records nothing, its key included. A missing or malformed key is 422 `invalid`.
+- **`native-consent`: consent is recorded before the first record is accepted.** `POST .../consent` records the `ConsentRecord` of coverage ingestion (`consent-record`), with its members and types verbatim: `source_id`; `granted_by`, the account that holds the source (its `user.id` of `GET /session`, set by the Backend); `granted_at` (Unix seconds, the Backend's clock); `notice_version`, the identifier of the notice the holder was shown, given by the client; and `scope`, `deployment_storage` (storage in this Deployment only), which the client must send, so that a request that says anything else is 422 `invalid`. While consent is granted a repeat is 200 with the record that stands: the first notice stays the one agreed to. Until it is recorded an upload is 403 `consent_required` and nothing is stored; after a withdrawal 403 `consent_withdrawn`. These are coverage ingestion's codes, not redefined here.
+- **`native-withdraw`: withdrawal, with or without deletion.** `POST .../consent/withdraw` with `with_deletion: false` stops future uploads (403 `consent_withdrawn`) and keeps the source, its credential and what was delivered; consent may be recorded again (201, a new record). With `with_deletion: true` the source is **retired for good** (coverage ingestion section 7.4): its records are deleted on every peer, no later record is accepted, **every credential of the source is revoked** (an upload is 401 `credential_revoked`), the source is listed with `state: retired`, and a new consent is a new source (409 `source_retired` on a consent or a rotation of it). A withdrawal of consent that was never recorded is 409 `consent_not_recorded`; a repeat is 200 with the record that stands; a withdrawal with deletion after one without retires the source and keeps the first `withdrawn_at`.
+- **`native-revoke`: revocation is effective at once.** From the moment `POST .../revoke` answers, the upload route refuses the credential with 401 `credential_revoked`; what it delivered stays (`cred-revocation`). A repeat is 200 and changes nothing. The source and its consent stay. A client that gets `credential_revoked` stops using the credential and tells its person.
+- **`native-rotate`: a new credential for the same source.** `POST .../credentials` issues a new credential for the same source (the `source_id` is unchanged) and, in the same operation, revokes the source's previous credential: a source never holds two active credentials, and a rotation that fails changes nothing. The consent is unchanged, so a source that never had consent still needs it. A rotation after a revocation issues a new credential. A retired source is 409 `source_retired`.
+- **`native-session`: a credential is bound to its source, not to a session.** Signing out, a revoked or expired session and a renewed one leave the credential as it is, because the app uploads without a session. The app revokes its own credential when its person signs out of it, by calling the revoke operation before the logout. **Cookie session only:** an agent token reads (`GET`) but every write is 403 `forbidden`: a credential that writes data is never minted, rotated or revoked by a script on the account's behalf.
+- **`native-account`: deleting an account.** Deleting an account revokes all its credentials and withdraws consent with deletion for each of its sources, so each is retired. How an account is deleted is not defined here; no other account's source changes.
+- **`native-capability`.** The operations are served only when `capabilities.coverage_sources` is `available`; otherwise each answers 404.
+- **`native-order`: the order of the refusals.** A write is refused at the first of: the session (401); the capability (404); CSRF and origin (403); an agent token (403 `forbidden`); a missing or malformed key (422 `invalid`, creation and rotation); a source of another account or one that does not exist (404 `not_found`); the body (422 `invalid`); the key (its replay, 200, or 409 `conflict`); the source's state (409 `source_retired`, `consent_not_recorded`). So a malformed body for another account's source is 404, and a key replayed for a source retired since is its replay.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `source_retired` | 409 | consent, rotation | Consent was withdrawn with deletion: the source accepts no new consent and no new credential; create a new source |
+| `consent_not_recorded` | 409 | withdrawal | The source has no consent record to withdraw |
+
+Both are `retryable: false`. The operations also use `conflict` (409, the key with another request), `invalid` (422), `not_found` (404: another account's source, an unknown one, an unknown credential, or the capability is off), `forbidden` (403, an agent token on a write) and the usual CSRF and origin refusals (403).
+
+### The cases
+
+`native.json`, 29 cases in the `native-coverage` world (Ada and Ben are ordinary accounts and Dora an Instance Admin; the world holds no source, and each case creates what it needs). The world adds two actions, `native-upload` (the runner uploads one valid observation to coverage ingestion's route with the credential it is given and records the answer in the observable `native-uploads`) and `delete-account`, the observable `retired-sources`, and the switch `coverage_sources`. The cases cover the capability, the session, CSRF and origin on each write; the issue and what a list shows; the value that never comes again (a replay, a list, a get); the key's replay and conflict, per caller; a body that asks for a fleet or global source; consent before and after, repeated, malformed, withdrawn with and without deletion and recorded again; another account's source on every operation; a revocation at once, repeated, and its reach; rotation, its replay and its order; a sign-out, a revoked session and the app that revokes first; an account's deletion; an agent token; and the order of the list. The reference model checks after every step that a source has at most one active credential and a retired source none, that a revoked credential stays revoked, that nothing is stored unless the credential was active and consent granted at that moment, that a credential's value is in exactly one answer, and that a list or get shows the caller's own sources only.
+
+### Decided by the coder, 2026-12-12, not asked of the owner
+
+Each follows the Issue's request and settles what it left open, and each can be reversed by a later draft.
+
+- **Who may contribute is the account itself.** Coverage ingestion already decides it (`cred-scope`: a user creates a credential for their own source), so no fleet owner or Instance Admin approves a source, and any signed-in account with the capability may create one. The Issue's question of a product choice does not arise.
+- **A person's own source is created and its credential issued in one call**, and consent is a separate call. Consent is the person's act and has its own lifetime (it can be withdrawn and given again), while a credential is replaced by rotation; folding consent into issue would tie two lifetimes together and would record consent before the notice was shown.
+- **The credential is bound to the source, not the session,** so a sign-out or a revoked session does not break the app's uploads, which run without a session; the app revokes its credential itself, which is also the only way the app can say "this install no longer collects". A server that revoked on sign-out would stop collection whenever a cookie expired.
+- **Cookie session only for writes.** A script with an agent token could otherwise mint a bearer secret that writes data into the account's coverage; the account's own browser or app does it. Reads are open to a token so an agent can show what exists.
+- **A withdrawal with deletion retires the source and revokes its credentials,** so a retired source can never accept a record again whatever a stale peer still honours; this follows coverage ingestion's `fed-source-retire` and makes `credential_revoked` the one answer.
+- **Consent may be given again after a withdrawal without deletion,** by a new record on the same source; after one with deletion a new source is needed, as coverage ingestion says.
+- **The first notice stands on a repeat.** A repeat while consent is granted is 200 with the record that stands rather than a new notice, so what was agreed to is never silently replaced; a newer notice needs a withdrawal first.
+- **A rotation revokes the previous credential at once.** A grace period would leave two active credentials; a client that loses the answer replays the rotation by its key, and one that lost the value rotates again.
+- **The list shows revoked credentials,** without their values, so the person sees what was revoked and when; the Backend may stop listing one after a time it chooses.
+
+### Not established
+
+- **The format of the value and of the credential id, and how long a revoked credential stays listed,** are the Backend's.
+- **Propagation.** How fast a peer that has not heard of a revocation, a rotation or a withdrawal stops honouring the old credential is the application-state federation's (coverage ingestion section 12); this API says only what the answering Backend does.
+- **Expiry.** `expires_at` and the `expired` state exist, and no case pins a lifetime or an expired credential.
+- **Fleet and global sources,** and a fleet owner's or an Instance Admin's own way to create their credentials.
+- **How an account is deleted,** and whether a person may delete a retired source from the list.
+- **A limit on the sources one account may create.** A Backend may refuse a creation with 429 `throttled`; no case pins one.
+- **Not run against an app.** The cases pass a reference model; nothing here was run against a Backend or the MECON iOS app.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.21`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.22`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

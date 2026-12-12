@@ -7,7 +7,7 @@ const profile = {
   version: CONTRACT_VERSION,
   status: 'Draft, interface only; target, not built. No client, Backend or Proxy implements it.',
   builds_on: {
-    reader_api: 'mecon-reader-api/1.0.0-draft.21',
+    reader_api: 'mecon-reader-api/1.0.0-draft.22',
     session_lookup: 'mecon-session-lookup/1.0.0-draft.9',
     reader_core: 'mecon-reader-core/1.0.0-draft.16',
     proxy: 'mecon-proxy/1.0.0-draft.2',

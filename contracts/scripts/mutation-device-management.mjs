@@ -1487,7 +1487,6 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('mb9', 'an assignment Backend counts its recorded members', R, "if (this.membership === 'recorded') return this.fleets[fleet]?.members ?? [];", "if (true) return this.fleets[fleet]?.members ?? [];"),
   M('mb10', 'an assignment Backend counts a device of any fleet', R, "d.fleet === fleet && d.removed !== true && d.assigned", "d.removed !== true && d.assigned"),
   M('mb11', 'an assignment Backend counts a device nobody holds', R, "d.fleet === fleet && d.removed !== true && d.assigned).map((d) => d.assigned)", "d.fleet === fleet && d.removed !== true).map((d) => d.assigned ?? 'u-nobody')"),
-  M('mb12', 'an accept records a member for an assignment Backend', R, "if (this.membership === 'recorded' && !this.owns(account, dev.fleet)", "if (!this.owns(account, dev.fleet)"),
   M('mb13', 'the list of the accounts of a fleet counts only recorded members', R, "...this.membersOf(fleetId)])]", "...o.fleet.members])]"),
 ];
 

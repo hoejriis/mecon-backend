@@ -655,9 +655,9 @@ describe("the hello's capability list, on every page (Issue #517)", () => {
     const a = await s.hello(NONCE);
     expect(peer.helloCursors).toEqual([0, 30, 60]);
     expect(peer.received.filter((e) => e.op === 'hello').map((e) => e.args)).toEqual([{ nonce: NONCE }, { nonce: NONCE, cursor: 30 }, { nonce: NONCE, cursor: 60 }]);
-    expect(a.capabilities).toHaveLength(32);
+    expect(a.capabilities).toHaveLength(RELEASED_CAPS.length);
     expect(a.capabilities.slice(0, 3)).toEqual(['mqtt.profile.anchor', 'net.profile.clear', 'net.restart']);
-    expect(a.capabilities.slice(3)).toEqual(RELEASED_CAPS.slice(0, BIND_CAPABILITIES_MAX - 3));
+    expect(a.capabilities.slice(3)).toEqual(RELEASED_CAPS.filter((c) => !c.startsWith('net.') && c !== 'mqtt.profile.anchor'));
   });
   it('reads a one-page hello once', async () => {
     const { peer, driver } = setup({ capabilities: RELEASED_CAPS });
@@ -674,6 +674,13 @@ describe("the hello's capability list, on every page (Issue #517)", () => {
       expect(peer.helloCursors, helloPaging).toEqual([0, 30]);
     }
   });
+  it('carries a list of exactly 256 whole to the bind', async () => {
+    const many = Array.from({ length: 256 }, (_, i) => `op.n${i}`);
+    const { driver } = setup({ capabilities: many, helloPage: 40 });
+    const a = await (await driver.open('usb')).hello(NONCE);
+    expect(a.capabilities).toEqual(many);
+    expect(BIND_CAPABILITIES_MAX).toBe(CAPABILITIES_MAX);
+  });
   it(`refuses a list past ${CAPABILITIES_MAX} rather than cut it`, async () => {
     const many = Array.from({ length: 257 }, (_, i) => `op.n${i}`);
     const { driver } = setup({ capabilities: many, helloPage: 40 });
@@ -682,7 +689,7 @@ describe("the hello's capability list, on every page (Issue #517)", () => {
   it('bindCapabilities: the enrolment\'s own first, no repeats, the rest in order, at most the bound', () => {
     expect(bindCapabilities(['hello', 'net.restart', 'hello', 'mqtt.profile.anchor'])).toEqual(['mqtt.profile.anchor', 'net.restart', 'hello']);
     expect(bindCapabilities(['a', 'b', 'c'], 2)).toEqual(['a', 'b']);
-    expect(bindCapabilities(RELEASED_CAPS)).toHaveLength(32);
+    expect(bindCapabilities(RELEASED_CAPS)).toHaveLength(RELEASED_CAPS.length);
     expect(bindCapabilities(['hello'])).toEqual(['hello']);
   });
 });

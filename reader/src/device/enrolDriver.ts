@@ -93,14 +93,14 @@ const BROKER_KEYS: Readonly<Record<string, KeyType>> = {
   type: 'text', host: 'text', port: 'port', tls: 'flag', transport: 'text', path: 'text', site: 'text', user: 'text', pwd: 'text', priority: 'whole',
 };
 
-/** Most capabilities read from a device: every page of its `hello` joined in order (the next contract draft's bound). */
+/** Most capabilities read from a device and carried by a bind: every page of its `hello` joined in order (device management draft.18). */
 export const CAPABILITIES_MAX = 256;
 /**
- * Most capabilities a bind carries: device management draft.17 holds the bind to 32, and a Backend that serves it refuses
- * more. A released build lists about 75, so those the Backend's enrolment answer depends on go first (`mqtt.profile.anchor`
- * decides whether it sends broker steps), then the rest in the device's order. Lifted to CAPABILITIES_MAX with draft.18.
+ * Most capabilities a bind carries: the device's whole list, which a Backend serving draft.18 takes up to CAPABILITIES_MAX.
+ * Those the Backend's enrolment answer depends on still go first (`mqtt.profile.anchor` decides whether it sends broker
+ * steps), then the rest in the device's order.
  */
-export const BIND_CAPABILITIES_MAX = 32;
+export const BIND_CAPABILITIES_MAX = CAPABILITIES_MAX;
 /** The capabilities the enrolment itself reads, sent ahead of the rest. */
 export const BIND_CAPABILITIES_FIRST: readonly string[] = ['mqtt.profile.anchor', 'net.profile.clear', 'net.restart'];
 

@@ -3,6 +3,7 @@ duration and pace, no set left by an interrupted copy, and /healthz kept fast wh
 import itertools
 import math
 import os
+import pathlib
 import subprocess
 import sys
 import time
@@ -16,6 +17,9 @@ from mecon_core.app import create_app
 from mecon_core.registry import MODULES
 from mecon_core.service import Core
 
+HERE = pathlib.Path(__file__).resolve().parent
+# The command runs from this tree's own source, as tests/test_process.py runs it: the package is not installed in CI.
+ENV = dict(os.environ, PYTHONPATH=f"{HERE.parent / 'src'}{os.pathsep}{HERE}", PYTHONDONTWRITEBYTECODE="1")
 HEALTH_BOUND_S = 1.0  # the stated bound: every /healthz during a backup answers 200 within this
 
 
@@ -109,7 +113,7 @@ def test_the_command_reports_duration_and_pace_on_stderr(core, tmp_path):
     steps = math.ceil(pages(core.path("core")) / 32)
     cfg = write_toml(tmp_path / "c.toml", core.cfg.data_dir, extra="backup_pages_per_step = 32\nbackup_pause_ms = 1")
     r = subprocess.run([sys.executable, "-m", "mecon_core", "--config", cfg, "backup", str(tmp_path / "cli")],
-                       capture_output=True, text=True, timeout=120)
+                       env=ENV, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     out = r.stdout.strip()
     assert os.path.isdir(out) and "\n" not in out  # stdout is the set's directory alone
@@ -127,7 +131,7 @@ def test_healthz_stays_under_its_bound_while_a_large_file_is_backed_up(core, tmp
     tick = itertools.count()
     interval = core.cfg.health_probe_interval_s
     proc = subprocess.Popen([sys.executable, "-m", "mecon_core", "--config", cfg, "backup", str(tmp_path / "bk")],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                            env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     timings = []
     with TestClient(create_app(core, close_on_shutdown=False, monotonic=lambda: next(tick) * interval)) as client:
         while proc.poll() is None:

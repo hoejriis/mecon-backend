@@ -1,4 +1,4 @@
-"""Endpoint discovery (Issue #177, ``contracts/endpoint-discovery/v1`` draft.3, ``contracts/reader-core/v1`` draft.17): the
+"""Endpoint discovery (Issue #177, ``contracts/endpoint-discovery/v1`` draft.4, ``contracts/reader-core/v1`` draft.17): the
 ``[endpoints]`` config, the start's refusals, the two signed catalogue forms, the identity answer and its host allowlist,
 and the two routes.
 
@@ -123,7 +123,7 @@ def valid(schema: dict, doc: dict) -> None:
 
 def test_the_schema_checker_itself_refuses_what_it_should():
     """A checker that accepts everything proves nothing: a broken catalogue and a broken identity fail it."""
-    good = {"contract": "mecon-endpoint-discovery/1.0.0-draft.3", "deployment_id": "dep_" + "a" * 32, "instance_id": "i",
+    good = {"contract": "mecon-endpoint-discovery/1.0.0-draft.4", "deployment_id": "dep_" + "a" * 32, "instance_id": "i",
             "host": "h.example.test", "nonce": "abcdefgh", "authz_age_s": 0, "id_scope": "instance",
             "catalogue_version": 1, "signature": "A" * 86}
     assert check_schema(IDENTITY_SCHEMA, good, IDENTITY_SCHEMA) == []

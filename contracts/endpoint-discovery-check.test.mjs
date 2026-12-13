@@ -206,7 +206,7 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.9'; w('profile.json', p); }, /version 1.0.0-draft.9/, 'a version that is not the reference');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');
-  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.3`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
+  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.4`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
 });
 
 test('the validator refuses a world, an example or a case that the schemas must refuse', () => {

@@ -62,7 +62,7 @@ export async function makeWorld(genesisLabel = 'genesis'): Promise<World> {
     endpoints,
     async catalogue(over = {}, signer = genesisLabel) {
       const body = {
-        contract: 'mecon-endpoint-discovery/1.0.0-draft.3',
+        contract: 'mecon-endpoint-discovery/1.0.0-draft.4',
         deployment_id: deploymentId,
         form: 'full' as const,
         genesis_key: genesis,
@@ -81,7 +81,7 @@ export async function makeWorld(genesisLabel = 'genesis'): Promise<World> {
 }
 
 export async function identityAnswer(instanceLabel: string, over: Partial<Omit<IdentityAnswer, 'signature'>> & { host: string; nonce: string; deployment_id: string; instance_id: string }): Promise<IdentityAnswer> {
-  const body = { contract: 'mecon-endpoint-discovery/1.0.0-draft.3', authz_age_s: 0, id_scope: 'deployment' as const, catalogue_version: 1, ...over };
+  const body = { contract: 'mecon-endpoint-discovery/1.0.0-draft.4', authz_age_s: 0, id_scope: 'deployment' as const, catalogue_version: 1, ...over };
   return signed(instanceLabel, body) as unknown as IdentityAnswer;
 }
 

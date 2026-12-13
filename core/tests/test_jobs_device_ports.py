@@ -204,7 +204,7 @@ def test_a_blocked_device_halts_re_delivery_and_stays_halted(w):
     w.lifecycle(w.target, "active")
     w.later(60)
     assert w.deliver().response == {"outcome": "halted"}
-    assert w.signer.signed == ["rq_1"]
+    assert w.signer.signed == ["rq-1"]
 
 
 def test_an_assignment_that_ends_halts_the_users_re_delivery(w):
@@ -366,7 +366,7 @@ def test_a_gateway_moved_to_another_fleet_between_two_deliveries_is_not_used(w):
     w.online(w.target)
     a = w.deliver()
     assert a.response["outcome"] == "redelivered" and a.deliveries[0]["route"] == {"kind": "direct", "via": None}
-    assert a.deliveries[0]["bytes"] == first.deliveries[0]["bytes"] and w.signer.signed == ["rq_1"]
+    assert a.deliveries[0]["bytes"] == first.deliveries[0]["bytes"] and w.signer.signed == ["rq-1"]
 
 
 # -- end to end -------------------------------------------------------------------------------------------------------
@@ -379,25 +379,25 @@ def test_a_job_goes_through_sign_deliver_and_the_devices_answer(w):
     a = w.store.deliver("w1", "job_1")
     assert a.response == {"outcome": "delivered", "attempt": "att_1", "delivery": 1}
     h = a.deliveries[0]
-    assert (h["route"], h["request_id"], h["bytes"]) == ({"kind": "direct", "via": None}, "rq_1", "signed:rq_1")
+    assert (h["route"], h["request_id"], h["bytes"]) == ({"kind": "direct", "via": None}, "rq-1", "signed:rq-1")
     w.later(2)
     assert w.store.transport_ack("job_1", "att_1").response == {"outcome": "recorded"}
     w.later(1)
-    r = w.store.device_answer({"signed_by": w.target, "request_id": "rq_1", "job_number": h["job_number"],
+    r = w.store.device_answer({"signed_by": w.target, "request_id": "rq-1", "job_number": h["job_number"],
                                "status": "ok", "state": "applied"})
     assert r.response == {"outcome": "applied"}
     v = w.store.read(w.user, "job_1")
     assert v.job["state"] == "succeeded" and v.job["attempts"][0]["deliveries"] == 1
     assert w.store.read(w.owner, "job_1").response["error"]["code"] == "not_found"  # the creator's only
-    assert w.signer.signed == ["rq_1"]
+    assert w.signer.signed == ["rq-1"]
 
 
 def test_the_dispatcher_built_by_the_core_asks_the_same_facts(w):
     d = jobs_api.open_dispatcher(w.conn, signer=w.signer, clock=w.clock)
     assert d.create(w.target, STATUS).response["outcome"] == "created"
-    assert d.deliver("rq_1").response == {"outcome": "waiting", "reason": "no_route"}
+    assert d.deliver("rq-1").response == {"outcome": "waiting", "reason": "no_route"}
     w.online(w.target)
-    assert d.deliver("rq_1").response["outcome"] == "sent"
+    assert d.deliver("rq-1").response["outcome"] == "sent"
 
 
 def test_any_owner_of_a_fleet_with_several_may_bridge_and_no_one_else():

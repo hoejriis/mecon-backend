@@ -191,7 +191,7 @@ MUTANTS = [
        '        else:\n            return {"outcome": "invalid"}\n        if answer != "relay_accepted":\n            u = self.request(d["request_seq"])\n            u["ended"] = "nothing_ran"\n            self.save(u)\n        return {"outcome": "recorded"}')]),
     ("t4", "a route change re-signs the request", R,
      [('        seq = _bump(self.c, "dlv")\n',
-       '        if self.deliveries(u["request_seq"]):\n            u["bytes"] = self.signer.sign(u["device"], f"rq_{u[\'request_seq\']}", u["job_number"], u["command"])\n            self.c.execute("UPDATE jobs_requests SET bytes = ? WHERE request_seq = ?", (u["bytes"], u["request_seq"]))\n        seq = _bump(self.c, "dlv")\n'),
+       '        if self.deliveries(u["request_seq"]):\n            u["bytes"] = self.signer.sign(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], u["command"])\n            self.c.execute("UPDATE jobs_requests SET bytes = ? WHERE request_seq = ?", (u["bytes"], u["request_seq"]))\n        seq = _bump(self.c, "dlv")\n'),
       ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G)]),
     ("t5", "a gateway of another fleet is accepted", R,
      [('    if gw.get("fleet") is None or gw.get("fleet") != d.get("fleet"):\n        return False\n', '')]),
@@ -241,7 +241,7 @@ MUTANTS = [
     ("t26", "a device answer does not settle the open delivery", R,
      [('            if d["settled"] is None:\n                self.settle(d, "device_answered")', '            pass')]),
     ("t27", "a result signed by the gateway is applied", R,
-     [('                or not dispatch.correlates(u["device"], f"rq_{u[\'request_seq\']}", u["job_number"], r)):', '):')]),
+     [('                or not dispatch.correlates(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], r)):', '):')]),
     ("t28", "a result out of range (rf_count 0, epoch below 0) is applied", R,
      [('        if (u is None or u["bytes"] is None or not well_formed(r)\n', '        if (u is None or u["bytes"] is None\n')]),
     ("t29", "a plain busy ends the request", R,
@@ -405,6 +405,11 @@ MUTANTS = [
        '            self.sink._store(lambda s, a=_ack: s.handover_refused(\n'
        '                a[0], a[1], next(x for x in s.views() if x["id"] == a[0])["attempts"][-1]["deliveries"]))\n'
        '            self.count("uncertain")\n')]),
+    ("x1", "a signed request's id has an underscore, outside the device's id alphabet", S,
+     [('        rid = f"rq-{req}"\n', '        rid = f"rq_{req}"\n')]),
+    ("x2", "a view names a request id outside the device's id alphabet", S,
+     [('"request_id": f"rq-{a[\'request_seq\']}", "job_number": a["job_number"],\n                      "bytes"',
+       '"request_id": f"rq_{a[\'request_seq\']}", "job_number": a["job_number"],\n                      "bytes"')]),
     ("h4", "the second handover after a refusal signs new bytes", S,
      [('            a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]', '            a = self.make_attempt(j)')]),
 ]

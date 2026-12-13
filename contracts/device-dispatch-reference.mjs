@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.3';
 export const CATALOGUE = JSON.parse(readFileSync(new URL('./device-dispatch/v1/schemas/catalogue.json', import.meta.url), 'utf8'));
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const argValidators = Object.fromEntries(CATALOGUE.ops.map((o) => [o.op, ajv.compile(o.args)]));
@@ -305,7 +305,7 @@ export function replayRoutes(setup, steps) {
         const read = s.command.op === 'job.get';
         if (!read) numbers[s.device] = (numbers[s.device] ?? 0) + 1;
         jobs[id] = {
-          device: s.device, command: s.command, via, request_id: `rq_${jobCount}`, job_number: read ? s.command.args.target_job_number : numbers[s.device], bytes: `bytes_${jobCount}`,
+          device: s.device, command: s.command, via, request_id: `rq-${jobCount}`, job_number: read ? s.command.args.target_job_number : numbers[s.device], bytes: `bytes_${jobCount}`,
           dispositions: { ...newDispositions(), signed: at }, ended: null, deliveries: [], refused_by: [],
         };
         response = { outcome: 'created', reason: null, job: id };

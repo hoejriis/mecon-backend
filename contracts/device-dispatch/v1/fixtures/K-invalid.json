@@ -2,7 +2,7 @@
  "fixture": "K",
  "title": "Documents the schemas reject",
  "kind": "invalid",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "cases": [
   {
    "schema": "command",
@@ -32,7 +32,7 @@
    "schema": "result",
    "note": "no signed_by",
    "value": {
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok"
    }
@@ -42,7 +42,7 @@
    "note": "job number zero",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 0,
     "status": "ok"
    }
@@ -52,7 +52,7 @@
    "note": "job number past 32 bits",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 4294967296,
     "status": "ok"
    }
@@ -62,7 +62,7 @@
    "note": "a status the device cannot answer",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "delivered"
    }
@@ -72,7 +72,7 @@
    "note": "an rf_count of zero",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "transmitted",
@@ -160,7 +160,7 @@
    "note": "status ok with no state",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok"
    }
@@ -170,7 +170,7 @@
    "note": "a state under a status other than ok",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "failed",
     "state": "done"
@@ -181,7 +181,7 @@
    "note": "replay as a status instead of an error code",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "replay",
     "mark": 3
@@ -192,7 +192,7 @@
    "note": "replay with no mark",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "refused",
     "error": "replay"
@@ -203,7 +203,7 @@
    "note": "a mark without replay",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "busy",
     "mark": 3
@@ -214,7 +214,7 @@
    "note": "duplicate under the wrong status",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "refused",
     "error": "duplicate"
@@ -225,7 +225,7 @@
    "note": "job-open under failed",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "failed",
     "error": "job-open"
@@ -236,7 +236,7 @@
    "note": "the old name of a state",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "duty_held"
@@ -258,7 +258,7 @@
    "note": "a negative epoch",
    "value": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "unknown",
@@ -402,6 +402,28 @@
     "relay": null,
     "transport_accepted": null,
     "settled": null
+   }
+  },
+  {
+   "schema": "result",
+   "note": "a request id with an underscore, outside the device's id alphabet",
+   "value": {
+    "signed_by": "dev_1",
+    "request_id": "rq_1",
+    "job_number": 1,
+    "status": "ok",
+    "state": "done"
+   }
+  },
+  {
+   "schema": "result",
+   "note": "a request id of 33 characters, past the device's limit of 32",
+   "value": {
+    "signed_by": "dev_1",
+    "request_id": "rq-111111111111111111111111111111",
+    "job_number": 1,
+    "status": "ok",
+    "state": "done"
    }
   }
  ]

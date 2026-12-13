@@ -120,7 +120,7 @@ class DeviceTopicIds:
         return dict(self.read(devices_api.topic_ids))  # type: ignore[call-overload]
 
 
-REQUEST_ID = re.compile(r"rq_[1-9][0-9]{0,18}")
+REQUEST_ID = re.compile(r"rq-[1-9][0-9]{0,18}")
 STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "busy", "failed")
 FROM_RESULT = ("state", "mark", "epoch", "outcome", "duty_held", "rf_count", "data")
 

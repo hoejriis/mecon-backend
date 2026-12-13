@@ -18,7 +18,7 @@
       "type": "string"
     },
     "contract_version": {
-      "const": "1.0.0-draft.2"
+      "const": "1.0.0-draft.3"
     },
     "kind": {
       "enum": [

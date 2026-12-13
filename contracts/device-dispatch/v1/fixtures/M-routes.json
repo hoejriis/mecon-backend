@@ -2,7 +2,7 @@
  "fixture": "M",
  "title": "Routes: direct, a Reader bridge and a LoRa relay through a gateway of the same fleet; eligibility at each delivery, relay answers that are never device results, no second route while a delivery is open",
  "kind": "route",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "runs": [
   {
    "note": "1. The target is online: the route is direct, even with a Reader bridge and gateways present",
@@ -119,7 +119,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -152,7 +152,7 @@
          "kind": "direct",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -163,7 +163,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -205,7 +205,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -239,7 +239,7 @@
      "t": 3,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -253,7 +253,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -418,7 +418,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -451,7 +451,7 @@
          "kind": "reader_bridge",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -462,7 +462,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -504,7 +504,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -538,7 +538,7 @@
      "t": 30,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -552,7 +552,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -717,7 +717,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -750,7 +750,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -761,7 +761,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -804,7 +804,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -842,7 +842,7 @@
      "t": 29,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -856,7 +856,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1026,7 +1026,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1059,7 +1059,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -1070,7 +1070,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1113,7 +1113,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1151,7 +1151,7 @@
      "t": 40,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -1165,7 +1165,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1227,7 +1227,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1268,7 +1268,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_other",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 2,
         "bytes": "bytes_2",
         "dispositions": {
@@ -1300,7 +1300,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1341,7 +1341,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_other",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 2,
         "bytes": "bytes_2",
         "dispositions": {
@@ -1379,7 +1379,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1420,7 +1420,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_other",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 2,
         "bytes": "bytes_2",
         "dispositions": {
@@ -1437,7 +1437,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_revoked",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": 3,
         "bytes": "bytes_3",
         "dispositions": {
@@ -1469,7 +1469,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "gw_2",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1510,7 +1510,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_other",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 2,
         "bytes": "bytes_2",
         "dispositions": {
@@ -1527,7 +1527,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": "gw_revoked",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": 3,
         "bytes": "bytes_3",
         "dispositions": {
@@ -1673,7 +1673,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "rep_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1705,7 +1705,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": "rep_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1876,7 +1876,7 @@
         "device": "tgt_1",
         "op": "message.send",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1908,7 +1908,7 @@
         "device": "tgt_1",
         "op": "message.send",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1940,7 +1940,7 @@
         "device": "tgt_1",
         "op": "message.send",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -1973,7 +1973,7 @@
          "kind": "reader_bridge",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -1984,7 +1984,7 @@
         "device": "tgt_1",
         "op": "message.send",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2026,7 +2026,7 @@
         "device": "tgt_1",
         "op": "message.send",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2184,7 +2184,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2217,7 +2217,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -2228,7 +2228,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2272,7 +2272,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2322,7 +2322,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -2333,7 +2333,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2393,7 +2393,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2458,7 +2458,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2524,7 +2524,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -2535,7 +2535,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2610,7 +2610,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2680,7 +2680,7 @@
      "t": 60,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -2694,7 +2694,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2895,7 +2895,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2928,7 +2928,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -2939,7 +2939,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -2983,7 +2983,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3033,7 +3033,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -3044,7 +3044,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3104,7 +3104,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3169,7 +3169,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3234,7 +3234,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3300,7 +3300,7 @@
          "kind": "direct",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -3311,7 +3311,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3385,7 +3385,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3451,7 +3451,7 @@
      "t": 8,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -3465,7 +3465,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3662,7 +3662,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3695,7 +3695,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -3706,7 +3706,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3749,7 +3749,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3798,7 +3798,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3847,7 +3847,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3896,7 +3896,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3945,7 +3945,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -3994,7 +3994,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4044,7 +4044,7 @@
          "kind": "reader_bridge",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -4055,7 +4055,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4113,7 +4113,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4163,7 +4163,7 @@
      "t": 122,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -4177,7 +4177,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4234,7 +4234,7 @@
      "t": 130,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -4248,7 +4248,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4429,7 +4429,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4462,7 +4462,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -4473,7 +4473,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4516,7 +4516,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4554,7 +4554,7 @@
      "t": 20,
      "result": {
       "signed_by": "gw_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -4568,7 +4568,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4606,7 +4606,7 @@
      "t": 21,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 2,
       "status": "ok",
       "state": "applied"
@@ -4620,7 +4620,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4658,7 +4658,7 @@
      "t": 25,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -4672,7 +4672,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4841,7 +4841,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4874,7 +4874,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -4885,7 +4885,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4928,7 +4928,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -4973,7 +4973,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5023,7 +5023,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -5034,7 +5034,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5094,7 +5094,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5155,7 +5155,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5333,7 +5333,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5366,7 +5366,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -5377,7 +5377,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5421,7 +5421,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5470,7 +5470,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5520,7 +5520,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -5531,7 +5531,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5592,7 +5592,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5653,7 +5653,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5714,7 +5714,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5776,7 +5776,7 @@
          "kind": "lora_relay",
          "via": "gw_offline"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -5787,7 +5787,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -5973,7 +5973,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6006,7 +6006,7 @@
          "kind": "direct",
          "via": null
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -6017,7 +6017,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6059,7 +6059,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6093,7 +6093,7 @@
      "t": 3,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "refused",
       "error": "replay",
@@ -6108,7 +6108,7 @@
         "device": "tgt_1",
         "op": "status.get",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6273,7 +6273,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6306,7 +6306,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -6317,7 +6317,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6361,7 +6361,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6411,7 +6411,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -6422,7 +6422,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6482,7 +6482,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6548,7 +6548,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -6559,7 +6559,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6635,7 +6635,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6717,7 +6717,7 @@
          "kind": "lora_relay",
          "via": "gw_2"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -6728,7 +6728,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6820,7 +6820,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -6917,7 +6917,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7015,7 +7015,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -7026,7 +7026,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7133,7 +7133,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7235,7 +7235,7 @@
      "t": 3630,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_1",
+      "request_id": "rq-1",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -7249,7 +7249,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7482,7 +7482,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7515,7 +7515,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1"
        }
@@ -7526,7 +7526,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7569,7 +7569,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7614,7 +7614,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7671,7 +7671,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7705,7 +7705,7 @@
         "device": "tgt_1",
         "op": "job.get",
         "via": null,
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 1,
         "bytes": "bytes_2",
         "dispositions": {
@@ -7738,7 +7738,7 @@
          "kind": "lora_relay",
          "via": "gw_1"
         },
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 1,
         "bytes": "bytes_2"
        }
@@ -7749,7 +7749,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7783,7 +7783,7 @@
         "device": "tgt_1",
         "op": "job.get",
         "via": null,
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 1,
         "bytes": "bytes_2",
         "dispositions": {
@@ -7826,7 +7826,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7860,7 +7860,7 @@
         "device": "tgt_1",
         "op": "job.get",
         "via": null,
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 1,
         "bytes": "bytes_2",
         "dispositions": {
@@ -7898,7 +7898,7 @@
      "t": 150,
      "result": {
       "signed_by": "tgt_1",
-      "request_id": "rq_2",
+      "request_id": "rq-2",
       "job_number": 1,
       "status": "ok",
       "state": "applied"
@@ -7912,7 +7912,7 @@
         "device": "tgt_1",
         "op": "device.reboot",
         "via": null,
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
         "bytes": "bytes_1",
         "dispositions": {
@@ -7946,7 +7946,7 @@
         "device": "tgt_1",
         "op": "job.get",
         "via": null,
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": 1,
         "bytes": "bytes_2",
         "dispositions": {

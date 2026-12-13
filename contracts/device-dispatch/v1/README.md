@@ -2,7 +2,7 @@
 
 How the Backend turns a request into a **typed command** for one device, which separate facts it keeps about each **attempt** to run it, over which **route** an attempt's bytes reach the device, when a device's answer counts, and why an uncertain attempt is never sent a second way while its delivery is open. The job that wraps a command (its state, claim, restart and cancellation) is the [job lifecycle](../../job-lifecycle/v1/README.md) contract; this one is what that contract signs, sends and reads back.
 
-**Status: draft, version `1.0.0-draft.2`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
+**Status: draft, version `1.0.0-draft.3`.** The catalogue is a synthetic subset: it fixes the shape of an entry and the rules around it, and a real catalogue adds ops by pull request. The fixtures are synthetic: no real device, key, host or user appears in them. Signing, key custody and the wire encoding of a command are outside this contract: an attempt's signed bytes are an opaque value here.
 
 | File | What it is |
 | --- | --- |
@@ -70,7 +70,7 @@ A set `signed`, `transport_accepted` or `acked` never changes, and `rf_transmitt
 
 ## 3. Results and correlation
 
-`schemas/result.schema.json`. A device answer carries `signed_by` (the device whose signature verified, or null when none does), the `request_id` and `job_number` it answers, and the answer as the device sends it: a `status` and, depending on it, an `error` code or a job `state`. For a `job.get` the job number is the one of the job it reads, since the read has none of its own.
+`schemas/result.schema.json`. A device answer carries `signed_by` (the device whose signature verified, or null when none does), the `request_id` and `job_number` it answers, and the answer as the device sends it: a `status` and, depending on it, an `error` code or a job `state`. For a `job.get` the job number is the one of the job it reads, since the read has none of its own. **A request id is also the device request's `id`:** it has the form `rq-<n>` (at most 32 characters of `[0-9A-Za-z._:-]`, no underscore), the pattern of `schemas/result.schema.json`.
 
 **A result is applied to an attempt only when** it is signed by the attempt's own device, and names that attempt's request id and the job number the attempt carries for that device. Anything else is **ignored and counted** (`ignored_results`), never applied: an unsigned result, one signed by another device, one naming another request id, one naming another job number, an answer that is not well formed (below), and a state the attempt's op cannot have (section 4). An attempt that was never signed has no request id to answer.
 

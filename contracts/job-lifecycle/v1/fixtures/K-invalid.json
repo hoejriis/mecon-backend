@@ -2,7 +2,7 @@
  "fixture": "K",
  "title": "Documents the schemas reject",
  "kind": "invalid",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "cases": [
   {
    "schema": "error",
@@ -88,9 +88,9 @@
    "note": "job number zero",
    "value": {
     "id": "att_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 0,
-    "bytes": "signed:rq_1",
+    "bytes": "signed:rq-1",
     "deliveries": 0,
     "nothing_ran": false,
     "dispositions": {
@@ -107,9 +107,9 @@
    "note": "a negative delivery count",
    "value": {
     "id": "att_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
-    "bytes": "signed:rq_1",
+    "bytes": "signed:rq-1",
     "deliveries": -1,
     "nothing_ran": false,
     "dispositions": {
@@ -139,8 +139,8 @@
     "kind": "attempt",
     "op": "contact.put",
     "job_number": 1,
-    "request_id": "rq_1",
-    "bytes": "signed:rq_1",
+    "request_id": "rq-1",
+    "bytes": "signed:rq-1",
     "delivery": 0
    }
   },
@@ -150,10 +150,10 @@
    "value": {
     "id": "ctl_1",
     "op": "contact.put",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": 2,
     "attempt": "att_1",
-    "bytes": "signed:rq_2",
+    "bytes": "signed:rq-2",
     "deliveries": 1,
     "transport_accepted": null,
     "device_answered": null
@@ -275,11 +275,11 @@
    "value": {
     "id": "ctl_1",
     "op": "job.get",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": 2,
     "target_job_number": 1,
     "attempt": "att_1",
-    "bytes": "signed:rq_2",
+    "bytes": "signed:rq-2",
     "deliveries": 1,
     "transport_accepted": null,
     "device_answered": null
@@ -291,11 +291,11 @@
    "value": {
     "id": "ctl_1",
     "op": "job.cancel",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": null,
     "target_job_number": 1,
     "attempt": "att_1",
-    "bytes": "signed:rq_2",
+    "bytes": "signed:rq-2",
     "deliveries": 1,
     "transport_accepted": null,
     "device_answered": null
@@ -316,14 +316,82 @@
    "value": {
     "id": "ctl_1",
     "op": "message.get",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": 2,
     "target_job_number": 1,
     "attempt": "att_1",
-    "bytes": "signed:rq_2",
+    "bytes": "signed:rq-2",
     "deliveries": 1,
     "transport_accepted": null,
     "device_answered": null
+   }
+  },
+  {
+   "schema": "attempt",
+   "note": "a request id with an underscore, outside the device's id alphabet",
+   "value": {
+    "id": "att_1",
+    "request_id": "rq_1",
+    "job_number": 1,
+    "bytes": "signed:x",
+    "deliveries": 0,
+    "nothing_ran": false,
+    "dispositions": {
+     "signed": null,
+     "transport_accepted": null,
+     "device_answered": null,
+     "rf_transmitted": null,
+     "acked": null
+    }
+   }
+  },
+  {
+   "schema": "attempt",
+   "note": "a request id of 33 characters, past the device's limit of 32",
+   "value": {
+    "id": "att_1",
+    "request_id": "rq-111111111111111111111111111111",
+    "job_number": 1,
+    "bytes": "signed:x",
+    "deliveries": 0,
+    "nothing_ran": false,
+    "dispositions": {
+     "signed": null,
+     "transport_accepted": null,
+     "device_answered": null,
+     "rf_transmitted": null,
+     "acked": null
+    }
+   }
+  },
+  {
+   "schema": "control",
+   "note": "a control request id with an underscore",
+   "value": {
+    "id": "ctl_1",
+    "op": "job.get",
+    "request_id": "rq_2",
+    "job_number": null,
+    "target_job_number": 1,
+    "attempt": "att_1",
+    "bytes": "signed:x",
+    "deliveries": 1,
+    "transport_accepted": null,
+    "device_answered": null
+   }
+  },
+  {
+   "schema": "delivery",
+   "note": "a delivery whose request id has an underscore",
+   "value": {
+    "job": "job_1",
+    "target": "att_1",
+    "kind": "attempt",
+    "op": "contact.put",
+    "job_number": 1,
+    "request_id": "rq_1",
+    "bytes": "signed:x",
+    "delivery": 1
    }
   }
  ]

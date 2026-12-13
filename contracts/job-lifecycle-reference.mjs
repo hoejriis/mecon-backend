@@ -6,7 +6,7 @@
 import { CATALOGUE, validateCommand, newDispositions, applyResult, correlates, classify, cancellable, iso } from './device-dispatch-reference.mjs';
 
 // The job lifecycle's own version. It moves with this contract's changes, not with the device dispatch contract's.
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 export const DEFAULTS = { lease_s: 30, redeliver_s: 60, read_first_s: 900, read_every_s: 300, abandon_s: 3600, ttl_s: 600 };
 export const STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
@@ -84,7 +84,7 @@ class Engine {
   makeAttempt(j) {
     const c = this.counters;
     const a = {
-      id: `att_${++c.att}`, request_id: `rq_${++c.req}`, job_number: this.nextNumber(j.device), deliveries: 0, nothing_ran: false, read_only: false,
+      id: `att_${++c.att}`, request_id: `rq-${++c.req}`, job_number: this.nextNumber(j.device), deliveries: 0, nothing_ran: false, read_only: false,
       dispositions: newDispositions(), signed_s: this.now, first_delivery_s: null, last_delivery_s: null, answered_s: null,
     };
     a.bytes = `signed:${a.request_id}`;
@@ -109,7 +109,7 @@ class Engine {
     if (!validateCommand(command, this.devices[j.device].role, 'backend').valid) throw new Error('control is not a catalogue command');
     const c = this.counters;
     const ctl = {
-      id: `ctl_${++c.ctl}`, op, device: j.device, request_id: `rq_${++c.req}`, job_number: op === 'job.cancel' ? this.nextNumber(j.device) : null,
+      id: `ctl_${++c.ctl}`, op, device: j.device, request_id: `rq-${++c.req}`, job_number: op === 'job.cancel' ? this.nextNumber(j.device) : null,
       target_job_number: a.job_number, attempt: a.id, deliveries: 1, delivery_s: this.now, transport_accepted: null, device_answered: null,
     };
     ctl.bytes = `signed:${ctl.request_id}`;

@@ -9,11 +9,11 @@ the core's dispatcher on a SQLite file, plus what section 7 states that no fixtu
   among them are ignored and counted.
 - **L** (origins): each run is one send of ``origin_open``, each step one ``origin_step``.
 - **M** (routes): each run starts a fresh store with the run's devices and Reader sessions behind the ``Reach`` port, a
-  signer whose bytes are ``bytes_<n>`` for request ``rq_<n>``, and a clock at ``start`` + ``t``. The connection is
+  signer whose bytes are ``bytes_<n>`` for request ``rq-<n>``, and a clock at ``start`` + ``t``. The connection is
   closed and opened again before every step, so nothing is carried outside SQLite. ``create``, ``deliver``,
   ``transport_accept``, ``relay_answer`` and ``result`` are the dispatcher's operations of that name; ``world``
   changes the port and runs ``tick``. The fixtures name a request's job ``job_<k>``, the k-th created; the dispatcher
-  names it by its request id, and the adapter checks the two always agree (``job_<k>`` is ``rq_<k>``).
+  names it by its request id, and the adapter checks the two always agree (``job_<k>`` is ``rq-<k>``).
 
 After every step the response, the handovers, the cumulative ignored count and every job's facts must equal the
 step's ``expect`` exactly, and each must fit its schema.
@@ -38,7 +38,7 @@ DD = ROOT / "device-dispatch/v1"
 FX = {p.stem[0]: json.loads(p.read_text("utf-8")) for p in sorted((DD / "fixtures").glob("*.json"))}
 ID = "https://example.test/mecon/device-dispatch/v1/"
 CHECKER = jschema.Checker({p.name: json.loads(p.read_text("utf-8")) for p in (DD / "schemas").glob("*.schema.json")})
-VERSION = "1.0.0-draft.2"
+VERSION = "1.0.0-draft.3"
 
 
 def canon(v) -> str:
@@ -83,7 +83,7 @@ class Signer:
     def sign(self, device: str, request_id: str, job_number: int | None, command: dict) -> str:
         assert request_id not in self.signed, "a request was signed twice"
         self.signed.append(request_id)
-        return "bytes_" + request_id.removeprefix("rq_")
+        return "bytes_" + request_id.removeprefix("rq-")
 
 
 class Clock:
@@ -182,8 +182,8 @@ def test_fixture_j_a_command_is_checked_before_anything_is_signed(tmpdb, case):
     try:
         r = rig.d.create("dev_1", case["command"], by=case["by"]).response
         if case["expect"]["valid"]:
-            assert r == {"outcome": "created", "reason": None, "request_id": "rq_1"}
-            assert rig.signer.signed == ["rq_1"]
+            assert r == {"outcome": "created", "reason": None, "request_id": "rq-1"}
+            assert rig.signer.signed == ["rq-1"]
         else:
             assert r == {"outcome": "refused", "reason": case["expect"]["reason"]}
             assert rig.signer.signed == [] and rig.d.views() == {}
@@ -228,13 +228,13 @@ K_RESULTS = [c for c in K_CASES if c["schema"] == "result"]
 @pytest.mark.parametrize("case", K_RESULTS, ids=[c["note"] for c in K_RESULTS])
 @pytest.mark.parametrize("op", ["message.send", "contact.put"])
 def test_fixture_k_an_invalid_result_is_ignored_and_counted(tmpdb, case, op):
-    """Each invalid result names ``rq_1`` of ``dev_1``: it meets a signed request it would otherwise answer."""
+    """Each invalid result names ``rq-1`` of ``dev_1``: it meets a signed request it would otherwise answer."""
     command = {"message.send": {"op": "message.send", "args": {"kind": "direct", "target": "ctc_2", "text": "x"}},
                "contact.put": {"op": "contact.put", "args": {"contact_ref": "ctc_1", "name": "One"}}}[op]
     rig = Rig(tmpdb, {"start": "2026-01-01T00:00:00Z"})
     try:
-        rig.d.declare("rq_1", "dev_1", 1, command)
-        rig.d.sign("rq_1")
+        rig.d.declare("rq-1", "dev_1", 1, command)
+        rig.d.sign("rq-1")
         before = rig.d.views()
         assert rig.d.result(case["value"]).response == {"outcome": "ignored"}
         assert rig.d.views() == before and rig.d.ignored_results() == 1
@@ -271,7 +271,7 @@ class RouteReplay:
 
     def __init__(self, rig: Rig) -> None:
         self.rig = rig
-        self.names: dict[str, str] = {}  # rq_<k> to job_<k>
+        self.names: dict[str, str] = {}  # rq-<k> to job_<k>
 
     def rq(self, job: str) -> str:
         return next(rq for rq, name in self.names.items() if name == job)
@@ -285,7 +285,7 @@ class RouteReplay:
                 assert set(r) == {"outcome", "reason"}
                 return r, a.deliveries
             k = len(self.names) + 1
-            assert r["request_id"] == f"rq_{k}"  # the k-th created job is the k-th request
+            assert r["request_id"] == f"rq-{k}"  # the k-th created job is the k-th request
             self.names[r["request_id"]] = f"job_{k}"
             return {"outcome": "created", "reason": None, "job": f"job_{k}"}, a.deliveries
         if kind == "deliver":
@@ -341,7 +341,7 @@ def test_fixture_m_routes_replay_step_by_step(tmpdb, run):
 
 def test_the_fixtures_replay_every_step():
     """The counts the report gives: I, L and M steps, J cases and K documents."""
-    assert len(FX["I"]["steps"]) == 18 and len(J_CASES) == 27 and len(K_CASES) == 31
+    assert len(FX["I"]["steps"]) == 18 and len(J_CASES) == 27 and len(K_CASES) == 33
     assert (len(L_RUNS), sum(len(r["steps"]) for r in L_RUNS)) == (8, 54)
     assert (len(M_RUNS), sum(len(r["steps"]) for r in M_RUNS)) == (15, 106)
 
@@ -386,7 +386,7 @@ def relayed(rig: Rig, command=REBOOT, **kw) -> str:
     return rq
 
 
-def deliveries(rig: Rig, rq: str = "rq_1") -> list[dict]:
+def deliveries(rig: Rig, rq: str = "rq-1") -> list[dict]:
     return rig.d.views()[rq]["deliveries"]
 
 
@@ -545,7 +545,7 @@ def test_a_request_is_never_delivered_again_once_an_answer_may_mean_it_ran(rig, 
     r = rig.d.deliver(rq)
     assert (r.response == {"outcome": "closed", "reason": "answered"}) is closes and (r.deliveries == []) is closes
     if not closes:
-        assert r.deliveries[0]["bytes"] == "bytes_1" and rig.signer.signed == ["rq_1"]
+        assert r.deliveries[0]["bytes"] == "bytes_1" and rig.signer.signed == ["rq-1"]
 
 
 def test_an_answer_from_another_route_settles_the_open_delivery(rig):
@@ -586,7 +586,7 @@ def test_the_schema_holds_the_route_rules(rig):
                 "UPDATE jobs_deliveries SET settled = 'deadline_passed' WHERE seq = 1"):
         with pytest.raises(sqlite3.IntegrityError):
             c.execute(sql)
-    assert rig.d.sign(rq).response == {"outcome": "already_signed"} and rig.signer.signed == ["rq_1"]
+    assert rig.d.sign(rq).response == {"outcome": "already_signed"} and rig.signer.signed == ["rq-1"]
 
 
 # -- the job store with routes --------------------------------------------------------------------------------------
@@ -629,9 +629,9 @@ def test_the_store_hands_each_delivery_to_its_route(srig):
     assert a.response == {"outcome": "delivered", "attempt": "att_1", "delivery": 1}
     h = a.deliveries[0]
     assert (h["route"], h["route_delivery"], h["request_id"], h["bytes"]) == (
-        {"kind": "direct", "via": None}, "dlv_1", "rq_1", "bytes_1")
+        {"kind": "direct", "via": None}, "dlv_1", "rq-1", "bytes_1")
     srig.store.transport_ack("job_1", "att_1")
-    assert srig.d.views()["rq_1"]["deliveries"][0]["transport_accepted"] == "2026-01-01T00:00:00Z"
+    assert srig.d.views()["rq-1"]["deliveries"][0]["transport_accepted"] == "2026-01-01T00:00:00Z"
 
 
 def test_the_store_sends_nothing_and_counts_nothing_without_a_route(srig):
@@ -640,12 +640,12 @@ def test_the_store_sends_nothing_and_counts_nothing_without_a_route(srig):
     a = deliver(srig)
     assert a.response == {"outcome": "waiting", "reason": "no_route"} and a.deliveries == []
     v = srig.store.views()[0]
-    assert v["state"] == "accepted" and v["attempts"][0]["deliveries"] == 0 and srig.signer.signed == ["rq_1"]
+    assert v["state"] == "accepted" and v["attempts"][0]["deliveries"] == 0 and srig.signer.signed == ["rq-1"]
     srig.reach.devices["tgt_1"]["online"] = True
     at(srig, 5)
     a = deliver(srig)
     assert a.response["outcome"] == "delivered" and a.deliveries[0]["bytes"] == "bytes_1"
-    assert srig.signer.signed == ["rq_1"]  # the stored bytes: never signed again
+    assert srig.signer.signed == ["rq-1"]  # the stored bytes: never signed again
 
 
 def test_the_store_never_tries_a_second_route_while_a_delivery_is_open(srig):
@@ -666,7 +666,7 @@ def test_the_store_never_tries_a_second_route_while_a_delivery_is_open(srig):
     assert again["route"] == {"kind": "direct", "via": None}
     assert (again["bytes"], again["request_id"], again["job_number"]) == (
         first["bytes"], first["request_id"], first["job_number"])
-    assert srig.signer.signed == ["rq_1"]
+    assert srig.signer.signed == ["rq-1"]
 
 
 def test_the_store_routes_a_named_gateway_and_refuses_one_for_an_op_that_is_not_relayable(srig):
@@ -695,39 +695,39 @@ def test_a_relayed_answer_moves_the_job_and_settles_the_delivery(srig):
     srig.store.create("cal_1", {"device": "tgt_1", "command": REBOOT})
     deliver(srig)
     srig.store.relay_answer("dlv_1", "relay_accepted")
-    a = srig.store.device_answer({"signed_by": "gw_1", "request_id": "rq_1", "job_number": 1, "status": "ok",
+    a = srig.store.device_answer({"signed_by": "gw_1", "request_id": "rq-1", "job_number": 1, "status": "ok",
                                   "state": "applied"})
     assert a.response == {"outcome": "ignored"} and srig.store.views()[0]["state"] == "dispatched"
-    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq_1", "job_number": 1, "status": "ok",
+    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq-1", "job_number": 1, "status": "ok",
                               "state": "applied"})
     assert srig.store.views()[0]["state"] == "succeeded"
-    assert srig.d.views()["rq_1"]["deliveries"][0]["settled"] == "device_answered"
+    assert srig.d.views()["rq-1"]["deliveries"][0]["settled"] == "device_answered"
 
 
 def test_a_replay_over_a_relay_gets_a_new_attempt_which_may_take_the_same_relay(srig):
     srig.store.create("cal_1", {"device": "tgt_1", "command": REBOOT})
     deliver(srig)
     srig.store.relay_answer("dlv_1", "relay_accepted")
-    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq_1", "job_number": 1, "status": "refused",
+    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq-1", "job_number": 1, "status": "refused",
                               "error": "replay", "mark": 9})
-    assert srig.d.views()["rq_1"]["ended"] == "nothing_ran"
+    assert srig.d.views()["rq-1"]["ended"] == "nothing_ran"
     a = deliver(srig)
     h = a.deliveries[0]
     assert (h["request_id"], h["job_number"], h["bytes"], h["route"]) == (
-        "rq_2", 10, "bytes_2", {"kind": "lora_relay", "via": "gw_1"})
+        "rq-2", 10, "bytes_2", {"kind": "lora_relay", "via": "gw_1"})
 
 
 def test_the_store_routes_a_status_read_and_holds_one_no_route_can_carry(srig):
     srig.store.create("cal_1", {"device": "tgt_1", "command": REBOOT})
     deliver(srig)
     srig.store.relay_answer("dlv_1", "relay_accepted")
-    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq_1", "job_number": 1, "status": "failed",
+    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq-1", "job_number": 1, "status": "failed",
                               "error": "duplicate"})
     at(srig, 120)
     a = deliver(srig)
     assert a.response == {"outcome": "sent", "control": "ctl_1", "op": "job.get"}
     assert a.deliveries[0]["route"] == {"kind": "lora_relay", "via": "gw_1"} and a.deliveries[0]["job_number"] is None
-    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq_2", "job_number": 1, "status": "ok",
+    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq-2", "job_number": 1, "status": "ok",
                               "state": "applied"})
     assert srig.store.views()[0]["state"] == "succeeded"
     # a message is read with message.get, which no relay carries: nothing is signed while no other route exists
@@ -735,7 +735,7 @@ def test_the_store_routes_a_status_read_and_holds_one_no_route_can_carry(srig):
     send = {"op": "message.send", "args": {"kind": "direct", "target": "ctc_2", "text": "x"}}
     srig.store.create("cal_1", {"device": "tgt_1", "command": send})
     deliver(srig, "job_2")
-    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq_3", "job_number": 2, "status": "failed",
+    srig.store.device_answer({"signed_by": "tgt_1", "request_id": "rq-3", "job_number": 2, "status": "failed",
                               "error": "duplicate"})
     srig.reach.devices["tgt_1"]["online"] = False
     at(srig, 300)

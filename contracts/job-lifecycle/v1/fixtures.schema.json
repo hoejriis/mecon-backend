@@ -7,7 +7,7 @@
   "properties": {
     "fixture": { "type": "string", "pattern": "^[A-Z]$" },
     "title": { "type": "string" },
-    "contract_version": { "const": "1.0.0-draft.1" },
+    "contract_version": { "const": "1.0.0-draft.2" },
     "kind": { "enum": ["lifecycle", "invalid"] },
     "setup": { "type": "object", "additionalProperties": false, "required": ["start", "devices", "rights"],
       "properties": { "start": { "type": "string" },

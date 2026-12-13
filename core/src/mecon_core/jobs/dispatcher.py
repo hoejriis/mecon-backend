@@ -47,7 +47,7 @@ class Dispatcher:
 
     def declare(self, request_id: str, device: str, job_number: int, command: dict) -> Sent:
         """A request whose id and job number are already fixed, not yet signed (fixture I's attempts)."""
-        seq = int(request_id.removeprefix("rq_"))
+        seq = int(request_id.removeprefix("rq-"))
         return self._run(lambda tx: (tx.declare(seq, device, command, job_number), {"outcome": "declared"})[1])
 
     def sign(self, request_id: str) -> Sent:
@@ -115,7 +115,7 @@ class Dispatcher:
         """Every request's dispatch facts and deliveries, in request order."""
         tx = RouteTx(self.conn, int(self.clock()), self.reach, self.signer, self.settings)
         seqs = [r[0] for r in self.conn.execute("SELECT request_seq FROM jobs_requests ORDER BY request_seq")]
-        return {f"rq_{s}": tx.view(tx.request(s)) for s in seqs}
+        return {f"rq-{s}": tx.view(tx.request(s)) for s in seqs}
 
     def ignored_results(self) -> int:
         return self.conn.execute("SELECT value FROM jobs_dispatch_counters WHERE name = 'ignored'").fetchone()[0]

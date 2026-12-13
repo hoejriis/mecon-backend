@@ -129,7 +129,7 @@ test('an op that is not relayable never goes over lora_relay, and no_route only 
   assert.match(edited(6, (steps) => {
     const d = { id: 'dlv_1', route: { kind: 'lora_relay', via: 'gw_1' }, at: steps[2].expect.jobs.job_1 && '2026-01-01T00:00:02Z', relay: null, transport_accepted: null, deadline: '2026-01-01T00:02:02Z', settled: null };
     steps[2].expect.response = { outcome: 'sent', reason: null };
-    steps[2].expect.out = [{ job: 'job_1', delivery: 'dlv_1', route: d.route, request_id: 'rq_1', job_number: 1, bytes: 'bytes_1' }];
+    steps[2].expect.out = [{ job: 'job_1', delivery: 'dlv_1', route: d.route, request_id: 'rq-1', job_number: 1, bytes: 'bytes_1' }];
     steps[2].expect.jobs.job_1.deliveries = [d];
   }), /an op that is not relayable went over lora_relay/);
   assert.match(edited(3, (steps) => { steps[1].expect.response = { outcome: 'waiting', reason: 'no_route' }; }), /no_route while a route was eligible/);

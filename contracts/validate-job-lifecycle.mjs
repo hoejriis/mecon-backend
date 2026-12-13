@@ -57,7 +57,7 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
   let sawNotFound = false;
   const answers = { statuses: new Set(), errors: new Set() };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const num = (id) => Number(id.split('_')[1]);
+  const num = (id) => Number(id.split(/[_-]/)[1]);
   for (const [f, doc] of Object.entries(docs)) {
     const b0 = failures;
     if (doc.kind === 'invalid') {
@@ -169,5 +169,30 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
   for (const k of ANSWER_STATUSES) if (!answers.statuses.has(k)) fail(`no fixture covers the device status ${k}`);
   for (const k of Object.keys(ERROR_CODES)) if (!answers.errors.has(k)) fail(`no fixture covers the device error ${k}`);
   ok('every step kind is covered by a fixture');
+
+  // A request id is also the device request's id: 1 to 32 characters of [0-9A-Za-z._:-] (device interface, section 2).
+  const ALPHABET = /^[0-9A-Za-z._:-]{1,32}$/;
+  const idPatterns = [['job-lifecycle/v1/schemas/attempt.schema.json', (s) => s.properties.request_id.pattern],
+    ['job-lifecycle/v1/schemas/control.schema.json', (s) => s.properties.request_id.pattern],
+    ['job-lifecycle/v1/schemas/delivery.schema.json', (s) => s.properties.request_id.pattern],
+    ['device-dispatch/v1/schemas/result.schema.json', (s) => s.properties.request_id.pattern]];
+  for (const [path, pick] of idPatterns) {
+    const re = new RegExp(pick(JSON.parse(readFileSync(path, 'utf8'))));
+    const widest = 'rq-' + '9'.repeat(29);
+    if (!re.test('rq-1') || !re.test(widest) || !ALPHABET.test(widest)) fail(`${path}: the request id pattern rejects an id the device accepts`);
+    if (re.test(widest + '9') || re.test('rq_1') || re.test('rq-0') || re.test('rq-')) fail(`${path}: the request id pattern accepts an id outside the form rq-<n> within 32 characters`);
+  }
+  const walk = (x, path, f) => {
+    if (Array.isArray(x)) x.forEach((y, i) => walk(y, `${path}[${i}]`, f));
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (k === 'request_id' && typeof y === 'string') f(y, `${path}.${k}`); else walk(y, `${path}.${k}`, f); }
+  };
+  let ids = 0;
+  for (const d of ['job-lifecycle/v1', 'device-dispatch/v1']) {
+    for (const f of readdirSync(join(d, 'fixtures')).filter((n) => n.endsWith('.json') && !n.startsWith('K-'))) {
+      walk(JSON.parse(readFileSync(join(d, 'fixtures', f), 'utf8')), `${d}/fixtures/${f}`, (id, at) => { ids++; if (!ALPHABET.test(id) || !/^rq-[1-9][0-9]*$/.test(id)) fail(`${at}: request id ${id} is outside the device's id alphabet`); });
+    }
+  }
+  if (ids < 100) fail(`only ${ids} request ids were checked`);
+  ok(`the ${ids} request ids of the fixtures and the four schema patterns stay within the device id alphabet`);
   return { checked, failures };
 }

@@ -26,7 +26,8 @@ export interface PostOptions {
   binding?: { instanceId: string; current: () => string | null };
 }
 
-export const DEFAULT_RETRY_DELAYS_MS = [1500, 4000] as const;
+/** Endpoint-discovery contract, "Sends": at most two reposts of the same attempt, at 2 and 4 seconds. */
+export const DEFAULT_RETRY_DELAYS_MS = [2000, 4000] as const;
 
 function toReject(e: unknown): RejectInfo {
   if (e instanceof ApiError) {

@@ -85,3 +85,29 @@ describe('postAttempt with a binding never posts to another instance', () => {
     expect((await postAttempt(a, request, { binding: { instanceId: 'L1', current: () => 'L1' } })).phase).toBe('accepted');
   });
 });
+
+describe('an attempt that arrived in a handoff', () => {
+  it('keeps the instance it was first posted to and is never rebound by a later handoff', async () => {
+    const kv = new MemoryKv();
+    const ledger = new AttemptLedger(kv);
+    await ledger.adopt('x', 'C1', 'ambiguous');
+    await ledger.adopt('x', 'L1', 'accepted');
+    expect(ledger.get('x')).toMatchObject({ instanceId: 'C1', phase: 'ambiguous' });
+    expect(ledger.mayPostTo('x', 'L1')).toBe(false);
+    expect(await ledger.bind('x', 'd', 'L1')).toEqual({ ok: false, boundTo: 'C1' });
+    // It survives a restart as it was.
+    const again = new AttemptLedger(kv);
+    await again.load();
+    expect(again.get('x')).toMatchObject({ instanceId: 'C1', phase: 'ambiguous' });
+  });
+
+  it('arrives ambiguous when it was posting, and is not counted as a send in flight', async () => {
+    const ledger = new AttemptLedger(new MemoryKv());
+    await ledger.adopt('p', 'C1', 'posting');
+    await ledger.adopt('w', 'C1', 'waiting');
+    expect(ledger.get('p')!.phase).toBe('ambiguous');
+    expect(ledger.get('w')!.phase).toBe('waiting');
+    expect(ledger.sendInFlight()).toBe(false);
+    expect(ledger.recheckTarget('p', 'L1')).toBe(false);
+  });
+});

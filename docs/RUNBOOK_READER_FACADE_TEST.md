@@ -76,7 +76,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
        }
    }
    ```
-   `reader_headers` is the snippet in [`deploy/reader-headers.caddy`](../deploy/reader-headers.caddy) (the Reader's security headers); import that file at the top of the Caddyfile. The session cookie is `__Host-`, so it is host-only by construction: no `Domain` attribute, `Path=/`, `Secure`.
+   `reader_headers` is the snippet in [`deploy/reader-headers.caddy`](../deploy/reader-headers.caddy) (the Reader's security headers); import that file at the top of the Caddyfile. The session cookie is `__Host-`, so it is host-only by construction: no `Domain` attribute, `Path=/`, `Secure`. A Deployment with a second web address also sets `MECON_ENDPOINT_ORIGINS` for Caddy (see the Content Security Policy rule in [DEVELOPMENT.md](DEVELOPMENT.md)); without it the policy is unchanged.
 
 ## Checks
 

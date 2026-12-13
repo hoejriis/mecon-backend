@@ -1,12 +1,26 @@
 # Security and cache headers for the Reader. Import with `import reader_headers`
 # inside a site block. Keep the CSP in sync with `preview.headers` in
-# reader/vite.config.ts; the built app must work with no inline script or style.
+# reader/vite.config.ts (both come from reader/src/discovery/csp.ts, and a test
+# compares them); the built app must work with no inline script or style.
+#
+# Endpoint discovery. A Deployment with more than one web origin (a cloud and a
+# proxy origin) sets MECON_ENDPOINT_ORIGINS to those origins, space separated,
+# for example "https://cloud.example.test https://proxy.example.test", the same
+# value on every origin. Only then is the policy widened, to exactly those
+# origins in connect-src (identity probes), frame-src and frame-ancestors (the
+# hidden frame that primes another origin). Unset, empty or not a list of plain
+# https origins, the strict policy below applies: nothing is ever widened to a
+# scheme, a wildcard, or a local or pinned endpoint.
 (reader_headers) {
 	header {
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"
 	}
+	# Exactly one of the two CSP headers below applies, so their order does not matter.
+	@strict_csp not expression "'{$MECON_ENDPOINT_ORIGINS:}'.matches('^https://[a-z0-9.-]+(:[0-9]+)?( https://[a-z0-9.-]+(:[0-9]+)?)*$')"
+	header @strict_csp Content-Security-Policy "default-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	@endpoint_origins expression "'{$MECON_ENDPOINT_ORIGINS:}'.matches('^https://[a-z0-9.-]+(:[0-9]+)?( https://[a-z0-9.-]+(:[0-9]+)?)*$')"
+	header @endpoint_origins Content-Security-Policy "default-src 'self'; img-src 'self' data:; connect-src 'self' {$MECON_ENDPOINT_ORIGINS}; frame-src {$MECON_ENDPOINT_ORIGINS}; style-src 'self'; script-src 'self'; frame-ancestors {$MECON_ENDPOINT_ORIGINS}; base-uri 'none'; form-action 'self'"
 	# /index.html and /sw.js must always revalidate. SPA routes (/chats ...) are
 	# served from index.html, so everything outside /assets/* revalidates.
 	# /api/* is skipped: a proxied API response keeps the Backend's own Cache-Control.

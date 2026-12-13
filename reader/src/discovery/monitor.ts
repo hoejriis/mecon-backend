@@ -2,8 +2,8 @@
  * The endpoint monitor: probes every endpoint the verified catalogue lists that a web client may use, keeps each
  * one's status and measured availability, and applies the selector. It makes NO request to anything but the
  * identity route (and, when an answer names a newer catalogue, the catalogue route) and it never sends a command
- * or a credential: the choice it publishes is a state and a hook, and acting on it (moving to another origin by
- * navigation, with a handoff and a notice) is the next slice. Rules: web-no-local, tls-web, id-proof, id-rate,
+ * or a credential: the choice it publishes is a state and a hook, and acting on it (moving to another origin with a
+ * handoff and a notice) is runtime.ts. Rules: web-no-local, tls-web, id-proof, id-rate,
  * id-catalogue-version, cat-update, cat-revoked, sel-*, sw-*, part-client.
  */
 import type { CatalogueEndpoint, CatalogueState } from './catalogue';
@@ -19,7 +19,7 @@ export interface EndpointStatus extends Candidate {
   idScope: IdentityAnswer['id_scope'] | null;
 }
 
-/** The endpoint the client should be on, and why. Slice 4 acts on a change of this value. */
+/** The endpoint the client should be on, and why. runtime.ts acts on a change of this value. */
 export interface Choice {
   endpointId: string;
   instanceId: string;
@@ -54,7 +54,7 @@ export interface MonitorDeps {
   hasSession: (endpointId: string) => boolean;
   /** A send is in flight on the active endpoint: a return waits (sw-safe-point). */
   sendInFlight: () => boolean;
-  /** The hook slice 4 attaches to: called once per change of choice. */
+  /** The hook runtime.ts attaches to: called once per change of choice. */
   onChoice?: (choice: Choice) => void;
   /** The active endpoint was lost: a send in flight on it is ambiguous from now on (cmd-ambiguous). */
   onActiveLost?: (endpointId: string, instanceId: string) => void;

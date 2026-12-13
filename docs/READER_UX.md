@@ -61,3 +61,15 @@ As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restric
 | Map | Real observer locations only, no inferred transmitter position or route. |
 
 Not released or not verified: the Device Settings list marks the device connected over USB or Bluetooth (merged after release v0.9.20, not yet released); a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to look or behave identically.
+
+## Moving between Backends
+
+A Deployment can be served from more than one web address (a cloud address and a proxy address). The Reader works on the address it was opened from; when it finds that another one is the better choice, or that the one in use is gone, it moves there. This applies only to a Reader that was set up with the Deployment's endpoint list; a Reader without one never moves and behaves as before.
+
+- **What you see.** A notice at the bottom says that the Reader is moving and to which address. It stays until you dismiss it, except while the move is going on.
+- **How it moves.** The Reader opens the other address in a new window and hands over, in a message between the two windows, your unsent drafts and the state of your sends. Nothing is put in a link, in storage or sent to any other address. Many browsers open a window only after a tap; then the notice has a button, "Open <address>", and nothing moves until you press it.
+- **What comes with you.** The text of your drafts, shown at the top of the new window with Copy and Remove (a draft is not put back in a conversation for you), and the record of every send, with the Backend it was first sent to. A sign-in, a session or the position in the live feed does not come along.
+- **Sign in again.** Each address has its own sign-in. At an address you have not signed in at, the Reader shows its sign-in screen; your drafts wait in the notice meanwhile and nothing is sent.
+- **A send with no outcome yet is never sent again on its own.** A send that was in flight, or had no answer, when the Backend was lost stays uncertain. It is tied to the Backend it was first sent to: the new window says "no outcome yet; nothing was sent again here" and does not post it. It is sent again only if you choose Send again, which makes a new send. While the Backend it was sent to stays the one in use, the Reader repeats an unanswered send on its own at most twice, after 2 and 4 seconds, with the same send key.
+- **If the hand-over fails.** The notice says so and offers Try again. Your drafts are still in the old window and nothing was sent.
+- **Not covered.** Whether a browser keeps the new address inside an installed app window, or opens it in a browser view or another window, depends on the browser and the device. The Reader never moves to a local Backend: a browser reaches the Local Backend only through the Proxy.

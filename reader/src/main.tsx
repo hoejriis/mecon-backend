@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './auth/AuthContext';
 import { OfflineProvider } from './offline/OfflineContext';
+import { DiscoveryProvider } from './discovery/DiscoveryContext';
 import './styles/tokens.css';
 import './styles/app.css';
 
@@ -15,7 +16,9 @@ createRoot(root).render(
     <BrowserRouter>
       <AuthProvider>
         <OfflineProvider>
-          <App />
+          <DiscoveryProvider>
+            <App />
+          </DiscoveryProvider>
         </OfflineProvider>
       </AuthProvider>
     </BrowserRouter>

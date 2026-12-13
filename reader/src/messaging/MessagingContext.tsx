@@ -22,6 +22,7 @@ import type {
   Target,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useDiscovery } from '../discovery/DiscoveryContext';
 import { useDevices } from '../device/DeviceContext';
 import { registerUpdateGuard } from '../update/guards';
 import { describeAttempt, isUncertainAttempt, pathOf, type LocalAttempt, type LocalPath, type LocalTarget } from './attemptStatus';
@@ -204,13 +205,15 @@ export function MessagingProvider({
   refetchWindowMs = REFETCH_WINDOW_MS,
 }: MessagingProviderProps) {
   const { api, session, refreshSession } = useAuth();
+  const discovery = useDiscovery();
   const devices = useDevices();
   const devicesRef = useRef(devices);
   devicesRef.current = devices;
   const caps = session?.capabilities;
   const messaging = caps?.messaging === 'available';
   const sendState = caps?.send ?? 'unavailable';
-  const eventsOn = messaging && caps?.events === 'available';
+  // With endpoint discovery the event cursor of this instance is read before the stream opens.
+  const eventsOn = messaging && caps?.events === 'available' && discovery.status !== 'loading';
 
   const [conversations, setConversations] = useState<Paged<Conversation>>(idle);
   const [identities, setIdentities] = useState<Paged<Identity>>(idle);
@@ -250,6 +253,15 @@ export function MessagingProvider({
     [],
   );
   const live = useRef(false);
+  const discoveryCursor = useRef(discovery.cursor);
+  discoveryCursor.current = discovery.cursor;
+
+  // A handoff to another endpoint origin carries the drafts (id and text), read at that moment and never stored.
+  const { registerDraftSource } = discovery;
+  useEffect(
+    () => registerDraftSource(() => [...drafts.current.values()].filter((d) => d.text.trim() !== '').map((d) => ({ id: d.draftId, text: d.text }))),
+    [registerDraftSource],
+  );
 
   const patchAttempt = useCallback((clientAttemptId: string, patch: Partial<LocalAttempt>) => {
     setAttempts((all) =>
@@ -647,6 +659,8 @@ export function MessagingProvider({
       onResync: (r) => handlers.current.resync?.(r),
       // The server ended this session: the same sign-out path as a 401, and no reconnect.
       onSessionRevoked: () => api.sessionEnded(),
+      // One cursor per instance, persisted: resumed on a return to the instance, never given to another.
+      ...(discoveryCursor.current ? { cursor: discoveryCursor.current } : {}),
       onStatus: (s) => {
         live.current = s === 'live';
         setStreamStatus(s);
@@ -695,10 +709,22 @@ export function MessagingProvider({
   const runPost = useCallback(
     async (a: LocalAttempt, auto: boolean) => {
       patchAttempt(a.clientAttemptId, { phase: 'posting', error: null });
+      // With endpoint discovery an attempt is bound to the instance it is first posted to and is never posted to
+      // another one, however long it stays ambiguous (cmd-bound).
+      const { binding, ledger } = discovery;
+      if (binding && ledger) {
+        const bound = await ledger.bind(a.clientAttemptId, a.draftId, binding.instanceId);
+        if (!bound.ok) {
+          patchAttempt(a.clientAttemptId, { phase: 'ambiguous' });
+          return;
+        }
+      }
       const out: SendOutcome = await postAttempt(api, a.request, {
         retryDelaysMs: auto ? retryDelaysMs : [],
         onAmbiguous: () => patchAttempt(a.clientAttemptId, { phase: 'ambiguous' }),
+        ...(binding ? { binding } : {}),
       });
+      if (binding && ledger) await ledger.settle(a.clientAttemptId, out.phase);
       if (out.phase === 'accepted') {
         patchAttempt(a.clientAttemptId, { phase: 'accepted', attempt: out.attempt, error: null });
         convGate.prompt(() => fetchConversations('first'));
@@ -713,7 +739,7 @@ export function MessagingProvider({
         if (out.error.code === 'sending_disabled') void refreshSession();
       }
     },
-    [api, retryDelaysMs, patchAttempt, convGate, messagesGate, fetchConversations, fetchMessages, refreshSession],
+    [api, retryDelaysMs, discovery, patchAttempt, convGate, messagesGate, fetchConversations, fetchMessages, refreshSession],
   );
 
   const identitiesRef = useRef(identities);

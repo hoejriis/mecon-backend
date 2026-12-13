@@ -16,13 +16,16 @@ def test_a_minimal_config_takes_the_defaults(tmp_path):
     assert cfg.data_dir == "/srv/x" and cfg.backup_dir == "/srv/x/backups"
     assert (cfg.writer_queue, cfg.busy_timeout_ms, cfg.migrate_on_start, cfg.host, cfg.port) == \
         (1000, 5000, True, "127.0.0.1", 8080)
+    assert (cfg.backup_pages_per_step, cfg.backup_pause_ms) == (256, 25)
 
 
 def test_every_key_is_read(tmp_path):
     cfg = parse('config_version = 1\n[storage]\ndata_dir = "/d"\nbackup_dir = "/b"\nwriter_queue = 7\n'
-                'busy_timeout_ms = 10\nmigrate_on_start = false\n[http]\nhost = "0.0.0.0"\nport = 9000\n', tmp_path)
+                'busy_timeout_ms = 10\nmigrate_on_start = false\nbackup_pages_per_step = 64\nbackup_pause_ms = 0\n'
+                '[http]\nhost = "0.0.0.0"\nport = 9000\n', tmp_path)
     assert (cfg.backup_dir, cfg.writer_queue, cfg.busy_timeout_ms, cfg.migrate_on_start, cfg.host, cfg.port) == \
         ("/b", 7, 10, False, "0.0.0.0", 9000)
+    assert (cfg.backup_pages_per_step, cfg.backup_pause_ms) == (64, 0)
 
 
 @pytest.mark.parametrize("text, reason", [
@@ -37,6 +40,9 @@ def test_every_key_is_read(tmp_path):
     ('config_version = 1\n[storage]\ndata_dir = "/d"\n[http]\nport = "80"\n', "http.port is not an integer"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = true\n', "storage.writer_queue is not an integer"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = 0\n', "storage.writer_queue is outside"),
+    ('config_version = 1\n[storage]\ndata_dir = "/d"\nbackup_pages_per_step = 0\n',
+     "storage.backup_pages_per_step is outside"),
+    ('config_version = 1\n[storage]\ndata_dir = "/d"\nbackup_pause_ms = -1\n', "storage.backup_pause_ms is outside"),
     ('config_version = 1\n[storage]\ndata_dir = ""\n', "storage.data_dir is empty"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nmigrate_on_start = 1\n', "not a bool"),
     ('config_version = 1\nstorage = 3\n', "[storage] is not a table"),

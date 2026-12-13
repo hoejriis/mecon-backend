@@ -58,6 +58,7 @@ SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
+PACE_TESTS = ("tests/test_backup_pace.py", "tests/test_backup.py")
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -1021,7 +1022,22 @@ MUTANTS = [
         ("da25", "an all-zero shared secret is accepted", "federation/rootseal.py",
          [("    if shared == ZERO_SHARED:\n", "    if False:\n")]),
         ("da26", "a backup with [deployment] carries no sealed root", "service.py",
-         [("clock=self.clock, sealed_root=self._sealed_root())", "clock=self.clock)")]),
+         [("clock=self.clock, sealed_root=self._sealed_root(),", "clock=self.clock,")]),
+    ]],
+    # ---- the paced backup (Issue #453): its own tests only ----
+    *[(mid, desc, f, edits, PACE_TESTS) for mid, desc, f, edits in [
+        ("bp1", "the copy holds no read transaction, so writes restart it", "backup.py",
+         [('        src.execute("BEGIN")\n        src.execute("SELECT count(*) FROM sqlite_master").fetchone()\n', "")]),
+        ("bp2", "the copy never pauses", "backup.py",
+         [("                if remaining and pace.pause_ms:\n", "                if False:\n")]),
+        ("bp3", "the copy is one step, whatever pages_per_step says", "backup.py",
+         [("src.backup(dest, pages=pace.pages_per_step, progress=progress)",
+           "src.backup(dest, pages=-1, progress=progress)")]),
+        ("bp4", "the command ignores the configured pace", "service.py",
+         [("        return B.Pace(pages_per_step=self.cfg.backup_pages_per_step, pause_ms=self.cfg.backup_pause_ms)\n",
+           "        return B.Pace()\n")]),
+        ("bp5", "the command prints no report", "cli.py",
+         [("out = core.backup(args.dir, report=_backup_line)", "out = core.backup(args.dir)")]),
     ]],
     # ---- endpoint discovery (Issue #177, slice 1b): its own tests only ----
     *[(mid, desc, f, edits, DISC_TESTS) for mid, desc, f, edits in [

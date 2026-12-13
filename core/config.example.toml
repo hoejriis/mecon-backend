@@ -8,6 +8,8 @@ data_dir = "/data"
 # writer_queue = 1000            # jobs a file's writer holds before answering 503 core_unavailable
 # busy_timeout_ms = 5000
 # migrate_on_start = true
+# backup_pages_per_step = 256    # a backup copies this many pages (4 KiB each) per step ...
+# backup_pause_ms = 25           # ... then pauses this long: about 40 MiB/s at most; 0 copies with no pause
 
 [http]
 # The health routes are internal: never through the Proxy. Outside a container the default host is 127.0.0.1. In a

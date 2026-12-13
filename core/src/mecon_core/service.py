@@ -182,7 +182,7 @@ class Core:
         if self._holds_applied_steps():
             self.last_backup = B.backup({f: self.path(f) for f in self.files}, self.cfg.backup_dir,
                                         busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock,
-                                        label="pre-migrate")
+                                        label="pre-migrate", pace=self.backup_pace())
 
     def migrate_up(self, module: str | None = None, to: int | None = None) -> dict[str, list[int]]:
         targets = [self.module(module)] if module else list(self.modules)
@@ -290,12 +290,16 @@ class Core:
             out[file] = problems
         return out
 
-    def backup(self, out_dir: str) -> str:
+    def backup_pace(self) -> B.Pace:
+        return B.Pace(pages_per_step=self.cfg.backup_pages_per_step, pause_ms=self.cfg.backup_pause_ms)
+
+    def backup(self, out_dir: str, report: B.Report | None = None) -> str:
         """``mecon-core backup``: every file, and with ``[deployment]`` the root sealed to the recovery key
         (``jr-backup-root-seal``). A root key file that fails its checks, or a root that is not the Deployment's
         current one, fails the backup: a peer that holds the root never makes a backup without it."""
         return B.backup({f: self.path(f) for f in self.files}, out_dir,
-                        busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock, sealed_root=self._sealed_root())
+                        busy_timeout_ms=self.cfg.busy_timeout_ms, clock=self.clock, sealed_root=self._sealed_root(),
+                        pace=self.backup_pace(), report=report)
 
     def _sealed_root(self) -> bytes | None:
         cfg = self.cfg.deployment

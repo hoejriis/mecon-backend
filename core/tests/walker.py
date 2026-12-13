@@ -38,7 +38,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"})
 # Each route that is not a core_operation, by its path.
-UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
+UNSCOPED = {"/healthz": "health", "/readyz": "health", "/reader/health": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout",
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery"}

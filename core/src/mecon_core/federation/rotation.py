@@ -18,7 +18,11 @@ over ``MECON-DAKROT-v1``, 0x00 and the text, ``to_epoch`` = ``from_epoch`` + 1; 
 epoch with the statement, and signs the next set at the new epoch. All of it is one transaction. The new root's seed
 is written to a new file beside the root key file (mode 0600, never shown) before anything is stored, and replaces the
 root key file only after the commit: a failure before the commit stores nothing, removes the new file and leaves the
-old root current. The old root is not kept anywhere afterwards.
+old root current. The old root is not kept anywhere afterwards. Before anything is written, a root key file that
+cannot be replaced in place (a mount point, such as a single mounted secret, or a directory the core cannot write) is
+refused ``root_file_not_replaceable``. A stop between the commit and the replace leaves the new root in the ``.new``
+file while the root key file still holds the old one: the start then refuses ``root_not_held`` and says so
+(``pending_root``), and ``finish_rotation`` moves the waiting file into place once it is checked to be the stored root.
 
 **The window** (``statements_from``): the statements a device at an epoch needs, oldest first, at most 8; a device
 further behind, ahead of the peer, or whose key the peer's statements do not continue needs the cable
@@ -33,9 +37,10 @@ import sqlite3
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..db import transaction
+from ..config import ConfigError
 from ..keyfile import write_seed_file
 from .authority import (HEX64, MAX_REVOKED, MAX_STATEMENTS, AuthorityRefused, HeldSet, Member, RootKey, current_root,
-                        deployment_row, firmware_id, held_set, instance_id_of, set_text)
+                        deployment_row, firmware_id, held_set, instance_id_of, load_root_key, set_text)
 
 MAX_CHAIN_EPOCH = 16  # a chain holds 16 links, so its epoch moves at most 15 times from 1 (jr-dak-window)
 ID_PREFIX_HEX = 12    # 6 bytes: a job names its issuer by them (jr-authset-join)
@@ -145,6 +150,7 @@ def rotate_root(c: sqlite3.Connection, old_root: RootKey, root_key_file: str, no
     already there), ``root_file_not_replaced`` (committed, but the file could not be replaced: the new root is in
     ``<root_key_file>.new``), and the refusals of ``next_set``."""
     pending = root_key_file + NEW_ROOT_SUFFIX
+    _require_replaceable(root_key_file)
     seed = new_seed if new_seed is not None else Ed25519PrivateKey.generate().private_bytes_raw()
     new_root = RootKey(seed)
     try:
@@ -174,17 +180,90 @@ def rotate_root(c: sqlite3.Connection, old_root: RootKey, root_key_file: str, no
         os.unlink(pending)
         raise
     try:
-        os.replace(pending, root_key_file)
-        fd = os.open(os.path.dirname(os.path.abspath(root_key_file)), os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        _replace_root_file(pending, root_key_file)
     except OSError as e:
         raise AuthorityRefused("root_file_not_replaced", f"the rotation is stored; the new root key is in "
-                                                         f"the file named <root_key_file>{NEW_ROOT_SUFFIX} "
+                                                         f"the file named <root_key_file>{NEW_ROOT_SUFFIX}; run "
+                                                         f"mecon-core deployment finish-rotation "
                                                          f"({type(e).__name__})") from None
     return out
+
+
+def _replace_root_file(pending: str, root_key_file: str) -> None:
+    os.replace(pending, root_key_file)
+    fd = os.open(os.path.dirname(os.path.abspath(root_key_file)), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _require_replaceable(root_key_file: str) -> None:
+    """``root_file_not_replaceable`` unless the root key file can be replaced by a rename in its own directory: not a
+    mount point (a mounted single file cannot be renamed over) and in a directory the core can write. The reason never
+    carries the path."""
+    directory = os.path.dirname(os.path.abspath(root_key_file))
+    try:
+        mounted = os.path.ismount(root_key_file) or os.stat(root_key_file).st_dev != os.stat(directory).st_dev
+    except OSError as e:
+        raise AuthorityRefused("root_file_not_replaceable", f"deployment.root_key_file cannot be examined "
+                                                            f"({type(e).__name__})") from None
+    if mounted:
+        raise AuthorityRefused("root_file_not_replaceable", "deployment.root_key_file is a mount point; a rotation "
+                                                            "replaces the file, so it must sit in a writable directory")
+    if not os.access(directory, os.W_OK | os.X_OK):
+        raise AuthorityRefused("root_file_not_replaceable", "the directory of deployment.root_key_file is not "
+                                                            "writable by the core")
+
+
+def pending_root(c: sqlite3.Connection, root_key_file: str) -> str | None:
+    """What waits in ``<root_key_file>.new``: None when nothing is there; ``current`` when it holds the Deployment's
+    current root (a rotation committed but not moved into place: ``finish_rotation`` completes it); ``not_current``
+    when it holds another key (a rotation that never committed: the file holds no stored root and may be removed);
+    ``unreadable`` when it fails the key file's custody checks."""
+    pending = root_key_file + NEW_ROOT_SUFFIX
+    if not os.path.lexists(pending):
+        return None
+    try:
+        key = load_root_key(pending, what=f"deployment.root_key_file{NEW_ROOT_SUFFIX}")
+    except ConfigError:
+        return "unreadable"
+    root = current_root(c)
+    return "current" if root is not None and root[1] == key.public_key else "not_current"
+
+
+def pending_root_hint(state: str | None) -> str:
+    """One sentence for a refusal: what the ``.new`` file means (empty when there is none)."""
+    return {
+        None: "",
+        "current": f" A rotation's new root is waiting in deployment.root_key_file{NEW_ROOT_SUFFIX} and is the "
+                   f"stored current root: run mecon-core deployment finish-rotation.",
+        "not_current": f" deployment.root_key_file{NEW_ROOT_SUFFIX} holds a key that is not the stored root (a "
+                       f"rotation that never committed); it is not used and may be removed.",
+        "unreadable": f" deployment.root_key_file{NEW_ROOT_SUFFIX} exists but fails the key file checks.",
+    }[state]
+
+
+def finish_rotation(c: sqlite3.Connection, root_key_file: str) -> str:
+    """Move ``<root_key_file>.new`` over the root key file, only when it holds the Deployment's current root; returns
+    its public key. ``AuthorityRefused``: ``no_rotation_pending`` (no such file), ``pending_root_not_current`` (it
+    holds another key, or fails its checks; nothing is moved), ``root_file_not_replaceable``,
+    ``root_file_not_replaced``."""
+    state = pending_root(c, root_key_file)
+    if state is None:
+        raise AuthorityRefused("no_rotation_pending", f"no deployment.root_key_file{NEW_ROOT_SUFFIX} is waiting")
+    if state != "current":
+        raise AuthorityRefused("pending_root_not_current", pending_root_hint(state).strip())
+    _require_replaceable(root_key_file)
+    pending = root_key_file + NEW_ROOT_SUFFIX
+    public_key = load_root_key(pending, what=f"deployment.root_key_file{NEW_ROOT_SUFFIX}").public_key
+    try:
+        _replace_root_file(pending, root_key_file)
+    except OSError as e:
+        raise AuthorityRefused("root_file_not_replaced", f"the new root key is still in the file named "
+                                                         f"<root_key_file>{NEW_ROOT_SUFFIX} ({type(e).__name__})") \
+            from None
+    return public_key
 
 
 def statements_from(c: sqlite3.Connection, device_epoch: int, *, device_deployment_id: str | None = None,

@@ -18,6 +18,12 @@ export interface PostOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Called with `ambiguous` between automatic re-POSTs so the UI shows it. */
   onAmbiguous?: () => void;
+  /**
+   * The instance this attempt is bound to and the instance of the endpoint in use now. An automatic re-POST goes
+   * only while they are the same: after a switch the attempt stays ambiguous and nothing is posted to another
+   * Backend (endpoint-discovery rule cmd-bound). Without it there is one Backend and the check does not arise.
+   */
+  binding?: { instanceId: string; current: () => string | null };
 }
 
 export const DEFAULT_RETRY_DELAYS_MS = [1500, 4000] as const;
@@ -61,6 +67,8 @@ export async function postAttempt(
   opts: PostOptions = {},
 ): Promise<SendOutcome> {
   const delays = opts.retryDelaysMs ?? [];
+  // An attempt is never posted to an instance other than the one it is bound to, not even the first time.
+  if (opts.binding && opts.binding.current() !== opts.binding.instanceId) return { phase: 'ambiguous' };
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let i = 0; ; i++) {
     try {
@@ -71,6 +79,7 @@ export async function postAttempt(
       if (i >= delays.length) return { phase: 'ambiguous' };
       opts.onAmbiguous?.();
       await sleep(delays[i]!);
+      if (opts.binding && opts.binding.current() !== opts.binding.instanceId) return { phase: 'ambiguous' };
     }
   }
 }

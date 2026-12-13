@@ -1,5 +1,11 @@
-"""The device-management contract's enrolment cases (contracts/device-management/v1/cases/enrol.json), read in place
-and replayed against this core's enrolment routes.
+"""The device-management contract's cases (contracts/device-management/v1/cases), read in place and replayed against this
+core's routes: the enrolment cases (``enrol.json``) against its enrolment routes, and every other case file against
+the routes that make and manage jobs (``previewOperation``, ``applyPreview``, ``getJob``, ``listJobs`` and
+``cancelJob``). A case of the second kind is **replayed** only when every one of its steps is one this core serves
+(or one of the four reads it leaves unchecked, below) and every answer is the case's; any other case is **unmet**,
+and ``test_every_other_case_is_unmet_for_a_named_reason`` names why: a step this core does not serve (delivery and
+device events, the reads, the console, the live log, the configuration, the offers, the contests ...), a change of
+the world it cannot make, or an answer it does not give. No case is counted as passing that was not replayed.
 
 Each case starts from ``cases/world.json`` (with its ``setup`` patch: objects merge, arrays replace), seeded into a
 fresh core with the case's own ids for accounts, fleets and devices, the core's clock at the world's ``now`` and this
@@ -18,9 +24,13 @@ The adapter maps each step onto the core:
   core names at a bind (``dev_<hex>``) and an audit entry's id are mapped to the case's on first sight.
 - ``tick``: the core's clock. ``world``: a fleet's owners and members, a user disabled, an enrolled device's id, key
   or assignee, and the audit down (a trigger that refuses every audit entry) or up, through the tables.
-- Not served by this core yet, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``job``/``jobs``
-  (the job reads), ``audit`` (readAudit), ``capabilities``, ``preview``, and ``peek`` (the reference's own jobs,
-  audit and federation events). ``SKIPPED_CASES`` names a case that cannot run at all and why.
+- ``preview``, ``apply``, ``job``, ``jobs`` and ``cancel``: the job routes (``/device-management/previews/...`` and
+  ``/device-management/jobs/...``). A preview is kept under its ``as`` name and an apply names it (``preview`` and
+  ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
+  the core made them, as the reference's one counter numbers its jobs.
+- Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
+  ``capabilities`` and ``peek`` (the reference's own jobs, audit and federation events). ``SKIPPED_CASES`` names a
+  case that cannot run at all and why.
 """
 from __future__ import annotations
 
@@ -29,13 +39,14 @@ import copy
 import hashlib
 import json
 import pathlib
+import re
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.testclient import TestClient
 
-from devices_helpers import tx
+from devices_helpers import enrolled, tx
 from helpers import make_cfg
 from identity_helpers import BASE_URL, ORIGIN, Clock, Recorder, Rig, key_file, token_file
 from mecon_core.app import create_app
@@ -45,17 +56,25 @@ from mecon_core.devices import api as devices_api
 from mecon_core.devices import store as dstore
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store as istore
+from mecon_core.jobs import api as jobs_api
+from mecon_core.jobs import dm
 from mecon_core.service import Core
 
 CASES = pathlib.Path(__file__).resolve().parents[2] / "contracts/device-management/v1/cases"
 WORLD = json.loads((CASES / "world.json").read_text("utf-8"))["world"]
 ALL = json.loads((CASES / "enrol.json").read_text("utf-8"))["cases"]
 PEER = "peer-a"
-SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm", "cancel": "cancel"}
-SKIPPED_STEPS = {"device", "job", "jobs", "audit", "capabilities", "preview", "peek"}
+JOB_ID = re.compile(r"job-[0-9]+")
+SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
+JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel"}
+SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 SKIPPED_CASES = {
     "enr-33": "the local unlock secret: this core's Deployment record issues none yet",
 }
+
+
+class Unmet(Exception):
+    """A case this core cannot replay, and why: a step it does not serve or a change of the world it cannot make."""
 
 
 def sha(text: str) -> str:
@@ -99,7 +118,9 @@ def rig(tmp_path):
                          hmac_key_file=key_file(tmp_path))
     ident = identity_api.Identity(core, cfg, mailer=Recorder(), clock=clock, sweep_s=3600)
     enrolments = devices_api.Enrolments(PEER, deployment_record(WORLD["deployment_id"]), nonce=case_nonce)
-    with TestClient(create_app(core, close_on_shutdown=False, identity=ident, enrolments=enrolments)) as client:
+    jobs = jobs_api.DeviceJobs(PEER, enrolments=enrolments)
+    with TestClient(create_app(core, close_on_shutdown=False, identity=ident, enrolments=enrolments,
+                               device_jobs=jobs)) as client:
         yield Rig(core, ident, client, token, clock, Recorder())
     core.close()
 
@@ -126,6 +147,8 @@ class Adapter:
         self.rig, self.world = rig, world
         self.c = connect(rig.core.path("core"))
         self.ids: dict[str, str] = {}  # the core's id -> the case's
+        self.numbered: set[str] = set()  # the job ids the core made, as the answers showed them
+        self.previews: dict[str, dict] = {}  # a preview's answer, under the name its step gave it (``as``)
         self._seed()
 
     def now(self) -> int:
@@ -145,10 +168,20 @@ class Adapter:
                 for a in f.get(f"{role}s", []):
                     self.c.execute("INSERT INTO devices_fleet_roles (fleet_id, account_id, role, granted_at) "
                                    "VALUES (?, ?, ?, ?)", (fid, a, role, now))
+        # the account every seeded enrolment names, so that no case's account is the opener of a job the case never made
+        self.c.execute("INSERT INTO identity_accounts (account_id, address, display_name, instance_admin, state, "
+                       "created_at, updated_at) VALUES ('seed-enroller', 'seed-enroller@example.org', 's', 0, "
+                       "'active', ?, ?)", (now, now))
         for did, d in w["devices"].items():
-            self.c.execute("INSERT INTO devices_devices (device_id, fleet_id, role, label, created_at, updated_at) "
-                           "VALUES (?, ?, ?, ?, ?, ?)", (did, d["fleet"], d["role"], did, now, now))
+            if d.get("removed") is True:
+                raise Unmet("a device removed from its fleet in the world")
+            self.c.execute("INSERT INTO devices_devices (device_id, fleet_id, role, label, lifecycle, created_at, "
+                           "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (did, d["fleet"], d["role"], did, d.get("lifecycle", "active"), now, now))
             self._identity(did, d.get("uid"), d.get("node_key"))
+            if d.get("uid") and d.get("node_key"):  # what it advertised when it enrolled
+                enrolled(self.c, did, d.get("capabilities", []), "seed-enroller", uid=d["uid"],
+                         node_key=d["node_key"], now=now)
             if d.get("assigned"):
                 tx(self.c, self._assign, did, d["assigned"])
         self.c.execute("DELETE FROM devices_audit")  # the world starts with no audit, as the reference's does
@@ -239,6 +272,61 @@ class Adapter:
         s = tx(self.c, istore.create_session, actor, self.now())
         return {"user_id": actor, "session_ref": s.session_ref}
 
+    def job_operation(self, st) -> tuple[int, dict]:
+        """A step on the job routes: the preview of a device, the apply of a preview under its key and token, and
+        the reads and the cancel of a job."""
+        body = {"caller": self.caller(st.get("actor"))}
+        do = st["do"]
+        if do == "preview":
+            body.update({"device_id": self.core_id(st["device"]), "request": st["body"]})
+            path = "previews/create"
+        elif do == "apply":
+            made = self.previews.get(st["preview"][1:]) or {"preview_id": "prv-0", "confirm_token": "ct_" + "0" * 32}
+            body["preview_id"] = made["preview_id"]
+            if "idem" in st:
+                body["idempotency_key"] = st["idem"]
+            if "confirm" in st:
+                body["confirm_token"] = (self.previews.get(st["confirm"][1:]) or made)["confirm_token"]
+            path = "previews/apply"
+        elif do == "jobs":
+            if "device" in st:
+                body["device_id"] = self.core_id(st["device"])
+            path = "jobs/list"
+        else:
+            body["job_id"] = self.core_id(st["job"])
+            path = "jobs/read" if do == "job" else "jobs/cancel"
+        r = self.rig.post(f"/device-management/{path}", body)
+        out = r.json()
+        if do == "preview" and r.status_code == 200 and "as" in st:
+            self.previews[st["as"]] = out
+        return r.status_code, out
+
+    def name_device(self, name) -> None:
+        """A device the core named at a bind (``dev_<hex>``) is the case's name for it from the case's first mention
+        of that name, when no device of the world has it."""
+        if not isinstance(name, str) or name in self.world["devices"] or name in self.ids.values():
+            return
+        known = {r[0] for r in self.c.execute("SELECT device_id FROM devices_devices")} - set(self.world["devices"])
+        fresh = sorted(d for d in known if d not in self.ids)
+        if fresh:
+            self.ids[fresh[0]] = name
+
+    def number_jobs(self, out) -> None:
+        """The case's name of each job the core made, in the order the answers show them: the reference numbers its
+        jobs, an enrolment's among them, with one counter, so a job id not seen before is the next one."""
+        if isinstance(out, dict):
+            for k, v in out.items():
+                if isinstance(v, str) and (k == "job_id" or (k == "id" and "caller_id" in out)) \
+                        and JOB_ID.fullmatch(v):
+                    if v not in self.numbered:
+                        self.numbered.add(v)
+                        self.ids[v] = f"job-{len(self.numbered)}"
+                else:
+                    self.number_jobs(v)
+        elif isinstance(out, list):
+            for v in out:
+                self.number_jobs(v)
+
     def operation(self, st) -> tuple[int, dict]:
         body = {"caller": self.caller(st.get("actor"))}
         kind = SERVED[st["do"]]
@@ -246,8 +334,6 @@ class Adapter:
             body.update({"fleet_id": st["fleet"], "request": st.get("body")})
             if "idem" in st:
                 body["idempotency_key"] = st["idem"]
-        elif kind == "cancel":
-            body["job_id"] = self.core_id(st["job"])
         else:
             body["enrolment_id"] = self.core_id(st["enrolment"])
             if kind in ("bind", "confirm"):
@@ -284,9 +370,12 @@ class Adapter:
             if st["set"].get("disabled") is True:
                 tx(self.c, istore.disable, st["user"], now)
             else:
-                raise AssertionError(f"unknown user change {st['set']}")
+                raise Unmet(f"a change of a user ({', '.join(st['set'])}) this core cannot make")
         elif op == "device":
             did, want = self.core_id(st["device"]), st["set"]  # a device the core named at a bind is the case's by its id
+            if not set(want) <= {"node_key", "uid", "assigned"}:
+                raise Unmet(f"a change of a device ({', '.join(sorted(set(want) - {'node_key', 'uid', 'assigned'}))}) "
+                            "this core cannot make")
             if "node_key" in want or "uid" in want:
                 row = self.c.execute("SELECT device_uid, node_key FROM devices_identities WHERE device_id = ?",
                                      (did,)).fetchone() or (None, None)
@@ -300,7 +389,7 @@ class Adapter:
             else:
                 self.c.execute("DROP TRIGGER test_audit_down")
         else:
-            raise AssertionError(f"unknown world action {op}")
+            raise Unmet(f"a change of the world ({op}) this core cannot make")
 
 
 def check(where: str, e: dict, status: int, body: dict) -> list[str]:
@@ -316,8 +405,27 @@ def check(where: str, e: dict, status: int, body: dict) -> list[str]:
     return bad
 
 
+def unserved(case) -> list[str]:
+    """What the case needs that this core does not serve, in the order it first appears: a step it has no route for
+    (``deliver``, ``event``, ``read``, ``console`` ...), a step another peer takes, a second peer in the world."""
+    out: list[str] = []
+    if "peers" in case.get("setup", {}):
+        out.append("more than one peer")
+    for st in case["steps"]:
+        kind = st["do"]
+        if st.get("peer", PEER) != PEER:
+            kind = f"a step at another peer ({kind})"
+        elif kind in SERVED or kind in JOB_STEPS or kind in SKIPPED_STEPS or kind in ("tick", "world"):
+            continue
+        if kind not in out:
+            out.append(kind)
+    return out
+
+
 def replay(rig, case) -> tuple[list[str], int, int]:
-    """The mismatches, and the number of steps replayed and skipped."""
+    """The mismatches, and the number of steps replayed and skipped. Raises ``Unmet`` for a case it cannot replay."""
+    if unserved(case):
+        raise Unmet("needs " + ", ".join(unserved(case)))
     a = Adapter(rig, merge(WORLD, case.get("setup", {})))
     bad: list[str] = []
     bodies: dict[int, dict] = {}
@@ -325,9 +433,10 @@ def replay(rig, case) -> tuple[list[str], int, int]:
     try:
         for i, st in enumerate(case["steps"], 1):
             where = f"{case['id']} step {i} ({st['do']})"
-            if st["do"] in SERVED:
-                status, out = a.operation(st)
+            if st["do"] in SERVED or st["do"] in JOB_STEPS:
+                status, out = a.operation(st) if st["do"] in SERVED else a.job_operation(st)
                 e = st["expect"]
+                a.number_jobs(out)
                 a.learn(e.get("body"), out)
                 view = a.case_view(out)
                 bad += check(where, e, status, view)
@@ -335,16 +444,15 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 if "same_body_as" in e and json.dumps(view) != json.dumps(bodies.get(e["same_body_as"])):
                     bad.append(f"{where}: the answer is not byte for byte the answer of step {e['same_body_as']}")
                 ran += 1
+                if st["do"] == "enrolment" and status == 200:
+                    bad += [f"{where}: {m}" for m in a.read_problems(st.get("actor"), out)]
             elif st["do"] == "tick":
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
                 a.world_step(st)
-            elif st["do"] in SKIPPED_STEPS:
-                skipped += 1
             else:
-                bad.append(f"{where}: a step the adapter does not know")
-                if st["do"] == "enrolment" and status == 200:
-                    bad += [f"{where}: {m}" for m in a.read_problems(st.get("actor"), out)]
+                a.name_device(st.get("device"))  # a read of a device this core does not serve names the new one
+                skipped += 1
     finally:
         a.c.close()
     return bad, ran, skipped
@@ -362,7 +470,7 @@ def test_every_enrolment_case_is_replayed_or_named():
     assert len(ALL) == 38
     assert set(SKIPPED_CASES) <= {c["id"] for c in ALL}
     kinds = {st["do"] for c in ALL for st in c["steps"]}
-    assert kinds <= set(SERVED) | SKIPPED_STEPS | {"tick", "world"}
+    assert kinds <= set(SERVED) | JOB_STEPS | SKIPPED_STEPS | {"tick", "world"}
 
 
 def test_the_adapter_fails_a_case_whose_expectation_is_not_met(rig):
@@ -370,3 +478,80 @@ def test_the_adapter_fails_a_case_whose_expectation_is_not_met(rig):
                                         "body": {"role": "companion"}, "expect": {"status": 200}}]}
     bad, ran, _ = replay(rig, case)
     assert ran == 1 and len(bad) == 1 and "status 201, expected 200" in bad[0]
+
+
+# -- the other case files: replayed when this core can, unmet for a named reason when it cannot ---------------------------
+
+OTHER = [c for f in sorted(CASES.glob("*.json")) if f.name not in ("world.json", "cases.schema.json", "enrol.json")
+         for c in json.loads(f.read_text("utf-8"))["cases"]]
+
+
+def classify(rig, case) -> str:
+    """``replayed``, or ``unmet: <why>``: what the case needs that this core does not serve, a change of the world it
+    cannot make, a case none of whose steps it serves, or the first answer of its own that is not the case's."""
+    try:
+        bad, ran, _ = replay(rig, case)
+    except Unmet as e:
+        return f"unmet: {e}"
+    if ran == 0:
+        return "unmet: no step of it is one this core serves (" + ", ".join(sorted({st["do"] for st in case["steps"]})) + ")"
+    return "replayed" if not bad else f"unmet: {bad[0][:300]}"
+
+
+# The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
+# answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
+REPLAYED = {"cfg-09", "upd-01"}
+# What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
+UNMET = re.compile(
+    r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"
+    r"|a device removed from its fleet in the world"
+    # the one answer of its own that is not the case's: an operation the core does not carry (``not_enabled``) where the
+    # case has the reference make a change, or refuse it for a reason of that operation's own
+    r"|\S+ step \d+ \((preview|apply)\): status 501, expected \d+ .*\"code\": \"not_enabled\".*)\Z", re.S)
+
+
+@pytest.mark.parametrize("case", OTHER, ids=[c["id"] for c in OTHER])
+def test_every_other_case_is_replayed_or_unmet_for_a_named_reason(rig, case):
+    got = classify(rig, case)
+    if case["id"] in REPLAYED:
+        assert got == "replayed"
+    else:
+        assert UNMET.fullmatch(got), got  # a case that begins to pass is added to REPLAYED, never passes unseen
+
+
+def test_the_replayed_cases_are_the_ones_named_and_the_corpus_is_the_one_counted():
+    assert REPLAYED <= {c["id"] for c in OTHER} and len(OTHER) == 234
+    assert len({c["id"] for c in OTHER}) == len(OTHER)
+
+
+# -- the adapter's own checks on the job steps (a case of this repository's, not the contract's) ---------------------------
+
+REBOOT_FLOW = {"id": "self-03", "steps": [
+    {"do": "preview", "actor": "u-owner-a", "device": "dev-1", "body": {"operation": "device.reboot"}, "as": "p1",
+     "expect": {"status": 200, "body": {"operation": "device.reboot", "change": {"consequence": "offline_until_return"}}}},
+    {"do": "apply", "actor": "u-owner-a", "preview": "$p1", "idem": "k-1", "confirm": "$p1",
+     "expect": {"status": 202, "body": {"job": {"id": "job-1", "operation": "device.reboot", "state": "accepted",
+                                                 "peer_id": "peer-a", "reboot": {"phase": "requested"}}}}},
+    {"do": "apply", "actor": "u-owner-a", "preview": "$p1", "idem": "k-1", "confirm": "$p1",
+     "expect": {"status": 200, "body": {"job": {"id": "job-1"}}}, },
+    {"do": "job", "actor": "u-user-1", "job": "job-1", "expect": {"status": 404, "code": "not_found"}},
+    {"do": "jobs", "actor": "u-owner-a", "expect": {"status": 200, "body": {"jobs": [{"id": "job-1"}]}}},
+    {"do": "cancel", "actor": "u-owner-a", "job": "job-1", "expect": {"status": 200, "body": {
+        "state": "cancelled", "outcome": {"reason": "caller_before_dispatch"}}}},
+    {"do": "cancel", "actor": "u-owner-a", "job": "job-1", "expect": {"status": 409, "code": "not_cancellable"}},
+    {"do": "enrol", "actor": "u-owner-a", "fleet": "fl-a", "idem": "k-e", "body": {"role": "companion"},
+     "expect": {"status": 201, "body": {"job": {"id": "job-2", "operation": "device.enrol"}}}},
+    {"do": "jobs", "actor": "u-owner-a", "expect": {"status": 200, "body": {"jobs": [{"id": "job-1"}, {"id": "job-2"}]}}},
+]}
+
+
+def test_the_adapter_replays_a_reboot_through_the_job_routes_with_the_cases_job_ids(rig):
+    bad, ran, _ = replay(rig, REBOOT_FLOW)
+    assert bad == [] and ran == 9
+
+
+def test_the_adapter_fails_a_job_case_whose_expectation_is_not_met(rig):
+    case = {"id": "self-04", "steps": [REBOOT_FLOW["steps"][0], {**REBOOT_FLOW["steps"][1], "expect": {
+        "status": 202, "body": {"job": {"id": "job-1", "state": "running"}}}}]}
+    bad, ran, _ = replay(rig, case)
+    assert ran == 2 and len(bad) == 1 and "step 2 (apply)" in bad[0]

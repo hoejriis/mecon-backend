@@ -11,6 +11,7 @@ entries are written here, in the same transaction, with the actor the caller nam
 """
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 from collections.abc import Iterator
@@ -336,3 +337,31 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
     return {"fleet": row[0], "role": row[1], "lifecycle": row[2], "online": online_now(conn, device_id, now),
             "owners": owners, "assigned": None if held is None else held[0]}
 
+
+
+def capabilities(conn: sqlite3.Connection, device_id: str) -> list[str]:
+    """What the device advertised in the hello it enrolled with (its capability names, in the order it listed them),
+    or an empty list for a device with no completed enrolment on record: nothing it did not say is assumed."""
+    row = conn.execute("SELECT hello FROM devices_enrolments WHERE device_id = ? AND state = 'completed' "
+                       "ORDER BY seq DESC LIMIT 1", (device_id,)).fetchone()
+    if row is None or row[0] is None:
+        return []
+    try:
+        caps = json.loads(row[0]).get("capabilities")
+    except (ValueError, AttributeError):
+        return []
+    return [c for c in caps if isinstance(c, str)] if isinstance(caps, list) else []
+
+
+def revision(conn: sqlite3.Connection, device_id: str) -> int | None:
+    """The device's revision as its record holds it now (raised by every assignment start and end, and by
+    ``bump_revision``), or None when there is no such device."""
+    row = conn.execute("SELECT revision FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+    return None if row is None else int(row[0])
+
+
+def bump_revision(conn: sqlite3.Connection, device_id: str, now: int) -> int:
+    """A change the Backend made to the device that its readers must see as one: its revision rises by one."""
+    conn.execute("UPDATE devices_devices SET revision = revision + 1, updated_at = max(updated_at, ?) "
+                 "WHERE device_id = ?", (now, device_id))
+    return int(revision(conn, device_id))

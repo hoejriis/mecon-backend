@@ -142,6 +142,29 @@ class Enrolments:
                 "caller_id": en["created_by"], "outcome": outcome, "cancel_requested_at": None,
                 "args": {"role": en["role"], "enrolee_id": en["enrolee_id"]}, "enrolment_id": en["enrolment_id"]}
 
+    def job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int) -> dict | None:
+        """The enrolment's job as ``getJob`` reads it: to the owner who opened the enrolment and to the account it
+        names, and to no one else (None)."""
+        self.sweep(c, now)
+        en = self._row(c, "job_id", job_id) if isinstance(job_id, str) else None
+        if en is None or actor not in (en["created_by"], en["enrolee_id"]):
+            return None
+        return self.job_view(en)
+
+    def jobs(self, c: sqlite3.Connection, actor: str, now: int, device_id: str | None = None) -> list[dict]:
+        """The enrolment jobs ``listJobs`` shows ``actor``, oldest first, for one device when ``device_id`` is given."""
+        self.sweep(c, now)
+        rows = c.execute("SELECT job_id FROM devices_enrolments WHERE (created_by = ? OR enrolee_id = ?) "
+                         "AND (? IS NULL OR device_id = ?) ORDER BY seq", (actor, actor, device_id, device_id))
+        return [self.job_view(self._row(c, "job_id", r[0])) for r in rows.fetchall()]
+
+    def cancel_job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int) -> tuple[int, dict]:
+        """``cancelJob`` of an enrolment's job, answered as ``{status, body}`` (a refusal is the answer, not an error)."""
+        try:
+            return self.cancel(c, actor, job_id, now)
+        except Refused as r:
+            return error(r.code)
+
     @staticmethod
     def view(en: dict) -> dict:
         """An answer to the opener or the enrolee of what they just did (``EnrolmentView``)."""

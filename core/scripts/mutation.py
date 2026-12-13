@@ -56,6 +56,7 @@ ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
+HEALTH_TESTS = ("tests/test_reader_health.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
@@ -1112,6 +1113,21 @@ MUTANTS = [
          [("    if identity is not None:  # always routes", "    if identity is not None and discovery is not None:  # always routes")]),
         ("ed35", "[endpoints] does not need [deployment]", "config.py",
          [("    if deployment is None:\n        raise ConfigError(\"[endpoints] needs [deployment]", "    if False:\n        raise ConfigError(\"[endpoints] needs [deployment]")]),
+    ]],
+    # ---- reader-core getHealth (Issue #510): its own tests only ----
+    *[(mid, desc, f, edits, HEALTH_TESTS) for mid, desc, f, edits in [
+        ("rh1", "/reader/health answers without the service token", "app.py",
+         [("        if not identity.service_token_ok(request.headers.get(\"authorization\")):\n            return JSONResponse({\"code\": \"service_unauthorized\"}",
+           "        if False:\n            return JSONResponse({\"code\": \"service_unauthorized\"}")]),
+        ("rh2", "/reader/health answers 200 when the probe fails", "app.py",
+         [("        if not await probe_ok():\n            return unavailable()\n        status =",
+           "        if False:\n            return unavailable()\n        status =")]),
+        ("rh3", "a core that is not ready reads ok", "app.py",
+         [('status = "degraded" if await not_ready() else "ok"', 'status = "ok"')]),
+        ("rh4", "the route is not served", "app.py",
+         [('        routes.append(Route("/reader/health", reader_health, methods=["GET"]))\n', '')]),
+        ("rh5", "any value of MECON_CORE_COMMIT is reported as the commit", "app.py",
+         [('return v if 7 <= len(v) <= 40 and all(ch in "0123456789abcdef" for ch in v) else None', 'return v or None')]),
     ]],
 ]
 

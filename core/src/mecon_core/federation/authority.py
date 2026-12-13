@@ -6,7 +6,7 @@ contract, draft.2 (``jr-dak-is-root``, ``jr-dak-mapping``, ``jr-dak-domains``, `
 
 **The root key** is the Deployment authority key (DAK) the devices hold. ``RootKey`` keeps the Ed25519 private key
 inside the object: no accessor, no ``repr`` of it, no pickling, and it signs nothing but an authority set (over
-``MECON-AUTHSET-v1``, 0x00 and the set text) and a seal of itself for a backup (``rootseal``). Its file has the
+``MECON-AUTHSET-v1``, 0x00 and the set text), a rotation statement (``MECON-DAKROT-v1``) and a seal of itself for a backup (``rootseal``). Its file has the
 custody checks of the manager key (``keyfile``), named ``deployment.root_key_file``.
 
 **The authority set** is the firmware's set text, compact JSON in the field order of AUTHORITY.md section 3.1:
@@ -38,6 +38,8 @@ from ..keyfile import read_seed_file
 from . import rootseal
 
 AUTHSET_DOMAIN = b"MECON-AUTHSET-v1"
+DAKROT_DOMAIN = b"MECON-DAKROT-v1"
+MAX_STATEMENTS = 8  # a device applies at most 8 rotation statements in one delivery (jr-dak-window)
 MAX_MEMBERS, MAX_REVOKED, MAX_SET_BYTES = 8, 16, 2048
 EPOCH_MAX = 2 ** 31
 REVISION_MAX = 4294967295
@@ -75,6 +77,11 @@ def authset_message(text: str) -> bytes:
     return AUTHSET_DOMAIN + b"\x00" + text.encode("utf-8")
 
 
+def rotation_message(text: str) -> bytes:
+    """The bytes the old root signs for a rotation statement: the domain, 0x00, then the statement text (no suffix)."""
+    return DAKROT_DOMAIN + b"\x00" + text.encode("utf-8")
+
+
 class RootKey:
     """The Deployment's root key (its DAK). The private half never leaves the object: no accessor, no ``repr``, no
     pickling; it signs an authority set and seals itself for a backup, and nothing else."""
@@ -90,6 +97,11 @@ class RootKey:
     def sign_set(self, text: str) -> str:
         """The set's signature, standard base64 with padding (88 characters)."""
         return base64.b64encode(self._key.sign(authset_message(text))).decode("ascii")
+
+    def sign_rotation(self, text: str) -> str:
+        """The signature of a rotation statement (``MECON-DAKROT-v1``, 0x00 and the text), standard base64. Only the
+        root being replaced signs one (``jr-dak-rotate``)."""
+        return base64.b64encode(self._key.sign(rotation_message(text))).decode("ascii")
 
     def sign_catalogue(self, message: bytes) -> bytes:
         """The raw signature over a signed document of ``contracts/endpoint-discovery/v1``: its RFC 8785 text, which is a
@@ -166,6 +178,15 @@ def set_text(fw_deployment_id: str, epoch: int, revision: int, issued_at: int, m
     if len(text.encode("utf-8")) > MAX_SET_BYTES:
         bad(f"the set text is over {MAX_SET_BYTES} bytes")
     return text
+
+
+def verify_rotation(old_dak_hex: str, text: str, sig: str) -> bool:
+    try:
+        raw = base64.b64decode(sig, validate=True)
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(old_dak_hex)).verify(raw, rotation_message(text))
+        return True
+    except Exception:  # noqa: BLE001 - any malformed input is simply not a valid signature
+        return False
 
 
 def verify_set(dak_hex: str, text: str, sig: str) -> bool:
@@ -281,15 +302,23 @@ def provisioning_record(held: HeldSet, *, deployment_name: str, broker: dict) ->
             "authority_set_sig": held.authority_set_sig, "broker": dict(broker)}
 
 
-def authority_update_request(held: HeldSet, request_id: str, *, bound: int = BROKER_REQUEST_BOUND) -> str:
-    """The plain (unsigned) device-interface request ``deployment.authority_update`` carrying the held set
-    (``jr-device-update``; AUTHORITY.md section 6.2). It is DAK-signed itself, so it has no manager wrapper, no
-    ``job_id`` and no manager signature. No rotation statements yet (one root, epoch 1). ``AuthorityRefused`` with
-    ``too_large`` when the request is over ``bound`` bytes (the request over a broker by default); never truncated."""
+def authority_update_request(held: HeldSet, request_id: str, *, statements: list[dict] | tuple = (),
+                             bound: int = BROKER_REQUEST_BOUND) -> str:
+    """The plain (unsigned) device-interface request ``deployment.authority_update`` carrying the statements from the
+    device's epoch (``rotation.statements_from``, oldest first) and then the held set (``jr-device-update``;
+    AUTHORITY.md section 6.2; the firmware's ``rotations`` argument, each ``{"rotation": text, "sig": base64}``). It is
+    DAK-signed itself, so it has no manager wrapper, no ``job_id`` and no manager signature. With no statements the
+    argument is left out. ``AuthorityRefused``: ``device_needs_cable`` for more than 8 statements, and ``too_large``
+    when the request is over ``bound`` bytes (the request over a broker by default); never truncated."""
     if not isinstance(request_id, str) or not request_id:
         raise ValueError("a request id is a non-empty string")
-    text = json.dumps({"v": 1, "id": request_id, "op": UPDATE_OP,
-                       "args": {"authority_set": held.authority_set, "authority_set_sig": held.authority_set_sig}},
+    if len(statements) > MAX_STATEMENTS:
+        raise AuthorityRefused("device_needs_cable", f"{len(statements)} statements, over {MAX_STATEMENTS}")
+    args: dict = {}
+    if statements:
+        args["rotations"] = [{"rotation": st["rotation"], "sig": st["sig"]} for st in statements]
+    args.update(authority_set=held.authority_set, authority_set_sig=held.authority_set_sig)
+    text = json.dumps({"v": 1, "id": request_id, "op": UPDATE_OP, "args": args},
                       separators=(",", ":"), ensure_ascii=False)
     if len(text.encode("utf-8")) > bound:
         raise AuthorityRefused("too_large", f"{len(text.encode('utf-8'))} bytes, over {bound}")

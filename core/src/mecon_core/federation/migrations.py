@@ -9,6 +9,16 @@ Step 1: the Deployment this peer is the authority of (Issue #520; contracts/join
   BLOB, so a re-read gives the same bytes) and its signature. A row is never changed or removed: the firmware refuses
   a different text at a revision it holds, so a revision is signed once.
 
+Step 2: revocation and rotation (join-recovery draft.2: ``jr-authset-revoked-limit``, ``jr-dak-rotate``,
+``jr-dak-window``), all public:
+
+- ``federation_revoked``: the revocation register, every manager ever revoked, kept whole and in the order of
+  revocation (``position``): its id, its public key, when, and the set revision that revoked it. A set carries the
+  newest 16; a key in the register is never admitted again. A row is never changed or removed.
+- ``federation_root_chain``: one rotation statement per rotation, by the epoch it leads to: the old and the new root
+  public keys (the statement text does not carry the old one), the exact statement text and the old root's signature.
+  A row is never changed or removed.
+
 No private key is stored here: the root's seed is in its key file, and the genesis seed only in the recovery file.
 """
 from __future__ import annotations
@@ -68,6 +78,42 @@ DROP TABLE federation_roots;
 DROP TRIGGER federation_deployment_kept;
 DROP TRIGGER federation_deployment_fixed;
 DROP TABLE federation_deployment;
+""",
+    ),
+    Step(
+        2,
+        up=f"""
+CREATE TABLE federation_revoked (
+    position         INTEGER PRIMARY KEY,
+    manager_id       TEXT    NOT NULL UNIQUE CHECK (length(manager_id) = 32 AND manager_id NOT GLOB '*[^0-9a-f]*'),
+    public_key       TEXT    NOT NULL UNIQUE CHECK ({_HEX64.format(c="public_key")}),
+    revoked_at       INTEGER NOT NULL,
+    revoked_revision INTEGER NOT NULL CHECK (revoked_revision BETWEEN 1 AND 4294967295)
+);
+CREATE TRIGGER federation_revoked_fixed BEFORE UPDATE ON federation_revoked
+BEGIN SELECT RAISE(ABORT, 'a revocation never changes'); END;
+CREATE TRIGGER federation_revoked_kept BEFORE DELETE ON federation_revoked
+BEGIN SELECT RAISE(ABORT, 'a revocation is never removed'); END;
+CREATE TABLE federation_root_chain (
+    epoch          INTEGER PRIMARY KEY REFERENCES federation_roots (epoch) CHECK (epoch BETWEEN 2 AND 2147483648),
+    old_public_key TEXT    NOT NULL CHECK ({_HEX64.format(c="old_public_key")}),
+    new_public_key TEXT    NOT NULL UNIQUE CHECK ({_HEX64.format(c="new_public_key")}),
+    statement      BLOB    NOT NULL CHECK (typeof(statement) = 'blob' AND length(statement) BETWEEN 2 AND 1024),
+    signature      TEXT    NOT NULL CHECK (length(signature) = 88),
+    created_at     INTEGER NOT NULL
+);
+CREATE TRIGGER federation_root_chain_fixed BEFORE UPDATE ON federation_root_chain
+BEGIN SELECT RAISE(ABORT, 'a rotation statement never changes'); END;
+CREATE TRIGGER federation_root_chain_kept BEFORE DELETE ON federation_root_chain
+BEGIN SELECT RAISE(ABORT, 'a rotation statement is never removed'); END;
+""",
+        down="""
+DROP TRIGGER federation_root_chain_kept;
+DROP TRIGGER federation_root_chain_fixed;
+DROP TABLE federation_root_chain;
+DROP TRIGGER federation_revoked_kept;
+DROP TRIGGER federation_revoked_fixed;
+DROP TABLE federation_revoked;
 """,
     ),
 )

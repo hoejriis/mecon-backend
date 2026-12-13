@@ -40,9 +40,10 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
-            "/reader/login/confirm": "sign_in", "/reader/logout": "logout"}
+            "/reader/login/confirm": "sign_in", "/reader/logout": "logout",
+            "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "lookup", "sign_in", "list", "events", "tokens", "coverage", "logout")
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50

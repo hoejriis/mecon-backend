@@ -154,3 +154,25 @@ def test_an_agent_token_minted_through_the_token_routes_reads_until_it_is_revoke
                     await feed
 
     asyncio.run(asyncio.wait_for(go(), 60))
+
+
+@pytest.mark.interop
+def test_a_core_with_no_endpoint_discovery_is_read_as_not_found_not_as_unavailable():
+    """The core as started here has no `[endpoints]`: both discovery operations answer 401 without the token and 404
+    `not_found` with it, and the facade's adapter reads that as `CoreError("not_found")` (which the facade answers 404),
+    never as a malformed answer (which would be a 503 `unavailable`)."""
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.ports import CoreError
+    from replay import READER
+
+    async def go():
+        driver = interop_driver.make_driver()
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            core = HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
+            for call in (lambda: core.endpoint_catalogue("public"), lambda: core.endpoint_catalogue("full"),
+                         lambda: core.endpoint_identity("nonce-0001", "reader.example.test")):
+                with pytest.raises(CoreError) as e:
+                    await call()
+                assert e.value.kind == "not_found"
+
+    asyncio.run(asyncio.wait_for(go(), 60))

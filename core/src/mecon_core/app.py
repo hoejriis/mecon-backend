@@ -32,7 +32,7 @@ With ``[endpoints]`` (it needs ``[deployment]`` and ``[identity]``) the two endp
 reader-core, ``endpointCatalogue`` and ``endpointIdentity``, are served (``federation.api.discovery_routes``): the
 catalogue spec and the instance key file are checked and the catalogue signed with the root key at start, and any
 failed check refuses the start (``StartRefused``, naming the setting, never a key or a path). Without ``[endpoints]``
-the two paths are not routes. ``app.state.discovery`` is the service.
+the two paths answer 404 ``not_found`` (after the service token). ``app.state.discovery`` is the service.
 
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
@@ -246,7 +246,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += coverage_sources_api.routes(identity)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
-    if discovery is not None and identity is not None:
+    if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token
         routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core

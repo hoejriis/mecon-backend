@@ -1,6 +1,8 @@
 """The two reader-core operations of endpoint discovery (``contracts/reader-core/v1``, ``endpointCatalogue`` and
-``endpointIdentity``), served only when ``[endpoints]`` is configured (otherwise the paths are not routes, as with any
-other operation the core does not serve). Both are pre-session: the facade's service token, no caller reference.
+``endpointIdentity``), routes of every core with ``[identity]``. With ``[endpoints]`` they serve; without it (``discovery`` is None) each
+answers 401 to a missing or wrong service token and then 404 ``not_found`` with the contract's JSON refusal body (the
+contract's ``not_configured``: nothing is signed), which the facade's adapter reads as "not configured" and not as a
+malformed answer. Both are pre-session: the facade's service token, no caller reference.
 
     POST /reader/endpoint-discovery/catalogue   {"form": "public" | "full"}      200 {"catalogue": <signed document>}
     POST /reader/endpoint-discovery/identity    {"nonce", "host"}                200 {"identity": <signed document>}
@@ -25,6 +27,7 @@ from .discovery import FORMS, HOST_TEXT, NONCE_TEXT, Discovery
 NO_STORE = {"Cache-Control": "no-store"}
 CATALOGUE_PATH = "/reader/endpoint-discovery/catalogue"
 IDENTITY_PATH = "/reader/endpoint-discovery/identity"
+NOT_FOUND = {"code": "not_found", "retryable": False}
 
 
 class _Malformed(Exception):
@@ -47,7 +50,7 @@ def _identity_request(b: object) -> tuple[str, str]:
     return nonce, host
 
 
-def routes(token_ok: Callable[[str | None], bool], discovery: Discovery) -> list[Route]:
+def routes(token_ok: Callable[[str | None], bool], discovery: Discovery | None) -> list[Route]:
     def json_answer(status: int, body: dict) -> JSONResponse:
         return JSONResponse(body, status_code=status, headers=NO_STORE)
 
@@ -60,6 +63,8 @@ def routes(token_ok: Callable[[str | None], bool], discovery: Discovery) -> list
     async def catalogue(request: Request) -> JSONResponse:
         if not token_ok(request.headers.get("authorization")):
             return json_answer(401, {"code": "service_unauthorized"})
+        if discovery is None:
+            return json_answer(404, NOT_FOUND)
         form = await body_of(request, _catalogue_request)
         if form is None:
             return json_answer(422, {"code": "malformed_request", "retryable": False})
@@ -68,12 +73,14 @@ def routes(token_ok: Callable[[str | None], bool], discovery: Discovery) -> list
     async def identity(request: Request) -> JSONResponse:
         if not token_ok(request.headers.get("authorization")):
             return json_answer(401, {"code": "service_unauthorized"})
+        if discovery is None:
+            return json_answer(404, NOT_FOUND)
         asked = await body_of(request, _identity_request)
         if asked is None:
             return json_answer(422, {"code": "malformed_request", "retryable": False})
         doc = discovery.identity(*asked)
         if doc is None:
-            return json_answer(404, {"code": "not_found", "retryable": False})
+            return json_answer(404, NOT_FOUND)
         return json_answer(200, {"identity": doc})
 
     return [Route(CATALOGUE_PATH, catalogue, methods=["POST"]), Route(IDENTITY_PATH, identity, methods=["POST"])]

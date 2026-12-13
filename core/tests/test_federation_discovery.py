@@ -725,14 +725,20 @@ def test_routes_refuse_a_body_outside_the_request_schema_with_422(served, path, 
     assert r.status_code == 422
 
 
-def test_without_endpoints_the_paths_are_not_routes(tmp_path):
+def test_without_endpoints_both_routes_answer_401_then_404_not_found_json(tmp_path):
     core = Core(make_cfg(tmp_path)).open()
     ident = identity_api.Identity(core, identity_cfg(tmp_path), sweep_s=3600)
     token = pathlib.Path(ident.cfg.token_file).read_text().strip()
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident)) as client:
         assert client.app.state.discovery is None
-        for path, body in ((CAT, {"form": "public"}), (IDN, {"nonce": "nonce-0001", "host": "reader.example.test"})):
-            assert client.post(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code == 404
+        for path, body in ((CAT, {"form": "public"}), (CAT, {"form": "full"}),
+                           (IDN, {"nonce": "nonce-0001", "host": "reader.example.test"})):
+            for headers in ({}, {"Authorization": "Bearer wrong-token"}):
+                r = client.post(path, json=body, headers=headers)
+                assert r.status_code == 401 and r.json() == {"code": "service_unauthorized"}
+            r = client.post(path, json=body, headers={"Authorization": f"Bearer {token}"})
+            assert r.status_code == 404 and r.json() == {"code": "not_found", "retryable": False}
+            assert r.headers["content-type"].startswith("application/json") and r.headers["cache-control"] == "no-store"
     core.close()
 
 

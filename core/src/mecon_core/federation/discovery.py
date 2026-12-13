@@ -27,6 +27,21 @@ origin of an endpoint of ``instance_id``. Any other host is refused (``None`` he
 instance that signed whatever host it was asked would let a relay that forwards a challenge to it have the genuine
 answer signed for the relay's own name.
 
+**Grants** (draft 18, ``ses-exchange``, ``ses-exchange-refusals``, ``ses-lifetime``, ``ses-stale``). ``issue_grant`` signs a
+grant with this instance's key: ``iss`` is this instance, ``aud`` an instance of the catalogue (another one, or this one
+for another origin of it; an unknown or revoked one is refused), ``jti`` 192 random bits from the operating system's
+CSPRNG, ``exp`` 60 seconds after the issue, ``session_exp`` the end of the session it came from. ``check_grant`` is the
+first half of accepting one and refuses, in this order: another Deployment's (``foreign_deployment``), an issuer that is
+not an instance of the catalogue (``unknown_issuer``; a revoked instance has no endpoint in a started catalogue), a
+signature that does not verify under that instance's catalogue key over the canonical form of the grant without its
+signature (``bad_signature``), another audience (``wrong_audience``), and a grant past its ``exp`` by more than
+``GRANT_SKEW_S`` (5) seconds, one whose ``exp`` is more than 60 seconds (and the skew) ahead, which no honest issuer
+makes, or whose ``session_exp`` has passed (all ``grant_expired``). The second half (the ``jti`` record, the user and the
+session) is the identity module's, in one write transaction. Staleness: ``stale`` is True only for an instance that has
+peers (an endpoint of another instance) **and** a ``convergence`` source wired by the federation module, whose last
+convergence with any peer is more than 3600 seconds old (or never); the federation module publishes no such marker yet,
+so no source is wired and no instance is stale. An instance with no peer is never stale.
+
 **Expiry.** A catalogue past its ``expires_at`` is still served as signed: the contract has a client treat it as stale
 and keep using its endpoints, and a core that stopped answering would lock clients out. Re-issuing is the operator's.
 """
@@ -39,7 +54,9 @@ import json
 import math
 import os
 import re
+import secrets
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,6 +83,12 @@ DEP_TEXT = re.compile(r"dep_[0-9a-f]{32}")
 ORIGIN_TEXT = re.compile(r"https://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(?::([0-9]{1,5}))?")
 NONCE_TEXT = re.compile(r"[A-Za-z0-9_-]{8,64}")
 HOST_TEXT = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")  # reader-core's EndpointIdentityRequest.host
+GRANT_TTL_S = 60            # a grant lives at most this long (contract parameter exchange_ttl_s)
+GRANT_SKEW_S = 5            # the clock skew an acceptor allows past exp
+EXCHANGED_MAX_S = 43200     # an exchanged session ends at most this long after the exchange (exchanged_session_max_s)
+STALE_AFTER_S = 3600        # contract parameter stale_authz_s
+JTI_BYTES = 24              # 192 bits
+GRANT_MEMBERS = frozenset({"iss", "aud", "user", "jti", "exp", "session_exp", "deployment_id", "signature"})
 SPEC_MEMBERS = frozenset({"deployment_id", "genesis_key", "root_key", "root_chain", "version", "issued_at",
                           "expires_at", "endpoints", "revoked_instances"})
 ENDPOINT_MEMBERS = frozenset({"id", "kind", "instance_id", "instance_key", "origin", "tls", "rtt_hint_ms"})
@@ -74,6 +97,38 @@ ENDPOINT_REQUIRED = ENDPOINT_MEMBERS - {"rtt_hint_ms"}
 
 class DiscoveryRefused(Exception):
     """The start is refused: the text says which setting or member, and never carries a key or a path."""
+
+
+class GrantRefused(Exception):
+    """A grant is not issued or not accepted. ``code`` is the profile's ``grant_refusals`` entry
+    (``unknown_issuer``, ``foreign_deployment``, ``bad_signature``, ``wrong_audience``, ``grant_expired``,
+    ``grant_replayed``, ``authorization_stale``, ``user_not_authorized``) or, for an audience that is no instance of the
+    catalogue, ``unknown_audience`` (422 ``invalid`` on the wire). It carries nothing from the grant."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def grant_shape(g: object) -> dict:
+    """The grant as the wire schema has it, or ``ValueError``: exactly the eight members, the texts of their patterns,
+    integers (never booleans) for the two times."""
+    if not isinstance(g, dict) or set(g) != GRANT_MEMBERS:
+        raise ValueError("grant members")
+    for k in ("iss", "aud"):
+        if not isinstance(g[k], str) or not INSTANCE_TEXT.fullmatch(g[k]):
+            raise ValueError(k)
+    for k, hi in (("user", 128), ("jti", 128)):
+        if not isinstance(g[k], str) or not 1 <= len(g[k]) <= hi:
+            raise ValueError(k)
+    for k in ("exp", "session_exp"):
+        if type(g[k]) is not int:
+            raise ValueError(k)
+    if not isinstance(g["deployment_id"], str) or not DEP_TEXT.fullmatch(g["deployment_id"]):
+        raise ValueError("deployment_id")
+    if not isinstance(g["signature"], str) or not SIG_TEXT.fullmatch(g["signature"]):
+        raise ValueError("signature")
+    return g
 
 
 # ---- RFC 8785 (JCS), ported from coverage/src/mecon_coverage/canon.py ---------------------------------------------------
@@ -351,7 +406,7 @@ class Discovery:
     """The two signed catalogues and the instance key. Built once at start (``load``); ``catalogue`` and ``identity``
     never read a file."""
 
-    __slots__ = ("_instance", "_docs", "instance_id", "deployment_id", "version", "hosts")
+    __slots__ = ("_instance", "_docs", "_keys", "instance_id", "deployment_id", "version", "hosts", "convergence")
 
     def __init__(self, checked: _Checked, instance: Ed25519PrivateKey, instance_id: str, root: RootKey) -> None:
         self._instance = instance
@@ -366,6 +421,11 @@ class Discovery:
                       "public": self._sign(root, "public", checked, public)}
         # The hosts this instance serves: the origin host of each of its endpoints (all of the full form).
         self.hosts = frozenset(host_of(e["origin"]) for e in checked.endpoints if e["instance_id"] == instance_id)
+        # The instances of the catalogue and their public keys (a started catalogue lists no revoked instance).
+        self._keys = {e["instance_id"]: _raw(e["instance_key"], KEY_TEXT, 32, "instance_key") for e in checked.endpoints}
+        # Where the federation module will publish the last convergence with a peer (Unix seconds, or None for never).
+        # Unset: this core has no such marker, so it is never stale (see the module docstring).
+        self.convergence: Callable[[], int | None] | None = None
 
     @staticmethod
     def _sign(root: RootKey, form: str, checked: _Checked, endpoints: list[dict]) -> dict:
@@ -392,6 +452,51 @@ class Discovery:
                "catalogue_version": self.version}
         return {**doc, "signature": b64u(self._instance.sign(jcs(doc)))}
 
+    # ---- grants ----
+
+    @property
+    def has_peers(self) -> bool:
+        return any(i != self.instance_id for i in self._keys)
+
+    def stale(self, now: int) -> bool:
+        """``ses-stale``: peers, a convergence source, and no convergence with any peer for more than 3600 seconds."""
+        if not self.has_peers or self.convergence is None:
+            return False
+        at = self.convergence()
+        return at is None or now - at > STALE_AFTER_S
+
+    def issue_grant(self, user: str, audience: str, session_exp: int, now: int) -> dict:
+        """One signed grant for ``user`` (the caller's account id), good for ``audience`` only, ``GRANT_TTL_S`` seconds.
+        ``GrantRefused``: ``authorization_stale`` while stale, ``unknown_audience`` for an instance that is not in the
+        catalogue. Nothing is stored: the audience's replay record makes the grant single use."""
+        if self.stale(now):
+            raise GrantRefused("authorization_stale")
+        if not INSTANCE_TEXT.fullmatch(audience) or audience not in self._keys:
+            raise GrantRefused("unknown_audience")
+        doc = {"iss": self.instance_id, "aud": audience, "user": user, "jti": secrets.token_urlsafe(JTI_BYTES),
+               "exp": now + GRANT_TTL_S, "session_exp": session_exp, "deployment_id": self.deployment_id}
+        return {**doc, "signature": b64u(self._instance.sign(jcs(doc)))}
+
+    def check_grant(self, grant: dict, now: int) -> None:
+        """The checks of ``acceptEndpointGrant`` that need no database, in the contract's order. ``grant`` has the shape
+        ``grant_shape`` returns. Raises ``GrantRefused`` with the first that fails."""
+        if grant["deployment_id"] != self.deployment_id:
+            raise GrantRefused("foreign_deployment")
+        key = self._keys.get(grant["iss"])
+        if key is None:
+            raise GrantRefused("unknown_issuer")
+        try:
+            sig = _raw(grant["signature"], SIG_TEXT, 64, "signature")
+            Ed25519PublicKey.from_public_bytes(key).verify(
+                sig, jcs({k: v for k, v in grant.items() if k != "signature"}))
+        except (InvalidSignature, DiscoveryRefused, ValueError):
+            raise GrantRefused("bad_signature") from None
+        if grant["aud"] != self.instance_id:
+            raise GrantRefused("wrong_audience")
+        exp = grant["exp"]
+        if now > exp + GRANT_SKEW_S or exp > now + GRANT_TTL_S + GRANT_SKEW_S or grant["session_exp"] <= now:
+            raise GrantRefused("grant_expired")
+
     def __repr__(self) -> str:
         return f"Discovery(instance_id={self.instance_id!r}, version={self.version})"
 
@@ -407,4 +512,5 @@ def load(cfg: EndpointsConfig, deployment_id: str, root: RootKey) -> Discovery:
     return Discovery(checked, instance, cfg.instance_id, root)
 
 
-__all__ = ["Discovery", "DiscoveryRefused", "ConfigError", "load", "canonical", "jcs", "b64u"]
+__all__ = ["Discovery", "DiscoveryRefused", "GrantRefused", "ConfigError", "grant_shape", "load", "canonical", "jcs",
+           "b64u"]

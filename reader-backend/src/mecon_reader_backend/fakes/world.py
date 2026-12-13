@@ -54,6 +54,7 @@ class Session:
     user: str
     expires_at: datetime
     revoked: bool = False
+    exchanged: bool = False  # created by an endpoint-discovery exchange (session lookup draft 11)
 
 
 @dataclass
@@ -201,6 +202,7 @@ class World:
     # Native coverage credentials (Reader API draft 22): a world that lists the `coverage_sources` switch serves them.
     coverage: bool = False
     push_gone: set[str] = field(default_factory=set)  # endpoints the push service answers 410 for
+    grants_seen: dict[tuple[str, str], int] = field(default_factory=dict)  # (issuer, jti) -> kept until (exchange)
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     reader_origins: tuple[str, ...] = ("https://reader.example.test",)

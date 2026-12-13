@@ -26,7 +26,7 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll, Page,
+from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, ExchangedSession, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll, Page,
                     PushSubscriptionResult, SendResult)
 from .reader_core_schemas import OPERATIONS
 
@@ -66,6 +66,12 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("reportLocalSend", 409): {"conflict", "path_conflict"},
     ("reportLocalSend", 422): {"malformed_request", "invalid"},
     ("createLease", 503): {"core_unavailable", "lease_signing_unavailable"},
+    # the session exchange (draft 18): a grant refused for what it is, or the instance being stale
+    ("issueEndpointGrant", 403): {"session_ended", "authorization_stale"},
+    ("issueEndpointGrant", 422): {"malformed_request", "invalid"},
+    ("acceptEndpointGrant", 403): {"origin_rejected", "foreign_deployment", "unknown_issuer", "bad_signature",
+                                   "wrong_audience", "grant_expired", "user_not_authorized", "authorization_stale"},
+    ("acceptEndpointGrant", 409): {"grant_replayed"},
     # contact and channel writes (draft 10): the identity refusals, what a Companion does or does not hold or carry, and
     # a link that is not one. A code outside an operation's set is a malformed answer (503 to the browser).
     ("addContact", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
@@ -93,7 +99,8 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
 # `retry_after_s`) on every caller-scoped operation but logout. Health and the login operations carry no caller (their
 # own 429s are above), and an agent token never logs out (the facade refuses that itself).
 AGENT_RATE_OPS = frozenset(OPERATIONS) - {"getHealth", "startLogin", "pollLogin", "approveLogin", "confirmLogin",
-                                          "logout", "endpointCatalogue", "endpointIdentity"}
+                                          "logout", "endpointCatalogue", "endpointIdentity",
+                                          "acceptEndpointGrant"}
 
 
 def refusal_codes(op: str, status: int) -> set[str]:
@@ -440,6 +447,18 @@ class HttpReaderCore:
 
     async def endpoint_identity(self, nonce: str, host: str) -> dict[str, Any]:
         return (await self._call("endpointIdentity", {"nonce": nonce, "host": host}))[1]["identity"]
+
+    # ---- the session exchange (draft 18) ----
+
+    async def issue_endpoint_grant(self, caller: Caller, audience_instance_id: str) -> dict[str, Any]:
+        body = {"caller": caller_ref(caller), "audience_instance_id": audience_instance_id}
+        return (await self._call("issueEndpointGrant", body))[1]["grant"]
+
+    async def accept_endpoint_grant(self, grant: dict[str, Any], origin: str | None) -> ExchangedSession:
+        # An Origin past the schema's bound goes as absent: absent is never on the allow-list.
+        body = {"grant": grant, "origin": origin if origin is None or len(origin) <= MAX_ORIGIN else None}
+        s = (await self._call("acceptEndpointGrant", body))[1]["session"]
+        return ExchangedSession(s["credential"], parse_date_time(s["expires_at"]))
 
 
 _NOT_JSON = object()

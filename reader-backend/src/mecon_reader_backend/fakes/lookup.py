@@ -61,11 +61,13 @@ class FakeSessionLookup:
                 return Denied("origin_rejected")
             if csrf_token is None or not hmac.compare_digest(csrf_token.encode(), expected.encode()):
                 return Denied("csrf_failed")
+            if s.exchanged and self.world.switches.get("endpoint_stale") == "on":
+                return Denied("authorization_stale")  # session lookup draft 11: after the Origin and CSRF checks
         u = self.world.users[s.user]
         return Caller(session_ref=self.world.session_ref(s), user_id=u.id, display_name=u.display_name,
                       role="instance_admin" if u.role == "instance_admin" else "user", break_glass=False,
                       capabilities=self.capabilities(u), expires_at=s.expires_at,
-                      csrf_token=expected if purpose == "session" else None)
+                      csrf_token=expected if purpose == "session" else None, exchanged=s.exchanged)
 
     def resolve_agent_token(self, credential: str, purpose: str) -> Union[Caller, Denied]:
         """Session lookup draft 9: an agent token. Unknown, expired and revoked are one answer; no Origin, no CSRF."""

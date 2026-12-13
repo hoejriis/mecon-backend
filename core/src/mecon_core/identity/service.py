@@ -96,6 +96,9 @@ class Identity:
         # The native coverage credential capability: None when not configured (omitted from a lookup, every operation
         # 404), else its switch. A test or an operator hook may flip it while the core runs.
         self.coverage_sources: bool | None = getattr(core.cfg, "coverage_sources", None)
+        # Endpoint discovery (``ses-stale``): ``stale_check(now)`` is set by the app when the core has discovery. A write
+        # on an exchanged session is denied ``authorization_stale`` while it is True; a core without it is never stale.
+        self.stale_check: Callable[[int], bool] | None = None
 
     # -- plumbing ------------------------------------------------------------------------------------------------------
 
@@ -170,6 +173,8 @@ class Identity:
                 return 403, {"reason": "origin_rejected", "retryable": False}
             if not tokens.csrf_ok(key, view.session_id, body.get("csrf_token")):
                 return 403, {"reason": "csrf_failed", "retryable": False}
+        if body["purpose"] == "write" and view.exchanged and self.stale_check is not None and self.stale_check(now):
+            return 403, {"reason": "authorization_stale", "retryable": False}
         caller = {
             "user_id": view.account_id,
             "session_ref": view.session_ref,
@@ -179,6 +184,8 @@ class Identity:
             "capabilities": capabilities,
             "expires_at": iso(view.expires_at),
         }
+        if view.exchanged:
+            caller["exchanged"] = True
         if body["purpose"] == "session":
             caller["csrf_token"] = tokens.csrf_for(key, view.session_id)
         return 200, caller
@@ -317,6 +324,30 @@ class Identity:
         if result["outcome"] == "approved":
             return 200, {"outcome": "approved", "code": result["code"], "requested_at": iso(result["requested_at"])}
         return 200, {"outcome": "activated"}
+
+    # -- endpoint discovery: the identity half of a grant ----------------------------------------------------------------
+
+    async def session_end(self, user_id: str, session_ref: str) -> int | None:
+        """The end of the caller's live session (Unix seconds), or None when it is not live."""
+        now = self.now()
+        return await self.read(lambda c: store.session_end(c, user_id, session_ref, now))
+
+    async def accept_grant(self, issuer: str, jti: str, grant_exp: int, skew_s: int, user_id: str, session_exp: int,
+                           max_s: int, stale: bool) -> tuple[int, dict]:
+        """``acceptEndpointGrant`` after the grant's own checks: the replay record, the user, the staleness and the new
+        session, in one write. 200 ``{credential, expires_at}`` (the session, once), 409 ``grant_replayed``, or 403
+        ``user_not_authorized`` or ``authorization_stale``. Nothing is logged: not the grant, not its ``jti``, not the
+        session."""
+        await self.available()
+        now = self.now()
+        result = await self.write(lambda c: store.accept_grant(c, issuer, jti, grant_exp, skew_s, user_id, session_exp,
+                                                              max_s, stale, now))
+        if result[0] == "ok":
+            return 200, {"credential": result[1].credential, "expires_at": iso(result[1].expires_at),
+                         "expires": result[1].expires_at}
+        if result[0] == "grant_replayed":
+            return 409, {"code": "grant_replayed", "retryable": False}
+        return 403, {"code": result[0], "retryable": False}
 
     async def logout(self, body: dict) -> int:
         await self.available()

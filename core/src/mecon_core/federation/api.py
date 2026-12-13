@@ -8,7 +8,9 @@
   ``deployment.authority_update`` request), and ``set_text``, ``Member``, ``authset_message`` and ``verify_set``.
 - Endpoint discovery (Issue #177; ``discovery``): ``load_discovery`` (the start's checks and the two signed catalogue
   forms), ``Discovery`` (``catalogue`` and ``identity``, the host allowlist), ``DiscoveryRefused`` and
-  ``discovery_routes`` (the reader-core operations ``endpointCatalogue`` and ``endpointIdentity``).
+  ``discovery_routes`` (the reader-core operations ``endpointCatalogue`` and ``endpointIdentity``), and the grants of
+  draft 18: ``Discovery.issue_grant`` and ``check_grant`` (the framework's ``endpoint_exchange`` routes call them),
+  ``GrantRefused``, ``grant_shape`` and the limits ``GRANT_TTL_S``, ``GRANT_SKEW_S`` and ``EXCHANGED_MAX_S``.
 - The backup's sealed root (``rootseal``) and the recovery file (``recovery``): ``sealed_root`` for a backup and
   ``open_sealed_root`` for the operator's check of one.
 """
@@ -24,7 +26,8 @@ from ..migrations import ModuleSpec
 from .authority import (AuthorityRefused, HeldSet, Member, RootKey, authority_update_request, authset_message,
                         current_root, deployment_row, ensure_first_set, firmware_id, held_set, instance_id_of,
                         load_root_key, provisioning_record, record_deployment, set_text, verify_set)
-from .discovery import Discovery, DiscoveryRefused
+from .discovery import (EXCHANGED_MAX_S, GRANT_SKEW_S, GRANT_TTL_S, INSTANCE_TEXT, Discovery, DiscoveryRefused,
+                        GrantRefused, grant_shape)
 from .discovery import load as load_discovery
 from .discovery_http import routes as discovery_routes
 from .migrations import STEPS
@@ -112,7 +115,8 @@ def open_sealed_root(sealed_path: str, recovery_file: str, passphrase: str) -> d
             "root_public_key": public}
 
 
-__all__ = ["MODULE", "SEALED_ROOT_FILE", "AuthorityRefused", "HeldSet", "Member", "RootKey", "RecoveryRefused",
+__all__ = ["MODULE", "SEALED_ROOT_FILE", "EXCHANGED_MAX_S", "GRANT_SKEW_S", "GRANT_TTL_S", "GrantRefused", "INSTANCE_TEXT",
+           "grant_shape", "AuthorityRefused", "HeldSet", "Member", "RootKey", "RecoveryRefused",
            "SealInvalid", "Discovery", "DiscoveryRefused", "discovery_routes", "load_discovery",
            "authority_update_request", "authset_message", "create_deployment", "current_root",
            "deployment_row", "ensure_first_set", "firmware_id", "held_set", "instance_id_of", "load_root_key",

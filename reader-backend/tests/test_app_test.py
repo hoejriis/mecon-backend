@@ -694,3 +694,70 @@ def test_the_endpoint_serves_the_discovery_routes_over_http_and_the_full_form_ne
                 Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(instance_key + "=")).verify(
                     base64.urlsafe_b64decode(doc["signature"] + "=="), jcs(body))
                 assert doc["host"] == "127.0.0.1" and doc["nonce"] == "synthetic-nonce-1"
+
+
+def test_the_endpoint_exchanges_a_grant_for_a_session_and_its_stale_switch_refuses_that_sessions_writes():
+    import base64
+    import time
+
+    import httpx
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from mecon_reader_backend.fakes.discovery import jcs
+
+    def sign_in(c):
+        rid = c.post("/api/reader/v1/login", json={"email": "alice@example.org"}).json()["request_id"]
+        for _ in range(100):
+            if c.get(f"/api/reader/v1/login/{rid}").json()["state"] == "approved":
+                break
+            time.sleep(0.05)
+        (code,) = ep.codes(rid)["codes"]
+        assert c.post(f"/api/reader/v1/login/{rid}/confirm", json={"code": code}).status_code == 204
+
+    ep = make(approve_after_s=0.1)
+    with pytest.raises(ValueError):
+        ep.set_stale("maybe")
+    assert ep.status()["stale"] == "off"
+    with short_dir() as d:
+        cert, key = _throwaway_cert(d)
+        with Running(ep, os.path.join(d, "c.sock"), tls=(cert, key)) as running:
+            with httpx.Client(base_url=running.url, verify=cert, headers={"Origin": ORIGIN}, timeout=10) as first:
+                sign_in(first)
+                csrf = {"X-CSRF-Token": first.get("/api/reader/v1/session").json()["csrf_token"]}
+                grant = first.post("/api/endpoints/v1/grants", json={"audience_instance_id": "app-test-instance"},
+                                   headers=csrf)
+                assert grant.status_code == 200, grant.text
+                g = grant.json()
+                key_text = first.get("/.well-known/mecon/endpoints/v1/catalogue").json()["endpoints"][0]["instance_key"]
+                Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(key_text + "=")).verify(
+                    base64.urlsafe_b64decode(g["signature"] + "=="),
+                    jcs({k: v for k, v in g.items() if k != "signature"}))
+                with httpx.Client(base_url=running.url, verify=cert, headers={"Origin": ORIGIN}, timeout=10) as second:
+                    r = second.post("/api/endpoints/v1/exchange", json={"grant": g})
+                    assert r.status_code == 200 and set(r.json()) == {"expires"}, r.text
+                    assert second.get("/api/reader/v1/session").status_code == 200  # the Secure cookie it set
+                    assert second.post("/api/endpoints/v1/exchange", json={"grant": g}).status_code == 409
+                    csrf2 = {"X-CSRF-Token": second.get("/api/reader/v1/session").json()["csrf_token"]}
+                    assert ep.set_stale("on") == {"stale": "on"} and ep.status()["stale"] == "on"
+                    denied = second.post("/api/reader/v1/logout", headers=csrf2)
+                    assert denied.status_code == 403 and denied.json()["code"] == "authorization_stale"
+                    assert second.get("/api/reader/v1/session").status_code == 200  # reads and the cookie stay
+                    assert second.post("/api/endpoints/v1/grants", json={"audience_instance_id": "app-test-instance"},
+                                       headers=csrf2).status_code == 403
+                    ep.set_stale("off")
+                    assert second.post("/api/reader/v1/logout", headers=csrf2).status_code == 204
+                # the first, ordinary session was never affected by staleness
+                ep.set_stale("on")
+                assert first.post("/api/reader/v1/logout", headers=csrf).status_code == 204
+
+
+def test_the_stale_command_is_an_operator_command_and_needs_endpoint_discovery():
+    from mecon_reader_backend.app_test.control import COMMANDS, execute
+
+    assert "stale" in COMMANDS
+    ep = make()
+    assert execute(ep, "stale", ["on"]) == {"ok": True, "stale": "on"}
+    assert execute(ep, "stale", ["off"]) == {"ok": True, "stale": "off"}
+    assert execute(ep, "stale", ["x"])["ok"] is False and execute(ep, "stale", [])["ok"] is False
+    local = make(origin="http://127.0.0.1:8080")  # an http origin cannot be in a catalogue: no discovery
+    assert execute(local, "stale", ["on"])["ok"] is False and "stale" not in local.status()

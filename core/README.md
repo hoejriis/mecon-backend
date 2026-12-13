@@ -993,12 +993,46 @@ file, then restart the core.
   challenge to this instance (`host_mismatch` in the contract) could have the genuine answer signed for the relay's own
   name. A `host` outside the request schema (a port, an upper-case letter) and a nonce outside it are 422
   `malformed_request`; a missing or wrong service token is 401 `service_unauthorized`, checked first.
-- **Not built:** the grants and the session exchange (`POST /api/endpoints/v1/grants` and `exchange`), the
-  `Mecon-Invite` header's full form for a bootstrap fetch, any other instance's `authz_age_s`, and the facade's
-  public `GET` routes in front of these (the facade's). The reader-core cases for discovery
+- **Not built:** the `Mecon-Invite` header's full form for a bootstrap fetch, any other instance's `authz_age_s`, and
+  the facade's public `GET` routes in front of these (the facade's). The reader-core cases for discovery
   (`contracts/reader-core/v1/cases/discovery.json`) are not replayed against this core yet (the case driver has no
   discovery switch); the core's own tests cover the same statuses. The fake core signs any host and the cases ask it
   for `other.example.test`; a real core refuses that host unless the catalogue lists it for this instance.
+
+#### The session exchange
+
+With `[endpoints]` the core also serves reader-core `issueEndpointGrant` and `acceptEndpointGrant`
+(`endpoint_exchange.py`; the facade's `POST /api/endpoints/v1/grants` and `/exchange`). A grant is a credential that
+mints a session, so every rule has a test that fails when it is broken and a mutant (`scripts/mutation.py`, `xg1` to
+`xg42`). The routes without `[endpoints]` answer 404 `not_found`, after the service token.
+
+- **Issue.** The caller is a session, never an agent token (404 `not_found`); the capability `endpoints.grant` has no
+  area, so no agent token reaches it. The audience is an instance of the catalogue (this one too, for another origin of
+  it), else 422 `invalid`. The grant is signed with this instance's key over the RFC 8785 form of
+  `{iss, aud, user, jti, exp, session_exp, deployment_id}`: `jti` is 192 random bits, `exp` is 60 seconds on, and
+  `session_exp` is the end of the caller's session, which for an exchanged session is the end it was given, so a chain
+  of exchanges never outlives the first sign-in. Nothing is stored.
+- **Accept, in this order**, each refusal creating and recording nothing: the Origin rule (the request's Origin, one
+  trailing `/` removed, is on `[identity] origins`; no `Sec-Fetch-Site` alternative; 403 `origin_rejected`); the
+  grant's `deployment_id` (403 `foreign_deployment`); the issuer is in the catalogue (403 `unknown_issuer`); the
+  signature under that issuer's catalogue key (403 `bad_signature`); `aud` is this instance (403 `wrong_audience`);
+  `exp` has not passed by more than 5 seconds, is not more than 65 seconds ahead, and `session_exp` has not passed (403
+  `grant_expired`); then, in one write transaction, the `jti` of that issuer has not been accepted (409
+  `grant_replayed`), the user is an active account here (403 `user_not_authorized`), the instance is not stale (403
+  `authorization_stale`), and only then the `jti` is recorded and the session created. Nothing is logged: not the grant,
+  its `jti` or the session.
+- **The replay record** is the table `identity_grants_seen (issuer, jti, expires_at)` (identity migration 2), kept until
+  `exp` plus the 5 second skew has strictly passed (the identity sweep deletes it then, never before). It survives
+  a restart; two requests for one grant at once make one session.
+- **The session** is an ordinary one, marked exchanged, ending at the earlier of the grant's `session_exp` and 12 hours
+  after the exchange. The session lookup says `"exchanged": true` for it and denies a `write` lookup, after the Origin
+  and CSRF checks, with `authorization_stale` while the instance is stale (the facade answers 403 and keeps the
+  cookie); reads, streams and every other session are unaffected.
+- **Stale** means the instance has peers (another instance in the catalogue) and has a convergence source that reports
+  no convergence with any peer for more than 3600 seconds (or never). Federation publishes no convergence marker yet,
+  so none is wired: today an instance is never stale, and the stale paths are driven by tests through the same hook.
+- **User ids** are per instance (`id_scope` `instance`): a grant for a user whose id this instance does not know is
+  refused 403 `user_not_authorized`. Cross-peer exchange works only where the ids match.
 
 ### Device dispatch
 

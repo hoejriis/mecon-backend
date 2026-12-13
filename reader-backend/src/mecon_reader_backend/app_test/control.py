@@ -26,6 +26,7 @@ COMMANDS = {
     "end-sessions": (1, "end-sessions <address>          end every live session of an account (the app sees it revoked)"),
     "capability": (2, "capability <name> available|unavailable   mark a capability unavailable or back"),
     "core": (1, "core up|down                    mark the core unavailable (503) or back"),
+    "stale": (1, "stale on|off                  make the core stale (an exchanged session's writes and grants are refused 403 authorization_stale) or not"),
     "status": (0, "status                          accounts, reserved addresses, counts and switches"),
 }
 
@@ -47,6 +48,8 @@ def execute(endpoint, command: str, args: list[str]) -> dict[str, Any]:
             answer = endpoint.set_capability(args[0], args[1])
         elif command == "core":
             answer = endpoint.set_core(args[0])
+        elif command == "stale":
+            answer = endpoint.set_stale(args[0])
         else:
             answer = endpoint.status()
     except ValueError as e:

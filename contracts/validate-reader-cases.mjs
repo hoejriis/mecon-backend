@@ -134,7 +134,12 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
           if (op.requestBody.required) fail(`${at}: ${s.request.operation} needs a body`);
         } else {
           const v = ajv.compile(fixRef(media.schema));
-          const valid = v(substitute(s.request.body));
+          const sample = substitute(s.request.body);
+          let valid = v(sample);
+          // A member that is exactly `${name}` stands for a whole captured value (an object, an integer): only an error AT
+          // that placeholder is ignored, and never in a body marked invalid.
+          const at_ = (path) => path.split('/').slice(1).reduce((o, k) => (o == null ? o : o[k.replace(/~1/g, '/').replace(/~0/g, '~')]), sample);
+          if (!valid && !s.request.invalid && v.errors.every((e) => e.instancePath !== '' && at_(e.instancePath) === PLACEHOLDER)) valid = true;
           if (s.request.invalid && valid) fail(`${at}: body is marked invalid but matches the request schema`);
           if (!s.request.invalid && !valid) fail(`${at}: body fails the request schema: ${ajv.errorsText(v.errors)}`);
         }

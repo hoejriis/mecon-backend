@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import logging
 import math
 import re
@@ -33,7 +34,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .app import COOKIE, Refusal, error_response
+from . import validation as v
+from .app import COOKIE, Refusal, _base_headers, _set_cookie, error_response, presented_bearer
+from .core_schema import valid
 from .ports import Caller, CoreError, ReaderCore
 from .sessions import SessionResolver
 
@@ -41,6 +44,15 @@ log = logging.getLogger("mecon_reader_backend.endpoint_discovery")
 
 CATALOGUE_PATH = "/.well-known/mecon/endpoints/v1/catalogue"
 IDENTITY_PATH = "/.well-known/mecon/endpoints/v1/identity"
+GRANT_PATH = "/api/endpoints/v1/grants"
+EXCHANGE_PATH = "/api/endpoints/v1/exchange"
+EXCHANGE_RATE_PER_MIN = 60  # per source address, on the exchange only (a grant needs a session, a CSRF token)
+INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+MAX_ORIGIN = 2048
+# The codes a refusal of the exchange may carry from the core: any other is a core fault, answered 503.
+GRANT_FORBIDDEN = frozenset({"authorization_stale"})
+EXCHANGE_FORBIDDEN = frozenset({"origin_rejected", "foreign_deployment", "unknown_issuer", "bad_signature",
+                                "wrong_audience", "grant_expired", "user_not_authorized", "authorization_stale"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 HOST = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
 MAX_TRACKED_SOURCES = 100_000
@@ -221,3 +233,107 @@ def discovery_routes(sessions: SessionResolver, core: ReaderCore, *, core_timeou
         Route(IDENTITY_PATH, endpoint("getEndpointIdentity", get_identity), methods=["GET"]),
         Route(IDENTITY_PATH, endpoint("preflightEndpointIdentity", preflight(None)), methods=["OPTIONS"]),
     ]
+
+
+def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core: ReaderCore, *, cookie_secure: bool,
+                    core_timeout_s: float, address_of: Callable[[Request], str],
+                    limiter: FixedWindowLimiter | None = None) -> list[Route]:
+    """`POST /api/endpoints/v1/grants` and `POST /api/endpoints/v1/exchange` (contracts/endpoint-discovery/v1, rules
+    `wire-grant` and `wire-exchange`; reader-core `issueEndpointGrant` and `acceptEndpointGrant`).
+
+    The grant route is an ordinary state-changing request with the session cookie: the Reader API's cookie, CSRF token
+    and Origin rule through `authenticate(request, "write")`. A bearer is refused (403 `forbidden`) before anything is
+    looked up: an agent token never makes a session, so it never has a grant. The exchange route has no cookie and no
+    CSRF token: the signed grant is the credential, the core checks the request's Origin against its allow-list (the
+    facade sends it as it came), at most `EXCHANGE_RATE_PER_MIN` requests a minute per source address. The new session
+    is set as the cookie of a sign-in; its credential is in no body, no log and no header but `Set-Cookie`. Nothing of a
+    grant is logged: not the grant, not its `jti`.
+
+    Both are same-origin routes: no CORS header, no preflight."""
+    limiter = limiter or FixedWindowLimiter(EXCHANGE_RATE_PER_MIN)
+
+    def endpoint(name: str, fn: Callable[[Request], Awaitable[Response]]):
+        async def handler(request: Request) -> Response:
+            rid = "req_" + secrets.token_hex(8)
+            try:
+                resp = await fn(request)
+            except Refusal as r:
+                return error_response(rid, r)
+            except v.Invalid as e:
+                return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
+            except Exception:  # noqa: BLE001 - never the grant or the session in a log line
+                log.warning("unhandled error in %s", name)
+                return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
+            for k, val in _base_headers().items():
+                resp.headers.setdefault(k, val)
+            return resp
+        handler.__name__ = name
+        return handler
+
+    async def call(fn: Awaitable[Any], forbidden: frozenset[str], *, replayed: bool = False, invalid: bool = False,
+                   session: bool = False) -> Any:
+        """The core's answer, or the facade's refusal for what the core refused. A refusal the operation does not
+        declare (`forbidden` codes, `replayed`, `invalid`) is a core fault: 503, never passed on. `session`: the
+        operation has a caller, so a session that ended after the lookup is a 401 that clears the cookie."""
+        try:
+            return await asyncio.wait_for(fn, core_timeout_s)
+        except CoreError as e:
+            if session and e.code == "session_ended":  # the session ended after the lookup answered
+                raise Refusal(401, "unauthenticated", "no valid session", clear_cookie=True) from None
+            if e.kind == "forbidden" and e.code in forbidden:
+                raise Refusal(403, e.code, e.code.replace("_", " ")) from None
+            if replayed and e.kind == "conflict" and e.code == "grant_replayed":
+                raise Refusal(409, "grant_replayed", "grant replayed") from None
+            if e.kind == "not_found" and e.code == "not_found":
+                raise Refusal(404, "not_found", "endpoint discovery is not configured") from None
+            if invalid and e.kind == "invalid" and e.code == "invalid":
+                raise Refusal(422, "invalid", "not an instance of this deployment") from None
+            if e.code != "core_unavailable":
+                log.warning("the core refused an exchange step with %s, which the contract does not declare", e.kind)
+            raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
+        except (asyncio.TimeoutError, ConnectionError, OSError):
+            raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
+
+    async def json_object(request: Request, member: str) -> dict:
+        try:
+            body = json.loads(await request.body())
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise v.Invalid("body") from None
+        if not isinstance(body, dict) or set(body) != {member}:
+            raise v.Invalid("body")
+        return body
+
+    async def post_grant(request: Request) -> Response:
+        if presented_bearer(request)[0]:
+            raise Refusal(403, "forbidden", "a grant is for a session, not an access token")
+        caller = await authenticate(request, "write")
+        body = await json_object(request, "audience_instance_id")
+        audience = body["audience_instance_id"]
+        if not isinstance(audience, str) or INSTANCE_ID.fullmatch(audience) is None:
+            raise v.Invalid("body.audience_instance_id")
+        grant = await call(core.issue_endpoint_grant(caller, audience), GRANT_FORBIDDEN,
+                           invalid=True, session=True)
+        if not valid("EndpointGrantDocument", grant):
+            log.warning("the core answered a grant that breaks the contract")
+            raise Refusal(503, "unavailable", "core unavailable", retryable=True)
+        return JSONResponse(grant)
+
+    async def post_exchange(request: Request) -> Response:
+        retry_in = limiter.admit(address_of(request))
+        if retry_in is not None:
+            raise Refusal(429, "throttled", "too many exchanges from this address", retryable=True,
+                          headers={"Retry-After": str(retry_in)})
+        body = await json_object(request, "grant")
+        grant = body["grant"]
+        if not valid("EndpointGrantDocument", grant):
+            raise v.Invalid("body.grant")
+        origin = request.headers.get("origin")
+        done = await call(core.accept_endpoint_grant(grant, origin if origin is None or len(origin) <= MAX_ORIGIN
+                                                     else None), EXCHANGE_FORBIDDEN,
+                          replayed=True)
+        resp = JSONResponse({"expires": int(done.expires_at.timestamp())})
+        _set_cookie(resp, done.credential, done.expires_at, cookie_secure)
+        return resp
+
+    return [Route(GRANT_PATH, endpoint("postEndpointGrant", post_grant), methods=["POST"]),
+            Route(EXCHANGE_PATH, endpoint("postEndpointExchange", post_exchange), methods=["POST"])]

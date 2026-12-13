@@ -16,17 +16,23 @@ import base64
 import hashlib
 import json
 import re
+import secrets
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from ..ports import CoreError
+from ..ports import Caller, CoreError, ExchangedSession
 from .world import now
 
 CONTRACT = "mecon-endpoint-discovery/1.0.0-draft.3"
 CATALOGUE_MAX_VALIDITY_S = 30 * 86400
+GRANT_TTL_S = 60  # a grant lives at most this long (parameter exchange_ttl_s)
+GRANT_SKEW_S = 5  # the clock skew an acceptor allows past exp
+EXCHANGED_MAX_S = 43200  # an exchanged session ends at most this long after the exchange (exchanged_session_max_s)
 ORIGIN = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 
 
@@ -139,6 +145,38 @@ class Discovery:
         return {**doc, "signature": sign(self.instance, doc)}
 
 
+    def instance_ids(self) -> tuple[str, str]:
+        """This instance's id and the other instance of the full form: the catalogue's instances."""
+        return self.instance_id, self.label + "-local"
+
+    def grant(self, user: str, audience: str, session_exp: int, at: int, jti: str | None = None) -> dict[str, Any]:
+        doc = {"iss": self.instance_id, "aud": audience, "user": user, "jti": jti or secrets.token_urlsafe(24),
+               "exp": at + GRANT_TTL_S, "session_exp": session_exp, "deployment_id": self.deployment_id}
+        return {**doc, "signature": sign(self.instance, doc)}
+
+    def check_grant(self, grant: dict[str, Any], at: int) -> str | None:
+        """The code of the first of the contract's grant checks that fails (deployment, issuer, signature, audience,
+        expiry), or None. The origin, the replay record, the user and staleness are the core's and the world's."""
+        if grant["deployment_id"] != self.deployment_id:
+            return "foreign_deployment"
+        keys = {self.instance_id: self.instance, self.label + "-local": self.local}
+        key = keys.get(grant["iss"])
+        if key is None:
+            return "unknown_issuer"
+        try:
+            sig = base64.urlsafe_b64decode(grant["signature"] + "==")
+            Ed25519PublicKey.from_public_bytes(key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw)).verify(
+                sig, jcs({k: v for k, v in grant.items() if k != "signature"}))
+        except (InvalidSignature, ValueError):
+            return "bad_signature"
+        if grant["aud"] != self.instance_id:
+            return "wrong_audience"
+        if at > grant["exp"] + GRANT_SKEW_S or grant["exp"] > at + GRANT_TTL_S + GRANT_SKEW_S or grant["session_exp"] <= at:
+            return "grant_expired"
+        return None
+
+
 class DiscoveryMixin:
     """`endpoint_catalogue` and `endpoint_identity` of the fake core. `discovery` is set by a deployment that always
     serves them (the app test endpoint); otherwise the world's switch `endpoint_discovery` turns a synthetic
@@ -162,3 +200,43 @@ class DiscoveryMixin:
 
     async def endpoint_identity(self, nonce: str, host: str) -> dict[str, Any]:
         return self._signer().identity(nonce, host)
+
+    # ---- the session exchange (reader-core draft 18) ----
+
+    async def issue_endpoint_grant(self, caller: Caller, audience_instance_id: str) -> dict[str, Any]:
+        signer = self._signer()
+        self._user(caller)
+        session = self.world.session_by_ref(caller.session_ref)
+        if session is None:  # an agent token never makes a session
+            raise CoreError("not_found")
+        if self.world.switches.get("endpoint_stale") == "on":
+            raise CoreError("forbidden", "authorization_stale")
+        if audience_instance_id not in signer.instance_ids():
+            raise CoreError("invalid", "invalid")
+        # An exchanged session's end is already the end it inherited.
+        return signer.grant(caller.user_id, audience_instance_id, int(session.expires_at.timestamp()),
+                            int(now().timestamp()))
+
+    async def accept_endpoint_grant(self, grant: dict[str, Any], origin: str | None) -> ExchangedSession:
+        signer = self._signer()
+        w = self.world
+        if origin is None or origin.rstrip("/") not in w.reader_origins:
+            raise CoreError("forbidden", "origin_rejected")
+        at = int(now().timestamp())
+        code = signer.check_grant(grant, at)
+        if code is not None:
+            raise CoreError("forbidden", code)
+        w.grants_seen = seen = {k: v for k, v in w.grants_seen.items() if v >= at}  # kept through exp plus the skew
+        if (grant["iss"], grant["jti"]) in seen:
+            raise CoreError("conflict", "grant_replayed")
+        user = w.user_by_id(grant["user"])
+        if user is None:
+            raise CoreError("forbidden", "user_not_authorized")
+        if w.switches.get("endpoint_stale") == "on":
+            raise CoreError("forbidden", "authorization_stale")
+        seen[(grant["iss"], grant["jti"])] = grant["exp"] + GRANT_SKEW_S
+        s = w.mint_session(user.name)
+        s.exchanged = True
+        s.expires_at = min(datetime.fromtimestamp(grant["session_exp"], timezone.utc),
+                           now() + timedelta(seconds=EXCHANGED_MAX_S))
+        return ExchangedSession(s.credential, s.expires_at)

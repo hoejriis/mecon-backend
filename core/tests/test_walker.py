@@ -31,6 +31,7 @@ ROUTES = {
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
+    ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
     ("/coverage-sources/list", "POST", "coverage"), ("/coverage-sources/create", "POST", "coverage"),
     ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),
@@ -210,7 +211,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if op is not None:
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
-                    "coverage_sources.write"}
+                    "coverage_sources.write", "endpoints.grant"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

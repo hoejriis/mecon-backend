@@ -32,7 +32,10 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeToken": "tokens", "listCoverageSources": "coverage", "createCoverageSource": "coverage",
               "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
-              "revokeCoverageCredential": "coverage"}
+              "revokeCoverageCredential": "coverage", "issueEndpointGrant": "grant"}
+# The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
+# (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
+NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
@@ -41,10 +44,11 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout",
-            "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery"}
+            "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
+            "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -177,6 +181,8 @@ class Walker:
                     "withdrawCoverageConsent": {"with_deletion": False}}.get(op)
             return [{"caller": ref, "source_id": m["source_id"], **({} if body is None else {"body": body})}
                     for m in (mine, *others)]
+        if route.cls == "grant":
+            return [{"caller": ref, "audience_instance_id": "walk-instance"}]
         if route.cls == "logout":
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
@@ -243,6 +249,10 @@ class Walker:
             if route.cls in SCOPED_CLASSES and route.operation in ANY_SUCCESS:
                 if not any(c.status in (200, 201) for c in mine):
                     rep.problems.append(f"{route.method} {route.path}: never answered a success to anyone")
+            elif route.cls in SCOPED_CLASSES and route.operation in NOT_CONFIGURED:
+                for who in CALLERS:
+                    if not any(c.who == who and c.status == 404 for c in mine):
+                        rep.problems.append(f"{route.method} {route.path}: never answered 404 to {who}")
             elif route.cls in SCOPED_CLASSES:
                 for who in CALLERS:
                     if not any(c.who == who and c.status == 200 for c in mine):

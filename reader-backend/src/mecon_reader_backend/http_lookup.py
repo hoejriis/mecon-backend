@@ -30,10 +30,10 @@ from .ports import CALLER_CREDENTIALS, CAPABILITY_NAMES, CREDENTIAL_KINDS, CAPAB
 log = logging.getLogger("mecon_reader_backend.http_lookup")
 
 # The reasons a 403 may carry (the contract's Denied schema). core_unavailable is a 503, never a 403.
-DENIED_403 = ("expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "out_of_scope")
+DENIED_403 = ("expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "out_of_scope", "authorization_stale")
 CALLER_REQUIRED = frozenset(("user_id", "session_ref", "role", "break_glass", "display_name", "capabilities",
                              "expires_at"))
-CALLER_FIELDS = CALLER_REQUIRED | {"csrf_token", "credential"}
+CALLER_FIELDS = CALLER_REQUIRED | {"csrf_token", "credential", "exchanged"}
 ROLES = ("instance_admin", "user")
 # RFC 3339 date-time, as the schema's `format: date-time` means it: a full date, a time and an offset.
 _DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})")
@@ -85,12 +85,15 @@ def parse_caller(obj: Any) -> Caller | None:
         return None
     if "credential" in obj and not (_is_str(obj["credential"]) and obj["credential"] in CALLER_CREDENTIALS):
         return None
+    if "exchanged" in obj and obj["exchanged"] is not True:  # draft 11: present, and true, or absent
+        return None
     expires_at = parse_date_time(obj["expires_at"])
     if expires_at is None:
         return None
     return Caller(session_ref=obj["session_ref"], user_id=obj["user_id"], display_name=obj["display_name"],
                   role=obj["role"], break_glass=obj["break_glass"], capabilities=dict(caps),
-                  expires_at=expires_at, csrf_token=obj.get("csrf_token"), credential=obj.get("credential"))
+                  expires_at=expires_at, csrf_token=obj.get("csrf_token"), credential=obj.get("credential"),
+                  exchanged=obj.get("exchanged") is True)
 
 
 def parse_denied(obj: Any) -> Denied | None:

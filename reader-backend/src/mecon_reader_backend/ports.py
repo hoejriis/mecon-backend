@@ -30,7 +30,8 @@ Role = Literal["instance_admin", "user"]
 # Denial reasons. The first three mean "no valid session" (401, cookie cleared); core_unavailable
 # means the lookup could not answer (503, retryable, cookie kept); csrf_failed and origin_rejected are write checks
 # the lookup makes for the facade (403); out_of_scope (session lookup draft 9) is a write with a read agent token (403).
-DENIAL_REASONS = ("expired", "revoked", "unknown", "core_unavailable", "csrf_failed", "origin_rejected", "out_of_scope")
+DENIAL_REASONS = ("expired", "revoked", "unknown", "core_unavailable", "csrf_failed", "origin_rejected", "out_of_scope",
+                  "authorization_stale")
 # What a lookup's credential is (session lookup draft 9): a session cookie, or the bearer of an agent token.
 CREDENTIAL_KINDS = ("cookie", "agent_token")
 CALLER_CREDENTIALS = ("session", "agent_token")
@@ -49,6 +50,7 @@ class Caller:
     expires_at: datetime  # timezone-aware
     csrf_token: str | None = None  # derived by the core; only on a `session` lookup (the one serving GET /session)
     credential: str | None = None  # session lookup draft 9: "session" or "agent_token"; absent means a session
+    exchanged: bool = False  # session lookup draft 11: the session came from an endpoint-discovery exchange
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,13 @@ class LoginConfirmed:
     """The session a correct confirmation code releases, once (reader-core draft 13)."""
     credential: str
     expires_at: datetime
+
+
+@dataclass(frozen=True)
+class ExchangedSession:
+    """The session a grant exchange creates (reader-core draft 18): released once, as a sign-in releases one."""
+    credential: str
+    expires_at: datetime  # the end of the session; `expires` on the wire is the same moment as Unix seconds
 
 
 @dataclass(frozen=True)
@@ -323,6 +332,21 @@ class ReaderCore(Protocol):
 
     async def endpoint_identity(self, nonce: str, host: str) -> dict[str, Any]:
         """One fresh signed identity document naming exactly this `nonce` (8 to 64 of A-Za-z0-9_-) and `host`."""
+        ...
+
+    # ---- the session exchange (reader-core draft 18) ----
+
+    async def issue_endpoint_grant(self, caller: Caller, audience_instance_id: str) -> dict[str, Any]:
+        """One signed one-use grant for `audience_instance_id` (reader-core `issueEndpointGrant`). Refusals:
+        ("not_found") no endpoint discovery, or the caller is not a session; ("forbidden", "authorization_stale");
+        ("forbidden", "session_ended"); ("invalid") an audience that is not an instance of the catalogue."""
+        ...
+
+    async def accept_endpoint_grant(self, grant: dict[str, Any], origin: str | None) -> ExchangedSession:
+        """Accept a grant and create a session (reader-core `acceptEndpointGrant`); `origin` is the request's Origin
+        header or None. Refusals, in the core's order: ("forbidden", code) with code one of origin_rejected,
+        foreign_deployment, unknown_issuer, bad_signature, wrong_audience, grant_expired, user_not_authorized,
+        authorization_stale; ("conflict", "grant_replayed"); ("not_found") no endpoint discovery."""
         ...
 
 

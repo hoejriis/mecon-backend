@@ -127,6 +127,19 @@ def test_a_caller_of_an_agent_token_says_so(tmp_path):
     assert isinstance(got, Caller) and got.credential == "agent_token"
 
 
+def test_a_caller_of_an_exchanged_session_says_so(tmp_path):
+    got, _ = run(lookup_once(tmp_path, answer(200, dict(CALLER, exchanged=True))))
+    assert isinstance(got, Caller) and got.exchanged is True
+    got, _ = run(lookup_once(tmp_path, answer(200, CALLER)))
+    assert isinstance(got, Caller) and got.exchanged is False  # absent is not exchanged
+
+
+def test_an_exchanged_member_that_is_not_true_is_core_unavailable(tmp_path):
+    bodies = [dict(CALLER, exchanged=v) for v in (False, 1, "true", None, [True])]
+    got, _ = run(lookup_many(tmp_path, [answer(200, b) for b in bodies]))
+    assert got == [UNAVAILABLE] * len(bodies)
+
+
 def _bad_callers():
     out = {"extra member": dict(CALLER, fleets=["x"]), "extra capability": copy.deepcopy(CALLER),
            "not an object": [CALLER], "role outside the enum": dict(CALLER, role="owner"),
@@ -177,6 +190,7 @@ def test_the_caller_check_agrees_with_the_document():
     val = LOOKUP.schema_validator("Caller")
     bodies = [CALLER, dict(CALLER, csrf_token="t" * 16), dict(CALLER, csrf_token="t" * 512),
               dict(CALLER, user_id="u" * 128), dict(CALLER, role="instance_admin", break_glass=True),
+              dict(CALLER, exchanged=True), dict(CALLER, exchanged=False), dict(CALLER, exchanged=1),
               *(dict(CALLER, capabilities={**CALLER["capabilities"], **r}) for r in ROLES)]
     bodies += [b for k, b in BAD_CALLERS.items() if "expires_at" not in k and "date only" not in k]
     disagreements = [(b, val.is_valid(b)) for b in bodies if val.is_valid(b) != (parse_caller(b) is not None)]
@@ -186,7 +200,8 @@ def test_the_caller_check_agrees_with_the_document():
 
 def test_the_denied_check_agrees_with_the_document():
     val = LOOKUP.schema_validator("Denied")
-    reasons = ["expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "core_unavailable", "other", ""]
+    reasons = ["expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "out_of_scope", "authorization_stale",
+               "core_unavailable", "other", ""]
     bodies = [{"reason": r, "retryable": False} for r in reasons]
     bodies += [{"reason": "expired", "retryable": True}, {"reason": "expired"}, {"retryable": False},
                {"reason": "expired", "retryable": False, "extra": 1}, ["expired"], None]
@@ -197,7 +212,7 @@ def test_the_denied_check_agrees_with_the_document():
 # ---- 403 ----
 
 def test_a_403_denied_keeps_its_reason(tmp_path):
-    reasons = ["expired", "revoked", "unknown", "csrf_failed", "origin_rejected"]
+    reasons = ["expired", "revoked", "unknown", "csrf_failed", "origin_rejected", "out_of_scope", "authorization_stale"]
     got, _ = run(lookup_many(tmp_path, [answer(403, {"reason": r, "retryable": False}) for r in reasons]))
     assert got == [Denied(r) for r in reasons]
 

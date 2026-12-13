@@ -6,6 +6,9 @@
   (the start's checks and the first signed set), ``held_set`` (the set as held, byte for byte),
   ``provisioning_record`` (``devices.api.Enrolments``' Deployment record), ``authority_update_request`` (the plain
   ``deployment.authority_update`` request), and ``set_text``, ``Member``, ``authset_message`` and ``verify_set``.
+- Endpoint discovery (Issue #177; ``discovery``): ``load_discovery`` (the start's checks and the two signed catalogue
+  forms), ``Discovery`` (``catalogue`` and ``identity``, the host allowlist), ``DiscoveryRefused`` and
+  ``discovery_routes`` (the reader-core operations ``endpointCatalogue`` and ``endpointIdentity``).
 - The backup's sealed root (``rootseal``) and the recovery file (``recovery``): ``sealed_root`` for a backup and
   ``open_sealed_root`` for the operator's check of one.
 """
@@ -21,6 +24,9 @@ from ..migrations import ModuleSpec
 from .authority import (AuthorityRefused, HeldSet, Member, RootKey, authority_update_request, authset_message,
                         current_root, deployment_row, ensure_first_set, firmware_id, held_set, instance_id_of,
                         load_root_key, provisioning_record, record_deployment, set_text, verify_set)
+from .discovery import Discovery, DiscoveryRefused
+from .discovery import load as load_discovery
+from .discovery_http import routes as discovery_routes
 from .migrations import STEPS
 from .recovery import RecoveryRefused, check_passphrase, deployment_id_of, open_recovery_file, wrap, \
     write_recovery_file
@@ -107,7 +113,8 @@ def open_sealed_root(sealed_path: str, recovery_file: str, passphrase: str) -> d
 
 
 __all__ = ["MODULE", "SEALED_ROOT_FILE", "AuthorityRefused", "HeldSet", "Member", "RootKey", "RecoveryRefused",
-           "SealInvalid", "authority_update_request", "authset_message", "create_deployment", "current_root",
+           "SealInvalid", "Discovery", "DiscoveryRefused", "discovery_routes", "load_discovery",
+           "authority_update_request", "authset_message", "create_deployment", "current_root",
            "deployment_row", "ensure_first_set", "firmware_id", "held_set", "instance_id_of", "load_root_key",
            "montgomery_u", "open_sealed_root", "provisioning_record", "record_deployment", "sealed_root", "set_text",
            "verify_set", "x25519_scalar"]

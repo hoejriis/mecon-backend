@@ -30,6 +30,7 @@ ROUTES = {
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
+    ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
     ("/coverage-sources/list", "POST", "coverage"), ("/coverage-sources/create", "POST", "coverage"),
     ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),

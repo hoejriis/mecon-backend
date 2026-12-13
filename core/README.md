@@ -159,6 +159,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
 - The optional `[deployment]` table makes this peer its Deployment's authority (see
   [The Deployment authority](#the-deployment-authority)). It needs `[signer]`, whose `deployment_id` must be
   `[deployment]`'s without `dep_`.
+- The optional `[endpoints]` table serves the signed endpoint catalogue and identity answer (see
+  [Endpoint discovery](#endpoint-discovery)). It needs `[deployment]` and `[identity]`.
 
 ## Health
 
@@ -936,6 +938,67 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   `deployment open-sealed-root BACKUP RECOVERY_FILE` asks for the passphrase at the terminal and opens the seal. It
   checks that the seed is the root the seal names, and prints the Deployment id, the epoch and the root public key.
   A wrong backup, recovery file or passphrase is refused as `sealed_root_invalid`.
+
+### Endpoint discovery
+
+With `[endpoints]` the core serves the two reader-core operations of
+[`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) (draft.3), which the Reader API facade calls
+for `GET /.well-known/mecon/endpoints/v1/catalogue` and `.../identity`. Without the table (and with `[identity]`) the two paths are still routes:
+each answers 401 `service_unauthorized` without the service token, then 404 `{"code":"not_found","retryable":false}`,
+which the facade's adapter reads as "not configured".
+
+```toml
+[endpoints]                   # optional; needs [deployment] and [identity]
+catalogue_file = "/etc/mecon-core/endpoints.json"   # the operator's catalogue spec (JSON; not a secret)
+instance_key_file = "/run/secrets/instance_key"     # this instance's Ed25519 seed; mode 600, the core's user, not a link
+instance_id = "instance-a"                          # this instance's id in the catalogue (1 to 64 of A-Za-z0-9_-)
+```
+
+The Deployment's root key is `[deployment] root_key_file`. The catalogue spec is the contract's catalogue document
+without `contract`, `form` and `signature` (any of the three, or an unknown member, a repeated JSON member or a
+non-integer number, is refused): `deployment_id`, `genesis_key`, `root_key`, `root_chain` (links `{from, to,
+signature}`, signed beforehand by the key each leaves: the core never holds the genesis key), `version`, `issued_at`,
+`expires_at`, `endpoints` (each `id`, `kind`, `instance_id`, `instance_key`, `origin`, `tls`, optional `rtt_hint_ms`)
+and `revoked_instances`. A spec is at most 64 KiB. Raising `version` and re-issuing is the operator's: change the
+file, then restart the core.
+
+- **The start refuses** (`StartRefused`, naming the setting or member, never a key or a path) unless:
+  `deployment_id` is `[deployment].deployment_id` and is `dep_` and the first 32 hex digits of the SHA-256 of the 32 raw
+  genesis key bytes; the chain leads link by link from `genesis_key` to `root_key`, each link's signature by its `from`
+  over the RFC 8785 text of `{"from","to"}` (at most 16 links; none when the genesis key is the root); the loaded root
+  key is `root_key`; the limits hold (1 to 8 endpoints, ids once, the three kinds, `https` origins of a host and an
+  optional port and nothing else, at most 4 pins, `version` of at least 1, `expires_at` after `issued_at` and within 30
+  days of it); no endpoint is of a revoked instance and one `instance_id` has one key; at least one endpoint lists
+  `instance_id`, and the public key of `instance_key_file` is the `instance_key` every endpoint of it lists (and is not
+  the root key); and the public form lists at least one endpoint.
+- **What is signed.** At start, once, two documents with the contract's field set, each over the RFC 8785 canonical text
+  of the document without `signature`, with the root key (`RootKey.sign_catalogue`, which signs only the text of a JSON
+  object, never an authority set), the signature as base64url without padding (86 characters): the **full** form
+  (every endpoint) and the **public** form, which drops every endpoint with `pinned_spki` or whose host is an address
+  literal (an IP address, or a name whose last label is all digits). Both are served as signed; `form` is the form
+  asked, and the core decides nothing about who may have the full form (the facade asks for it only with a session of
+  this instance). The RFC 8785 function is a port of the coverage package's (`federation/discovery.py`), with its own
+  tests against the contract's `wire.json` vectors; the tests also rebuild the contract's full and public catalogues from
+  the same seeds byte for byte.
+- **Past `expires_at`** the catalogue is still served as signed: the contract has a client treat a stale catalogue as
+  stale and keep using its endpoints, and a core that stopped answering would lock out clients that cannot tell why.
+- **The identity answer** is signed afresh on every call (never cached) with the instance key over `contract`,
+  `deployment_id`, `instance_id`, `host`, `nonce`, `authz_age_s`, `id_scope` and `catalogue_version`. `authz_age_s` is
+  0 and `id_scope` is `instance`: this core has one peer, no convergence time to report and no promise that ids are
+  stable across peers.
+- **The host allowlist.** The core signs only for a host it serves: the lower-case host, without port, of the origin of
+  each endpoint whose `instance_id` is this instance's (the full form's, address literals included). Any other `host` is
+  refused with **404 `not_found`**, nothing signed, the same answer as a core with no discovery and reader-core's
+  answer for something the caller may not have, so it names no host. Without the list a relay that forwards a client's
+  challenge to this instance (`host_mismatch` in the contract) could have the genuine answer signed for the relay's own
+  name. A `host` outside the request schema (a port, an upper-case letter) and a nonce outside it are 422
+  `malformed_request`; a missing or wrong service token is 401 `service_unauthorized`, checked first.
+- **Not built:** the grants and the session exchange (`POST /api/endpoints/v1/grants` and `exchange`), the
+  `Mecon-Invite` header's full form for a bootstrap fetch, any other instance's `authz_age_s`, and the facade's
+  public `GET` routes in front of these (the facade's). The reader-core cases for discovery
+  (`contracts/reader-core/v1/cases/discovery.json`) are not replayed against this core yet (the case driver has no
+  discovery switch); the core's own tests cover the same statuses. The fake core signs any host and the cases ask it
+  for `other.example.test`; a real core refuses that host unless the catalogue lists it for this instance.
 
 ### Device dispatch
 

@@ -1,7 +1,9 @@
 """The broker worker as the running core starts it (``[broker]`` in the config). Internal to the jobs module.
 
 ``BrokerService`` holds one ``broker.BrokerTransport`` with a link per configured broker, every one attached at once,
-and a ``worker.BrokerWorker`` that runs a round every ``poll_s`` on its own thread. Every store and presence write
+and a ``worker.BrokerWorker`` that runs a round every ``poll_s`` on its own thread. It holds one ``hold.HoldTransport``
+too (``hold``), the second transport the core's ``/gateway/ws`` endpoint serves; the worker is its sink, so a result
+that came by a hold reaches the job store as one that came by a broker. Every store and presence write
 goes through the core's writer of the jobs module's file.
 
 It is built only when ``[broker]`` is configured, and refuses (``ConfigError``) without ``Envelopes``. A running core
@@ -20,6 +22,7 @@ from collections.abc import Callable
 from ..config import BrokerConfig, BrokerUrl, ConfigError, SignerConfig, read_secret_file
 from ..devices import api as devices_api
 from .broker import BrokerTransport, Link
+from .hold import HoldTransport
 from .device_ports import DeviceTopicIds, DeviceVerifier, Read
 from .ports import Clock, Envelopes, wall_clock
 from .signer import DeviceSigner, load_manager_key
@@ -55,6 +58,7 @@ def paho_link(url: BrokerUrl, cfg: BrokerConfig, transport: BrokerTransport) -> 
 class BrokerService:
     def __init__(self, cfg: BrokerConfig, write: Write, envelopes: Envelopes | None, *, clock: Clock = wall_clock,
                  link: Callable[[BrokerUrl, BrokerConfig, BrokerTransport], Link] = paho_link,
+                 node_key: Callable[[str], str | None] | None = None,
                  log: logging.Logger = LOG) -> None:
         if envelopes is None:
             raise ConfigError(NO_ENVELOPES)
@@ -62,12 +66,18 @@ class BrokerService:
         self.cfg, self.write, self.envelopes, self.clock, self.log = cfg, write, envelopes, clock, log
         self.transport = BrokerTransport({}, envelopes.device_ids, envelopes.verifier, clock)
         self.transport.links = {u.name: link(u, cfg, self.transport) for u in cfg.brokers}
+        # The hold transport (``/gateway/ws``) answers through the same worker, as its sink. Without a ``node_key``
+        # source there is none.
+        self.hold: HoldTransport | None = (None if node_key is None else
+                                           HoldTransport(envelopes.verifier, clock, node_key))
         self.worker: BrokerWorker | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock)
+        if self.hold is not None:
+            self.hold.sink = self.worker
         self.transport.refresh()
         for link in self.transport.links.values():
             link.start()

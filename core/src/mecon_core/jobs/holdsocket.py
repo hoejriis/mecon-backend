@@ -24,15 +24,18 @@ import contextlib
 import json
 import logging
 import threading
+from typing import TYPE_CHECKING
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
-from ..service import Core
 from ..tokens import api as tokens_api
 from .hold import HoldTransport
+
+if TYPE_CHECKING:  # the core's service imports the registry, which imports this module through jobs.api
+    from ..service import Core
 
 LOG = logging.getLogger("mecon_core.jobs.holdsocket")
 HOLD_RECHECK_S = 10.0  # how often an open socket's token is checked again

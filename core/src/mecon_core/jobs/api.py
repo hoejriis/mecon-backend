@@ -41,6 +41,8 @@ from .ports import Authority, Clock, DeviceIds, Envelopes, Reach, Signer, Verifi
 from .service import BrokerService, device_envelopes
 from .signer import DeviceSigner, ManagerKey, SignerRefused, KeyGenerationFailed, generate_key_file, load_manager_key
 from .worker import WORKER_SETTINGS, BrokerWorker
+from .hold import HoldTransport
+from .holdsocket import HOLD_RECHECK_S, route as hold_route
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .store import DEFAULTS, ERRORS, STATES, TERMINAL, TRANSITIONS, Answer, JobStore, Settings
 
@@ -60,7 +62,7 @@ def open_dispatcher(conn, *, signer: Signer, clock: Clock = wall_clock, routes: 
     """The dispatcher over ``conn``, its route facts asked of the devices module."""
     return Dispatcher(conn, clock=clock, reach=DeviceReach(conn, clock, shuffle), signer=signer, settings=routes)
 
-__all__ = ["MODULE", "JobStore", "Answer", "Settings", "DEFAULTS", "Authority", "Clock", "Signer", "wall_clock",
+__all__ = ["HoldTransport", "HOLD_RECHECK_S", "hold_route", "MODULE", "JobStore", "Answer", "Settings", "DEFAULTS", "Authority", "Clock", "Signer", "wall_clock",
            "CATALOGUE", "ERRORS", "STATES", "TERMINAL", "TRANSITIONS", "Dispatcher", "Sent", "Reach",
            "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",

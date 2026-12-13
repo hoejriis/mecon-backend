@@ -70,7 +70,6 @@ from . import endpoint_exchange
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
-from .jobs import holdsocket
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
@@ -173,7 +172,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                broker: "jobs_api.BrokerService | None" = None,
                enrolments: "devices_api.Enrolments | None" = None,
                discovery: "federation_api.Discovery | None" = None,
-               hold_recheck_s: float = holdsocket.HOLD_RECHECK_S) -> Starlette:
+               hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
@@ -271,7 +270,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         if discovery is not None:
             identity.stale_check = discovery.stale
     if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
-        routes.append(holdsocket.route(core, broker.hold, recheck_s=hold_recheck_s))
+        routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

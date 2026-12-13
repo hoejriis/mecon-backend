@@ -29,7 +29,7 @@ jobs:
         run: python -m pytest -q -ra -m "not interop" --junitxml=pytest.xml
       - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters) and the public core (session cases, the native coverage credential cases with the coverage service reading the core's records, and the reader-core cases it serves)
         run: python -m pytest -q -ra -m interop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: reader-backend-pytest

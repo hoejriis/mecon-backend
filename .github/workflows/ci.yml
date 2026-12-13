@@ -46,7 +46,7 @@ jobs:
           fi
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: reader-e2e-screenshots

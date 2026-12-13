@@ -29,7 +29,7 @@ jobs:
         run: python -m pytest -q -ra --junitxml=pytest.xml
       - name: Mutation check (framing, adapters, duplicate rule, atomic batches, aggregates)
         run: python scripts/mutation.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: processing-pytest

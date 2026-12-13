@@ -88,7 +88,7 @@ jobs:
       - name: Save the image for publishing
         if: startsWith(github.ref, 'refs/tags/v')
         run: docker save ${{ matrix.image }}:ci | gzip > ${{ matrix.image }}.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: image-${{ matrix.image }}
@@ -136,7 +136,7 @@ jobs:
       matrix:
         image: [mecon-capture, mecon-processing, mecon-public-map, mecon-app-test, mecon-reader-facade]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v3  # pairs with upload-artifact v3
         with:
           name: image-${{ matrix.image }}
       - name: Push ${{ matrix.image }}:${{ github.ref_name }} without the v to the forge's registry

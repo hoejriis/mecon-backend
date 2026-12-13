@@ -47,7 +47,7 @@ jobs:
           git diff --exit-code -- ../contracts/connector/v1/fixtures
       - name: Hold fixtures are in sync with their generator
         run: python scripts/gen_hold_fixtures.py --check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: connector-pytest
@@ -191,7 +191,7 @@ jobs:
               print("```")
               print("Reconnect after broker restart (listening to ready, s):", [o["listening_to_ready_s"] for o in r["broker_restarts"]["runs"]])
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: connector-measure-${{ matrix.runner }}

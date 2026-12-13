@@ -61,6 +61,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // Shared CI runners can be several jobs to a host; the 5 s default timed out a passing multi-step test there.
+    testTimeout: 30_000,
     include: ['src/**/*.test.{ts,tsx}', 'bench/**/*.test.ts'],
   },
 });

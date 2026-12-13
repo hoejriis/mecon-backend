@@ -6,6 +6,7 @@ The serial side is still the fake device: no hardware is involved.
 
 import itertools
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -65,6 +66,10 @@ class Mosq:
             conf += ["allow_anonymous false", f"password_file {pwfile}"]
         else:
             conf += ["allow_anonymous true"]
+        if os.geteuid() == 0:
+            # Started as root (a container runner), mosquitto drops to its own user, which cannot open files in root's
+            # private pytest directory; stay root for the test broker.
+            conf.append("user root")
         self.conf = tmp / f"mosq-{self.port}.conf"
         self.conf.write_text("\n".join(conf) + "\n")
 

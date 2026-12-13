@@ -107,6 +107,18 @@ foreign key, an index and a trigger.
 
   The set goes into a new directory `mecon-core-<UTC time>` under `<dir>`. It is written as `.partial` and renamed
   only when every copy has passed. `<dir>` can be the deployment's export directory, which is synced off the host.
+  An interrupted backup leaves at most a `.partial` directory, never a set without the suffix.
+- **The copy is paced**, so a large file on a shared disk does not starve the service of IO. It copies
+  `backup_pages_per_step` pages (256 by default), then pauses `backup_pause_ms` (25 by default). At 4 KiB pages that
+  caps the pace near 40 MiB/s. Lower the pages or raise the pause on a slow or busy disk. Each file is copied from one
+  read snapshot, so writes during the copy do not restart it. They stay in the `-wal` file until the copy ends,
+  which then grows by what was written meanwhile. The backups `migrate` takes first are paced the same way.
+- **It reports its pace.** `mecon-core backup` prints the set's directory on stdout and, on stderr, one line per file
+  and one for the set, with size, duration and pace:
+  `backup: core.sqlite3: 812.4 MiB in 25.3 s (32.1 MiB/s, 3250 steps)`.
+- **Run it in a backup window**: once a day, at the deployment's quietest hour (for example 03:30 local time, from
+  cron or a systemd timer), and not beside other heavy disk work on the host such as an image pull or another
+  service's backup. Take its duration from the report to size the window.
 - **A backup carries one secret.** With `[deployment]`, the set also holds `root-seal.json` (mode 600, with its
   `.sha256`): the Deployment's root key sealed to the recovery key (see
   [The Deployment authority](#the-deployment-authority)). Only the recovery file with its passphrase opens it. The
@@ -135,6 +147,8 @@ backup_dir = "/data/backups"  # default <data_dir>/backups
 writer_queue = 1000
 busy_timeout_ms = 5000
 migrate_on_start = true
+backup_pages_per_step = 256   # a backup copies this many pages per step ...
+backup_pause_ms = 25          # ... then pauses this long (0: no pause)
 
 [http]
 host = "127.0.0.1"

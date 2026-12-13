@@ -83,7 +83,8 @@ jobs:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     if: vars.VM_RUNNER == 'on'
-    runs-on: ubuntu-24.04
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
@@ -117,7 +118,8 @@ jobs:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     if: vars.VM_RUNNER == 'on'
-    runs-on: ubuntu-24.04
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install mosquitto and clients (the script starts its own throwaway broker)
@@ -134,7 +136,8 @@ jobs:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     if: vars.VM_RUNNER == 'on'
-    runs-on: ubuntu-24.04
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install and uninstall in a Debian bookworm container (the Raspberry Pi OS base)
@@ -159,7 +162,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && matrix.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

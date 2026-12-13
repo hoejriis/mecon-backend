@@ -503,6 +503,10 @@ export interface paths {
          *     any Companion. A contact the caller cannot see is 404, never 403.
          *     `label: null` clears the label. At least one of `label` and
          *     `favourite` is given; a label that is empty after trimming is 422.
+         *     Since draft 23 a label change also changes the `title` of the
+         *     caller's conversation with that contact on the next read, and the
+         *     Backend emits a `conversation` event carrying it (see
+         *     `Conversation`).
          *
          *     **Concurrency.** Every change raises the contact's `revision` by one
          *     for the caller; a request that changes nothing leaves it. With
@@ -1924,6 +1928,19 @@ export interface components {
          *
          *     `target.id` of a contact conversation equals the `Contact.id` of the
          *     peer; of a channel conversation, the `Channel.id`.
+         *
+         *     **The title of a contact conversation (draft 23)** is the caller's own
+         *     `label` for that contact when it has one, otherwise the contact's
+         *     `display_name` as the caller's `GET /contacts` shows it. The Backend's
+         *     own fallback title (for example a key prefix) is used only when the
+         *     contact is gone, that is, no longer listed for the caller. It is read
+         *     per caller, so another user's conversation with the same peer keeps
+         *     that user's own title. A label change (`PATCH /contacts/{contact_id}`,
+         *     `updateContact`, including `label: null`, which clears it) changes the
+         *     title on the next read of the conversation, in the list and by id, and
+         *     the Backend then emits a `conversation` event for it, as for
+         *     `unread_count`, carrying the new `title`. A channel conversation's
+         *     title is not changed by this draft.
          */
         Conversation: {
             id: components["schemas"]["OpaqueId"];

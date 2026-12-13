@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.22';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.23';
 /** Refusal codes the writes add (or reuse), each with the status it is answered with. */
 export const REFUSALS = {
   invalid_link: 422,
@@ -160,6 +160,27 @@ export class WritesBackend extends ChatBackend {
     const items = Object.keys(this.world.contacts).filter((n) => this.visibleContact(user, n)).map((n) => this.contactBody(user, n));
     return ok(200, { items, next_cursor: null, as_of: NOW });
   }
+  /**
+   * The title of a conversation (draft 23). A contact conversation is titled with the caller's own label for the contact
+   * when it has one, else the contact's display_name as the caller's contact list shows it; the Backend's own fallback (the
+   * key prefix) only when the contact is no longer listed for the caller. A channel conversation's title is unchanged.
+   */
+  titleOf(user, c) {
+    if (c.kind !== 'contact') return c.targetName;
+    const contact = this.world.contacts[c.targetName];
+    if (!this.visibleContact(user, c.targetName)) return contact.public_key_prefix;
+    return this.overlay.get(`${user}|${c.targetName}`)?.label ?? contact.display_name;
+  }
+  listConversations(user) {
+    const res = super.listConversations(user);
+    for (const item of res.body.items) item.title = this.titleOf(user, [...this.conversations.values()].find((c) => c.id === item.id));
+    return res;
+  }
+  getConversation(user, req) {
+    const c = [...this.conversations.values()].find((x) => x.id === req.path?.conversation_id && x.user === user);
+    if (!c) return err(404, 'not_found');
+    return ok(200, this.listConversations(user).body.items.find((i) => i.id === c.id));
+  }
   listChannels(user) {
     const items = Object.keys(this.world.channels).filter((n) => this.visibleChannel(user, n)).map((n) => this.channelBody(user, n));
     return ok(200, { items, next_cursor: null, as_of: NOW });
@@ -252,7 +273,8 @@ export class WritesBackend extends ChatBackend {
     };
     const user = this.sessions.get(client);
     let res;
-    if (!mine[req.operation]) res = super.handle(client, req);
+    if (req.operation === 'getConversation') res = user ? this.getConversation(user, req) : err(401, 'unauthenticated');
+    else if (!mine[req.operation]) res = super.handle(client, req);
     else if (!user) res = err(401, 'unauthenticated');
     else if (!this.writesOn()) res = err(404, 'not_found');
     else if (WRITE_OPERATIONS.includes(req.operation) && ['wrong', 'absent'].includes(req.csrf)) res = err(403, 'csrf_failed');

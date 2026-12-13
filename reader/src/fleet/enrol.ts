@@ -75,7 +75,24 @@ export interface EnrolDeviceSession {
   /** Writes the setup steps (the person's Wi-Fi first, then the Backend's `before` in step order), then the
    *  provisioning, and returns what the device answered. The first refusal ends it. */
   provision(provisioning: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest>;
+  /** After `hello`: how the device reaches a network, read before the bind. `mode` is null for a board without the
+   *  switch. Throws when the board gave no usable answer (the enrolment then goes on as it would without the read).
+   *  Absent: the driver does not read it. */
+  connectivity?(): Promise<EnrolConnectivity>;
+  /** Before the bind: sets the device to Wi-Fi mode (and its Wi-Fi network, when given) in one write. The device saves
+   *  and restarts, so the session is closed afterwards and a new one must be opened. Throws when the device refuses. */
+  switchToWifi?(wifi?: EnrolWifiStep): Promise<void>;
   close(): Promise<void>;
+}
+
+/** How a device reaches a network, as read over the cable before the bind (no network name, no secret). */
+export interface EnrolConnectivity {
+  /** `connectivity.mode`; null when the build has no such switch. */
+  mode: 'ble' | 'wifi' | null;
+  /** `wifi.enabled`; null when the build has no such key. */
+  wifiEnabled: boolean | null;
+  /** Whether any Wi-Fi profile has a network name. */
+  wifiProfileSet: boolean;
 }
 
 /**

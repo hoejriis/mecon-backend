@@ -1,7 +1,7 @@
 import { SerialDeframer } from '../ble/serialFraming';
 import { BleError } from '../ble/transport';
 import type { DmBindRequest, DmConfirmRequest } from '../api/deviceManagement';
-import type { EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiFields, EnrolWifiStep } from '../fleet/enrol';
+import type { EnrolConnectivity, EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiFields, EnrolWifiStep } from '../fleet/enrol';
 import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_HELLO_CURSOR_MAX, ENROL_NONCE, ENROL_SCHEMA_CURSOR_MAX, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
 import { MECON_LINE_PREFIX, MeconReassembler, type Envelope } from './meconIface';
 import { verifyDeviceIdBinding } from './deviceIdBinding';
@@ -121,6 +121,8 @@ export const SCHEMA_PAGES_MAX = 32;
 /** The contract's own bounds on the person's Wi-Fi (device management WifiProfileStep): a schema may only narrow them. */
 export const WIFI_SSID_MAX = 32;
 export const WIFI_PWD_MAX = 128;
+const MODE_KEY = 'connectivity.mode';
+const ENABLED_KEY = 'wifi.enabled';
 const WIFI_SSID_KEY = 'wifi.profile.{n}.ssid';
 const WIFI_PWD_KEY = 'wifi.profile.{n}.pwd';
 const WIFI_PRIORITY_KEY = 'wifi.profile.{n}.priority';
@@ -527,6 +529,74 @@ class UsbEnrolSession implements EnrolDeviceSession {
       cursor = r.next;
     }
     return wifiFieldsOf(found);
+  }
+
+  /**
+   * How the device reaches a network, read with `config.get` on the hello's carriage before the bind: `connectivity.mode`,
+   * `wifi.enabled` and the network name of each Wi-Fi profile (only whether any is set is kept). A key the build lacks
+   * (`unknown-key`) reads as null (mode, enabled) or unset (a profile). A refusal, no answer or an answer not in the
+   * contract's shape throws, with no value in its text.
+   */
+  async connectivity(): Promise<EnrolConnectivity> {
+    this.assertOpen();
+    const carriage = this.carriage;
+    if (!carriage) throw new EnrolDeviceError('The device has not answered the hello of this enrolment.', 'closed');
+    const keys = [MODE_KEY, ENABLED_KEY, ...Array.from({ length: 10 }, (_, i) => `wifi.profile.${i}.ssid`)];
+    const a = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'config.get', args: { keys } }), carriage, this.o.replyMs);
+    if (!a) throw new EnrolDeviceError('The device did not say how it connects.', 'no_answer');
+    if (a.env.status !== 'ok') throw refusal(a.env, 'the request for how it connects');
+    const bad = (): never => {
+      throw new EnrolDeviceError("The device's answer about how it connects is not the one expected.", 'shape');
+    };
+    const r = a.env.result;
+    if (!isObj(r) || !isObj(r.values) || (r.errors !== undefined && !isObj(r.errors))) return bad();
+    const values = r.values;
+    const errors = (r.errors ?? {}) as Record<string, unknown>;
+    const missing = (k: string): boolean => {
+      if (Object.hasOwn(values, k)) return false;
+      if (errors[k] === 'unknown-key') return true;
+      return bad();
+    };
+    let mode: EnrolConnectivity['mode'] = null;
+    if (!missing(MODE_KEY)) {
+      const m = values[MODE_KEY];
+      if (m !== 'ble' && m !== 'wifi') return bad();
+      mode = m;
+    }
+    let wifiEnabled: boolean | null = null;
+    if (!missing(ENABLED_KEY)) {
+      const e = values[ENABLED_KEY];
+      if (e === 'on' || e === true) wifiEnabled = true;
+      else if (e === 'off' || e === false) wifiEnabled = false;
+      else return bad();
+    }
+    let wifiProfileSet = false;
+    for (const k of keys.slice(2)) {
+      if (missing(k)) continue;
+      const v = values[k];
+      if (v === null || v === '') continue;
+      if (typeof v !== 'string') return bad();
+      wifiProfileSet = true;
+    }
+    return { mode, wifiEnabled, wifiProfileSet };
+  }
+
+  /**
+   * Sets the device to Wi-Fi mode before the bind, while it still takes unsigned cable writes: one `config.apply` of
+   * `connectivity.mode` `wifi` and `wifi.enabled` `on`, with the person's Wi-Fi profile keys when a step is given
+   * (planned like the setup keys). The device saves and restarts, so no answer may come: an answer or none counts as
+   * sent, a refusal throws. Either way the session is closed afterwards.
+   */
+  async switchToWifi(wifi?: EnrolWifiStep): Promise<void> {
+    this.assertOpen();
+    const carriage = this.carriage;
+    if (!carriage) throw new EnrolDeviceError('The device has not answered the hello of this enrolment.', 'closed');
+    const [request] = wifi === undefined ? [] : await planSetup([], wifi);
+    const set = { [MODE_KEY]: 'wifi', [ENABLED_KEY]: 'on', ...((request?.args.set as Record<string, unknown> | undefined) ?? {}) };
+    const a = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'config.apply', args: { set } }), carriage, this.o.replyMs);
+    // The restart may cut the answer off: no answer is not a failure, a refusal is.
+    if (a && a.env.status !== 'ok') throw refusal(a.env, 'the switch to Wi-Fi');
+    await this.close();
   }
 
   /**

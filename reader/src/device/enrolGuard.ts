@@ -19,10 +19,12 @@ import type { ByteTransport } from './serialBytes';
  *  - `deployment.get` with no `args` (an open read: the device's own word on its Deployment record)
  *  - `config.schema` with no `args` or `args` of exactly `{cursor}`, a whole number 0 to ENROL_SCHEMA_CURSOR_MAX
  *    (an open read: which settings the build has, so a board without Wi-Fi is not asked for any)
+ *  - `config.get` with `args` of exactly `{keys: [...]}`: 1 to 16 keys, each `connectivity.mode`, `wifi.enabled` or
+ *    `wifi.profile.<0-9>.ssid` (an open read of how the device reaches a network; no password, no broker key, nothing else)
  *  - `config.apply` with `args` of exactly `{set: {...}}`: 1 to 16 keys, each a Wi-Fi or broker profile key
  *    (`wifi.profile.<n>.ssid|pwd|priority`, `mqtt.profile.<n>.type|host|port|tls|transport|path|site|user|pwd|priority`),
- *    each value a string of at most ENROL_VALUE_MAX_CHARS characters, a whole number or a boolean; never `confirm`, `dry`
- *    or any other setting
+ *    each value a string of at most ENROL_VALUE_MAX_CHARS characters, a whole number or a boolean; or `connectivity.mode`
+ *    with the value `"wifi"` and `wifi.enabled` with the value `"on"`; never `confirm`, `dry` or any other setting
  *  - `mqtt.profile.anchor` with `args` of `{profile}` and exactly one of `ca`, `fingerprint`, `ca_begin`, `ca_add`
  *    or `ca_end`, in the firmware's form; never `clear`
  *  - `deployment.provision` with `args` of exactly `{deployment: <object>}`
@@ -44,14 +46,19 @@ import type { ByteTransport } from './serialBytes';
  *  - `deployment.provision` is let through only for a `deployment` whose `node_public_key` is that key;
  *  - `finish()`, once the device answers that it is provisioned, closes the writes for good.
  * Before the bind, after the window, after `finish` or `revoke`, and over any link that is not the USB cable,
- * no write passes; the reads (`hello`, `deployment.get`, `config.schema`) still need the scope.
+ * no write passes; the reads (`hello`, `deployment.get`, `config.schema`, `config.get`) still need the scope.
+ *
+ * One request is let through before the bind: the switch to Wi-Fi, a `config.apply` that sets `connectivity.mode` to `wifi`
+ * and carries only that, `wifi.enabled` and Wi-Fi profile keys. A device takes it unsigned only while it is not provisioned,
+ * and it saves and restarts the device; after a bind the device would belong to a Deployment and refuse it. It still needs
+ * the scope and is refused once the device is provisioned.
  */
 
 export type EnrolCarriage = 'console-line' | 'companion-frames';
 
 const ID = /^[0-9A-Za-z._:-]{1,32}$/;
 export const ENROL_NONCE = /^[0-9a-f]{32}$/;
-const OPS = ['hello', 'deployment.get', 'config.schema', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
+const OPS = ['hello', 'deployment.get', 'config.schema', 'config.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
 export type EnrolOp = (typeof OPS)[number];
 /** The operations that write to the device: let through only while the enrolment is bound. */
 export const ENROL_WRITE_OPS: ReadonlySet<EnrolOp> = new Set<EnrolOp>(['config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
@@ -68,6 +75,13 @@ export const ENROL_APPLY_MAX_KEYS = 16;
 /** A setup key an enrolment may write: a Wi-Fi or broker profile key, profile index 0 to 99. */
 export const ENROL_SETUP_KEY =
   /^(?:wifi\.profile\.(?:0|[1-9][0-9]?)\.(?:ssid|pwd|priority)|mqtt\.profile\.(?:0|[1-9][0-9]?)\.(?:type|host|port|tls|transport|path|site|user|pwd|priority))$/;
+/** A setting an enrolment may read: how the device reaches a network. The Wi-Fi profile index is 0 to 9. */
+export const ENROL_READ_KEY = /^(?:connectivity\.mode|wifi\.enabled|wifi\.profile\.[0-9]\.ssid)$/;
+/** The most keys one `config.get` names (the firmware's limit). */
+export const ENROL_GET_MAX_KEYS = 16;
+/** The values of the connectivity keys an enrolment may write: the switch to Wi-Fi, nothing else. */
+const CONNECTIVITY_VALUES: Readonly<Record<string, string>> = { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' };
+const WIFI_PROFILE_KEY = /^wifi\.profile\.(?:0|[1-9][0-9]?)\.(?:ssid|pwd|priority)$/;
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /**
@@ -96,11 +110,31 @@ function checkApply(args: unknown): void {
   const keys = Object.keys(set);
   if (keys.length < 1 || keys.length > ENROL_APPLY_MAX_KEYS) return refuse(`config.apply must set 1 to ${ENROL_APPLY_MAX_KEYS} keys`);
   for (const k of keys) {
-    if (!ENROL_SETUP_KEY.test(k)) return refuse('config.apply names a key that is not a Wi-Fi or broker profile key');
     const v = set[k];
+    if (Object.hasOwn(CONNECTIVITY_VALUES, k)) {
+      if (v !== CONNECTIVITY_VALUES[k]) return refuse('config.apply may only switch the device to Wi-Fi');
+      continue;
+    }
+    if (!ENROL_SETUP_KEY.test(k)) return refuse('config.apply names a key that is not a Wi-Fi or broker profile key');
     if (!(typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isInteger(v)))) return refuse('a setup value is not a string, a whole number or a boolean');
     if (typeof v === 'string' && v.length > ENROL_VALUE_MAX_CHARS) return refuse(`a setup value is longer than ${ENROL_VALUE_MAX_CHARS} characters`);
   }
+}
+
+function checkGet(args: unknown): void {
+  if (!isObj(args) || Object.keys(args).length !== 1 || !('keys' in args) || !Array.isArray(args.keys)) return refuse('config.get may carry only a list of keys');
+  if (args.keys.length < 1 || args.keys.length > ENROL_GET_MAX_KEYS) return refuse(`config.get must name 1 to ${ENROL_GET_MAX_KEYS} keys`);
+  for (const k of args.keys as unknown[]) if (typeof k !== 'string' || !ENROL_READ_KEY.test(k)) return refuse('config.get names a setting an enrolment does not read');
+}
+
+/**
+ * Whether a validated `config.apply` is the switch to Wi-Fi: it sets `connectivity.mode`, and every other key is
+ * `wifi.enabled` or a Wi-Fi profile key. Only this one may be written before the bind.
+ */
+function isWifiSwitch(args: unknown): boolean {
+  const set = isObj(args) && isObj(args.set) ? args.set : null;
+  if (!set || !Object.hasOwn(set, 'connectivity.mode')) return false;
+  return Object.keys(set).every((k) => Object.hasOwn(CONNECTIVITY_VALUES, k) || WIFI_PROFILE_KEY.test(k));
 }
 
 function checkAnchor(args: unknown): void {
@@ -197,6 +231,8 @@ export function validateEnrolRequest(text: string): EnrolOp {
   } else if (op === 'config.schema') {
     if ('args' in e && !(argKeys && argKeys.length === 1 && argKeys[0] === 'cursor' && isWhole((args as { cursor?: unknown }).cursor, 0, ENROL_SCHEMA_CURSOR_MAX)))
       return refuse('config.schema may carry only a cursor');
+  } else if (op === 'config.get') {
+    checkGet(args);
   } else if (op === 'config.apply') {
     checkApply(args);
   } else if (op === 'mqtt.profile.anchor') {
@@ -283,7 +319,9 @@ export class EnrolCapability {
     if (this.#nonce === null) return refuse('no enrolment is named');
     const env = JSON.parse(text) as { args?: Record<string, unknown> };
     if (op === 'hello' && env.args?.nonce !== this.#nonce) return refuse('the hello carries another enrolment\'s nonce');
-    const write = ENROL_WRITE_OPS.has(op);
+    const switching = op === 'config.apply' && isWifiSwitch(env.args);
+    if (switching && this.#finished) return refuse('the device is already provisioned');
+    const write = ENROL_WRITE_OPS.has(op) && !switching;
     if (write) {
       if (!this.writable) return refuse('the enrolment is not bound, or its time to write has passed');
       if (op === 'deployment.provision' && (env.args?.deployment as { node_public_key?: unknown }).node_public_key !== this.#nodeKey)

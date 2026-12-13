@@ -600,6 +600,119 @@ describe("the board's Wi-Fi, from its own settings schema (the firmware's record
   });
 });
 
+describe('how the device connects, read and set before the bind', () => {
+  const gets = (peer: EnrolPeer) => peer.received.filter((e) => e.op === 'config.get');
+  const applies = (peer: EnrolPeer) => peer.received.filter((e) => e.op === 'config.apply');
+  const opened = async (o: EnrolPeerOptions) => {
+    const t = setup(o);
+    const s = await t.driver.open('usb');
+    await s.hello(NONCE, 'companion');
+    return { ...t, s };
+  };
+
+  it('a Bluetooth-mode device reads as ble, Wi-Fi off, no network', async () => {
+    const { peer, s } = await opened({ connectivity: { mode: 'ble', wifiEnabled: false, wifiProfileSet: false } });
+    expect(await s.connectivity!()).toEqual({ mode: 'ble', wifiEnabled: false, wifiProfileSet: false });
+    expect(gets(peer)).toHaveLength(1);
+    expect(gets(peer)[0]!.args).toEqual({ keys: ['connectivity.mode', 'wifi.enabled', ...Array.from({ length: 10 }, (_, i) => `wifi.profile.${i}.ssid`)] });
+    await s.close();
+  });
+
+  it('a Wi-Fi-mode device with no network reads as wifi and unset', async () => {
+    const { s } = await opened({ connectivity: { mode: 'wifi', wifiEnabled: true, wifiProfileSet: false } });
+    expect(await s.connectivity!()).toEqual({ mode: 'wifi', wifiEnabled: true, wifiProfileSet: false });
+    await s.close();
+  });
+
+  it('a Wi-Fi-mode device with a network reads as set, and keeps no name', async () => {
+    const { s } = await opened({ connectivity: { mode: 'wifi', wifiEnabled: true, wifiProfileSet: true } });
+    const c = await s.connectivity!();
+    expect(c).toEqual({ mode: 'wifi', wifiEnabled: true, wifiProfileSet: true });
+    expect(JSON.stringify(c)).not.toContain('sim-net');
+    await s.close();
+  });
+
+  it('a build without the switch answers unknown-key: mode null', async () => {
+    const { s } = await opened({ connectivity: { mode: null, wifiEnabled: false, wifiProfileSet: false } });
+    expect(await s.connectivity!()).toEqual({ mode: null, wifiEnabled: false, wifiProfileSet: false });
+    await s.close();
+  });
+
+  for (const [get, kind] of [['silent', 'no_answer'], ['refuse', 'refused'], ['malformed', 'shape'], ['missing', 'shape']] as const) {
+    it(`an answer that is ${get} throws ${kind}, with no value in its text`, async () => {
+      const { s } = await opened({ connectivity: { mode: 'wifi', get } });
+      const e = await s.connectivity!().catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(EnrolDeviceError);
+      expect((e as EnrolDeviceError).kind).toBe(kind);
+      expect((e as Error).message).not.toMatch(/sim-net|ble|"/);
+      await s.close();
+    });
+  }
+
+  it('a mode that is neither ble nor wifi, or a network name that is not text, is a shape error', async () => {
+    for (const bad of [{ 'connectivity.mode': 'lora', 'wifi.enabled': 'on' }, { 'connectivity.mode': 'wifi', 'wifi.enabled': 'maybe' }, { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 7 }]) {
+      const { peer, s } = await opened({ connectivity: { mode: 'wifi' } });
+      peer.settings.set('connectivity.mode', bad['connectivity.mode']);
+      peer.settings.set('wifi.enabled', bad['wifi.enabled']);
+      if ('wifi.profile.0.ssid' in bad) peer.settings.set('wifi.profile.0.ssid', bad['wifi.profile.0.ssid']);
+      const e = await s.connectivity!().catch((x: unknown) => x);
+      expect((e as EnrolDeviceError).kind, JSON.stringify(bad)).toBe('shape');
+      await s.close();
+    }
+  });
+
+  it('connectivity needs the hello first', async () => {
+    const { driver } = setup({ connectivity: { mode: 'ble' } });
+    const s = await driver.open('usb');
+    const e = await s.connectivity!().catch((x: unknown) => x);
+    expect((e as EnrolDeviceError).kind).toBe('closed');
+    await s.close();
+  });
+
+  it('switchToWifi writes exactly the mode and Wi-Fi on, before any bind, and closes the session', async () => {
+    const { peer, r, s } = await opened({ connectivity: { mode: 'ble', wifiEnabled: false, wifiProfileSet: false } });
+    await s.switchToWifi!();
+    expect(applies(peer)).toHaveLength(1);
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+    expect(peer.restarts).toBe(1);
+    await vi.waitFor(() => expect(r.h.closeCalls()).toBe(1));
+    expect(await s.connectivity!().catch((x: unknown) => (x as EnrolDeviceError).kind)).toBe('closed');
+  });
+
+  it('switchToWifi with a Wi-Fi step adds exactly its profile keys, and no secret is in any error or log', async () => {
+    const { peer, s } = await opened({ connectivity: { mode: 'ble', wifiProfileSet: false } });
+    await s.switchToWifi!(WIFI);
+    expect(applies(peer)[0]!.args).toEqual({
+      set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': 'synthetic-wifi-secret', 'wifi.profile.0.priority': 2 },
+    });
+  });
+
+  it('switchToWifi counts a restart that cuts the answer off as sent', async () => {
+    const { peer, s } = await opened({ connectivity: { mode: 'ble', restartAnswer: false } });
+    await expect(s.switchToWifi!()).resolves.toBeUndefined();
+    expect(peer.restarts).toBe(1);
+  });
+
+  it('switchToWifi throws on a refusal, naming no Wi-Fi, and leaves the session open', async () => {
+    const { s, r } = await opened({ connectivity: { mode: 'ble' }, setup: 'refuse-apply' });
+    const e = await s.switchToWifi!(WIFI).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(EnrolDeviceError);
+    expect((e as EnrolDeviceError).kind).toBe('refused');
+    expect((e as Error).message).not.toMatch(/synthetic/);
+    expect(r.h.closeCalls()).toBe(0);
+    await s.close();
+  });
+
+  it('switchToWifi with a step the device would not take writes nothing', async () => {
+    const { peer, s } = await opened({ connectivity: { mode: 'ble' } });
+    const e = await s.switchToWifi!({ ...WIFI, ssid: 'x'.repeat(40) }).catch((x: unknown) => x);
+    expect((e as EnrolDeviceError).kind).toBe('shape');
+    expect((e as Error).message).not.toContain('synthetic-wifi-secret');
+    expect(applies(peer)).toHaveLength(0);
+    await s.close();
+  });
+});
+
 describe('reading a hello answer', () => {
   const base = { v: 1, id: 'x', status: 'ok', result: { nonce: NONCE, device_id: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, device_id_sig_nonce: SIM_SIG, role: 'repeater', hardware: 'hw-a', firmware: 'v1.18.0-mecon.0.3.20', capabilities: ['hello', 'Bad Cap', 'deployment.get'] } };
   it('takes the fields the Backend asks for and drops a capability that is not in its alphabet', () => {

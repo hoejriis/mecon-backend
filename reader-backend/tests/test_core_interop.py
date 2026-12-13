@@ -59,9 +59,9 @@ def test_the_native_coverage_credential_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-# The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
+# The reader-core cases the core serves today (Issue #12: listDevices and readEvents; Issue #510: getHealth). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
-CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["session-01", "reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09"]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 
@@ -174,5 +174,32 @@ def test_a_core_with_no_endpoint_discovery_is_read_as_not_found_not_as_unavailab
                 with pytest.raises(CoreError) as e:
                     await call()
                 assert e.value.kind == "not_found"
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+
+@pytest.mark.interop
+def test_the_facade_health_over_the_core_reads_ok():
+    """Issue #510: the facade's `GET /api/reader/v1/health` with its real adapters, over the core: `ok`, not the
+    `degraded` a core without the reader-core `getHealth` route gave."""
+    import httpx
+
+    from mecon_reader_backend import FacadeConfig, create_app
+    from mecon_reader_backend.app import PREFIX
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.http_lookup import HttpSessionLookup
+    from replay import READER
+
+    async def go():
+        driver = interop_driver.make_driver()
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            lookup = HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=2.0)
+            core = HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
+            assert (await core.health())["status"] == "ok"
+            app = create_app(lookup, core, FacadeConfig(reader_origins=ep.reader_origins, core_timeout_s=5.0))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://facade.test") as c:
+                r = await c.get(PREFIX + "/health")
+            assert r.status_code == 200
+            assert r.json()["status"] == "ok", r.json()
 
     asyncio.run(asyncio.wait_for(go(), 60))

@@ -28,7 +28,10 @@ epoch, the start's root, revision and member checks, the root key file's custody
 pickling, the recovery file never replaced, the passphrase never from the environment, the Deployment id's
 derivation, the set stored as its exact bytes, the manager never signing an authority update, the config's
 cross-check, and the sealed root: the Montgomery map, the clamping, the HKDF info (domain, NUL, epoch) and salt, the
-associated data, the all-zero shared secret refused, and the backup carrying the seal. Those mutants name their own
+associated data, the all-zero shared secret refused, and the backup carrying the seal. And endpoint discovery (Issue #177): the host allowlist (the refusal, this instance's hosts only, lower case, no port),
+the root chain verified link by link, the Deployment id's derivation and match, the root and instance key matches, the
+public form's filtering, the limits, the RFC 8785 order and the signature text, and the routes' token and body checks.
+Those mutants name their own
 test files (a fifth member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
@@ -52,6 +55,7 @@ SRC = ROOT / "src" / "mecon_core"
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
+DISC_TESTS = ("tests/test_federation_discovery.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
@@ -1017,6 +1021,86 @@ MUTANTS = [
          [("    if shared == ZERO_SHARED:\n", "    if False:\n")]),
         ("da26", "a backup with [deployment] carries no sealed root", "service.py",
          [("clock=self.clock, sealed_root=self._sealed_root())", "clock=self.clock)")]),
+    ]],
+    # ---- endpoint discovery (Issue #177, slice 1b): its own tests only ----
+    *[(mid, desc, f, edits, DISC_TESTS) for mid, desc, f, edits in [
+        ("ed1", "an identity answer is signed for any host", "federation/discovery.py",
+         [("        if host not in self.hosts:\n", "        if False:\n")]),
+        ("ed2", "the host allowlist takes every instance's hosts, not this one's", "federation/discovery.py",
+         [("for e in checked.endpoints if e[\"instance_id\"] == instance_id)", "for e in checked.endpoints)")]),
+        ("ed3", "the host allowlist keeps the port in the host", "federation/discovery.py",
+         [("    return m.group(1).lower()\n", "    return m.group(1).lower() + (\":\" + m.group(3) if m.group(3) else \"\")\n")]),
+        ("ed4", "the host allowlist keeps the origin's case", "federation/discovery.py",
+         [("    return m.group(1).lower()\n", "    return m.group(1)\n")]),
+        ("ed5", "a root-chain link's signature is not verified", "federation/discovery.py",
+         [("            Ed25519PublicKey.from_public_bytes(src).verify(sig, jcs({\"from\": link[\"from\"], \"to\": link[\"to\"]}))",
+           "            pass")]),
+        ("ed6", "a root-chain link is verified over the wrong text", "federation/discovery.py",
+         [("verify(sig, jcs({\"from\": link[\"from\"], \"to\": link[\"to\"]}))", "verify(sig, jcs({\"from\": link[\"from\"]}))")]),
+        ("ed7", "a chain that does not leave the key reached is accepted", "federation/discovery.py",
+         [("        if src != at:\n", "        if False:\n")]),
+        ("ed8", "a chain that does not end at the root key is accepted", "federation/discovery.py",
+         [("    if at != root:\n", "    if False:\n")]),
+        ("ed9", "the Deployment id is not derived from the genesis key", "federation/discovery.py",
+         [("    if deployment_id_of_genesis(genesis) != spec[\"deployment_id\"]:\n", "    if False:\n")]),
+        ("ed10", "the derivation takes 31 hex digits", "federation/discovery.py",
+         [("hashlib.sha256(genesis_raw).hexdigest()[:32]", "hashlib.sha256(genesis_raw).hexdigest()[:31]")]),
+        ("ed11", "a catalogue of another Deployment than the configured one is accepted", "federation/discovery.py",
+         [("    if spec[\"deployment_id\"] != deployment_id:\n", "    if False:\n")]),
+        ("ed12", "a loaded root key that is not the catalogue's root key is accepted", "federation/discovery.py",
+         [("    if root.hex() != root_public_hex:\n", "    if False:\n")]),
+        ("ed13", "an instance key file that is not the listed key is accepted", "federation/discovery.py",
+         [("    if _raw(keys[instance_id], KEY_TEXT, 32, \"instance_key\") != instance_public:\n", "    if False:\n")]),
+        ("ed14", "an instance_id that no endpoint lists is accepted", "federation/discovery.py",
+         [("    if instance_id not in keys:\n", "    if False:\n")]),
+        ("ed15", "two keys for one instance_id are accepted", "federation/discovery.py",
+         [("        if keys.setdefault(e[\"instance_id\"], e[\"instance_key\"]) != e[\"instance_key\"]:\n", "        if False:\n")]),
+        ("ed16", "the public form keeps every endpoint", "federation/discovery.py",
+         [("    return [e for e in endpoints if is_public_endpoint(e)]\n", "    return list(endpoints)\n")]),
+        ("ed17", "the public form keeps an endpoint at an address literal", "federation/discovery.py",
+         [("    return ep[\"tls\"][\"mode\"] == \"public_ca\" and not is_address_literal(host_of(ep[\"origin\"]))\n",
+           "    return ep[\"tls\"][\"mode\"] == \"public_ca\"\n")]),
+        ("ed18", "the public form keeps a pinned endpoint at a name", "federation/discovery.py",
+         [("    return ep[\"tls\"][\"mode\"] == \"public_ca\" and not is_address_literal(host_of(ep[\"origin\"]))\n",
+           "    return not is_address_literal(host_of(ep[\"origin\"]))\n")]),
+        ("ed19", "a name whose last label is digits is not an address literal", "federation/discovery.py",
+         [("        return host.rsplit(\".\", 1)[-1].isdigit()\n", "        return False\n")]),
+        ("ed20", "an empty public form is accepted", "federation/discovery.py",
+         [("        if not public:\n", "        if False:\n")]),
+        ("ed21", "the catalogue is served in the full form whatever is asked", "federation/discovery.py",
+         [("        return self._docs[form]\n", "        return self._docs[\"full\"]\n")]),
+        ("ed22", "a validity over 30 days is accepted", "federation/discovery.py",
+         [("    if not issued < expires <= issued + MAX_VALIDITY_S:\n", "    if not issued < expires:\n")]),
+        ("ed23", "the signed text is not RFC 8785 order (UTF-16 code units)", "federation/discovery.py",
+         [("for k in sorted(v, key=_utf16_units))", "for k in sorted(v))")]),
+        ("ed24", "the signature text is padded base64url", "federation/discovery.py",
+         [("    return base64.urlsafe_b64encode(raw).rstrip(b\"=\").decode(\"ascii\")\n",
+           "    return base64.urlsafe_b64encode(raw).decode(\"ascii\")\n")]),
+        ("ed25", "the catalogue is signed with the signature field inside", "federation/discovery.py",
+         [("        return {**doc, \"signature\": b64u(root.sign_catalogue(jcs(doc)))}",
+           "        return {**doc, \"signature\": b64u(root.sign_catalogue(jcs({**doc, \"signature\": \"\"})))}")]),
+        ("ed26", "an identity answer carries another nonce than asked", "federation/discovery.py",
+         [("               \"host\": host, \"nonce\": nonce, \"authz_age_s\"", "               \"host\": host, \"nonce\": nonce[::-1], \"authz_age_s\"")]),
+        ("ed27", "an identity answer is signed over another id_scope than it names", "federation/discovery.py",
+         [("b64u(self._instance.sign(jcs(doc)))", "b64u(self._instance.sign(jcs({**doc, \"id_scope\": \"deployment\"})))")]),
+        ("ed28", "the root key signs a text that is not a JSON object", "federation/authority.py",
+         [("        if not isinstance(message, bytes) or not message.startswith(b\"{\"):\n", "        if not isinstance(message, bytes):\n")]),
+        ("ed29", "the catalogue route skips the service token", "federation/discovery_http.py",
+         [("    async def catalogue(request: Request) -> JSONResponse:\n        if not token_ok(request.headers.get(\"authorization\")):\n",
+           "    async def catalogue(request: Request) -> JSONResponse:\n        if False:\n")]),
+        ("ed30", "the identity route skips the service token", "federation/discovery_http.py",
+         [("    async def identity(request: Request) -> JSONResponse:\n        if not token_ok(request.headers.get(\"authorization\")):\n",
+           "    async def identity(request: Request) -> JSONResponse:\n        if False:\n")]),
+        ("ed31", "a host this instance does not serve is answered 200", "federation/discovery_http.py",
+         [("        if doc is None:\n", "        if False:\n")]),
+        ("ed32", "the identity request may carry other members", "federation/discovery_http.py",
+         [("    if not isinstance(b, dict) or set(b) != {\"nonce\", \"host\"}:\n", "    if not isinstance(b, dict):\n")]),
+        ("ed33", "the catalogue request accepts any form", "federation/discovery_http.py",
+         [("set(b) != {\"form\"} or b[\"form\"] not in FORMS", "set(b) != {\"form\"}")]),
+        ("ed34", "the start does not build the discovery service", "app.py",
+         [("    if discovery is None:\n        discovery = build_discovery(core)\n", "")]),
+        ("ed35", "[endpoints] does not need [deployment]", "config.py",
+         [("    if deployment is None:\n        raise ConfigError(\"[endpoints] needs [deployment]", "    if False:\n        raise ConfigError(\"[endpoints] needs [deployment]")]),
     ]],
 ]
 

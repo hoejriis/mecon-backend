@@ -28,6 +28,12 @@ directory's Deployment and current root must be the configured ones, and the hel
 key of ``[signer]`` at the revision ``[signer]`` signs under. The first start signs and stores the first set (epoch 1,
 revision 1). Any mismatch refuses the start and says which setting disagrees. ``app.state.authority`` is the held set.
 
+With ``[endpoints]`` (it needs ``[deployment]`` and ``[identity]``) the two endpoint-discovery operations of
+reader-core, ``endpointCatalogue`` and ``endpointIdentity``, are served (``federation.api.discovery_routes``): the
+catalogue spec and the instance key file are checked and the catalogue signed with the root key at start, and any
+failed check refuses the start (``StartRefused``, naming the setting, never a key or a path). Without ``[endpoints]``
+the two paths are not routes. ``app.state.discovery`` is the service.
+
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
 """
@@ -127,18 +133,39 @@ def build_authority(core: Core) -> "federation_api.HeldSet | None":
         raise StartRefused(f"[deployment] refused: {e}") from None
 
 
+def build_discovery(core: Core) -> "federation_api.Discovery | None":
+    """The endpoint-discovery service when ``[endpoints]`` is configured, else None. Refuses the start
+    (``StartRefused``) on a root key file that fails its custody checks, an instance key file that does, or any check of
+    ``federation.discovery`` (the Deployment id, the root chain, the keys, the limits, the public form). The reason never
+    carries a key or a path."""
+    cfg, dep = core.cfg.endpoints, core.cfg.deployment
+    if cfg is None:
+        return None
+    if dep is None:
+        raise StartRefused("[endpoints] needs [deployment]")
+    try:
+        root = federation_api.load_root_key(dep.root_key_file)
+        return federation_api.load_discovery(cfg, dep.deployment_id, root)
+    except (ConfigError, federation_api.DiscoveryRefused) as e:
+        raise StartRefused(f"[endpoints] refused: {e}") from None
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
                broker: "jobs_api.BrokerService | None" = None,
-               enrolments: "devices_api.Enrolments | None" = None) -> Starlette:
+               enrolments: "devices_api.Enrolments | None" = None,
+               discovery: "federation_api.Discovery | None" = None) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
-    routes; nothing configures one yet, so a core started from its config serves no enrolment."""
+    routes; nothing configures one yet, so a core started from its config serves no enrolment. ``discovery`` defaults
+    to the one ``[endpoints]`` configures (none without it)."""
     if identity is None:
         identity = build_identity(core)
     authority = build_authority(core)
+    if discovery is None:
+        discovery = build_discovery(core)
     if broker is None:
         broker = build_broker(core)
     interval = core.cfg.health_probe_interval_s
@@ -219,9 +246,12 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += coverage_sources_api.routes(identity)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
+    if discovery is not None and identity is not None:
+        routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity
     app.state.broker = broker
     app.state.authority = authority
+    app.state.discovery = discovery
     return app

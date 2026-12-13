@@ -91,6 +91,14 @@ class RootKey:
         """The set's signature, standard base64 with padding (88 characters)."""
         return base64.b64encode(self._key.sign(authset_message(text))).decode("ascii")
 
+    def sign_catalogue(self, message: bytes) -> bytes:
+        """The raw signature over a signed document of ``contracts/endpoint-discovery/v1``: its RFC 8785 text, which is a
+        JSON object (the contract fixes no domain prefix). Anything that does not start with ``{`` is refused, so this
+        cannot sign an authority set (which has its domain) or a seal."""
+        if not isinstance(message, bytes) or not message.startswith(b"{"):
+            raise ValueError("only the canonical text of a JSON object is signed here")
+        return self._key.sign(message)
+
     def seal(self, genesis_public_key: bytes, deployment_id: str, epoch: int) -> dict:
         """This root sealed to the recovery key (``rootseal.seal``, ``jr-backup-root-seal``)."""
         return rootseal.seal(self._key.private_bytes_raw(), genesis_public_key, deployment_id, epoch)

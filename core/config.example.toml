@@ -62,3 +62,12 @@ port = 8080
 # [deployment]
 # root_key_file = "/run/secrets/root-key"         # the root's Ed25519 seed as 64 hex characters; mode 600
 # deployment_id = "dep_<32 lowercase hex>"
+
+# Signed endpoint catalogue and identity answer (core/README.md, "Endpoint discovery"). Needs [deployment] and
+# [identity]. The catalogue file is the contract's catalogue without contract, form and signature (a spec such as
+# core/tests/test_federation_discovery.py builds); the root-chain links are signed beforehand. The start refuses on
+# any mismatch between the file, the root key and the instance key.
+# [endpoints]
+# catalogue_file = "/etc/mecon-core/endpoints.json"
+# instance_key_file = "/run/secrets/instance-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
+# instance_id = "instance-a"

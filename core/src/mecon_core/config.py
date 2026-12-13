@@ -107,6 +107,11 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "root_key_file": (str, True, None),
         "deployment_id": (str, True, None),
     },
+    "endpoints": {
+        "catalogue_file": (str, True, None),
+        "instance_key_file": (str, True, None),
+        "instance_id": (str, True, None),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -117,7 +122,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer", "deployment")
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer", "deployment", "endpoints")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -127,6 +132,7 @@ BROKER_SCHEMES = {"mqtts": (8883, True, False), "wss": (443, True, True), "mqtt"
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
+INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # the endpoint-discovery contract's instance_id
 
 
 class ConfigError(Exception):
@@ -192,6 +198,15 @@ class DeploymentConfig:
 
 
 @dataclass(frozen=True)
+class EndpointsConfig:
+    """Endpoint discovery (contracts/endpoint-discovery/v1): the operator's catalogue spec, this instance's key file and
+    its id in the catalogue. The Deployment's root key is ``[deployment]``'s. Both files are read at start only."""
+    catalogue_file: str
+    instance_key_file: str
+    instance_id: str
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -207,6 +222,7 @@ class Config:
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
     signer: SignerConfig | None = None
     deployment: DeploymentConfig | None = None
+    endpoints: EndpointsConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -349,6 +365,21 @@ def _deployment(values: dict[str, dict[str, object]], signer: SignerConfig | Non
     return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep)
 
 
+def _endpoints(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
+               identity: IdentityConfig | None) -> EndpointsConfig | None:
+    e = values.get("endpoints")
+    if e is None:
+        return None
+    if deployment is None:
+        raise ConfigError("[endpoints] needs [deployment]: the catalogue is signed with the Deployment's root key")
+    if identity is None:
+        raise ConfigError("[endpoints] needs [identity]: its routes are called with the facade's service token")
+    if not INSTANCE_ID.fullmatch(str(e["instance_id"])):
+        raise ConfigError("endpoints.instance_id is not 1 to 64 letters, digits, '_' or '-'")
+    return EndpointsConfig(catalogue_file=str(e["catalogue_file"]), instance_key_file=str(e["instance_key_file"]),
+                           instance_id=str(e["instance_id"]))
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -391,11 +422,12 @@ def parse(data: dict) -> Config:
     broker = _broker(tables)
     signer = _signer(tables)
     deployment = _deployment(tables, signer)
+    endpoints = _endpoints(tables, deployment, identity)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     coverage = tables.get("coverage_sources")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, signer=signer,
-                  deployment=deployment,
+                  deployment=deployment, endpoints=endpoints,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 

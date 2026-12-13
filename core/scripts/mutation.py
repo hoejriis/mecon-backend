@@ -919,7 +919,7 @@ MUTANTS = [
          [('                self.raise_number(j.device, r["mark"])\n', "")]),
         ("sg8", "a retry hands over newly signed bytes, not the stored ones", "jobs/store.py",
          [("""a["request_seq"], a["job_number"], a["bytes"],\n                  a["deliveries"])""",
-           """a["request_seq"], a["job_number"],\n                  self.s.signer.sign(j.device, f"rq_{a['request_seq']}", a["job_number"], j.command),\n                  a["deliveries"])""")]),
+           """a["request_seq"], a["job_number"],\n                  self.s.signer.sign(j.device, f"rq-{a['request_seq']}", a["job_number"], j.command),\n                  a["deliveries"])""")]),
         ("sg9", "a key file with any mode is accepted", "keyfile.py",
          [("        if st.st_mode & 0o177:\n", "        if False:\n")]),
         ("sg10", "a key file that the owner may execute is accepted (group and other only)", "keyfile.py",

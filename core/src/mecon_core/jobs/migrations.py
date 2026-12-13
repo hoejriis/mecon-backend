@@ -8,7 +8,7 @@ events, the per-device job numbers and the module's counters. The schema holds t
   down. A control's bytes, request id and job number never change, and it is delivered once.
 - Job numbers of one device strictly increase with the requests (attempts and ``job.cancel`` controls).
 - A job has at most one attempt marked ``nothing_ran``: the one new attempt a ``replay`` allows.
-- Every id (``job_``, ``att_``, ``rq_``, ``ctl_``) comes from ``jobs_counters``; nothing is ever deleted.
+- Every id (``job_``, ``att_``, ``rq-``, ``ctl_``) comes from ``jobs_counters``; nothing is ever deleted.
 
 Step 2: device dispatch (contracts/device-dispatch/v1): each signed request handed to routes with its own dispatch
 facts (``jobs_requests``), its deliveries per route (``jobs_deliveries``), the origin scheduling of multi-gateway sends
@@ -95,7 +95,7 @@ CREATE TABLE jobs_attempts (
     seq               INTEGER PRIMARY KEY,  -- 'att_' || seq
     job_seq           INTEGER NOT NULL REFERENCES jobs_jobs (seq),
     device            TEXT    NOT NULL,
-    request_seq       INTEGER NOT NULL UNIQUE,  -- 'rq_' || request_seq
+    request_seq       INTEGER NOT NULL UNIQUE,  -- 'rq-' || request_seq
     job_number        INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295),
     bytes             TEXT    NOT NULL CHECK (length(bytes) >= 1),
     deliveries        INTEGER NOT NULL DEFAULT 0 CHECK (deliveries >= 0),
@@ -221,7 +221,7 @@ CREATE TABLE jobs_dispatch_counters (
 ) WITHOUT ROWID;
 INSERT INTO jobs_dispatch_counters (name, value) VALUES ('dlv', 0), ('ignored', 0), ('origin', 0);
 CREATE TABLE jobs_requests (
-    request_seq  INTEGER PRIMARY KEY,  -- 'rq_' || request_seq
+    request_seq  INTEGER PRIMARY KEY,  -- 'rq-' || request_seq
     device       TEXT    NOT NULL,
     command      TEXT    NOT NULL,     -- JSON {{op, args}}
     via          TEXT,                 -- the caller's named gateway, or NULL

@@ -2,7 +2,7 @@
  "fixture": "C",
  "title": "A worker stores the signed bytes and delivers, then is gone; a second worker re-delivers the same bytes after the lease lapses",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {
@@ -146,9 +146,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 0,
         "nothing_ran": false,
         "dispositions": {
@@ -184,8 +184,8 @@
       "kind": "attempt",
       "op": "message.send",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 1
      }
     ],
@@ -213,9 +213,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -267,9 +267,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -320,9 +320,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -374,9 +374,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -428,9 +428,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -481,9 +481,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -535,9 +535,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -573,8 +573,8 @@
       "kind": "attempt",
       "op": "message.send",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 2
      }
     ],
@@ -602,9 +602,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {
@@ -654,9 +654,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {
@@ -708,9 +708,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {

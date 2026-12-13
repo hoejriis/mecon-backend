@@ -90,13 +90,13 @@ def test_the_firmware_vector_is_reproduced_byte_for_byte():
 
 
 def test_the_envelope_has_the_contracts_shape_and_order():
-    wire = signer().sign(DEVICE, "rq_7", 42, APPLY)
+    wire = signer().sign(DEVICE, "rq-7", 42, APPLY)
     w, body = opened(wire)
     assert list(w) == ["mecon_auth", "issuer", "sig", "body"]
     assert w["mecon_auth"] == 1 and w["issuer"] == IID and len(w["sig"]) == 88 and w["sig"].endswith("==")
     assert list(body) == ["v", "id", "op", "args", "issuer", "deployment_id", "authority_revision", "issued_at",
                           "target_public_key", "job_id"]
-    assert body == {"v": 1, "id": "rq_7", "op": "config.apply", "args": APPLY["args"], "issuer": IID,
+    assert body == {"v": 1, "id": "rq-7", "op": "config.apply", "args": APPLY["args"], "issuer": IID,
                     "deployment_id": DEP, "authority_revision": 2, "issued_at": T0, "target_public_key": NODE,
                     "job_id": 42}
     assert " " not in w["body"]
@@ -104,7 +104,7 @@ def test_the_envelope_has_the_contracts_shape_and_order():
 
 
 def test_a_wrong_domain_or_suffix_does_not_verify():
-    wire = signer().sign(DEVICE, "rq_7", 42, APPLY)
+    wire = signer().sign(DEVICE, "rq-7", 42, APPLY)
     w = json.loads(wire)
     pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(INSTANCE_B["public_key"]))
     sig = base64.b64decode(w["sig"])
@@ -116,29 +116,29 @@ def test_a_wrong_domain_or_suffix_does_not_verify():
 
 def test_non_ascii_arguments_are_signed_as_their_utf8_bytes():
     cmd = {"op": "config.apply", "args": {"settings": {"name": "Søren"}}}
-    wire = signer().sign(DEVICE, "rq_1", 1, cmd)
+    wire = signer().sign(DEVICE, "rq-1", 1, cmd)
     assert "Søren" in json.loads(wire)["body"]
     verify(wire, INSTANCE_B["public_key"])
 
 
 def test_a_plain_read_carries_no_job_id_and_a_signed_op_must():
-    _, body = opened(signer().sign(DEVICE, "rq_2", None, {"op": "job.get", "args": {"target_job_number": 1}}))
+    _, body = opened(signer().sign(DEVICE, "rq-2", None, {"op": "job.get", "args": {"target_job_number": 1}}))
     assert "job_id" not in body and "channel_nonce" not in body
     for op in ("config.apply", "message.get", "device.reboot"):
         with pytest.raises(SignerRefused) as e:
-            signer().sign(DEVICE, "rq_2", None, {"op": op, "args": {}})
+            signer().sign(DEVICE, "rq-2", None, {"op": op, "args": {}})
         assert e.value.reason == "job_id_required"
 
 
 @pytest.mark.parametrize("number", [0, 4294967295, 4294967296, -1, True, 1.0, "5"])
 def test_a_job_id_outside_1_to_4294967294_is_refused(number):
     with pytest.raises(SignerRefused) as e:
-        signer().sign(DEVICE, "rq_1", number, APPLY)
+        signer().sign(DEVICE, "rq-1", number, APPLY)
     assert e.value.reason == "job_id_out_of_range"
 
 
 def test_the_largest_job_id_is_signed():
-    assert opened(signer().sign(DEVICE, "rq_1", 4294967294, APPLY))[1]["job_id"] == 4294967294
+    assert opened(signer().sign(DEVICE, "rq-1", 4294967294, APPLY))[1]["job_id"] == 4294967294
 
 
 # ---- the bound -------------------------------------------------------------------------------------------------------
@@ -149,18 +149,18 @@ def _padded(n: int) -> dict:
 
 def test_a_request_at_the_broker_bound_is_signed_and_one_byte_over_is_refused():
     s = signer()
-    base = len(s.sign(DEVICE, "rq_1", 1, _padded(0)).encode())
+    base = len(s.sign(DEVICE, "rq-1", 1, _padded(0)).encode())
     fits = _padded(BROKER_REQUEST_BOUND - base)
-    assert len(s.sign(DEVICE, "rq_1", 1, fits).encode()) == BROKER_REQUEST_BOUND
+    assert len(s.sign(DEVICE, "rq-1", 1, fits).encode()) == BROKER_REQUEST_BOUND
     with pytest.raises(SignerRefused) as e:
-        s.sign(DEVICE, "rq_1", 1, _padded(BROKER_REQUEST_BOUND - base + 1))
+        s.sign(DEVICE, "rq-1", 1, _padded(BROKER_REQUEST_BOUND - base + 1))
     assert e.value.reason == "too_large" and "1552 bytes" in str(e.value) and "never truncated" in str(e.value)
 
 
 def test_an_escaped_argument_counts_at_its_escaped_size():
     s = signer()
     with pytest.raises(SignerRefused) as e:
-        s.sign(DEVICE, "rq_1", 1, {"op": "config.apply", "args": {"settings": {"name": '"' * 400}}})
+        s.sign(DEVICE, "rq-1", 1, {"op": "config.apply", "args": {"settings": {"name": '"' * 400}}})
     assert e.value.reason == "too_large"
 
 
@@ -169,15 +169,15 @@ def test_an_escaped_argument_counts_at_its_escaped_size():
 @pytest.mark.parametrize("nodes", [{}, {DEVICE: None}, {DEVICE: ""}, {DEVICE: "ab" * 31}, {DEVICE: NODE.upper()}])
 def test_a_device_with_no_valid_node_key_is_refused_never_signed(nodes):
     with pytest.raises(SignerRefused) as e:
-        signer(nodes=nodes).sign(DEVICE, "rq_1", 1, APPLY)
+        signer(nodes=nodes).sign(DEVICE, "rq-1", 1, APPLY)
     assert e.value.reason == "unknown_device"
 
 
 def test_the_target_is_each_devices_own_node_key():
     other = "11" * 32
     s = signer(nodes={DEVICE: NODE, "dev-b": other})
-    assert opened(s.sign(DEVICE, "rq_1", 1, APPLY))[1]["target_public_key"] == NODE
-    assert opened(s.sign("dev-b", "rq_2", 1, APPLY))[1]["target_public_key"] == other
+    assert opened(s.sign(DEVICE, "rq-1", 1, APPLY))[1]["target_public_key"] == NODE
+    assert opened(s.sign("dev-b", "rq-2", 1, APPLY))[1]["target_public_key"] == other
 
 
 @pytest.mark.parametrize("command", [
@@ -186,24 +186,24 @@ def test_the_target_is_each_devices_own_node_key():
     {"op": "sub.start", "args": {"stream": "rf"}}])
 def test_a_sensitive_operation_is_refused_without_a_nonce_and_bound_to_one_with_it(command):
     with pytest.raises(SignerRefused) as e:
-        signer().sign(DEVICE, "rq_1", 3, command)
+        signer().sign(DEVICE, "rq-1", 3, command)
     assert e.value.reason == "no_channel_nonce"
     with pytest.raises(SignerRefused):
-        signer(nonce=lambda d: None).sign(DEVICE, "rq_1", 3, command)
-    _, body = opened(signer(nonce=lambda d: "n-1").sign(DEVICE, "rq_1", 3, command))
+        signer(nonce=lambda d: None).sign(DEVICE, "rq-1", 3, command)
+    _, body = opened(signer(nonce=lambda d: "n-1").sign(DEVICE, "rq-1", 3, command))
     assert list(body)[-1] == "channel_nonce" and body["channel_nonce"] == "n-1"
 
 
 def test_a_private_stream_needs_no_job_id_and_a_public_one_no_nonce():
-    _, body = opened(signer(nonce=lambda d: "n-2").sign(DEVICE, "rq_1", None, {"op": "sub.start",
+    _, body = opened(signer(nonce=lambda d: "n-2").sign(DEVICE, "rq-1", None, {"op": "sub.start",
                                                                               "args": {"stream": "screen"}}))
     assert "job_id" not in body and body["channel_nonce"] == "n-2"
-    _, body = opened(signer().sign(DEVICE, "rq_1", 4, {"op": "sub.start", "args": {"stream": "health"}}))
+    _, body = opened(signer().sign(DEVICE, "rq-1", 4, {"op": "sub.start", "args": {"stream": "health"}}))
     assert "channel_nonce" not in body and body["job_id"] == 4
 
 
-@pytest.mark.parametrize("rid, command", [("", APPLY), (None, APPLY), ("rq_1", {"args": {}}),
-                                          ("rq_1", {"op": "config.apply", "args": []})])
+@pytest.mark.parametrize("rid, command", [("", APPLY), (None, APPLY), ("rq-1", {"args": {}}),
+                                          ("rq-1", {"op": "config.apply", "args": []})])
 def test_a_malformed_request_is_refused(rid, command):
     with pytest.raises(SignerRefused) as e:
         signer().sign(DEVICE, rid, 1, command)
@@ -295,7 +295,7 @@ def test_the_key_never_shows_in_repr_str_pickle_or_a_refusal(caplog):
         with pytest.raises(TypeError):
             pickle.dumps(obj)
     with pytest.raises(SignerRefused) as e:
-        signer(nodes={}).sign(DEVICE, "rq_1", 1, APPLY)
+        signer(nodes={}).sign(DEVICE, "rq-1", 1, APPLY)
     assert seed not in str(e.value) and seed not in repr(e.value)
     assert seed not in caplog.text
 
@@ -314,7 +314,7 @@ def test_the_instance_id_is_the_first_16_bytes_of_the_sha256_of_the_public_key()
 def test_a_signer_signs_as_its_keys_own_instance_id():
     key = vector_key()
     s = DeviceSigner(key, deployment_id=DEP, authority_revision=2, node_key={DEVICE: NODE}.get, clock=Clock())
-    w, body = opened(s.sign(DEVICE, "rq_1", 1, APPLY))
+    w, body = opened(s.sign(DEVICE, "rq-1", 1, APPLY))
     assert w["issuer"] == body["issuer"] == key.instance_id != IID
 
 
@@ -521,7 +521,7 @@ def test_a_core_with_broker_and_signer_builds_the_device_signer(tmp_path, caplog
         assert isinstance(svc.envelopes.verifier, jobs_api.DeviceVerifier)
         assert isinstance(svc.envelopes.device_ids, jobs_api.DeviceTopicIds)
         with pytest.raises(SignerRefused) as e:  # no enrolled device: its node key is read from the devices module
-            s.sign("dev_unknown", "rq_1", 1, APPLY)
+            s.sign("dev_unknown", "rq-1", 1, APPLY)
         assert e.value.reason == "unknown_device"
     finally:
         core.close()

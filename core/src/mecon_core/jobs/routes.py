@@ -46,7 +46,7 @@ BUDGET_WINDOW_S = 3600
 ENDS = {"nothing_ran": "nothing_ran", "replay": "nothing_ran", "job_open": "nothing_ran",
         "final_success": "device_final", "final_failure": "device_final", "cancelled": "device_final",
         "unknown_state": "device_final", "failed": "device_final"}
-_REQ_ID = re.compile(r"rq_([1-9][0-9]{0,17})")
+_REQ_ID = re.compile(r"rq-([1-9][0-9]{0,17})")
 _DLV_ID = re.compile(r"dlv_([1-9][0-9]{0,17})")
 _NAME = re.compile(r"[a-z0-9_-]{1,64}")
 _MSG = re.compile(r"msg_([1-9][0-9]{0,9})")
@@ -218,7 +218,7 @@ class RouteTx:
 
     def view(self, u: dict) -> dict:
         return {"device": u["device"], "op": u["command"]["op"], "via": u["via"],
-                "request_id": f"rq_{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"],
+                "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"],
                 "dispositions": u["dispositions"],
                 "ended": u["ended"], "deliveries": [delivery_view(d) for d in self.deliveries(u["request_seq"])]}
 
@@ -254,7 +254,7 @@ class RouteTx:
         if u["bytes"] is not None:
             return False
         number = None if u["command"]["op"] in PLAIN_READS else u["job_number"]
-        u["bytes"] = self.signer.sign(u["device"], f"rq_{u['request_seq']}", number, u["command"])
+        u["bytes"] = self.signer.sign(u["device"], f"rq-{u['request_seq']}", number, u["command"])
         u["dispositions"]["signed"] = iso(self.now)
         self.c.execute("UPDATE jobs_requests SET bytes = ?, signed_at = ?, dispositions = ? WHERE request_seq = ?",
                        (u["bytes"], self.now, canon(u["dispositions"]), u["request_seq"]))
@@ -284,7 +284,7 @@ class RouteTx:
         seq = self.next_request()
         u = self.declare(seq, device, command, number, via=via)
         self.sign(u)
-        return {"outcome": "created", "reason": None, "request_id": f"rq_{seq}"}
+        return {"outcome": "created", "reason": None, "request_id": f"rq-{seq}"}
 
     # -- the sweep -----------------------------------------------------------------------------------------------------
 
@@ -377,7 +377,7 @@ class RouteTx:
                        (seq, u["request_seq"], route["kind"], route["via"], reader, self.now,
                         self.now + self.cfg.deadline(route["kind"])))
         self.out.append({"job": job, "delivery": f"dlv_{seq}", "route": route,
-                         "request_id": f"rq_{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]})
+                         "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]})
         return {"outcome": "sent", "reason": None}
 
     # -- what the transports and the gateways report -------------------------------------------------------------------
@@ -422,7 +422,7 @@ class RouteTx:
         is applied; it settles the open delivery from any route. Anything else is ignored and counted."""
         u = self.find(r.get("request_id")) if isinstance(r, dict) else None
         if (u is None or u["bytes"] is None or not well_formed(r)
-                or not dispatch.correlates(u["device"], f"rq_{u['request_seq']}", u["job_number"], r)):
+                or not dispatch.correlates(u["device"], f"rq-{u['request_seq']}", u["job_number"], r)):
             _bump(self.c, "ignored")
             return {"outcome": "ignored"}
         kind = dispatch.classify(r, u["command"])

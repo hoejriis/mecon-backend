@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sqlite3
 from datetime import datetime
 
@@ -262,7 +263,29 @@ def test_a_redelivery_carries_the_stored_bytes_and_never_signs_again(rig):
     rig.store.claim("w1", "job_1")
     again = rig.store.deliver("w1", "job_1")
     assert again.response == {"outcome": "redelivered", "attempt": "att_1", "delivery": 2}
-    assert again.deliveries[0]["bytes"] == first[0]["bytes"] and rig.signer.signed == ["rq_1"]
+    assert again.deliveries[0]["bytes"] == first[0]["bytes"] and rig.signer.signed == ["rq-1"]
+
+
+def test_every_request_id_the_store_produces_fits_the_device_alphabet(rig):
+    """A request id is the signed device request's ``id``: 1 to 32 characters of ``[0-9A-Za-z._:-]``, no underscore."""
+    alphabet = re.compile(r"[0-9A-Za-z._:-]{1,32}")
+    ids = set()
+    rig.store.create("cal_1", {"device": "dev_1", "command": PUT})
+    rig.store.claim("w1", "job_1")
+    ids.update(d["request_id"] for d in rig.store.deliver("w1", "job_1").deliveries)
+    answer(rig, status="failed", error="duplicate")  # a status read: a control with a request id of its own
+    rig.clock.t += 61
+    rig.store.claim("w1", "job_1")
+    ids.update(d["request_id"] for d in rig.store.deliver("w1", "job_1").deliveries)
+    rig.store.cancel("cal_1", "job_1")  # a cancel: another control
+    rig.clock.t += 61
+    rig.store.claim("w1", "job_1")
+    ids.update(d["request_id"] for d in rig.store.deliver("w1", "job_1").deliveries)
+    for v in rig.store.views():
+        ids.update(x["request_id"] for x in v["attempts"] + v["controls"])
+    ids.update(rig.signer.signed)
+    assert len(ids) >= 2 and rig.signer.signed  # an attempt and a status read were produced
+    assert all(alphabet.fullmatch(i) and re.fullmatch(r"rq-[1-9][0-9]*", i) for i in ids), sorted(ids)
 
 
 def test_no_redelivery_inside_the_cadence(rig):
@@ -273,7 +296,7 @@ def test_no_redelivery_inside_the_cadence(rig):
 
 
 def answer(rig, **r):
-    return rig.store.device_answer({"signed_by": "dev_1", "request_id": "rq_1", "job_number": 1, **r})
+    return rig.store.device_answer({"signed_by": "dev_1", "request_id": "rq-1", "job_number": 1, **r})
 
 
 def test_an_opened_job_is_never_delivered_again(rig):
@@ -295,7 +318,7 @@ def test_a_duplicate_is_read_never_resent(rig):
     rig.clock.t += 61
     rig.store.claim("w1", "job_1")
     assert rig.store.deliver("w1", "job_1").response == {"outcome": "idle"}
-    assert rig.signer.signed == ["rq_1", "rq_2"]
+    assert rig.signer.signed == ["rq-1", "rq-2"]
 
 
 def test_a_replay_after_two_deliveries_is_read_not_resigned(rig):
@@ -326,7 +349,7 @@ def test_unknown_at_the_abandon_deadline_is_final_and_never_resent(rig):
 def test_a_forged_answer_is_ignored(rig):
     delivered(rig)
     assert answer(rig, status="ok", state="confirmed", signed_by="dev_2").response == {"outcome": "ignored"}
-    assert rig.store.device_answer({"signed_by": "dev_1", "request_id": "rq_1", "job_number": 2, "status": "ok",
+    assert rig.store.device_answer({"signed_by": "dev_1", "request_id": "rq-1", "job_number": 2, "status": "ok",
                                     "state": "confirmed"}).response == {"outcome": "ignored"}
     assert rig.store.views()[0]["state"] == "dispatched" and rig.store.ignored_results() == 2
 

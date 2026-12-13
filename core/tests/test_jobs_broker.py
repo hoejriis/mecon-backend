@@ -253,7 +253,7 @@ def test_a_request_is_refused_naming_why_when_the_device_is_not_online(w):
     job = w.job()
     w.worker.step()
     assert w.reqs() == [] and w.view(job)["state"] == "accepted"
-    assert w.transport.send(w.dev, "rq_99", b"x", (job, "att_1")) == {"outcome": "refused",
+    assert w.transport.send(w.dev, "rq-99", b"x", (job, "att_1")) == {"outcome": "refused",
                                                                      "reason": "no_online_broker"}
 
 

@@ -2,7 +2,7 @@
  "fixture": "D",
  "title": "No answer: identical re-delivery, the first read after 900 s of quiet and later reads every 300 s, unknown (never failed) at 3600 s from signing; and a device that lost the job",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {
@@ -123,8 +123,8 @@
       "kind": "attempt",
       "op": "packet.transmit",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 1
      }
     ],
@@ -150,9 +150,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -201,9 +201,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -253,9 +253,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -291,8 +291,8 @@
       "kind": "attempt",
       "op": "packet.transmit",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 2
      }
     ],
@@ -318,9 +318,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {
@@ -369,9 +369,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {
@@ -421,9 +421,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 2,
         "nothing_ran": false,
         "dispositions": {
@@ -459,8 +459,8 @@
       "kind": "attempt",
       "op": "packet.transmit",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 3
      }
     ],
@@ -486,9 +486,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -537,9 +537,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -589,9 +589,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -627,8 +627,8 @@
       "kind": "control",
       "op": "job.get",
       "job_number": null,
-      "request_id": "rq_2",
-      "bytes": "signed:rq_2",
+      "request_id": "rq-2",
+      "bytes": "signed:rq-2",
       "delivery": 1
      }
     ],
@@ -654,9 +654,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -672,11 +672,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -718,9 +718,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -736,11 +736,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -783,9 +783,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -801,11 +801,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -834,8 +834,8 @@
       "kind": "control",
       "op": "job.get",
       "job_number": null,
-      "request_id": "rq_3",
-      "bytes": "signed:rq_3",
+      "request_id": "rq-3",
+      "bytes": "signed:rq-3",
       "delivery": 1
      }
     ],
@@ -861,9 +861,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -879,11 +879,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -891,11 +891,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -937,9 +937,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -955,11 +955,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -967,11 +967,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1017,9 +1017,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1035,11 +1035,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1047,11 +1047,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1071,7 +1071,7 @@
    "step": "device_answer",
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "applied",
@@ -1104,9 +1104,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1122,11 +1122,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1134,11 +1134,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1193,9 +1193,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1211,11 +1211,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1223,11 +1223,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1297,9 +1297,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1315,11 +1315,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1327,11 +1327,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1387,8 +1387,8 @@
       "kind": "attempt",
       "op": "contact.put",
       "job_number": 2,
-      "request_id": "rq_4",
-      "bytes": "signed:rq_4",
+      "request_id": "rq-4",
+      "bytes": "signed:rq-4",
       "delivery": 1
      }
     ],
@@ -1414,9 +1414,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1432,11 +1432,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1444,11 +1444,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1482,9 +1482,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -1533,9 +1533,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1551,11 +1551,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1563,11 +1563,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1601,9 +1601,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -1653,9 +1653,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1671,11 +1671,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1683,11 +1683,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1721,9 +1721,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -1759,8 +1759,8 @@
       "kind": "control",
       "op": "job.get",
       "job_number": null,
-      "request_id": "rq_5",
-      "bytes": "signed:rq_5",
+      "request_id": "rq-5",
+      "bytes": "signed:rq-5",
       "delivery": 1
      }
     ],
@@ -1786,9 +1786,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1804,11 +1804,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1816,11 +1816,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1854,9 +1854,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -1872,11 +1872,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1892,7 +1892,7 @@
    "step": "device_answer",
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_5",
+    "request_id": "rq-5",
     "job_number": 2,
     "status": "failed",
     "error": "unknown-job"
@@ -1924,9 +1924,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -1942,11 +1942,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1954,11 +1954,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -1992,9 +1992,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2017,11 +2017,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2084,9 +2084,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -2102,11 +2102,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2114,11 +2114,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2152,9 +2152,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2177,11 +2177,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2259,9 +2259,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -2277,11 +2277,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2289,11 +2289,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2327,9 +2327,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2352,11 +2352,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2435,9 +2435,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -2453,11 +2453,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2465,11 +2465,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2503,9 +2503,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2528,11 +2528,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2574,9 +2574,9 @@
       "attempts": [
        {
         "id": "att_3",
-        "request_id": "rq_6",
+        "request_id": "rq-6",
         "job_number": 3,
-        "bytes": "signed:rq_6",
+        "bytes": "signed:rq-6",
         "deliveries": 0,
         "nothing_ran": false,
         "dispositions": {
@@ -2625,9 +2625,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -2643,11 +2643,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2655,11 +2655,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2693,9 +2693,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2718,11 +2718,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2764,9 +2764,9 @@
       "attempts": [
        {
         "id": "att_3",
-        "request_id": "rq_6",
+        "request_id": "rq-6",
         "job_number": 3,
-        "bytes": "signed:rq_6",
+        "bytes": "signed:rq-6",
         "deliveries": 0,
         "nothing_ran": false,
         "dispositions": {
@@ -2802,8 +2802,8 @@
       "kind": "attempt",
       "op": "contact.put",
       "job_number": 3,
-      "request_id": "rq_6",
-      "bytes": "signed:rq_6",
+      "request_id": "rq-6",
+      "bytes": "signed:rq-6",
       "delivery": 1
      }
     ],
@@ -2829,9 +2829,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -2847,11 +2847,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2859,11 +2859,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -2897,9 +2897,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -2922,11 +2922,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -2968,9 +2968,9 @@
       "attempts": [
        {
         "id": "att_3",
-        "request_id": "rq_6",
+        "request_id": "rq-6",
         "job_number": 3,
-        "bytes": "signed:rq_6",
+        "bytes": "signed:rq-6",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -3019,9 +3019,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -3037,11 +3037,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -3049,11 +3049,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -3087,9 +3087,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -3112,11 +3112,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -3158,9 +3158,9 @@
       "attempts": [
        {
         "id": "att_3",
-        "request_id": "rq_6",
+        "request_id": "rq-6",
         "job_number": 3,
-        "bytes": "signed:rq_6",
+        "bytes": "signed:rq-6",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -3209,9 +3209,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 3,
         "nothing_ran": false,
         "dispositions": {
@@ -3227,11 +3227,11 @@
        {
         "id": "ctl_1",
         "op": "job.get",
-        "request_id": "rq_2",
+        "request_id": "rq-2",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_2",
+        "bytes": "signed:rq-2",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -3239,11 +3239,11 @@
        {
         "id": "ctl_2",
         "op": "job.get",
-        "request_id": "rq_3",
+        "request_id": "rq-3",
         "job_number": null,
         "target_job_number": 1,
         "attempt": "att_1",
-        "bytes": "signed:rq_3",
+        "bytes": "signed:rq-3",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": null
@@ -3277,9 +3277,9 @@
       "attempts": [
        {
         "id": "att_2",
-        "request_id": "rq_4",
+        "request_id": "rq-4",
         "job_number": 2,
-        "bytes": "signed:rq_4",
+        "bytes": "signed:rq-4",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -3302,11 +3302,11 @@
        {
         "id": "ctl_3",
         "op": "job.get",
-        "request_id": "rq_5",
+        "request_id": "rq-5",
         "job_number": null,
         "target_job_number": 2,
         "attempt": "att_2",
-        "bytes": "signed:rq_5",
+        "bytes": "signed:rq-5",
         "deliveries": 1,
         "transport_accepted": null,
         "device_answered": {
@@ -3348,9 +3348,9 @@
       "attempts": [
        {
         "id": "att_3",
-        "request_id": "rq_6",
+        "request_id": "rq-6",
         "job_number": 3,
-        "bytes": "signed:rq_6",
+        "bytes": "signed:rq-6",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {

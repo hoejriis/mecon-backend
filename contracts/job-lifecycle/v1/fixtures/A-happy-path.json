@@ -2,7 +2,7 @@
  "fixture": "A",
  "title": "A job runs to succeeded: create, claim, deliver, progress, an event, the final answer",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.1",
+ "contract_version": "1.0.0-draft.2",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {
@@ -127,8 +127,8 @@
       "kind": "attempt",
       "op": "contact.put",
       "job_number": 1,
-      "request_id": "rq_1",
-      "bytes": "signed:rq_1",
+      "request_id": "rq-1",
+      "bytes": "signed:rq-1",
       "delivery": 1
      }
     ],
@@ -155,9 +155,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -208,9 +208,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -260,9 +260,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -285,7 +285,7 @@
    "step": "device_answer",
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "progress"
@@ -318,9 +318,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -377,9 +377,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -409,7 +409,7 @@
    "step": "device_event",
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "awaiting-confirm",
@@ -443,9 +443,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -509,9 +509,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -548,7 +548,7 @@
    "step": "device_answer",
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "confirmed"
@@ -581,9 +581,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {
@@ -653,9 +653,9 @@
       "attempts": [
        {
         "id": "att_1",
-        "request_id": "rq_1",
+        "request_id": "rq-1",
         "job_number": 1,
-        "bytes": "signed:rq_1",
+        "bytes": "signed:rq-1",
         "deliveries": 1,
         "nothing_ran": false,
         "dispositions": {

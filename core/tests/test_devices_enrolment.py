@@ -302,11 +302,11 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     assert DeviceReach(w.conn, lambda: w.now).device(device)["node_key"] == MADE_UP.public
     assert DeviceReach(w.conn, lambda: w.now).device(unenrolled)["node_key"] is None
     v = DeviceVerifier(read)
-    ok = {"v": 1, "id": "rq_4", "status": "ok", "result": {"state": "applied"}, "op": "device.reboot", "job_id": 7,
+    ok = {"v": 1, "id": "rq-4", "status": "ok", "result": {"state": "applied"}, "op": "device.reboot", "job_id": 7,
           "usig_boot": 3, "usig_seq": 10}
-    assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq_4",
+    assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq-4",
                                                           "job_number": 7, "status": "ok", "state": "applied"}
-    refused = {"v": 1, "id": "rq_5", "status": "refused", "error": "replay", "result": {"mark": 12},
+    refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "replay", "result": {"mark": 12},
                "op": "device.reboot", "job_id": 8, "usig_boot": 3, "usig_seq": 11}
     assert v.open(device, MADE_UP.result(refused).encode())["mark"] == 12
     assert v.open(device, NODE.result(ok).encode()) is None                  # another device's key

@@ -2,7 +2,7 @@
  "fixture": "J",
  "title": "Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed",
  "kind": "commands",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "cases": [
   {
    "note": "contact.put by a caller to a companion",

@@ -2,12 +2,12 @@
  "fixture": "I",
  "title": "Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message",
  "kind": "dispatch",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "attempts": [
    {
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "device": "dev_1",
     "role": "companion",
     "job_number": 1,
@@ -21,7 +21,7 @@
     }
    },
    {
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "device": "dev_1",
     "role": "companion",
     "job_number": 2,
@@ -35,7 +35,7 @@
     }
    },
    {
-    "request_id": "rq_3",
+    "request_id": "rq-3",
     "device": "dev_1",
     "role": "companion",
     "job_number": 3,
@@ -48,7 +48,7 @@
     }
    },
    {
-    "request_id": "rq_4",
+    "request_id": "rq-4",
     "device": "dev_1",
     "role": "companion",
     "job_number": 4,
@@ -65,33 +65,33 @@
   {
    "step": "sign",
    "t": 0,
-   "request_id": "rq_1",
+   "request_id": "rq-1",
    "expect": {
     "applied": null,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
@@ -104,33 +104,33 @@
   {
    "step": "sign",
    "t": 0,
-   "request_id": "rq_2",
+   "request_id": "rq-2",
    "expect": {
     "applied": null,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
@@ -143,33 +143,33 @@
   {
    "step": "sign",
    "t": 0,
-   "request_id": "rq_4",
+   "request_id": "rq-4",
    "expect": {
     "applied": null,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -182,33 +182,33 @@
   {
    "step": "transport_accept",
    "t": 1,
-   "request_id": "rq_1",
+   "request_id": "rq-1",
    "expect": {
     "applied": true,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -221,33 +221,33 @@
   {
    "step": "transport_accept",
    "t": 1,
-   "request_id": "rq_2",
+   "request_id": "rq-2",
    "expect": {
     "applied": true,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -260,33 +260,33 @@
   {
    "step": "transport_accept",
    "t": 1,
-   "request_id": "rq_3",
+   "request_id": "rq-3",
    "expect": {
     "applied": false,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -301,7 +301,7 @@
    "t": 2,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "queued"
@@ -310,7 +310,7 @@
     "applied": true,
     "ignored_results": 0,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -324,21 +324,21 @@
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -353,7 +353,7 @@
    "t": 3,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_3",
+    "request_id": "rq-3",
     "job_number": 3,
     "status": "ok",
     "state": "confirmed"
@@ -362,7 +362,7 @@
     "applied": false,
     "ignored_results": 1,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -376,21 +376,21 @@
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -405,7 +405,7 @@
    "t": 5,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "duty-held"
@@ -414,7 +414,7 @@
     "applied": true,
     "ignored_results": 1,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -428,21 +428,21 @@
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -457,7 +457,7 @@
    "t": 10,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "transmitted",
@@ -467,7 +467,7 @@
     "applied": true,
     "ignored_results": 1,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -485,21 +485,21 @@
       },
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -514,7 +514,7 @@
    "t": 11,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": 2,
     "status": "ok",
     "state": "transmitted"
@@ -523,7 +523,7 @@
     "applied": true,
     "ignored_results": 1,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -541,7 +541,7 @@
       },
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -559,14 +559,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -581,7 +581,7 @@
    "t": 12,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "transmitted",
@@ -591,7 +591,7 @@
     "applied": true,
     "ignored_results": 1,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -609,7 +609,7 @@
       },
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -627,14 +627,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -649,7 +649,7 @@
    "t": 13,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_2",
+    "request_id": "rq-2",
     "job_number": 2,
     "status": "ok",
     "state": "acked"
@@ -658,7 +658,7 @@
     "applied": false,
     "ignored_results": 2,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -676,7 +676,7 @@
       },
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -694,14 +694,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -716,7 +716,7 @@
    "t": 14,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "timed-out"
@@ -725,7 +725,7 @@
     "applied": true,
     "ignored_results": 2,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -743,7 +743,7 @@
       },
       "acked": null
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -761,14 +761,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -783,7 +783,7 @@
    "t": 15,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_1",
+    "request_id": "rq-1",
     "job_number": 1,
     "status": "ok",
     "state": "acked"
@@ -792,7 +792,7 @@
     "applied": true,
     "ignored_results": 2,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -810,7 +810,7 @@
       },
       "acked": "2026-01-01T00:00:15Z"
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -828,14 +828,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": null,
@@ -850,7 +850,7 @@
    "t": 16,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_4",
+    "request_id": "rq-4",
     "job_number": 4,
     "status": "ok",
     "state": "accepted",
@@ -860,7 +860,7 @@
     "applied": true,
     "ignored_results": 2,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -878,7 +878,7 @@
       },
       "acked": "2026-01-01T00:00:15Z"
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -896,14 +896,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": {
@@ -925,7 +925,7 @@
    "t": 17,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_4",
+    "request_id": "rq-4",
     "job_number": 4,
     "status": "ok",
     "state": "queued"
@@ -934,7 +934,7 @@
     "applied": false,
     "ignored_results": 3,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -952,7 +952,7 @@
       },
       "acked": "2026-01-01T00:00:15Z"
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -970,14 +970,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": {
@@ -999,7 +999,7 @@
    "t": 18,
    "result": {
     "signed_by": "dev_1",
-    "request_id": "rq_4",
+    "request_id": "rq-4",
     "job_number": 4,
     "status": "ok",
     "state": "applied",
@@ -1009,7 +1009,7 @@
     "applied": true,
     "ignored_results": 3,
     "attempts": {
-     "rq_1": {
+     "rq-1": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -1027,7 +1027,7 @@
       },
       "acked": "2026-01-01T00:00:15Z"
      },
-     "rq_2": {
+     "rq-2": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": "2026-01-01T00:00:01Z",
       "device_answered": {
@@ -1045,14 +1045,14 @@
       },
       "acked": null
      },
-     "rq_3": {
+     "rq-3": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      },
-     "rq_4": {
+     "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
       "transport_accepted": null,
       "device_answered": {

@@ -79,7 +79,7 @@ ERRORS = {
 _NAME = re.compile(r"[a-z0-9_-]{1,64}")
 _OP = re.compile(r"[a-z]+\.[a-z]+")
 _JOB_ID = re.compile(r"job_([1-9][0-9]{0,17})")
-_REQ_ID = re.compile(r"rq_([1-9][0-9]{0,17})")
+_REQ_ID = re.compile(r"rq-([1-9][0-9]{0,17})")
 _BODY_KEYS = frozenset({"device", "command", "ttl_s"})
 _READ_ONCE_KINDS = ("busy", "replay", "duplicate", "job_open")
 
@@ -172,10 +172,10 @@ def view(j: _Job) -> dict:
         "idempotency_key": j.idempotency_key, "state": j.state, "created_at": iso(j.created_at),
         "updated_at": iso(j.updated_at), "expires_at": iso(j.expires_at),
         "cancel_requested_at": iso(j.cancel_requested_at), "redelivery_halted": j.halted,
-        "attempts": [{"id": f"att_{a['seq']}", "request_id": f"rq_{a['request_seq']}", "job_number": a["job_number"],
+        "attempts": [{"id": f"att_{a['seq']}", "request_id": f"rq-{a['request_seq']}", "job_number": a["job_number"],
                       "bytes": a["bytes"], "deliveries": a["deliveries"], "nothing_ran": a["nothing_ran"],
                       "dispositions": a["dispositions"]} for a in j.attempts],
-        "controls": [{"id": f"ctl_{c['seq']}", "op": c["op"], "request_id": f"rq_{c['request_seq']}",
+        "controls": [{"id": f"ctl_{c['seq']}", "op": c["op"], "request_id": f"rq-{c['request_seq']}",
                       "job_number": c["job_number"], "target_job_number": c["target_job_number"],
                       "attempt": f"att_{c['attempt_seq']}", "bytes": c["bytes"], "deliveries": c["deliveries"],
                       "transport_accepted": c["transport_accepted"], "device_answered": c["device_answered"]}
@@ -470,7 +470,7 @@ class _Tx:
     def make_attempt(self, j: _Job) -> dict:
         seq, req = self.next_id("att"), self.next_id("req")
         number = self.next_number(j.device)
-        rid = f"rq_{req}"
+        rid = f"rq-{req}"
         disp = dispatch.new_dispositions()
         disp["signed"] = iso(self.now)
         a = {"seq": seq, "request_seq": req, "job_number": number,
@@ -487,7 +487,7 @@ class _Tx:
     def emit(self, j: _Job, target: str, kind: str, op: str, request_seq: int, job_number: int | None, data: str,
              delivery: int) -> None:
         h = {"job": j.id, "target": target, "kind": kind, "op": op, "job_number": job_number,
-             "request_id": f"rq_{request_seq}", "bytes": data, "delivery": delivery}
+             "request_id": f"rq-{request_seq}", "bytes": data, "delivery": delivery}
         if self.rt is not None:  # the route this handover goes out on
             routed = self.rt.out.pop()
             assert routed["request_id"] == h["request_id"] and routed["bytes"] == data
@@ -538,7 +538,7 @@ class _Tx:
         seq, req = self.next_id("ctl"), self.next_id("req")
         number = self.next_number(j.device) if op == "job.cancel" else None
         ctl = {"seq": seq, "op": op, "request_seq": req, "job_number": number, "target_job_number": a["job_number"],
-               "attempt_seq": a["seq"], "bytes": self.s.signer.sign(j.device, f"rq_{req}", number, command),
+               "attempt_seq": a["seq"], "bytes": self.s.signer.sign(j.device, f"rq-{req}", number, command),
                "deliveries": 1, "delivered_at": self.now, "transport_accepted": None, "device_answered": None,
                "new": True}
         j.controls.append(ctl)
@@ -779,10 +779,10 @@ class _Tx:
         a = next(x for x in j.attempts if x["seq"] == row[1])
         c = None if row[2] is None else next(x for x in j.controls if x["seq"] == row[2])
         if c is None:
-            ok = dispatch.correlates(j.device, f"rq_{a['request_seq']}", a["job_number"], r)
+            ok = dispatch.correlates(j.device, f"rq-{a['request_seq']}", a["job_number"], r)
         else:  # a status read names the job it reads, since it has no job number of its own
             number = c["job_number"] if c["job_number"] is not None else c["target_job_number"]
-            ok = dispatch.correlates(j.device, f"rq_{c['request_seq']}", number, r)
+            ok = dispatch.correlates(j.device, f"rq-{c['request_seq']}", number, r)
         return (j, a, c) if ok else None
 
     def result(self, r: object, is_event: bool) -> dict:

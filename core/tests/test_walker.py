@@ -25,7 +25,7 @@ def w(rig):  # noqa: F811
 
 # Every route of the core today and the class the walker gives it. A new route fails the walk until it is classified.
 ROUTES = {
-    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/revocations", "GET", "feed"),
+    ("/healthz", "GET", "health"), ("/reader/health", "GET", "health"), ("/readyz", "GET", "health"), ("/revocations", "GET", "feed"),
     ("/lookup", "POST", "lookup"), ("/reader/login/start", "POST", "sign_in"), ("/reader/login/poll", "POST", "sign_in"),
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),

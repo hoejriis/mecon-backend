@@ -67,11 +67,14 @@ jobs:
           docker build -f connector/Dockerfile --target runtime -t mecon-connector:ci .
           test "$(docker run --rm mecon-connector:ci --version)" = "0.1.0"
           test "$(docker run --rm --entrypoint id mecon-connector:ci -u)" != "0"
-          docker run --rm -v "$PWD/connector/config.example.toml:/c.toml:ro" mecon-connector:ci --check-config --config /c.toml
+          . .github/ci/docker-helpers.sh
+          vol_from "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" connector/config.example.toml:c.toml
+          docker run --rm -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
       - name: Read-only root filesystem, no capabilities, as in the compose example
         run: |
+          trap 'docker volume rm -f "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" >/dev/null' EXIT
           docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 \
-            -v "$PWD/connector/config.example.toml:/c.toml:ro" mecon-connector:ci --check-config --config /c.toml
+            -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
       - name: Compose example is valid
         run: docker compose -f connector/deploy/docker-compose.example.yml config -q
 

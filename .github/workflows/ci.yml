@@ -119,16 +119,18 @@ jobs:
         run: docker build -f reader/Dockerfile --build-arg RENDER_GIT_COMMIT="${GITHUB_SHA}" -t mecon-reader:ci .
       - name: Smoke test
         run: |
-          docker run -d --name reader-smoke -p 8080:8080 mecon-reader:ci
-          for i in $(seq 1 20); do
-            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
-            sleep 1
-          done
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          . .github/ci/docker-helpers.sh
+          docker rm -f reader-smoke >/dev/null 2>&1 || true
+          docker run -d --name reader-smoke mecon-reader:ci
+          wait_http reader-smoke http://127.0.0.1:8080/ 20
+          code=$(probe reader-smoke -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
           test "$code" = 200
-          curl -sI http://127.0.0.1:8080/ | tee headers.txt
+          probe reader-smoke -sI http://127.0.0.1:8080/ | tee headers.txt
           grep -i "^content-security-policy:.*default-src 'self'" headers.txt
           grep -i "^x-content-type-options: nosniff" headers.txt
       - name: Container logs
         if: failure()
         run: docker logs reader-smoke
+      - name: Remove the smoke container
+        if: always()
+        run: docker rm -f reader-smoke >/dev/null 2>&1 || true

@@ -39,9 +39,12 @@ jobs:
       - name: capture and processing validate the deploy configuration inside the image
         if: matrix.dir != 'reader-backend'
         run: |
-          cfg=deploy/first-block/${{ matrix.dir }}.toml
+          . .github/ci/docker-helpers.sh
+          vol="cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.image }}"
+          trap 'docker volume rm -f "$vol" >/dev/null' EXIT
+          vol_from "$vol" deploy/first-block/${{ matrix.dir }}.toml
           out=$(docker run --rm --read-only --cap-drop ALL -e MESHAT_USERNAME=ci -e MESHAT_PASSWORD=ci \
-            -v "$PWD/$cfg:/etc/mecon/${{ matrix.dir }}.toml:ro" ${{ matrix.image }}:ci \
+            -v "$vol:/etc/mecon:ro" ${{ matrix.image }}:ci \
             --check-config --config /etc/mecon/${{ matrix.dir }}.toml)
           echo "$out"
           test "$out" = "config ok"
@@ -49,34 +52,39 @@ jobs:
         if: matrix.image == 'mecon-public-map'
         run: |
           docker run --rm ${{ matrix.image }}:ci --help | grep -q -- --eligibility-file
-          docker run -d --rm --name feed --read-only --cap-drop ALL --tmpfs /tmp -p 127.0.0.1:18788:8788 \
+          . .github/ci/docker-helpers.sh
+          name="feed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1; docker volume rm -f "$name" >/dev/null' EXIT
+          vol_from "$name" deploy/first-block/eligibility deploy/first-block/processing.toml
+          docker run -d --rm --name "$name" --read-only --cap-drop ALL --tmpfs /tmp \
             -e MECON_PUBLIC_MAP_STORE=/var/lib/none/processing.sqlite3 \
             -e MECON_PUBLIC_MAP_ELIGIBILITY_FILE=/etc/mecon/eligibility/eligibility.toml \
             -e MECON_PUBLIC_MAP_PROCESSING_CONFIG=/etc/mecon/processing.toml \
-            -v "$PWD/deploy/first-block/eligibility:/etc/mecon/eligibility:ro" \
-            -v "$PWD/deploy/first-block/processing.toml:/etc/mecon/processing.toml:ro" ${{ matrix.image }}:ci
-          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18788/api/public/v1/nodes && break; sleep 1; done
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/nodes)" = 404
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/events)" = 404
-          docker stop feed
+            -v "$name:/etc/mecon:ro" ${{ matrix.image }}:ci
+          wait_http "$name" http://127.0.0.1:8788/api/public/v1/nodes
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/public/v1/nodes)" = 404
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/public/v1/events)" = 404
       - name: facade refuses to start without a core and a token file, and serves health with a core it cannot reach
         if: matrix.image == 'mecon-reader-facade'
         run: |
           if docker run --rm ${{ matrix.image }}:ci; then exit 1; fi
           if docker run --rm -e MECON_READER_CORE_URL=http://192.0.2.1:9 ${{ matrix.image }}:ci; then exit 1; fi
+          . .github/ci/docker-helpers.sh
+          name="facade-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1; docker volume rm -f "$name" >/dev/null' EXIT
           printf 'ci-token-not-a-secret\n' > "$RUNNER_TEMP/token" && chmod 644 "$RUNNER_TEMP/token"
-          docker run -d --rm --name facade --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            -p 127.0.0.1:18787:8787 -e MECON_READER_ORIGIN=https://reader-test.example.org \
+          vol_from "$name" "$RUNNER_TEMP/token"
+          docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -e MECON_READER_ORIGIN=https://reader-test.example.org \
             -e MECON_READER_CORE_URL=http://core.invalid:9 -e MECON_READER_SERVICE_TOKEN_FILE=/run/secrets/token \
-            -e MECON_READER_TRUSTED_PROXIES=192.0.2.1 -v "$RUNNER_TEMP/token:/run/secrets/token:ro" ${{ matrix.image }}:ci
-          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18787/api/reader/v1/health && break; sleep 1; done
-          body=$(curl -s http://127.0.0.1:18787/api/reader/v1/health); echo "$body"
+            -e MECON_READER_TRUSTED_PROXIES=192.0.2.1 -v "$name:/run/secrets:ro" ${{ matrix.image }}:ci
+          wait_http "$name" http://127.0.0.1:8787/api/reader/v1/health
+          body=$(probe "$name" -s http://127.0.0.1:8787/api/reader/v1/health); echo "$body"
           echo "$body" | grep -q '"status":"degraded"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
-            -H 'Content-Type: application/json' -d '{"email":"a@example.org"}' http://127.0.0.1:18787/api/reader/v1/login)" = 403
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18787/api/reader/v1/session)" = 401
-          if docker logs facade 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
-          docker stop facade
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
+            -H 'Content-Type: application/json' -d '{"email":"a@example.org"}' http://127.0.0.1:8787/api/reader/v1/login)" = 403
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/reader/v1/session)" = 401
+          if docker logs "$name" 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
       - name: Save the image for publishing
         if: startsWith(github.ref, 'refs/tags/v')
         run: docker save ${{ matrix.image }}:ci | gzip > ${{ matrix.image }}.tar.gz

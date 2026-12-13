@@ -146,7 +146,11 @@ def build_authority(core: Core) -> "federation_api.HeldSet | None":
             lambda c: federation_api.ensure_first_set(c, root, cfg.deployment_id, manager.public_key,
                                                       signer.authority_revision, now), timeout=60)
     except federation_api.AuthorityRefused as e:
-        raise StartRefused(f"[deployment] refused: {e}") from None
+        hint = ""
+        if e.code == "root_not_held":
+            hint = federation_api.pending_root_hint(core.writers[federation_api.MODULE.file].call(
+                lambda c: federation_api.pending_root(c, cfg.root_key_file), timeout=60))
+        raise StartRefused(f"[deployment] refused: {e}{hint}") from None
 
 
 def build_discovery(core: Core) -> "federation_api.Discovery | None":

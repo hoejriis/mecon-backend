@@ -322,6 +322,61 @@ def test_a_pending_new_file_a_reused_root_and_a_full_chain_are_refused(rig):
     assert rig.count("federation_root_chain") == 15
 
 
+def test_a_root_key_file_that_cannot_be_replaced_is_refused_before_anything_is_written(rig, monkeypatch):
+    real = os.path.ismount
+    monkeypatch.setattr(os.path, "ismount", lambda p: p == rig.file or real(p))
+    with pytest.raises(F.AuthorityRefused) as e:
+        rig.rotate(T0 + 1)
+    assert e.value.code == "root_file_not_replaceable" and "mount point" in str(e.value)
+    assert rig.file not in str(e.value)
+    assert rig.count("federation_root_chain") == 0 and F.current_root(rig.c)[0] == 1
+    assert not os.path.exists(rig.file + ".new")
+    monkeypatch.setattr(os.path, "ismount", real)
+    monkeypatch.setattr(os, "access", lambda p, mode: not (p == str(rig.dir) and mode & os.W_OK))
+    with pytest.raises(F.AuthorityRefused) as e:
+        rig.rotate(T0 + 1)
+    assert e.value.code == "root_file_not_replaceable" and "not writable" in str(e.value)
+    assert rig.count("federation_root_chain") == 0 and not os.path.exists(rig.file + ".new")
+
+
+def test_a_stop_between_the_commit_and_the_replace_is_finished_from_the_new_file(rig, monkeypatch):
+    old_public = rig.root.public_key
+    assert F.pending_root(rig.c, rig.file) is None
+    real = RT._replace_root_file
+    monkeypatch.setattr(RT, "_replace_root_file", lambda a, b: (_ for _ in ()).throw(OSError("stopped")))
+    with pytest.raises(F.AuthorityRefused) as e:
+        rig.rotate(T0 + 1)
+    assert e.value.code == "root_file_not_replaced" and "finish-rotation" in str(e.value)
+    monkeypatch.setattr(RT, "_replace_root_file", real)
+    # committed: the stored root is epoch 2, the file still holds epoch 1, the new root waits in .new
+    assert F.current_root(rig.c)[0] == 2 and rig.current().public_key == old_public
+    assert F.pending_root(rig.c, rig.file) == "current"
+    assert "finish-rotation" in F.pending_root_hint("current")
+    new_public = F.load_root_key(rig.file + ".new").public_key
+    assert F.finish_rotation(rig.c, rig.file) == new_public == F.current_root(rig.c)[1]
+    assert rig.current().public_key == new_public and not os.path.exists(rig.file + ".new")
+    assert stat.S_IMODE(os.stat(rig.file).st_mode) == 0o600
+    with pytest.raises(F.AuthorityRefused) as e:
+        F.finish_rotation(rig.c, rig.file)
+    assert e.value.code == "no_rotation_pending"
+
+
+def test_a_new_file_that_is_not_the_stored_root_is_never_moved_into_place(rig):
+    STRAY = Ed25519PrivateKey.generate().private_bytes_raw()
+    write_seed_file(rig.file + ".new", STRAY)
+    assert F.pending_root(rig.c, rig.file) == "not_current"
+    with pytest.raises(F.AuthorityRefused) as e:
+        F.finish_rotation(rig.c, rig.file)
+    assert e.value.code == "pending_root_not_current"
+    assert rig.current().public_key == rig.root.public_key
+    assert F.load_root_key(rig.file + ".new").public_key == F.RootKey(STRAY).public_key
+    os.chmod(rig.file + ".new", 0o644)
+    assert F.pending_root(rig.c, rig.file) == "unreadable"
+    with pytest.raises(F.AuthorityRefused) as e:
+        F.finish_rotation(rig.c, rig.file)
+    assert e.value.code == "pending_root_not_current" and rig.current().public_key == rig.root.public_key
+
+
 def test_only_the_current_root_can_rotate_or_revoke(rig):
     with pytest.raises(F.AuthorityRefused) as e:
         F.rotate_root(rig.c, F.RootKey(seed_of("dak epoch 2")), rig.file, T0 + 1)
@@ -510,6 +565,36 @@ def test_revoke_manager_refuses_its_own_manager_an_unknown_id_and_a_bad_one(worl
 def test_rotate_root_needs_a_deployment_section(world, capsys):
     assert cli.main(["--config", world.bare, "deployment", "rotate-root"]) == 1
     assert "no [deployment] section" in capsys.readouterr().err
+
+
+def test_the_start_names_a_waiting_rotation_and_finish_rotation_completes_it(world, capsys, monkeypatch):
+    real = RT._replace_root_file
+    monkeypatch.setattr(RT, "_replace_root_file", lambda a, b: (_ for _ in ()).throw(OSError("stopped")))
+    assert cli.main(["--config", world.config(), "deployment", "rotate-root"]) == 1
+    assert "finish-rotation" in capsys.readouterr().err
+    monkeypatch.setattr(RT, "_replace_root_file", real)
+    pending = str(world.root_file) + ".new"
+    new_seed = Path(pending).read_text().strip()
+    core = Core(world.cfg(revision=2)).open()
+    try:
+        with pytest.raises(Exception) as e:
+            build_authority(core)
+        assert "root_not_held" in str(e.value) and "finish-rotation" in str(e.value)
+        assert str(world.root_file) not in str(e.value)
+    finally:
+        core.close()
+    assert cli.main(["--config", world.config(), "deployment", "finish-rotation"]) == 0
+    out = capsys.readouterr()
+    assert new_seed not in out.out and new_seed not in out.err
+    assert json.loads(out.out)["dak"] == F.load_root_key(str(world.root_file)).public_key
+    assert not os.path.exists(pending)
+    core = Core(world.cfg(revision=2)).open()
+    try:
+        assert build_authority(core).dak == json.loads(out.out)["dak"]
+    finally:
+        core.close()
+    assert cli.main(["--config", world.config(), "deployment", "finish-rotation"]) == 1
+    assert "no_rotation_pending" in capsys.readouterr().err
 
 
 def test_the_migration_step_is_numbered_2_and_its_down_script_runs(tmp_path):

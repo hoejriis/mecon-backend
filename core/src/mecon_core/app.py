@@ -6,6 +6,10 @@
 - ``GET /readyz``: every module's migrations at head, the start's integrity check passed, and every writer queue
   under its bound. 200 ``{"status": "ready"}``, or 503 with short reasons that name no module and no queue.
 
+- ``GET /reader/health`` (with ``[identity]``): reader-core ``getHealth``, behind the service token. 503 as ``/healthz``
+  when the probe fails; otherwise 200 ``{"status": "ok" | "degraded", "commit": ...}``, ``degraded`` when ``/readyz``
+  would refuse; ``commit`` is ``MECON_CORE_COMMIT`` (the image's revision) or null for a local build.
+
 The detail (instance id, versions) is behind the local operator command ``mecon-core status``, not on the routes.
 
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
@@ -51,6 +55,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -76,6 +81,13 @@ from .tokens import api as tokens_api
 
 PROBE_TIMEOUT_S = 5.0
 RETRY_AFTER_S = 1
+
+
+def deployed_commit() -> str | None:
+    """The commit the image was built from (``MECON_CORE_COMMIT``, set from the image's ``REVISION``), or None for a
+    local build: anything that is not 7 to 40 hex digits reads as none."""
+    v = os.environ.get("MECON_CORE_COMMIT", "").strip().lower()
+    return v if 7 <= len(v) <= 40 and all(ch in "0123456789abcdef" for ch in v) else None
 
 
 def unavailable() -> JSONResponse:
@@ -194,7 +206,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
 
-    async def healthz(request: Request) -> JSONResponse:
+    async def probe_ok() -> bool:
         async with probe_lock:
             if last["at"] is None or monotonic() - last["at"] >= interval:
                 now = int(core.clock())
@@ -205,12 +217,9 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 except Exception:  # a probe not taken (CoreUnavailable) or not committed (SQLite error, timeout)
                     last["ok"] = False
                 last["at"] = monotonic()
-            ok = last["ok"]
-        if not ok:
-            return unavailable()
-        return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+            return last["ok"]
 
-    async def readyz(request: Request) -> JSONResponse:
+    async def not_ready() -> list[str]:
         reasons = []
         behind = await run_in_threadpool(core.at_head_missing)
         if behind:
@@ -219,6 +228,26 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             reasons.append("integrity check not passed")
         if core.full_queues():
             reasons.append("writer queue full")
+        return reasons
+
+    async def healthz(request: Request) -> JSONResponse:
+        if not await probe_ok():
+            return unavailable()
+        return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+
+    async def reader_health(request: Request) -> JSONResponse:
+        """reader-core ``getHealth`` (``GET /reader/health``): the service token first (401, nothing else read); 503
+        ``core_unavailable`` when the write probe fails, as ``/healthz``; ``degraded`` when the core answers but is not
+        ready (``/readyz``'s checks), else ``ok``; with the deployed commit, or null for a local build (Issue #510)."""
+        if not identity.service_token_ok(request.headers.get("authorization")):
+            return JSONResponse({"code": "service_unauthorized"}, status_code=401, headers={"Cache-Control": "no-store"})
+        if not await probe_ok():
+            return unavailable()
+        status = "degraded" if await not_ready() else "ok"
+        return JSONResponse({"status": status, "commit": deployed_commit()}, headers={"Cache-Control": "no-store"})
+
+    async def readyz(request: Request) -> JSONResponse:
+        reasons = await not_ready()
         if reasons:
             return JSONResponse({"status": "not_ready", "reasons": reasons}, status_code=503,
                                 headers={"Cache-Control": "no-store"})
@@ -261,6 +290,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
     if identity is not None:
         cursors = access.Cursors.from_file(identity.cfg.hmac_key_file)
+        routes.append(Route("/reader/health", reader_health, methods=["GET"]))
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
         routes += messaging_api.routes(identity)

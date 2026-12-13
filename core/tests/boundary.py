@@ -106,7 +106,7 @@ def sql_violations(src_root: Path, objects: dict[str, tuple[str, str]], package:
 # -- routes -------------------------------------------------------------------------------------------------------------
 
 # The routes that are not caller-scoped: health, session lookup and its feed, and the sign-in and sign-out routes.
-UNSCOPED_ROUTES = frozenset({"/healthz", "/readyz", "/lookup", "/revocations", "/reader/login/start",
+UNSCOPED_ROUTES = frozenset({"/healthz", "/readyz", "/reader/health", "/lookup", "/revocations", "/reader/login/start",
                              "/reader/login/poll", "/reader/login/approve", "/reader/login/confirm", "/reader/logout",
                              "/reader/endpoint-discovery/catalogue", "/reader/endpoint-discovery/identity",
                              "/reader/endpoint-discovery/exchange"})

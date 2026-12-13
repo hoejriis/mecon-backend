@@ -22,7 +22,7 @@ LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
-    MECON_CORE_CONFIG=/etc/mecon-core/config.toml
+    MECON_CORE_CONFIG=/etc/mecon-core/config.toml MECON_CORE_COMMIT=${REVISION}
 COPY --from=build /opt/site /opt/site
 # Unprivileged. The database files live on a volume at /data; the config is mounted read-only.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mecon \

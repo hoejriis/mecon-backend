@@ -179,6 +179,10 @@ address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds eve
 
   Otherwise 503 `{"status": "not_ready", "reasons": [...]}`, each reason a short phrase (`migrations behind head`,
   `integrity check not passed`, `writer queue full`) that names no module and no queue.
+- `GET /reader/health` (with `[identity]`): the reader-core `getHealth` operation the Reader facade calls, behind the
+  service token (401 `service_unauthorized` without it). 503 `core_unavailable` when the `/healthz` probe fails;
+  otherwise 200 `{"status": "ok", "commit": ...}`, or `degraded` when `/readyz` would answer 503. `commit` is the
+  image's revision (`MECON_CORE_COMMIT`, set from the `REVISION` build argument), or null for a local build.
 
 Neither body carries the instance id or any version. `mecon-core status` prints them (instance id, app and config
 version, each module's schema version, the modules behind their head) from the data directory; it needs no running

@@ -72,7 +72,12 @@ The core is one process with nine modules, each a subpackage of `mecon_core`:
 
 Each module has numbered steps 1..n, each with an `up` and a `down` script. Each step runs in its own transaction and
 is recorded in its file's `schema_migrations` table: module, version, checksum and time. The checksum is a sha256
-over the version and both scripts.
+over the version and both scripts (and a step's rebuild mark, when set).
+
+A step that rebuilds a table (SQLite's table rebuild: a new table, the rows copied by column name, the old one dropped,
+the new one renamed, its indexes and triggers made again) is marked `Step(rebuild=True)`. The runner turns
+`foreign_keys` off and `legacy_alter_table` on before that step's transaction and back on and off after it, and refuses
+the step, rolling it back, when `PRAGMA foreign_key_check` finds any row. Jobs step 5 is one.
 
 A start (and every `migrate`) is refused, with the reason, when:
 

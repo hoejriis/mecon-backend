@@ -156,3 +156,83 @@ def test_every_real_module_has_a_public_interface_and_a_migration_set():
                                                   "federation": 2, "operations": 1, "tokens": 1, "jobs": 5,
                                                   "coverage_sources": 1}
     assert all(m.file == "core" for m in MODULES)
+
+
+# ---- a step that rebuilds a table ------------------------------------------------------------------------------------
+
+_PARENT = M.Step(1, "CREATE TABLE gamma_p (id INTEGER PRIMARY KEY, note TEXT NOT NULL);\n"
+                    "CREATE TABLE gamma_c (id INTEGER PRIMARY KEY, p INTEGER NOT NULL REFERENCES gamma_p (id));\n"
+                    "CREATE TRIGGER gamma_c_names_p BEFORE INSERT ON gamma_c\n"
+                    "WHEN NEW.p > (SELECT max(id) FROM gamma_p)\n"
+                    "BEGIN SELECT RAISE(ABORT, 'no_parent'); END;",
+                 "DROP TRIGGER gamma_c_names_p; DROP TABLE gamma_c; DROP TABLE gamma_p;")
+_LOOSEN = ("CREATE TABLE gamma_p_rebuilt (id INTEGER PRIMARY KEY, note TEXT);\n"
+           "INSERT INTO gamma_p_rebuilt (id, note) SELECT id, note FROM gamma_p;\n"
+           "DROP TABLE gamma_p;\n"
+           "ALTER TABLE gamma_p_rebuilt RENAME TO gamma_p;")
+_TIGHTEN = ("CREATE TABLE gamma_p_rebuilt (id INTEGER PRIMARY KEY, note TEXT NOT NULL);\n"
+            "INSERT INTO gamma_p_rebuilt (id, note) SELECT id, note FROM gamma_p;\n"
+            "DROP TABLE gamma_p;\n"
+            "ALTER TABLE gamma_p_rebuilt RENAME TO gamma_p;")
+
+
+def _gamma(conn, step2: M.Step) -> M.ModuleSpec:
+    spec = M.ModuleSpec("gamma", (_PARENT, step2))
+    M.ensure_framework(conn)
+    M.up(conn, spec, to=1)
+    conn.execute("INSERT INTO gamma_p (id, note) VALUES (1, 'a'), (2, 'b')")
+    conn.execute("INSERT INTO gamma_c (id, p) VALUES (10, 1), (11, 2)")
+    return spec
+
+
+def test_a_rebuild_step_keeps_rows_and_keys_and_turns_the_pragmas_back(tmp_path):
+    conn = connect(str(tmp_path / "g.sqlite3"))
+    spec = _gamma(conn, M.Step(2, _LOOSEN, _TIGHTEN, rebuild=True))
+    assert M.up(conn, spec) == [2]
+    assert conn.execute("SELECT * FROM gamma_p ORDER BY id").fetchall() == [(1, "a"), (2, "b")]
+    assert conn.execute("SELECT * FROM gamma_c ORDER BY id").fetchall() == [(10, 1), (11, 2)]
+    conn.execute("INSERT INTO gamma_p (id, note) VALUES (3, NULL)")  # the column lost its NOT NULL
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("PRAGMA legacy_alter_table").fetchone()[0] == 0
+    with pytest.raises(sqlite3.IntegrityError):  # foreign keys hold again after the step
+        conn.execute("INSERT INTO gamma_c (id, p) VALUES (12, 99)")
+    conn.execute("DELETE FROM gamma_p WHERE id = 3")
+    assert M.down(conn, spec, 1) == [2]
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    conn.close()
+
+
+def test_a_rebuild_that_breaks_a_foreign_key_is_refused_and_changes_nothing(tmp_path):
+    conn = connect(str(tmp_path / "g.sqlite3"))
+    breaking = _LOOSEN.replace("SELECT id, note FROM gamma_p", "SELECT id, note FROM gamma_p WHERE id = 1")
+    spec = _gamma(conn, M.Step(2, breaking, _TIGHTEN, rebuild=True))
+    with pytest.raises(M.MigrationRefused, match="foreign key"):
+        M.up(conn, spec)
+    assert M.current(conn, "gamma") == 1
+    assert conn.execute("SELECT count(*) FROM gamma_p").fetchone()[0] == 2
+    with pytest.raises(sqlite3.IntegrityError):  # the NOT NULL is still there: nothing changed
+        conn.execute("INSERT INTO gamma_p (id, note) VALUES (3, NULL)")
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("PRAGMA legacy_alter_table").fetchone()[0] == 0
+    conn.close()
+
+
+def test_without_the_rebuild_mark_the_same_step_is_refused_by_the_foreign_keys(tmp_path):
+    conn = connect(str(tmp_path / "g.sqlite3"))
+    spec = _gamma(conn, M.Step(2, _LOOSEN, _TIGHTEN))
+    with pytest.raises(sqlite3.Error):
+        M.up(conn, spec)
+    assert M.current(conn, "gamma") == 1 and conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    conn.close()
+
+
+def test_a_rebuild_step_is_refused_inside_an_open_transaction_and_its_mark_is_in_the_checksum(tmp_path):
+    conn = connect(str(tmp_path / "g.sqlite3"))
+    spec = _gamma(conn, M.Step(2, _LOOSEN, _TIGHTEN, rebuild=True))
+    conn.execute("BEGIN")
+    with pytest.raises(M.MigrationRefused, match="inside a transaction"):
+        M.up(conn, spec)
+    conn.execute("ROLLBACK")
+    assert M.current(conn, "gamma") == 1
+    assert M.Step(2, _LOOSEN, _TIGHTEN, rebuild=True).checksum != M.Step(2, _LOOSEN, _TIGHTEN).checksum
+    conn.close()

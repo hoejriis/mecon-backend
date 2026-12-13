@@ -456,7 +456,7 @@ REB = json.dumps({"op": "device.reboot", "args": {}})
 
 def test_step_5_lets_only_the_unnumbered_op_have_no_number(tmp_path):
     path, c = fresh(tmp_path)
-    other = connect(path)  # a connection opened before the step reads the new text too, below
+    other = connect(path)  # a connection opened before the step, used below
     with transaction(c):
         c.execute(JOB, (1, UPD))
         c.execute(JOB, (2, REB))
@@ -479,7 +479,7 @@ def test_step_5_lets_only_the_unnumbered_op_have_no_number(tmp_path):
         with transaction(c):
             c.execute("UPDATE jobs_attempts SET bytes = 'other' WHERE seq = 1")
     assert other.execute("SELECT count(*) FROM jobs_attempts WHERE job_number IS NULL").fetchone()[0] == 1
-    with transaction(other):  # the connection opened before the step takes the rewritten text too
+    with transaction(other):  # a connection opened before the step sees the rebuilt tables too
         other.execute(JOB, (3, UPD))
         other.execute(ATT, (7, 3, 7, None))
     assert c.execute("PRAGMA integrity_check").fetchall() == [("ok",)] and c.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -530,3 +530,45 @@ def test_step_5_is_the_head_and_a_database_at_step_4_takes_it(tmp_path):
     assert M.up(c, jobs_api.MODULE) == [5]
     assert c.execute("SELECT job_number FROM jobs_attempts").fetchall() == [(9,)]
     c.close()
+
+
+def snapshot(c: sqlite3.Connection) -> dict:
+    tables = [r[0] for r in c.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'jobs_%' "
+                                      "ORDER BY name")]
+    return {t: c.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in tables}
+
+
+def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up(rrig):
+    """The rebuild of step 5 on a store that numbered jobs ran in (attempts, requests, deliveries, a status read):
+    every row of every jobs table is the same at step 4 and at step 5 again, and no foreign key breaks."""
+    r = rrig
+    for i in range(3):
+        assert r.store.create(jobs_api.BACKEND, {"device": DEV, "command": {"op": "device.reboot", "args": {}}}) \
+            .response["outcome"] == "created"
+    for job in ("job_1", "job_2", "job_3"):
+        r.store.claim("w1", job)
+        r.store.deliver("w1", job)
+    r.store.device_answer({"signed_by": DEV, "request_id": "rq-1", "job_number": 1, "status": "ok", "state": "done"})
+    r.clock.t += 1000  # quiet long enough for a status read of the unanswered ones
+    for job in ("job_2", "job_3"):
+        r.store.claim("w1", job)
+        r.store.deliver("w1", job)
+    before = snapshot(r.conn)
+    for t in ("jobs_jobs", "jobs_attempts", "jobs_requests", "jobs_deliveries"):
+        assert before[t], t
+    assert M.down(r.conn, jobs_api.MODULE, 4) == [5]
+    assert snapshot(r.conn) == before
+    assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert M.up(r.conn, jobs_api.MODULE) == [5]
+    assert snapshot(r.conn) == before
+    assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert r.conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert r.conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert r.conn.execute("PRAGMA legacy_alter_table").fetchone()[0] == 0
+    names = {n for (n,) in r.conn.execute("SELECT name FROM sqlite_schema WHERE type IN ('index', 'trigger')")}
+    assert {"jobs_attempts_job", "jobs_attempt_is_fixed", "jobs_attempt_numbers_increase", "jobs_one_new_attempt",
+            "jobs_request_is_fixed", "jobs_request_numbers_increase", "jobs_attempt_number_fits_its_op",
+            "jobs_request_number_fits_its_op"} <= names
+    assert not any("rebuilt" in n for n in names | {t for t in snapshot(r.conn)})
+    # the store goes on working on the rebuilt tables, numbered and un-numbered alike
+    assert r.make().response["outcome"] == "created"

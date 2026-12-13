@@ -183,12 +183,12 @@ MUTANTS = [
     # ---- the schema's own guards ----
     ("s1", "an attempt's bytes can be changed", G,
      [("WHEN NEW.bytes IS NOT OLD.bytes OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq",
-       "WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq")]),
+       "WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq", G, 3)]),
     ("s2", "an attempt's delivery count can go down", G,
-     [("  OR NEW.deliveries < OLD.deliveries OR", "  OR")]),
+     [("  OR NEW.deliveries < OLD.deliveries OR", "  OR", G, 3)]),
     ("s3", "job numbers of a device need not increase", G,
      [("WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  OR",
-       "WHEN 0 AND NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  AND")]),
+       "WHEN 0 AND NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  AND", G, 3)]),
     ("s4", "the schema lets a job move outside the transition table", G,
      [("WHEN NEW.state IS NOT OLD.state AND (OLD.state", "WHEN 0 AND (OLD.state")]),
     ("s5", "the schema lets a terminal job change", G,
@@ -207,7 +207,7 @@ MUTANTS = [
     ("t4", "a route change re-signs the request", R,
      [('        seq = _bump(self.c, "dlv")\n',
        '        if self.deliveries(u["request_seq"]):\n            u["bytes"] = self.signer.sign(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], u["command"])\n            self.c.execute("UPDATE jobs_requests SET bytes = ? WHERE request_seq = ?", (u["bytes"], u["request_seq"]))\n        seq = _bump(self.c, "dlv")\n'),
-      ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G)]),
+      ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G, 3)]),
     ("t5", "a gateway of another fleet is accepted", R,
      [('    if gw.get("fleet") is None or gw.get("fleet") != d.get("fleet"):\n        return False\n', '')]),
     ("t6", "a non-relayable op is relayed (route choice and create)", R,
@@ -633,9 +633,8 @@ MUTANTS = [
     ("au16", "step 5 does not tie a request's missing job number to the op", G,
      [('CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN (NEW.job_number IS NULL)',
        'CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN 0 AND (NEW.job_number IS NULL)')]),
-    ("au17", "step 5 down goes ahead over a request with no number", G,
-     [("    WHERE EXISTS (SELECT 1 FROM jobs_attempts WHERE job_number IS NULL)\n       OR EXISTS (SELECT 1 FROM jobs_requests WHERE job_number IS NULL);",
-       "    WHERE 0;")]),
+    # au17 (step 5 down without its own guard) was dropped as equivalent: the rebuild copies into NOT NULL columns,
+    # so a request with no number refuses the step anyway
     ("au18", "a status read is sent for the un-numbered op", S,
      [('        if cur["job_number"] is not None and (j.read_wanted or due):', '        if j.read_wanted or due:')]),
     ("au19", "the store takes a request whose id is not the one it chose", S,
@@ -703,10 +702,13 @@ def main(argv):
                 for e in edits:
                     old, new = e[0], e[1]
                     f = e[2] if len(e) > 2 else default_file
+                    # a fourth member: how many times the text occurs (a trigger that step 5 makes again as steps 1
+                    # and 2 made it is mutated in every copy, or the mutant would only change a replaced one)
+                    want = e[3] if len(e) > 3 else 1
                     text = (SRC / f).read_text("utf-8")
                     n = text.count(old)
-                    if n != 1:
-                        raise SystemExit(f"{mid}: the text to replace occurs {n} times in {f}, expected once")
+                    if n != want:
+                        raise SystemExit(f"{mid}: the text to replace occurs {n} times in {f}, expected {want}")
                     (SRC / f).write_text(text.replace(old, new), "utf-8")
                 for f in files:
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):

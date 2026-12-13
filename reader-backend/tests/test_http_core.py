@@ -56,6 +56,7 @@ def fixture(name):
 
 
 REPORT = fixture("local-send-report-request.json")["report"]
+GRANT = fixture("endpoint-grant.json")["grant"]
 CONTACT_ADD = fixture("contact-add-request.json")["request"]
 CHANNEL_ADD = fixture("channel-add-request.json")["request"]
 PUSH_CREATE = fixture("push-subscription-request.json")["request"]
@@ -152,7 +153,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.17"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.18"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -283,6 +284,10 @@ INVOCATIONS = [
     ("endpoint_catalogue", ("full",), {}, "endpointCatalogue", {"form": "full"}),
     ("endpoint_identity", ("n1-ep-local", "reader.example.test"), {}, "endpointIdentity",
      {"nonce": "n1-ep-local", "host": "reader.example.test"}),
+    ("issue_endpoint_grant", (C, "C1"), {}, "issueEndpointGrant", {"caller": REF, "audience_instance_id": "C1"}),
+    ("accept_endpoint_grant", (GRANT, "https://reader.example.test"), {}, "acceptEndpointGrant",
+     {"grant": GRANT, "origin": "https://reader.example.test"}),
+    ("accept_endpoint_grant", (GRANT, None), {}, "acceptEndpointGrant", {"grant": GRANT, "origin": None}),
 ]
 
 
@@ -632,6 +637,34 @@ REFUSALS = {
     "503 core_unavailable": ("list_channels", (C,), 503, r("core_unavailable", True), UNAVAILABLE),
     "422 malformed_request": ("list_devices", (C, None, 50), 422, r("malformed_request"), UNAVAILABLE),
     "401 service_unauthorized": ("list_devices", (C, None, 50), 401, {"code": "service_unauthorized"}, UNAVAILABLE),
+    # the session exchange (draft 18)
+    "403 authorization_stale on a grant": ("issue_endpoint_grant", (C, "C1"), 403, r("authorization_stale"),
+                                           ("forbidden", "authorization_stale", False, None)),
+    "403 session_ended on a grant": ("issue_endpoint_grant", (C, "C1"), 403, r("session_ended"),
+                                     ("forbidden", "session_ended", False, None)),
+    "422 invalid on a grant": ("issue_endpoint_grant", (C, "C1"), 422, r("invalid"), ("invalid", "invalid", False, None)),
+    "404 not_found on a grant": ("issue_endpoint_grant", (C, "C1"), 404, r("not_found"),
+                                 ("not_found", "not_found", False, None)),
+    "403 origin_rejected on a grant": ("issue_endpoint_grant", (C, "C1"), 403, r("origin_rejected"), UNAVAILABLE),
+    "409 grant_replayed on a grant": ("issue_endpoint_grant", (C, "C1"), 409, r("grant_replayed"), UNAVAILABLE),
+    "403 origin_rejected on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("origin_rejected"),
+                                           ("forbidden", "origin_rejected", False, None)),
+    "403 bad_signature on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("bad_signature"),
+                                         ("forbidden", "bad_signature", False, None)),
+    "403 user_not_authorized on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("user_not_authorized"),
+                                               ("forbidden", "user_not_authorized", False, None)),
+    "403 authorization_stale on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("authorization_stale"),
+                                               ("forbidden", "authorization_stale", False, None)),
+    "409 grant_replayed on an exchange": ("accept_endpoint_grant", (GRANT, None), 409, r("grant_replayed"),
+                                          ("conflict", "grant_replayed", False, None)),
+    "404 not_found on an exchange": ("accept_endpoint_grant", (GRANT, None), 404, r("not_found"),
+                                     ("not_found", "not_found", False, None)),
+    "403 session_ended on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("session_ended"), UNAVAILABLE),
+    "409 conflict on an exchange": ("accept_endpoint_grant", (GRANT, None), 409, r("conflict"), UNAVAILABLE),
+    "422 invalid on an exchange": ("accept_endpoint_grant", (GRANT, None), 422, r("invalid"), UNAVAILABLE),
+    "422 malformed_request on an exchange": ("accept_endpoint_grant", (GRANT, None), 422, r("malformed_request"),
+                                             UNAVAILABLE),
+    "403 made-up code on an exchange": ("accept_endpoint_grant", (GRANT, None), 403, r("grant_replayed"), UNAVAILABLE),
     # refusals the contract does not declare where they arrive
     "404 carrying session_ended": ("get_conversation", (C, "cnv_1"), 404, r("session_ended"), UNAVAILABLE),
     "403 carrying not_found": ("get_conversation", (C, "cnv_1"), 403, r("not_found"), UNAVAILABLE),
@@ -1097,7 +1130,7 @@ NEGATED_CLASS = {"^https://[^/?#]+$"}
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 33, [w for w, _ in found]
+    assert len(found) == 38, [w for w, _ in found]  # draft 18 added the grant's iss, aud, deployment_id, signature and the request's audience
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where

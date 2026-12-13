@@ -314,6 +314,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             return Refusal(403, "csrf_failed", "missing or wrong CSRF token")
         if d.reason == "origin_rejected":
             return Refusal(403, "origin_rejected", "origin not allowed")
+        if d.reason == "authorization_stale":  # session lookup draft 11: a write on an exchanged session, core stale
+            return Refusal(403, "authorization_stale", "this endpoint cannot confirm your authorization right now")
         if d.reason == "out_of_scope":  # session lookup draft 9: a write with a read agent token; no cookie to touch
             return Refusal(403, "forbidden", "outside the token's scope")
         # core_unavailable, and anything unexpected: never serve on a lookup error.
@@ -1010,6 +1012,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
         routes += discovery.discovery_routes(sessions, core, core_timeout_s=cfg.core_timeout_s,
                                              rate_per_min=cfg.identity_rate_per_min, address_of=address_of)
+        routes += discovery.exchange_routes(authenticate, core, cookie_secure=cfg.cookie_secure,
+                                            core_timeout_s=cfg.core_timeout_s, address_of=address_of)
 
     async def not_found(request: Request, exc: Exception) -> Response:
         status = getattr(exc, "status_code", 404)

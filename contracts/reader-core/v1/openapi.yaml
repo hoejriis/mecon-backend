@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.17
+  version: 1.0.0-draft.18
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -1794,6 +1794,124 @@ paths:
         '422': { $ref: '#/components/responses/Malformed' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
+  /reader/endpoint-discovery/grant:
+    post:
+      tags: [endpoint-discovery]
+      operationId: issueEndpointGrant
+      summary: Issue a one-use grant for another instance or another origin of this one (draft 18)
+      description: |
+        Serves `POST /api/endpoints/v1/grants` of `contracts/endpoint-discovery/v1`. Caller-scoped like the other
+        session operations; the caller must be a session, never an agent token (a token never makes a browser or
+        native session: the core answers a token's caller reference 404 `not_found`, and the facade refuses a
+        bearer itself, 403 `forbidden`, before it calls). The body is `{caller, audience_instance_id}`; the answer
+        is `{"grant": <the signed grant>}` (`EndpointGrantDocument`, a copy of that contract's grant schema).
+
+        The core signs the grant with this instance's key (`iss` is this instance's id), names the audience, the
+        caller's user, a unique `jti` (at least 128 random bits), an `exp` at most 60 seconds after the issue and
+        the `session_exp` of the session it came from: the end of the caller's session, or, when that session
+        itself came from an exchange, the end it inherited, so a chain of exchanges never outlives the sign-in it
+        started from. The audience must be an instance of this core's catalogue that is not revoked, either another
+        instance or this one (for another origin of it); any other `audience_instance_id` is 422 `invalid`. A core
+        that is stale (it has peers and has not converged with any of them for more than 3600 seconds) refuses to
+        issue: 403 `authorization_stale`. A core with no endpoint discovery configured answers 404 `not_found`.
+        Nothing is stored for a grant: the audience's own replay record makes it single use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EndpointGrantRequest' }
+            examples:
+              grant: { externalValue: fixtures/endpoint-grant-request.json }
+      responses:
+        '200':
+          description: The signed grant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointGrantAnswer' }
+              examples:
+                grant: { externalValue: fixtures/endpoint-grant.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: The caller's session is not live (`session_ended`), or the core is stale (`authorization_stale`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                authorizationStale: { externalValue: fixtures/refusal-authorization-stale.json }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: A malformed body (`malformed_request`), or an audience that is not an instance of this Deployment's catalogue or is revoked (`invalid`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                invalid: { externalValue: fixtures/refusal-invalid.json }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/endpoint-discovery/exchange:
+    post:
+      tags: [endpoint-discovery]
+      operationId: acceptEndpointGrant
+      summary: Accept a grant and create a session (draft 18)
+      description: |
+        Serves `POST /api/endpoints/v1/exchange` of `contracts/endpoint-discovery/v1`. Pre-session, so no caller
+        reference: the grant is the credential. The body is `{grant, origin}`; `origin` is the browser request's
+        Origin header, or null when it had none. The answer is `{"session": {credential, expires_at}, "expires"}`:
+        the new session exactly as `confirmLogin` releases one (the facade sets it as the cookie and never stores or
+        logs it) and `expires`, the same end as Unix seconds. An exchanged session ends at the earlier of the grant's
+        `session_exp` and twelve hours after the exchange, is marked exchanged in the session lookup and is an
+        ordinary session otherwise.
+
+        **Order of checks**, after the transport answers (401, 422, 503): the core's Origin rule (`origin` with one
+        trailing `/` removed is on its allow-list; unlike a login, `Sec-Fetch-Site` is not an alternative: 403
+        `origin_rejected`), then the grant: its `deployment_id` is this Deployment's (403 `foreign_deployment`);
+        `iss` is an instance of this core's catalogue that is not revoked (403 `unknown_issuer`); the signature
+        verifies under that instance's catalogue key over the RFC 8785 form of the grant without `signature`
+        (403 `bad_signature`); `aud` is this instance (403 `wrong_audience`); `exp` is not past, allowing a clock
+        skew of at most 5 seconds (403 `grant_expired`); the `jti` of that issuer has not been accepted before
+        (409 `grant_replayed`); the user exists and is enabled here (403 `user_not_authorized`); the core is not
+        stale (403 `authorization_stale`). The replay record is persistent, kept in the same transaction that
+        creates the session and kept until the grant's `exp` plus the skew has passed, so one grant makes at most
+        one session, across restarts, and a refused grant leaves nothing behind. Nothing here is logged: not the
+        grant, not its `jti`, not the session. A core with no endpoint discovery configured answers 404 `not_found`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EndpointExchangeRequest' }
+            examples:
+              exchange: { externalValue: fixtures/endpoint-exchange-request.json }
+      responses:
+        '200':
+          description: The new session, released once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointExchangeAnswer' }
+              examples:
+                exchanged: { externalValue: fixtures/endpoint-exchanged.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: |
+            Refused, whichever applies first in the order above: `origin_rejected`, `foreign_deployment`,
+            `unknown_issuer`, `bad_signature`, `wrong_audience`, `grant_expired`, `user_not_authorized` or
+            `authorization_stale`. None sets a session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                wrongAudience: { externalValue: fixtures/refusal-wrong-audience.json }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The grant was accepted before (code `grant_replayed`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                grantReplayed: { externalValue: fixtures/refusal-grant-replayed.json }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
 components:
   securitySchemes:
     serviceToken:
@@ -2252,7 +2370,9 @@ components:
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
                  lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available,
                  path_conflict, invalid_link, already_held, not_held, already_member, not_member, revision_conflict,
-                 public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected, not_approved]
+                 public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected, not_approved,
+                 unknown_issuer, foreign_deployment, bad_signature, wrong_audience, grant_expired, grant_replayed,
+                 authorization_stale, user_not_authorized]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
@@ -3555,3 +3675,44 @@ components:
       required: ["contract", "deployment_id", "instance_id", "host", "nonce", "authz_age_s", "id_scope", "catalogue_version", "signature"]
       additionalProperties: false
       properties: {"contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"}, "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"}, "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "host": {"type": "string", "minLength": 1, "description": "The host name the request arrived for, as the instance saw it (for a Proxy endpoint, the Proxy's public name)."}, "nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$", "description": "The client's challenge, echoed."}, "authz_age_s": {"type": "integer", "minimum": 0, "description": "Seconds since the instance last converged with a peer; 0 for an instance with no peers."}, "catalogue_version": {"type": "integer", "minimum": 1, "description": "The version of the catalogue the instance serves. A client holding a lower one fetches the catalogue before it sends a credential to anyone."}, "id_scope": {"enum": ["deployment", "instance"]}, "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."}}
+
+    EndpointGrantRequest:
+      type: object
+      required: [caller, audience_instance_id]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        audience_instance_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+
+    EndpointGrantAnswer:
+      type: object
+      required: [grant]
+      additionalProperties: false
+      properties:
+        grant: { $ref: '#/components/schemas/EndpointGrantDocument' }
+
+    EndpointExchangeRequest:
+      type: object
+      required: [grant, origin]
+      additionalProperties: false
+      properties:
+        grant: { $ref: '#/components/schemas/EndpointGrantDocument' }
+        origin:
+          type: [string, 'null']
+          maxLength: 2048
+          description: The browser request's Origin header, or null when it had none (which is never on the allow-list).
+
+    EndpointExchangeAnswer:
+      type: object
+      required: [session, expires]
+      additionalProperties: false
+      properties:
+        session: { $ref: '#/components/schemas/LoginConfirmed' }
+        expires: { type: integer, minimum: 1, description: 'Unix seconds: `session.expires_at`, the end of the exchanged session.' }
+
+    EndpointGrantDocument:
+      description: "Same as the $defs entry grant of contracts/endpoint-discovery/v1/schemas/grant.schema.json (draft 18); contracts/validate-reader-core.mjs fails if it drifts."
+      type: "object"
+      required: ["iss", "aud", "user", "jti", "exp", "session_exp", "deployment_id", "signature"]
+      additionalProperties: false
+      properties: {"iss": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The instance that signed it."}, "aud": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The only instance that may accept it; it may be the issuer itself, for another origin of the same instance."}, "user": {"type": "string", "minLength": 1, "maxLength": 128}, "jti": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Unique per issuer; accepted once."}, "exp": {"type": "integer", "description": "Unix seconds; at most 60 seconds after issue."}, "session_exp": {"type": "integer", "description": "When the session it came from ends; the exchanged session never outlives it."}, "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"}, "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."}}

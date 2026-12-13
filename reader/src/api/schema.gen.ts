@@ -1618,6 +1618,7 @@ export interface components {
              * @example forbidden
              * @example csrf_failed
              * @example origin_rejected
+             * @example authorization_stale
              * @example sending_disabled
              * @example not_found
              * @example conflict

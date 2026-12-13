@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.17",
+ "contract": "mecon-reader-core/1.0.0-draft.18",
  "synthetic": true,
  "group": "discovery",
  "cases": [
@@ -521,6 +521,558 @@
        "/code": "not_found",
        "/retryable": false
       }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-08",
+   "title": "A signed-in caller's grant for this instance is accepted once: the answer is a new session and its end, and the same grant again is 409 grant_replayed",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer"
+     },
+     "capture": {
+      "this_instance": "/catalogue/endpoints/0/instance_id",
+      "other_instance": "/catalogue/endpoints/1/instance_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "${this_instance}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointGrantAnswer",
+      "body": {
+       "/grant/aud": "${this_instance}",
+       "/grant/iss": "${this_instance}",
+       "/grant/user": "${a_uid}"
+      }
+     },
+     "capture": {
+      "g1": "/grant"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointExchangeAnswer"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "grant_replayed",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-09",
+   "title": "A grant made for another instance of the Deployment is refused here with 403 wrong_audience, and no session is made",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer"
+     },
+     "capture": {
+      "this_instance": "/catalogue/endpoints/0/instance_id",
+      "other_instance": "/catalogue/endpoints/1/instance_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "${other_instance}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointGrantAnswer"
+     },
+     "capture": {
+      "g1": "/grant"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "wrong_audience",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-10",
+   "title": "A grant for an audience that is not an instance of the catalogue is 422 invalid, and a body outside the request schema is 422 malformed_request",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer"
+     },
+     "capture": {
+      "this_instance": "/catalogue/endpoints/0/instance_id",
+      "other_instance": "/catalogue/endpoints/1/instance_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "nobody-here"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "invalid": true,
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "invalid": true,
+      "body": {
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-11",
+   "title": "A grant presented from an Origin that is not on the allow-list, or with none, is 403 origin_rejected and is not used up: the same grant is then accepted from an allowed Origin",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer"
+     },
+     "capture": {
+      "this_instance": "/catalogue/endpoints/0/instance_id",
+      "other_instance": "/catalogue/endpoints/1/instance_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "${this_instance}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointGrantAnswer"
+     },
+     "capture": {
+      "g1": "/grant"
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": "https://foreign.example.test"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "origin_rejected",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": null
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "origin_rejected",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": "${g1}",
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointExchangeAnswer"
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-12",
+   "title": "A caller whose session has ended is refused a grant with 403 session_ended",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer"
+     },
+     "capture": {
+      "this_instance": "/catalogue/endpoints/0/instance_id",
+      "other_instance": "/catalogue/endpoints/1/instance_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "logout",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 204,
+      "schema": null
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "${this_instance}"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-13",
+   "title": "With no endpoint discovery configured the grant and the exchange answer 404 not_found, after the service token",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "any-instance"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "acceptEndpointGrant",
+      "body": {
+       "grant": {
+        "iss": "a",
+        "aud": "b",
+        "user": "u",
+        "jti": "j",
+        "exp": 1,
+        "session_exp": 2,
+        "deployment_id": "dep_00000000000000000000000000000000",
+        "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "origin": "https://reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "issueEndpointGrant",
+      "service_token": "absent",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "audience_instance_id": "any-instance"
+      }
+     },
+     "expect": {
+      "status": 401,
+      "schema": "ServiceError"
      }
     }
    ]

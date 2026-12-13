@@ -34,6 +34,11 @@ catalogue spec and the instance key file are checked and the catalogue signed wi
 failed check refuses the start (``StartRefused``, naming the setting, never a key or a path). Without ``[endpoints]``
 the two paths answer 404 ``not_found`` (after the service token). ``app.state.discovery`` is the service.
 
+The two session-exchange operations of draft 18, ``issueEndpointGrant`` and ``acceptEndpointGrant``
+(``endpoint_exchange``), are served on the same footing: with ``[endpoints]`` they sign and accept grants, without it they
+answer 404 ``not_found``. With discovery, a write lookup of an exchanged session is denied ``authorization_stale`` while the
+instance is stale (``identity.stale_check``).
+
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
 """
@@ -56,6 +61,7 @@ from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .devices import api as devices_api
 from .federation import api as federation_api
+from . import endpoint_exchange
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
@@ -248,6 +254,9 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             routes += devices_api.enrolment_routes(identity, enrolments)
     if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token
         routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
+        routes += endpoint_exchange.routes(identity, discovery)
+        if discovery is not None:
+            identity.stale_check = discovery.stale
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

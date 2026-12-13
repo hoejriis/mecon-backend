@@ -43,6 +43,8 @@ def caller_wire(c: Caller) -> dict[str, Any]:
         body["csrf_token"] = c.csrf_token
     if c.credential is not None:
         body["credential"] = c.credential
+    if c.exchanged:
+        body["exchanged"] = True
     return body
 
 
@@ -363,6 +365,12 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return 200, {"catalogue": await core.endpoint_catalogue(b["form"])}
         if op == "endpointIdentity":
             return 200, {"identity": await core.endpoint_identity(b["nonce"], b["host"])}
+        if op == "issueEndpointGrant":
+            return 200, {"grant": await core.issue_endpoint_grant(c, b["audience_instance_id"])}
+        if op == "acceptEndpointGrant":
+            done = await core.accept_endpoint_grant(b["grant"], b["origin"])
+            return 200, {"session": {"credential": done.credential, "expires_at": iso(done.expires_at)},
+                         "expires": int(done.expires_at.timestamp())}
     except CoreError as e:
         return error_wire(e)
     raise KeyError(op)

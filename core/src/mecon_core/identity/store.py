@@ -55,6 +55,7 @@ class SessionView:
     display_name: str
     instance_admin: bool
     account_state: str
+    exchanged: bool = False
 
 
 @dataclass(frozen=True)
@@ -297,23 +298,54 @@ def _activate(conn: sqlite3.Connection, account_id: str, now: int) -> None:
 
 # -- sessions ------------------------------------------------------------------------------------------------------
 
-def create_session(conn: sqlite3.Connection, account_id: str, now: int) -> NewSession:
+def create_session(conn: sqlite3.Connection, account_id: str, now: int, *, expires_at: int | None = None,
+                   exchanged: bool = False) -> NewSession:
     credential = tokens.new_secret()
-    s = NewSession(tokens.new_id("ses"), tokens.new_id("sref"), credential, now + SESSION_LIFETIME_S)
+    end = now + SESSION_LIFETIME_S if expires_at is None else expires_at
+    s = NewSession(tokens.new_id("ses"), tokens.new_id("sref"), credential, end)
     conn.execute("INSERT INTO identity_sessions (session_id, session_ref, account_id, credential_hash, created_at, "
-                 "expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-                 (s.session_id, s.session_ref, account_id, tokens.digest(credential), now, s.expires_at))
+                 "expires_at, exchanged) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (s.session_id, s.session_ref, account_id, tokens.digest(credential), now, s.expires_at,
+                  int(exchanged)))
     return s
+
+
+# -- endpoint discovery: grants and exchanged sessions --------------------------------------------------------------
+
+def session_end(conn: sqlite3.Connection, user_id: str, session_ref: str, now: int) -> int | None:
+    """The end (Unix seconds) of the live session ``session_ref`` of ``user_id``, or None when it is not live. For an
+    exchanged session it is the end the exchange gave it, which never passes the end of the sign-in it came from."""
+    row = conn.execute("SELECT expires_at FROM identity_sessions WHERE session_ref = ? AND account_id = ? "
+                       "AND ended_at IS NULL AND expires_at > ?", (session_ref, user_id, now)).fetchone()
+    return None if row is None else row[0]
+
+
+def accept_grant(conn: sqlite3.Connection, issuer: str, jti: str, grant_exp: int, skew_s: int, user_id: str,
+                 session_exp: int, max_s: int, stale: bool, now: int) -> tuple:
+    """The identity half of ``acceptEndpointGrant``, one write transaction. In order: the ``jti`` of that issuer has
+    been accepted before (``("grant_replayed",)``), the user is not an ``active`` account here
+    (``("user_not_authorized",)``), the core is stale (``("authorization_stale",)``); only then the ``jti`` is recorded
+    until ``grant_exp + skew_s`` and an exchanged session is created that ends at the earlier of ``session_exp`` and
+    ``now + max_s`` (``("ok", NewSession)``). A refusal records nothing."""
+    if conn.execute("SELECT 1 FROM identity_grants_seen WHERE issuer = ? AND jti = ?", (issuer, jti)).fetchone():
+        return ("grant_replayed",)
+    if active_account(conn, user_id) is None:
+        return ("user_not_authorized",)
+    if stale:
+        return ("authorization_stale",)
+    conn.execute("INSERT INTO identity_grants_seen (issuer, jti, expires_at) VALUES (?, ?, ?)",
+                 (issuer, jti, grant_exp + skew_s))
+    return ("ok", create_session(conn, user_id, now, expires_at=min(session_exp, now + max_s), exchanged=True))
 
 
 def lookup(conn: sqlite3.Connection, credential: str) -> SessionView | None:
     row = conn.execute(
         "SELECT s.session_id, s.session_ref, s.account_id, s.expires_at, s.ended_at, s.end_reason, a.display_name, "
-        "a.instance_admin, a.state FROM identity_sessions s JOIN identity_accounts a USING (account_id) "
+        "a.instance_admin, a.state, s.exchanged FROM identity_sessions s JOIN identity_accounts a USING (account_id) "
         "WHERE s.credential_hash = ?", (tokens.digest(credential),)).fetchone()
     if row is None:
         return None
-    return SessionView(row[0], row[1], row[2], row[3], row[4], row[5], row[6], bool(row[7]), row[8])
+    return SessionView(row[0], row[1], row[2], row[3], row[4], row[5], row[6], bool(row[7]), row[8], bool(row[9]))
 
 
 @dataclass(frozen=True)
@@ -376,6 +408,7 @@ def sweep(conn: sqlite3.Connection, now: int) -> int:
                                       "AND expires_at <= ?", (now,))]
     ended = sum(end_session(conn, sid, "expired", now) for sid in ids)
     conn.execute("DELETE FROM identity_login_requests WHERE expires_at <= ?", (now - KEEP_REQUESTS_S,))
+    conn.execute("DELETE FROM identity_grants_seen WHERE expires_at < ?", (now,))  # a grant is acceptable through exp + skew
     conn.execute("DELETE FROM identity_sessions WHERE ended_at IS NOT NULL AND ended_at <= ?",
                  (now - KEEP_ENDED_SESSIONS_S,))
     # The newest revocation stays, whatever its age: SQLite gives a new row max(seq) + 1, so the feed's sequence

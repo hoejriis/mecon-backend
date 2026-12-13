@@ -16,7 +16,7 @@ export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListM
   'ChannelWrite', 'ChannelCatalogueEntry', 'ChannelCatalogue', 'ChannelInviteRequest', 'ChannelInvite',
   'PushKey', 'PushSubscriptionCreate', 'PushSubscription', 'PushSubscriptionList', 'PushTestResult', 'PushPreferences', 'PushPreferencesUpdate'];
 // Pre-session operations: no caller reference.
-const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin', 'approveLogin', 'confirmLogin', 'endpointCatalogue', 'endpointIdentity']);
+const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin', 'approveLogin', 'confirmLogin', 'endpointCatalogue', 'endpointIdentity', 'acceptEndpointGrant']);
 
 export function validateReaderCore(dir = 'reader-core/v1', apiDir = 'reader-api/v1') {
   let checked = 0;
@@ -61,6 +61,11 @@ export function validateReaderCore(dir = 'reader-core/v1', apiDir = 'reader-api/
     if (name === 'EndpointCatalogueDocument') {
       for (const [d, comp] of Object.entries(DISCOVERY)) if (!isDeepStrictEqual(bareCopy(schemas[comp]), bareCopy(bare(src.$defs[d])))) fail(`${dir}: ${comp} differs from endpoint-discovery's $defs ${d}`);
     }
+  }
+  // The grant (draft 18): the $defs entry grant of the grant schema.
+  {
+    const src = JSON.parse(readFileSync('endpoint-discovery/v1/schemas/grant.schema.json', 'utf8'));
+    if (!isDeepStrictEqual(bareCopy(schemas.EndpointGrantDocument), bareCopy(src.$defs.grant))) fail(`${dir}: EndpointGrantDocument differs from endpoint-discovery's grant schema`);
   }
   ok(`${dir}: the endpoint-discovery documents are identical to that contract's schemas`);
 

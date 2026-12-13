@@ -110,6 +110,9 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="observations"),
     Capability("coverage_sources.write", "account", frozenset({"self"}), content=False, served=True, source="core",
                write=True),
+    # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
+    # session, so no area: no agent token reaches it.
+    Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),

@@ -277,6 +277,16 @@ class Endpoint:
         self.core.unavailable = self.lookup.unavailable = state == "down"
         return {"core": state}
 
+    def set_stale(self, state: str) -> dict[str, Any]:
+        """`on`: the instance is stale (session lookup draft 11, reader-core draft 18): it issues no grant, accepts none and
+        denies a write on an exchanged session 403 `authorization_stale`; its own sign-ins are unaffected. `off`: not."""
+        if state not in ("on", "off"):
+            raise ValueError("state must be on or off")
+        if self.core.discovery is None:
+            raise ValueError("this endpoint serves no endpoint discovery")
+        self.world.switches["endpoint_stale"] = state
+        return {"stale": state}
+
     def status(self) -> dict[str, Any]:
         """Counts and switches only: no request id, credential or session reference."""
         w, t = self.world, now()
@@ -291,7 +301,8 @@ class Endpoint:
                              "delivered_account": w.users[self.rules.delivered_account].email},
                 "pending_logins": sum(1 for r in w.logins.values() if r.state == "pending" and r.expires_at > t),
                 "live_sessions": sessions, "capabilities": caps,
-                "core": "down" if self.core.unavailable else "up"}
+                "core": "down" if self.core.unavailable else "up",
+                **({"stale": w.switches.get("endpoint_stale", "off")} if self.core.discovery is not None else {})}
 
 
 def load_world(path: str | os.PathLike[str] | None) -> dict[str, Any]:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.23
+  version: 1.0.0-draft.24
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -72,6 +72,15 @@ info:
       conversation is the caller's own `label` for the contact when it has
       one, else the contact's `display_name`, and a label change changes it
       (and emits a `conversation` event). See `Conversation`.
+    * **Draft 24** adds no operation and no member: a write on a session
+      that an endpoint-discovery exchange created (`contracts/endpoint-discovery/v1`)
+      is refused **403 `authorization_stale`** (`retryable: false`, the
+      cookie kept) while the Backend is stale, that is, it has peers and has
+      not converged with any of them for more than 3600 seconds. Reads, the
+      stream and the session's own sign-ins are unaffected, and a Backend with
+      no peers never answers it. It is a code of the existing 403 of every
+      write operation (and of `POST /send-attempts` and `POST /local-send-reports`
+      in particular); the endpoint-discovery routes are not part of this document.
     * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
       mailed or handed-over link opens (its token in the URL fragment),
       `POST /login/link`, the confirmation from that page, and `POST
@@ -2432,7 +2441,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }

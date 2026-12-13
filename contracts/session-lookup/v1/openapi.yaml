@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.10
+  version: 1.0.0-draft.11
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -56,6 +56,7 @@ info:
     | `csrf_failed` | 403 | 403 `csrf_failed` | kept | no |
     | `origin_rejected` | 403 | 403 `origin_rejected` | kept | no |
     | `out_of_scope` | 403 | 403 `forbidden` | none (a bearer has no cookie) | no |
+    | `authorization_stale` | 403 | 403 `authorization_stale` | kept | no |
     | `core_unavailable` | 503 | 503 with `retryable: true` | kept | yes |
 
     For a bearer (`credential_kind: agent_token`) there is no cookie to clear or
@@ -68,6 +69,19 @@ info:
     facade's service token (401 `service_unauthorized`). A core that cannot be
     reached never signs anyone out: only the three session reasons clear the
     cookie.
+
+    ## Exchanged sessions (draft 11)
+
+    A session created by an endpoint-discovery exchange (`contracts/endpoint-discovery/v1`, reader-core
+    `acceptEndpointGrant`) is an ordinary session in every way a lookup can tell, with two additions. The `Caller`
+    carries `exchanged: true` (absent for every other session), and its `expires_at` is the end the exchange gave
+    it: the earlier of the end of the session it came from and twelve hours after the exchange, so a chain of
+    exchanges never outlives the sign-in it started from. A `write` lookup of an exchanged session is `Denied` with
+    `authorization_stale` while the core is stale (it has peers and has not converged with any of them for more than
+    3600 seconds); the checks of the Origin rule and the CSRF token come first, then this one. A read, a stream and
+    a `session` lookup of the same session are answered as for any session, and so is a session that was not
+    exchanged: staleness refuses nothing of an instance's own sign-ins. A core with no peers is never stale. The
+    facade answers the browser 403 `authorization_stale` and keeps the cookie.
 
     ## Origin rule
 
@@ -187,6 +201,7 @@ paths:
                 caller: { externalValue: fixtures/caller.json }
                 callerWithCsrf: { externalValue: fixtures/caller-with-csrf.json }
                 callerAgentToken: { externalValue: fixtures/caller-agent-token.json }
+                callerExchanged: { externalValue: fixtures/caller-exchanged.json }
         '401':
           description: The service token is missing or wrong
           content:
@@ -213,6 +228,7 @@ paths:
                 csrfFailed: { externalValue: fixtures/denied-csrf-failed.json }
                 originRejected: { externalValue: fixtures/denied-origin-rejected.json }
                 outOfScope: { externalValue: fixtures/denied-out-of-scope.json }
+                authorizationStale: { externalValue: fixtures/denied-authorization-stale.json }
         '503':
           description: The core cannot answer now
           content:
@@ -354,6 +370,10 @@ components:
         expires_at:
           type: string
           format: date-time
+        exchanged:
+          type: boolean
+          const: true
+          description: 'Optional (draft 11). Present, and true, only for a session created by an endpoint-discovery exchange; `expires_at` is then that exchange''s end. A write lookup of it is `Denied` with `authorization_stale` while the core is stale.'
         csrf_token:
           type: string
           minLength: 16
@@ -371,8 +391,8 @@ components:
       properties:
         reason:
           type: string
-          enum: [expired, revoked, unknown, csrf_failed, origin_rejected, out_of_scope]
-          description: '`out_of_scope` (draft 9): a `write` lookup with an agent token whose access is `read`.'
+          enum: [expired, revoked, unknown, csrf_failed, origin_rejected, out_of_scope, authorization_stale]
+          description: '`out_of_scope` (draft 9): a `write` lookup with an agent token whose access is `read`. `authorization_stale` (draft 11): a `write` lookup of an exchanged session while the core is stale (see "Exchanged sessions").'
         retryable: { type: boolean, const: false }
 
     Unavailable:

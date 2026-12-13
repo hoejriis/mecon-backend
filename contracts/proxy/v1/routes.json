@@ -695,6 +695,18 @@
    "path_template": "/reader/endpoint-discovery/identity"
   },
   {
+   "id": "reader-core.issueEndpointGrant",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/endpoint-discovery/grant"
+  },
+  {
+   "id": "reader-core.acceptEndpointGrant",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/endpoint-discovery/exchange"
+  },
+  {
    "id": "coverage-ingestion.catchUpCoverageEvents",
    "contract": "coverage-ingestion/v1",
    "method": "GET",

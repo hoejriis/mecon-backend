@@ -8,6 +8,11 @@ under the key named by ``identity.hmac_key_file``.
 
 A trigger ends every live session of an account whose Instance Admin flag or state changes, and puts each on the
 revocation feed, whatever code path made the change.
+
+Step 2 (endpoint discovery, ``contracts/endpoint-discovery/v1``, Issue #177): ``identity_sessions.exchanged`` marks a
+session an exchange created (0 for every earlier row and every sign-in), and ``identity_grants_seen`` is the replay
+record of accepted grants: one row per (issuer, ``jti``), kept until the grant's ``exp`` plus the clock skew has passed
+and then swept. The ``jti`` is a random identifier of the grant, not a credential, and no grant is stored.
 """
 from __future__ import annotations
 
@@ -97,6 +102,24 @@ DROP INDEX identity_login_requests_account;
 DROP INDEX identity_login_requests_expires;
 DROP TABLE identity_login_requests;
 DROP TABLE identity_accounts;
+""",
+    ),
+    Step(
+        2,
+        up="""
+ALTER TABLE identity_sessions ADD COLUMN exchanged INTEGER NOT NULL DEFAULT 0 CHECK (exchanged IN (0, 1));
+CREATE TABLE identity_grants_seen (
+    issuer     TEXT    NOT NULL,
+    jti        TEXT    NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (issuer, jti)
+) WITHOUT ROWID;
+CREATE INDEX identity_grants_seen_expiry ON identity_grants_seen (expires_at);
+""",
+        down="""
+DROP INDEX identity_grants_seen_expiry;
+DROP TABLE identity_grants_seen;
+ALTER TABLE identity_sessions DROP COLUMN exchanged;
 """,
     ),
 )

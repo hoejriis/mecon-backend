@@ -123,7 +123,8 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/coverage-sources/consent": ("recordCoverageConsent", "coverage_sources.write"),
                       "/coverage-sources/withdraw": ("withdrawCoverageConsent", "coverage_sources.write"),
                       "/coverage-sources/rotate": ("rotateCoverageCredential", "coverage_sources.write"),
-                      "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write")}
+                      "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write"),
+                      "/reader/endpoint-discovery/grant": ("issueEndpointGrant", "endpoints.grant")}
 
 
 def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811

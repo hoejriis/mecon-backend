@@ -14,6 +14,9 @@
  *    old tab may still need the previous version's files); only then is it deleted.
  *    Caches older than the previous one are deleted on activation.
  *  - /api/ is never answered by the worker: the browser goes to the network.
+ *  - the endpoint-discovery routes (/.well-known/mecon/endpoints/v1/ and /api/endpoints/v1/) are left alone for
+ *    every method and mode: never cached, never answered with the shell, never intercepted. A catalogue or an
+ *    identity answer served from a cache would defeat the proof that the endpoint is alive now.
  *  - no draft or other private data passes through here. The one exception is
  *    a Web Push for a new message: it carries the sender label and the text
  *    (owner decision, 2026-12-05), which are shown in the notification and
@@ -221,11 +224,19 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(openFromNotification(event.notification.data && event.notification.data.url));
 });
 
+/** The discovery routes: left to the network whatever the method, mode or origin. */
+function isDiscoveryRoute(pathname) {
+  return pathname.startsWith('/.well-known/mecon/endpoints/v1/') || pathname.startsWith('/api/endpoints/v1/');
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  if (isDiscoveryRoute(new URL(req.url).pathname)) return;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Anything under /.well-known/ is the network's, a navigation to it included (it must never get the app shell).
+  if (url.pathname.startsWith('/.well-known/')) return;
   // The API is network only: never cached, no offline fallback.
   if (url.pathname.startsWith('/api/')) return;
 

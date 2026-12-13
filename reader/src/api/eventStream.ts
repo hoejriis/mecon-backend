@@ -45,6 +45,12 @@ export interface EventStreamOptions<E = EventEnvelope> {
   sessionEndKinds?: readonly string[];
   onSessionRevoked?(): void;
   deadAfterMs?: number;
+  /**
+   * The cursor of the one instance this stream is connected to, kept across restarts. The stream resumes from it,
+   * saves each event id, and clears it when the instance answers 410. A different instance gets a different cursor:
+   * a stream never presents one instance's cursor to another (endpoint-discovery rule rec-cursor).
+   */
+  cursor?: { load(): string | null; save(eventId: string): void; clear(): void };
 }
 
 /**
@@ -60,7 +66,7 @@ export function startEventStream<E = EventEnvelope>(o: EventStreamOptions<E>): (
   const resyncKinds = o.resyncKinds ?? ['authorization_changed', 'resync_required'];
   const revokedKinds = o.revokedKinds ?? [];
   const sessionEndKinds = o.sessionEndKinds ?? ['session_revoked'];
-  let lastEventId: string | null = null;
+  let lastEventId: string | null = o.cursor?.load() ?? null;
   let stopped = false;
 
   const wait = (ms: number) =>
@@ -98,6 +104,7 @@ export function startEventStream<E = EventEnvelope>(o: EventStreamOptions<E>): (
       }
       if (res.status === 410) {
         lastEventId = null;
+        o.cursor?.clear();
         return 'gone';
       }
       if (!res.ok || !res.body) throw new ApiError(res.status, null, 'Event stream refused');
@@ -113,7 +120,10 @@ export function startEventStream<E = EventEnvelope>(o: EventStreamOptions<E>): (
         arm(); // any bytes, comment or event, prove the stream alive
         for (const item of parser.push(decoder.decode(value, { stream: true }))) {
           if (item.type !== 'event') continue;
-          if (item.id) lastEventId = item.id;
+          if (item.id) {
+            lastEventId = item.id;
+            o.cursor?.save(item.id);
+          }
           const env = parse(item.data);
           if (!env) continue;
           if (sessionEndKinds.includes(env.kind)) {
@@ -121,7 +131,10 @@ export function startEventStream<E = EventEnvelope>(o: EventStreamOptions<E>): (
             (o.onSessionRevoked ?? o.onUnauthorized)?.();
             return 'stop';
           }
-          if (!item.id) lastEventId = env.event_id;
+          if (!item.id) {
+            lastEventId = env.event_id;
+            o.cursor?.save(env.event_id);
+          }
           if (revokedKinds.includes(env.kind)) {
             o.onRevoked?.(env.kind);
             return 'revoked';

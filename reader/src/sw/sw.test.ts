@@ -267,4 +267,31 @@ describe('fetch handling', () => {
     expect(await w.fetchEvent('/sw.js')).toBeNull();
     expect(await w.fetchEvent('/not-in-the-build.png')).toBeNull();
   });
+  it('leaves the endpoint-discovery routes alone: no response, nothing fetched or stored, in any method or mode', async () => {
+    const w = await installAndActivate(V1);
+    const before = JSON.stringify([...w.caches.store].map(([n, c]) => [n, [...c.entries.keys()]]));
+    const calls = w.fetchImpl.mock.calls.length;
+    const routes = [
+      '/.well-known/mecon/endpoints/v1/catalogue',
+      '/.well-known/mecon/endpoints/v1/identity?nonce=abcdefgh12345678',
+      '/api/endpoints/v1/grants',
+      '/api/endpoints/v1/exchange',
+    ];
+    for (const p of routes) {
+      for (const mode of ['no-cors', 'cors', 'navigate']) {
+        expect(await w.fetchEvent(p, { mode }), `${p} ${mode}`).toBeNull();
+        expect(await w.fetchEvent(p, { mode, method: 'POST' }), `${p} ${mode} POST`).toBeNull();
+      }
+    }
+    expect(w.fetchImpl.mock.calls.length).toBe(calls);
+    expect(JSON.stringify([...w.caches.store].map(([n, c]) => [n, [...c.entries.keys()]]))).toBe(before);
+    expect([...w.caches.store.values()].flatMap((c) => [...c.entries.keys()]).filter((k) => k.includes('well-known') || k.includes('endpoints'))).toEqual([]);
+  });
+
+  it('a navigation to another path under /.well-known/ never gets the app shell either', async () => {
+    const w = await installAndActivate(V1);
+    expect(await w.fetchEvent('/.well-known/security.txt', { mode: 'navigate' })).toBeNull();
+    // Control: an ordinary navigation still gets the shell.
+    expect(await w.fetchEvent('/chats', { mode: 'navigate' })).not.toBeNull();
+  });
 });

@@ -26,6 +26,16 @@ delivery of an attempt, beside its delivery count, which never goes down. The sc
 - Only the attempt's latest delivery is recorded, and only while no transport took the attempt's bytes and no device
   answered it.
 - A record never changes and is recorded once.
+
+Step 4: the caller-facing device-management operations over the store (contracts/device-management/v1): the previews
+a caller asked for (``jobs_dm_previews``), the first answer of each apply under its caller's key (``jobs_dm_applies``)
+and what the store's job is to a caller (``jobs_dm_jobs``: its operation, its fleet, its preview and whether the audit
+of its end is written). The schema holds:
+
+- A preview's caller, device, operation, arguments, revision, expiry and token never change, and a preview is
+  consumed once and never back.
+- An apply's first answer is kept as it was and never changes; a key is one caller's own.
+- A job's operation, fleet and preview never change, and its audit mark only rises.
 """
 from __future__ import annotations
 
@@ -342,4 +352,72 @@ DROP TABLE jobs_untransmitted;
 """,
 )
 
-STEPS = STEPS + (STEP_2, STEP_3)
+STEP_4 = Step(
+    4,
+    up="""
+CREATE TABLE jobs_dm_previews (
+    seq        INTEGER PRIMARY KEY,
+    actor      TEXT    NOT NULL,
+    device_id  TEXT    NOT NULL,
+    operation  TEXT    NOT NULL,
+    args       TEXT    NOT NULL,
+    rev        INTEGER NOT NULL,
+    change     TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    token      TEXT    NOT NULL CHECK (length(token) = 35 AND substr(token, 1, 3) = 'ct_'),
+    consumed   INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1))
+);
+CREATE TRIGGER jobs_dm_preview_is_fixed BEFORE UPDATE OF actor, device_id, operation, args, rev, change, created_at,
+    expires_at, token ON jobs_dm_previews
+BEGIN
+    SELECT RAISE(ABORT, 'preview_fixed');
+END;
+CREATE TRIGGER jobs_dm_preview_is_used_once BEFORE UPDATE OF consumed ON jobs_dm_previews
+WHEN OLD.consumed = 1 OR NEW.consumed != 1
+BEGIN
+    SELECT RAISE(ABORT, 'preview_consumed');
+END;
+CREATE TABLE jobs_dm_applies (
+    actor       TEXT    NOT NULL,
+    idem_key    TEXT    NOT NULL,
+    preview_seq INTEGER NOT NULL REFERENCES jobs_dm_previews (seq),
+    body        TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (actor, idem_key)
+) WITHOUT ROWID;
+CREATE TRIGGER jobs_dm_apply_is_fixed BEFORE UPDATE ON jobs_dm_applies
+BEGIN
+    SELECT RAISE(ABORT, 'apply_fixed');
+END;
+CREATE TABLE jobs_dm_jobs (
+    job_seq     INTEGER PRIMARY KEY REFERENCES jobs_jobs (seq),
+    operation   TEXT    NOT NULL,
+    fleet_id    TEXT    NOT NULL,
+    preview_seq INTEGER REFERENCES jobs_dm_previews (seq),
+    args        TEXT    NOT NULL,
+    audited     INTEGER NOT NULL DEFAULT 0 CHECK (audited IN (0, 1))
+);
+CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, operation, fleet_id, preview_seq, args ON jobs_dm_jobs
+BEGIN
+    SELECT RAISE(ABORT, 'job_fixed');
+END;
+CREATE TRIGGER jobs_dm_job_audit_only_rises BEFORE UPDATE OF audited ON jobs_dm_jobs
+WHEN NEW.audited < OLD.audited
+BEGIN
+    SELECT RAISE(ABORT, 'audit_mark_only_rises');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_dm_job_audit_only_rises;
+DROP TRIGGER jobs_dm_job_is_fixed;
+DROP TABLE jobs_dm_jobs;
+DROP TRIGGER jobs_dm_apply_is_fixed;
+DROP TABLE jobs_dm_applies;
+DROP TRIGGER jobs_dm_preview_is_used_once;
+DROP TRIGGER jobs_dm_preview_is_fixed;
+DROP TABLE jobs_dm_previews;
+""",
+)
+
+STEPS = STEPS + (STEP_2, STEP_3, STEP_4)

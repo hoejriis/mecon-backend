@@ -117,6 +117,14 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # device-management v1's job operations (jobs.dm): the change of a device a Fleet Owner previews and applies (every
+    # operation the preview names is a Fleet Owner's in the profile's allowlist, so one row decides them all), and the
+    # caller's own jobs. None is a row of the profile, so none is checked against it.
+    Capability("device.change", "device", frozenset({"fleet_owner"}), content=False, served=True, source="core",
+               area="fleet", write=True),
+    Capability("jobs.read", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet"),
+    Capability("jobs.cancel", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet",
+               write=True),
     # identity custody: the status view of a device's identity key custody (no key material in it). No area: no agent
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),

@@ -2,6 +2,7 @@
 into the identity table, and short ways to run a store function in one write transaction."""
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 
@@ -89,3 +90,28 @@ def audit_rows(conn: sqlite3.Connection) -> list[tuple]:
 
 REFUSE_AUDIT = ("CREATE TRIGGER test_refuse_audit BEFORE INSERT ON devices_audit "
                 "BEGIN SELECT RAISE(ABORT, 'test: the audit log refuses'); END")
+
+
+def enrolled(conn: sqlite3.Connection, device_id: str, capabilities: list[str], by: str, *, uid: str | None = None,
+             node_key: str | None = None, now: int = T0) -> None:
+    """The device as an enrolment left it: its identity (made-up id and key unless given) and a completed enrolment
+    whose hello advertised ``capabilities``, opened by the account ``by``. Written below the enrolment routes."""
+    import hashlib
+    h = hashlib.sha256(device_id.encode()).hexdigest()
+    uid, node_key = uid or h[:32], node_key or h
+    fleet_id = conn.execute("SELECT fleet_id FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
+    role = conn.execute("SELECT role FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
+    conn.execute("DELETE FROM devices_identities WHERE device_id = ?", (device_id,))
+    conn.execute("INSERT INTO devices_identities (device_id, device_uid, node_key, binding_nonce, binding_sig, "
+                 "enrolment_id, usig_boot, usig_seq, enrolled_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)",
+                 (device_id, uid, node_key, h[32:64], "A" * 86 + "==", f"seed-{device_id}", now))
+    hello = json.dumps({"hardware": "hw", "firmware_version": "0.3.20", "capabilities": capabilities})
+    # at 0 and below, so that the enrolments a test then opens are still numbered from 1
+    seq = conn.execute("SELECT coalesce(min(seq), 1) - 1 FROM devices_enrolments").fetchone()[0]
+    conn.execute("INSERT INTO devices_enrolments (seq, enrolment_id, job_id, fleet_id, role, enrolee_id, created_by, "
+                 "idem_key, request, nonce, state, job_state, created_audit, created_at, updated_at, expires_at, "
+                 "device_id, device_uid, node_key, binding_sig, hello) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, "
+                 "'completed', 'succeeded', 0, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (seq, f"enr-seed-{-seq}", f"job-seed-{-seq}", fleet_id, role if role in ("companion", "repeater")
+                  else "companion", by, by, f"seed-{device_id}", h[:32][::-1], now, now, now + 900, device_id, uid,
+                  node_key, "A" * 86 + "==", hello))

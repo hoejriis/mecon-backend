@@ -15,7 +15,14 @@ revoked or offline gateway, and the presence rule. And the broker transport of t
 never published again by itself, one broker per request (the one the device is online on), a lost broker ending only
 its own sightings, the unknown state, duplicates counted once, nothing counted for a device no broker can reach. And a
 handover the transport refused before anything was transmitted: settled as never transmitted, only before any
-acceptance or answer, never for a publish lost in flight, and handed over again as the identical bytes.
+acceptance or answer, never for a publish lost in flight, and handed over again as the identical bytes. And the
+device-management operations over the store (``jobs/dm.py``, contracts/device-management/v1): the caller's right on
+the device (the resolver's row, and again at the apply), a job read, listed and cancelled only by the caller who made
+it, a preview's expiry to the second and its lifetime, a preview used once, the device's revision (a preview stale
+after a change, the apply raising it), the confirmation, the key's replay (the first answer, a conflict for another
+preview, one caller's own), the order of the apply, a reboot's busy rule, what is cancellable (nothing sent, nothing
+to a revoked device), the audit of a cancel and of an expiry, and the schema's guards under the preview, the apply and
+the job. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -49,6 +56,8 @@ P, V = "jobs/device_ports.py", "devices/store.py"
 B, W = "jobs/broker.py", "jobs/worker.py"
 H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
+M, A = "jobs/dm.py", "access.py"
+DM_TESTS = ["tests/test_jobs_dm_routes.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -502,6 +511,112 @@ MUTANTS = [
      [('            if ack is not None:\n                adapter.send_text', '            if False:\n                adapter.send_text')]),
     ("hs11", "the hold is not released when the socket closes", K,
      [('            await asyncio.shield(asyncio.ensure_future(run_in_threadpool(transport.detach, hold_id)))', '            pass')]),
+    # ---- the device-management operations over the store (jobs/dm.py) ----
+    ("dm-m1", "an apply does not check the caller's right on the device again", M,
+     [('        access.authorize(c, ref, "device.change", device_id, now=now)\n', '        pass\n')], DM_TESTS),
+    ("dm-m2", "the resolver lets the assigned user preview and apply a change of the device", A,
+     [('Capability("device.change", "device", frozenset({"fleet_owner"})',
+       'Capability("device.change", "device", frozenset({"fleet_owner", "assigned_user"})')], DM_TESTS),
+    ("dm-m3", "a job is read and cancelled by any caller", M,
+     [('"j.caller = ?", (seq, actor)).fetchone()', '"j.caller = ? OR 1", (seq, actor)).fetchone()')], DM_TESTS),
+    ("dm-m4", "the list shows every caller's jobs", M,
+     [('ON d.job_seq = j.seq WHERE j.caller = ? "\n            "AND (? IS NULL OR j.device = ?) ORDER BY j.seq"',
+       'ON d.job_seq = j.seq WHERE (j.caller = ? OR 1) "\n            "AND (? IS NULL OR j.device = ?) ORDER BY j.seq"')],
+     DM_TESTS),
+    ("dm-m5", "a job's outcome is still shown once its creator is no owner of the fleet", M,
+     [('        if facts is not None and caller in facts["owners"]:', '        if True:')], DM_TESTS),
+    ("dm-m6", "an apply of a preview made by another caller is found", M,
+     [('        if row is None or row[1] != actor:\n            raise Refused("preview_not_found")',
+       '        if row is None:\n            raise Refused("preview_not_found")')], DM_TESTS),
+    ("dm-i1", "the same key for another preview replays the first answer", M,
+     [('            if seen[0] != seq:\n                raise Refused("idempotency_conflict")\n', '')], DM_TESTS),
+    ("dm-i2", "an idempotency key is shared by every caller", M,
+     [('"SELECT preview_seq, body FROM jobs_dm_applies WHERE actor = ? AND idem_key = ?",\n                         (actor, idem)',
+       '"SELECT preview_seq, body FROM jobs_dm_applies WHERE idem_key = ? AND ? IS NOT NULL",\n                         (idem, actor)')],
+     DM_TESTS),
+    ("dm-i3", "a replay of the key is not answered before the preview is found used", M,
+     [('        if seen is not None:\n            if seen[0] != seq:', '        if False:\n            if seen[0] != seq:')], DM_TESTS),
+    ("dm-i4", "a replay answers 202 as the first apply did, not 200", M,
+     [('            return 200, json.loads(seen[1])', '            return 202, json.loads(seen[1])')], DM_TESTS),
+    ("dm-i5", "a preview is not marked used by its apply", M,
+     [('        c.execute("UPDATE jobs_dm_previews SET consumed = 1 WHERE seq = ?", (seq,))',
+       '        c.execute("SELECT 1")')], DM_TESTS),
+    ("dm-i6", "a used preview is applied again under a new key", M,
+     [('        if consumed:\n            raise Refused("preview_consumed")', '        if False:\n            raise Refused("preview_consumed")')],
+     DM_TESTS),
+    ("dm-e1", "a preview is still good at its expiry second", M,
+     [('        if now >= expires_at:', '        if now > expires_at:')], DM_TESTS),
+    ("dm-e2", "a preview never expires", M,
+     [('        if now >= expires_at:', '        if False:')], DM_TESTS),
+    ("dm-e3", "a preview lives ten times as long", M,
+     [('PREVIEW_TTL_S = 300', 'PREVIEW_TTL_S = 3000')], DM_TESTS),
+    ("dm-e4", "a preview of a device that changed since is applied", M,
+     [('        if devices_api.device_revision(c, device_id) != rev:', '        if False:')], DM_TESTS),
+    ("dm-e5", "an apply does not raise the device's revision", M,
+     [('        new_rev = devices_api.bump_revision(c, device_id, now)', '        new_rev = rev')], DM_TESTS),
+    ("dm-e6", "an apply without the confirmation is made", M,
+     [('        if token is None:\n            raise Refused("confirmation_required")', '        if False:\n            raise Refused("confirmation_required")')],
+     DM_TESTS),
+    ("dm-e7", "an apply with another preview's confirmation is made", M,
+     [('        if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):',
+       '        if not isinstance(token, str):')], DM_TESTS),
+    ("dm-e8", "the confirmation is checked before the preview's expiry and revision", M,
+     [('        if consumed:\n            raise Refused("preview_consumed")',
+       '        if token is not None and token != expected:\n            raise Refused("confirmation_invalid")\n'
+       '        if consumed:\n            raise Refused("preview_consumed")')], DM_TESTS),
+    ("dm-e9", "a reboot is previewed while another has not ended", M,
+     [('        if self._busy(c, device_id):', '        if False:')], DM_TESTS),
+    ("dm-e10", "a device that does not advertise a reboot is previewed", M,
+     [('        if capability is not None and capability not in devices_api.device_capabilities(c, device_id):',
+       '        if False:')], DM_TESTS),
+    ("dm-e11", "an operation the core cannot carry is previewed as a reboot", M,
+     [('        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body)',
+       '        if set(body)')], DM_TESTS),
+    ("dm-e12", "a device whose credentials ended is previewed", M,
+     [('        facts = self._facts(c, device_id, now)\n        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:\n            raise Refused("device_revoked")\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body) != {"operation"}',
+       '        facts = self._facts(c, device_id, now)\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body) != {"operation"}')], DM_TESTS),
+    ("dm-e13", "an apply to a device whose credentials ended is made", M,
+     [('        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:\n            raise Refused("device_revoked")\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        seen',
+       '        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        seen')], DM_TESTS),
+    ("dm-c1", "a job that was sent is cancelled", M,
+     [('        if cancel_at is not None or state != "accepted":\n            raise Refused("not_cancellable")\n        if self.store(c).cancel(actor, f"job_{seq}").response.get("outcome") != "cancelled":',
+       '        if cancel_at is not None:\n            raise Refused("not_cancellable")\n        if self.store(c).cancel(actor, f"job_{seq}").response.get("outcome") == "error":')],
+     DM_TESTS),
+    ("dm-c2", "a cancel is sent to a device whose credentials ended", M,
+     [('        if facts is not None and facts["lifecycle"] != "active":\n            raise Refused("device_revoked")\n        if cancel_at',
+       '        if cancel_at')], DM_TESTS),
+    ("dm-c3", "a cancel writes no audit entry", M,
+     [('        self._audit(c, now, actor, "job_cancelled", fleet_id=fleet, device_id=device, job_id=job_id(seq))\n', '')],
+     DM_TESTS),
+    ("dm-c4", "the store's job is not cancelled by a cancel (only its audit is written)", M,
+     [('        if self.store(c).cancel(actor, f"job_{seq}").response.get("outcome") != "cancelled":\n            raise Refused("not_cancellable")\n',
+       '')], DM_TESTS),
+    ("dm-c5", "an expiry is audited as a refusal", M,
+     [('"job_expired" if state == "expired"\n                                             else "job_refused"',
+       '"job_refused" if state == "expired"\n                                             else "job_refused"')], DM_TESTS),
+    ("dm-c6", "an expiry is audited every time it is read", M,
+     [('                c.execute("UPDATE jobs_dm_jobs SET audited = 1 WHERE job_seq = ?", (seq,))\n            c.execute("RELEASE dm_sweep")',
+       '            c.execute("RELEASE dm_sweep")')], DM_TESTS),
+    ("dm-c7", "a reboot job lives a day, not seven", M,
+     [('JOB_TTL_S = 604800', 'JOB_TTL_S = 86400')], DM_TESTS),
+    ("dm-c8", "the apply makes its job for the Backend, not the caller", M,
+     [('        answer = self.store(c).create(actor, {', '        answer = self.store(c).create("backend", {')], DM_TESTS),
+    ("dm-s1", "a preview's consumed mark can go back", G,
+     [("WHEN OLD.consumed = 1 OR NEW.consumed != 1\nBEGIN\n    SELECT RAISE(ABORT, 'preview_consumed');",
+       "WHEN 0\nBEGIN\n    SELECT RAISE(ABORT, 'preview_consumed');")], DM_TESTS),
+    ("dm-s2", "a preview's token can change", G,
+     [("CREATE TRIGGER jobs_dm_preview_is_fixed BEFORE UPDATE OF actor, device_id, operation, args, rev, change, created_at,\n    expires_at, token ON",
+       "CREATE TRIGGER jobs_dm_preview_is_fixed BEFORE UPDATE OF actor, device_id, operation, args, rev, change, created_at,\n    expires_at ON")],
+     DM_TESTS),
+    ("dm-s3", "an apply's first answer can change", G,
+     [("CREATE TRIGGER jobs_dm_apply_is_fixed BEFORE UPDATE ON jobs_dm_applies\nBEGIN\n    SELECT RAISE(ABORT, 'apply_fixed');",
+       "CREATE TRIGGER jobs_dm_apply_is_fixed BEFORE UPDATE ON jobs_dm_applies WHEN 0\nBEGIN\n    SELECT RAISE(ABORT, 'apply_fixed');")],
+     DM_TESTS),
+    ("dm-s4", "a job's operation can change", G,
+     [("CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, operation, fleet_id, preview_seq, args ON",
+       "CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, fleet_id, preview_seq, args ON")], DM_TESTS),
+    ("dm-s5", "a job's audit mark can fall", G,
+     [("WHEN NEW.audited < OLD.audited\n", "WHEN 0\n")], DM_TESTS),
 ]
 
 
@@ -566,10 +681,22 @@ def main(argv):
             print("control run FAILED; no mutant was tried\n" + out[-3000:])
             return 1
         print("control run passed" + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
-        for mid, desc, default_file, edits in todo:
+        if any(len(m) > 4 for m in todo):
+            rc, out = run_tests(DM_TESTS)
+            if rc != 0:
+                print("control run of the device-management tests FAILED; no mutant was tried\n" + out[-3000:])
+                return 1
+            print("control run of the device-management tests passed")
+        for m in todo:
+            mid, desc, default_file, edits = m[:4]
+            # A mutant with its own tests runs them whole: the coverage map covers the jobs tests only.
+            own = list(m[4]) if len(m) > 4 else None
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
-            tests, note = (None, None) if all_tests else mutant_tests((mid, desc, default_file, edits), cmap)
+            if own is not None:
+                tests, note = own, None
+            else:
+                tests, note = (None, None) if all_tests else mutant_tests((mid, desc, default_file, edits), cmap)
             if note:
                 print(f"{mid}: {note}")
             try:
@@ -590,7 +717,7 @@ def main(argv):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
                 t0 = time.monotonic()
                 rc, out = run_tests(tests)
-                killed, how, rc = mutation_cov.settle(tests is not None, rc, lambda: run_tests()[0])
+                killed, how, rc = mutation_cov.settle(tests is not None and own is None, rc, lambda: run_tests()[0])
                 took = time.monotonic() - t0
             finally:
                 for f, b in backups.items():

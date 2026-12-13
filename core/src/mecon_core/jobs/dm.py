@@ -1,0 +1,369 @@
+"""The device-management operations that make and manage jobs (contracts/device-management/v1), served over the job
+store. Internal to the jobs module; ``api`` exposes ``DeviceJobs`` and ``dm_http`` its routes.
+
+``previewOperation`` and ``applyPreview`` make a job, ``getJob`` and ``listJobs`` read the caller's own jobs and
+``cancelJob`` cancels one. Each runs in one write transaction of the core file, so a change, its job and its audit
+entry commit together or not at all. The caller's right is the resolver's (``device.change``: a Fleet Owner of the
+device's fleet, decided on the device before the operation runs) and, for an apply, decided again on the preview's
+device as it is now; the job is then the caller's in the store, so its ``Authority`` port asks the same question again
+before every delivery (``dm-authority-recheck``).
+
+**What is carried.** Only ``device.reboot``: it is in the dispatch catalogue, signed by this Backend and delivered by
+the broker worker. Every other operation of the contract's allowlist (an update, an assignment, a change of settings,
+a move, a removal, a revocation, a report of loss, an offer) is refused ``not_enabled`` once the caller's right and the
+device's lifecycle are decided: the core never accepts work it cannot carry. The three reads (health, diagnostics and
+logs) need dispatch ops the catalogue does not hold yet (device-management contract, "needs from other contracts"),
+so no read route is served.
+
+**A preview** writes only itself: no job, no audit entry. It names the device's revision, an expiry (300 s) and a
+confirmation token (128 bits from a CSPRNG, kept with the preview and compared in constant time). **An apply**
+checks, in the contract's order (``dm-order``): the key, that the preview is the caller's, the caller's right and the
+device's lifecycle and capability as they are now, a replay of the same key (the first answer, 200; another preview
+under the key is ``idempotency_conflict``), that the preview is unused, unexpired and not stale (the device's revision
+is the one the preview named), the confirmation, then makes the job (a lifetime of 7 days) and the audit entry, and
+raises the device's revision. A reboot is refused ``device_busy`` while another change of the device has not ended.
+
+**Job numbers.** A job of the store is ``job-<n>`` with ``n`` the store's number plus ``JOB_BASE``, so it never meets
+the number of an enrolment's job (``job-<n>`` of the enrolment's own sequence): both answer ``getJob``, ``listJobs``
+and ``cancelJob`` by their id. An enrolment's job is served by the ``Enrolments`` given to the routes.
+
+**The reboot's view.** A reboot job shows its phase: ``requested`` while it waits or is sent, ``rebooting`` once the
+device acknowledged it (and after its final answer: this core reads no hello and no boot counter yet, so it never says
+``confirmed``), ``not_confirmed`` when it ended any other way.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+from dataclasses import dataclass, field
+
+from .. import access
+from ..devices import api as devices_api
+from .catalogue import OPS
+from .device_ports import DeviceAuthority
+from .ports import Clock, wall_clock
+from .store import JobStore, Settings
+
+PREVIEW_TTL_S = 300
+JOB_TTL_S = 604800
+JOB_BASE = 1_000_000_000
+# Every operation a preview may name (the contract's PreviewRequest), and the one this core carries.
+PREVIEW_OPERATIONS = ("firmware.update", "device.assign", "device.unassign", "config.apply", "region.set",
+                      "power.saving", "device.reboot", "device.offer", "device.offer_withdraw", "device.move",
+                      "device.remove", "device.revoke", "device.report_lost")
+CARRIED = ("device.reboot",)
+# A change that has not ended keeps another from being previewed on the same device (``device_busy``).
+BUSY_OPERATIONS = ("device.reboot", "config.apply", "region.set", "power.saving")
+# What a device must be and advertise for an operation (``dm-unsupported``): the roles it applies to and the capability
+# the device lists. An operation the device cannot take is ``unsupported`` whatever this Backend carries.
+AVAILABILITY = {
+    "firmware.update": (("companion", "repeater"), None), "device.reboot": (("companion", "repeater"), "reboot"),
+    "config.apply": (("companion", "repeater"), "config.apply"), "region.set": (("repeater",), "region.set"),
+    "power.saving": (("repeater",), "power.saving"),
+    "device.assign": (("companion",), None), "device.unassign": (("companion",), None),
+    "device.offer": (("companion",), None), "device.offer_withdraw": (("companion",), None),
+    "device.move": (None, None), "device.remove": (None, None), "device.revoke": (None, None),
+    "device.report_lost": (None, None),
+}
+# The lifecycle operations that stay possible on a device whose credentials are revoked (never carried here).
+STILL_ALLOWED_WHEN_REVOKED = ("device.remove", "device.report_lost")
+
+STATUS = {
+    "bad_request": 400, "unauthenticated": 401, "forbidden": 403, "not_found": 404, "preview_not_found": 404,
+    "device_busy": 409, "not_cancellable": 409, "device_revoked": 409, "stale_preview": 409, "preview_expired": 409,
+    "preview_consumed": 409, "confirmation_invalid": 409, "idempotency_conflict": 409, "invalid_value": 422,
+    "confirmation_required": 428, "unsupported": 501, "not_enabled": 501, "unavailable": 503,
+}
+_PREVIEW_ID = re.compile(r"prv-([1-9][0-9]{0,17})")
+_JOB_ID = re.compile(r"job-([1-9][0-9]{0,17})")
+_OPEN = ("accepted", "dispatched", "running")
+_PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "rebooting"}
+
+
+class Refused(Exception):
+    """An operation the contract refuses. Nothing is written: the transaction rolls back."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def error(code: str) -> tuple[int, dict]:
+    """The core's answer to a refusal: ``{code, retryable}``; the facade adds the rest of the Reader API's body."""
+    return STATUS[code], {"code": code, "retryable": code == "unavailable"}
+
+
+def canon(v: object) -> str:
+    return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+class _NoSigner:
+    """The store these operations use never delivers: the broker worker's store does."""
+
+    def sign(self, device: str, request_id: str, job_number: int | None, command: dict) -> str:
+        raise RuntimeError("the device-management operations do not sign")
+
+
+def job_id(seq: int) -> str:
+    return f"job-{JOB_BASE + seq}"
+
+
+def store_seq(dm_id: object) -> int | None:
+    """The store's number of a ``job-<n>`` id this peer made, or None for any other id (an enrolment's, or malformed)."""
+    m = _JOB_ID.fullmatch(dm_id) if isinstance(dm_id, str) else None
+    return int(m.group(1)) - JOB_BASE if m is not None and int(m.group(1)) > JOB_BASE else None
+
+
+@dataclass
+class DeviceJobs:
+    """The device-management job operations of one peer. ``peer_id`` names the peer that owns these jobs;
+    ``enrolments``, when given, makes an enrolment's job readable, listed and cancellable beside them; ``clock``
+    defaults to the identity module's (set by the routes)."""
+    peer_id: str
+    enrolments: object | None = None
+    clock: Clock | None = None
+    _store: JobStore | None = field(default=None, init=False, repr=False)
+
+    # ---- the store on the writer's connection ---------------------------------------------------------------------
+
+    def now(self) -> int:
+        return int((self.clock or wall_clock)())
+
+    def store(self, c: sqlite3.Connection) -> JobStore:
+        """The job store on this connection, opened once (opening is a boot). It creates, cancels and sweeps; the
+        broker worker's store delivers."""
+        if self._store is None or self._store.conn is not c:
+            clock = self.clock or wall_clock
+            self._store = JobStore(c, clock=clock, authority=DeviceAuthority(c, clock), signer=_NoSigner(),
+                                   settings=Settings(ttl_max_s=JOB_TTL_S, redeliver_unanswered=False))
+        return self._store
+
+    @staticmethod
+    def _audit(c: sqlite3.Connection, now: int, actor: str, action: str, **ids) -> int:
+        """An audit entry, ids only. An audit that cannot be written refuses the whole change (``unavailable``)."""
+        try:
+            return devices_api.record_audit(c, now, actor, action, **ids)
+        except sqlite3.DatabaseError:
+            raise Refused("unavailable") from None
+
+    def sweep(self, c: sqlite3.Connection, now: int) -> None:
+        """The store's expiry and abandon deadline, then the audit of each end the store made on its own (an expiry,
+        a refusal on authority), once. Run in a savepoint: when the audit cannot be written the operation goes on
+        without it, and it is tried again."""
+        self.store(c).tick()
+        c.execute("SAVEPOINT dm_sweep")
+        try:
+            rows = c.execute(
+                "SELECT d.job_seq, j.device, d.fleet_id, j.state, j.outcome_reason FROM jobs_dm_jobs d "
+                "JOIN jobs_jobs j ON j.seq = d.job_seq WHERE d.audited = 0 AND j.state IN ('expired', 'refused') "
+                "ORDER BY d.job_seq").fetchall()
+            for seq, device, fleet, state, reason in rows:
+                if state == "expired" or reason == "authority":
+                    devices_api.record_audit(c, now, self.peer_id, "job_expired" if state == "expired"
+                                             else "job_refused", fleet_id=fleet, device_id=device, job_id=job_id(seq))
+                c.execute("UPDATE jobs_dm_jobs SET audited = 1 WHERE job_seq = ?", (seq,))
+            c.execute("RELEASE dm_sweep")
+        except sqlite3.DatabaseError:
+            c.execute("ROLLBACK TO dm_sweep")
+            c.execute("RELEASE dm_sweep")
+
+    # ---- what a device is now, as these operations ask --------------------------------------------------------------
+
+    @staticmethod
+    def _facts(c: sqlite3.Connection, device_id: str, now: int) -> dict:
+        facts = devices_api.device_facts(c, device_id, now)
+        if facts is None:
+            raise Refused("not_found")
+        return facts
+
+    @staticmethod
+    def _available(c: sqlite3.Connection, operation: str, device_id: str, facts: dict) -> None:
+        """The device can take the operation: its role is one the operation applies to and it advertised what it needs
+        (``unsupported`` otherwise, with no job made and nothing sent). For a reboot the catalogue's own role list
+        is read as well."""
+        roles, capability = AVAILABILITY[operation]
+        if roles is not None and facts["role"] not in roles:
+            raise Refused("unsupported")
+        if operation in CARRIED and facts["role"] not in OPS[operation]["roles"]:
+            raise Refused("unsupported")
+        if capability is not None and capability not in devices_api.device_capabilities(c, device_id):
+            raise Refused("unsupported")
+
+    @staticmethod
+    def _busy(c: sqlite3.Connection, device_id: str) -> bool:
+        marks = ", ".join("?" * len(BUSY_OPERATIONS))
+        return c.execute(f"SELECT 1 FROM jobs_dm_jobs d JOIN jobs_jobs j ON j.seq = d.job_seq WHERE j.device = ? AND "
+                         f"j.state IN ('accepted', 'dispatched', 'running') AND d.operation IN ({marks}) LIMIT 1",
+                         (device_id, *BUSY_OPERATIONS)).fetchone() is not None
+
+    # ---- previewOperation -----------------------------------------------------------------------------------------
+
+    def preview(self, c: sqlite3.Connection, actor: str, device_id: str, body: object) -> tuple[int, dict]:
+        """``previewOperation``. The resolver has decided that ``actor`` is a Fleet Owner of the device's fleet."""
+        now = self.now()
+        self.sweep(c, now)
+        op = body.get("operation") if isinstance(body, dict) else None
+        if op not in PREVIEW_OPERATIONS:
+            raise Refused("invalid_value")
+        facts = self._facts(c, device_id, now)
+        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:
+            raise Refused("device_revoked")
+        self._available(c, op, device_id, facts)
+        if op not in CARRIED:
+            raise Refused("not_enabled")
+        if set(body) != {"operation"}:
+            raise Refused("invalid_value")
+        if self._busy(c, device_id):
+            raise Refused("device_busy")
+        change = {"consequence": "offline_until_return"}
+        rev = devices_api.device_revision(c, device_id)
+        token = "ct_" + secrets.token_hex(16)
+        expires = now + PREVIEW_TTL_S
+        seq = c.execute("INSERT INTO jobs_dm_previews (actor, device_id, operation, args, rev, change, created_at, "
+                        "expires_at, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (actor, device_id, op, canon({}), rev, canon(change), now, expires, token)).lastrowid
+        return 200, {"preview_id": f"prv-{seq}", "device_id": device_id, "operation": op, "device_rev": rev,
+                     "expires_at": expires, "requires_confirmation": True, "confirm_token": token, "change": change}
+
+    # ---- applyPreview ---------------------------------------------------------------------------------------------
+
+    def apply(self, c: sqlite3.Connection, ref: access.CallerRef, actor: str, preview_id: str, idem: str,
+              token: object) -> tuple[int, dict]:
+        """``applyPreview``: the contract's order (``dm-order``), then the job, its audit entry and the new revision."""
+        now = self.now()
+        self.sweep(c, now)
+        m = _PREVIEW_ID.fullmatch(preview_id) if isinstance(preview_id, str) else None
+        row = None if m is None else c.execute(
+            "SELECT seq, actor, device_id, operation, args, rev, change, expires_at, token, consumed "
+            "FROM jobs_dm_previews WHERE seq = ?", (int(m.group(1)),)).fetchone()
+        if row is None or row[1] != actor:
+            raise Refused("preview_not_found")
+        seq, _, device_id, op, args, rev, _change, expires_at, expected, consumed = row
+        # the caller's right on the device as it is now, then its lifecycle and capability
+        access.authorize(c, ref, "device.change", device_id, now=now)
+        facts = self._facts(c, device_id, now)
+        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:
+            raise Refused("device_revoked")
+        self._available(c, op, device_id, facts)
+        if op not in CARRIED:
+            raise Refused("not_enabled")
+        seen = c.execute("SELECT preview_seq, body FROM jobs_dm_applies WHERE actor = ? AND idem_key = ?",
+                         (actor, idem)).fetchone()
+        if seen is not None:
+            if seen[0] != seq:
+                raise Refused("idempotency_conflict")
+            return 200, json.loads(seen[1])
+        if consumed:
+            raise Refused("preview_consumed")
+        if now >= expires_at:
+            raise Refused("preview_expired")
+        if devices_api.device_revision(c, device_id) != rev:
+            raise Refused("stale_preview")
+        if token is None:
+            raise Refused("confirmation_required")
+        if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+            raise Refused("confirmation_invalid")
+        answer = self.store(c).create(actor, {"device": device_id, "command": {"op": op, "args": json.loads(args)},
+                                              "ttl_s": JOB_TTL_S}, f"dm-prv-{seq}")
+        out = answer.response
+        if out.get("outcome") != "created":
+            code = out.get("error", {}).get("code")
+            raise Refused({"not_found": "not_found", "conflict": "idempotency_conflict"}.get(code, "unsupported"))
+        job_seq = int(out["job_id"].split("_")[1])
+        c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
+                  (job_seq, op, facts["fleet"], seq, args))
+        c.execute("UPDATE jobs_dm_previews SET consumed = 1 WHERE seq = ?", (seq,))
+        audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,
+                                job_id=job_id(job_seq))
+        new_rev = devices_api.bump_revision(c, device_id, now)
+        body = {"preview_id": f"prv-{seq}", "device_rev": new_rev, "audit_id": f"aud-{audit_seq}",
+                "job": self.view(c, job_seq)}
+        c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) VALUES (?, ?, ?, ?, ?)",
+                  (actor, idem, seq, canon(body), now))
+        return 202, body
+
+    # ---- the jobs ---------------------------------------------------------------------------------------------------
+
+    def view(self, c: sqlite3.Connection, seq: int) -> dict:
+        """The job as its creator reads it (``Job``). The reboot's outcome is the creator's while they are still a
+        Fleet Owner of the device's fleet; after that it is withheld and the job says so."""
+        (_, caller, device, state, created, updated, expires, cancel_at, reason, status, ended,
+         op, fleet, args) = c.execute(
+            "SELECT j.seq, j.caller, j.device, j.state, j.created_at, j.updated_at, j.expires_at, "
+            "j.cancel_requested_at, j.outcome_reason, j.outcome_status, j.outcome_at, d.operation, d.fleet_id, d.args "
+            "FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.seq = ?", (seq,)).fetchone()
+        view = {"id": job_id(seq), "operation": op, "device_id": device, "fleet_id": fleet, "state": state,
+                "created_at": created, "updated_at": updated, "expires_at": expires, "peer_id": self.peer_id,
+                "caller_id": caller,
+                "outcome": None if reason is None else {"reason": reason, "device_status": status, "at": ended},
+                "cancel_requested_at": cancel_at, "args": json.loads(args)}
+        facts = devices_api.device_facts(c, device, self.now())
+        if facts is not None and caller in facts["owners"]:
+            view["reboot"] = {"phase": _PHASE.get(state, "not_confirmed")}
+        else:
+            view["result_withheld"] = True
+        return view
+
+    def _own(self, c: sqlite3.Connection, actor: str, dm_id: object) -> int | None:
+        seq = store_seq(dm_id)
+        if seq is None:
+            return None
+        row = c.execute("SELECT 1 FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.seq = ? AND "
+                        "j.caller = ?", (seq, actor)).fetchone()
+        return seq if row is not None else None
+
+    def job(self, c: sqlite3.Connection, actor: str, dm_id: str) -> tuple[int, dict]:
+        """``getJob``: a job the caller made, or an enrolment's the caller opened or is named by. Any other job, a
+        malformed id and a missing one are ``not_found``."""
+        now = self.now()
+        self.sweep(c, now)
+        seq = self._own(c, actor, dm_id)
+        if seq is not None:
+            return 200, self.view(c, seq)
+        if store_seq(dm_id) is None and self.enrolments is not None:
+            found = self.enrolments.job(c, actor, dm_id, now)
+            if found is not None:
+                return 200, found
+        raise Refused("not_found")
+
+    def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None) -> tuple[int, dict]:
+        """``listJobs``: exactly the caller's own jobs (and their enrolments'), for one device when it is named,
+        oldest first."""
+        now = self.now()
+        self.sweep(c, now)
+        out = [(r[1], r[0], self.view(c, r[0])) for r in c.execute(
+            "SELECT j.seq, j.created_at FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.caller = ? "
+            "AND (? IS NULL OR j.device = ?) ORDER BY j.seq", (actor, device_id, device_id))]
+        if self.enrolments is not None:
+            out += [(v["created_at"], JOB_BASE * 2, v) for v in self.enrolments.jobs(c, actor, now, device_id)]
+        out.sort(key=lambda t: (t[0], t[1]))
+        return 200, {"jobs": [t[2] for t in out]}
+
+    def cancel(self, c: sqlite3.Connection, actor: str, dm_id: str) -> tuple[int, dict]:
+        """``cancelJob``: before the job is dispatched it is ``cancelled`` at once (200). Nothing is sent to a device
+        whose credentials are revoked, a cancel included (``device_revoked``). A reboot that was sent, a second
+        cancel and a job that has ended are ``not_cancellable``: no job this core carries can be called back from the
+        device. An enrolment's job is cancelled as ``Enrolments`` decides."""
+        now = self.now()
+        self.sweep(c, now)
+        seq = self._own(c, actor, dm_id)
+        if seq is None:
+            if store_seq(dm_id) is None and self.enrolments is not None:
+                return self.enrolments.cancel_job(c, actor, dm_id, now)
+            raise Refused("not_found")
+        device, state, cancel_at, fleet = c.execute(
+            "SELECT j.device, j.state, j.cancel_requested_at, d.fleet_id FROM jobs_jobs j "
+            "JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.seq = ?", (seq,)).fetchone()
+        facts = devices_api.device_facts(c, device, now)
+        if facts is not None and facts["lifecycle"] != "active":
+            raise Refused("device_revoked")
+        if cancel_at is not None or state != "accepted":
+            raise Refused("not_cancellable")
+        if self.store(c).cancel(actor, f"job_{seq}").response.get("outcome") != "cancelled":
+            raise Refused("not_cancellable")
+        self._audit(c, now, actor, "job_cancelled", fleet_id=fleet, device_id=device, job_id=job_id(seq))
+        c.execute("UPDATE jobs_dm_jobs SET audited = 1 WHERE job_seq = ?", (seq,))
+        return 200, self.view(c, seq)

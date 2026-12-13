@@ -437,7 +437,8 @@ _UNNUMBERED_OP = "deployment.authority_update"  # the one op with no job number 
 # Table Schema Changes"): a new table with the changed column, the rows copied by name, the old table dropped, the new
 # one renamed, and its index and triggers made again as steps 1 to 4 made them. The runner turns foreign keys off and
 # ``legacy_alter_table`` on outside the step's transaction and refuses the step when ``foreign_key_check`` finds a
-# row (``Step.rebuild``).
+# row (``Step.rebuild``). Neither table uses AUTOINCREMENT (the store takes every seq from ``jobs_counters``), so no
+# ``sqlite_sequence`` value has to be carried across the copy.
 _STEP_5_REBUILD_UP = """
 CREATE TABLE jobs_attempts_rebuilt (
     seq               INTEGER PRIMARY KEY,  -- 'att_' || seq

@@ -572,3 +572,29 @@ def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up
     assert not any("rebuilt" in n for n in names | {t for t in snapshot(r.conn)})
     # the store goes on working on the rebuilt tables, numbered and un-numbered alike
     assert r.make().response["outcome"] == "created"
+
+
+def schema_rows(c: sqlite3.Connection) -> dict:
+    return {r[1]: r for r in c.execute("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name LIKE 'jobs_%' "
+                                       "OR tbl_name LIKE 'jobs_%' ORDER BY name")}
+
+
+def test_step_5_changes_only_the_two_table_texts_and_adds_its_two_triggers(tmp_path):
+    """Every jobs index, trigger and table other than the two rebuilt tables reads exactly as steps 1 to 4 wrote it,
+    after step 5 and after going down again: a trigger made again with drifted text fails here."""
+    path, c = fresh(tmp_path, upto=4)
+    at4 = schema_rows(c)
+    assert not any("AUTOINCREMENT" in (r[3] or "").upper() for r in at4.values())  # no sqlite_sequence to carry
+    assert M.up(c, jobs_api.MODULE) == [5]
+    at5 = schema_rows(c)
+    changed = {n for n in at4 if at4[n] != at5.get(n)}
+    assert changed == {"jobs_attempts", "jobs_requests"}
+    assert set(at5) - set(at4) == {"jobs_attempt_number_fits_its_op", "jobs_request_number_fits_its_op"}
+    assert M.down(c, jobs_api.MODULE, 4) == [5]
+    back = schema_rows(c)
+    assert set(back) == set(at4)
+    for n, row in back.items():
+        if n in ("jobs_attempts", "jobs_requests"):  # the rename stores the table's name quoted; nothing else differs
+            row = row[:3] + (row[3].replace(f'CREATE TABLE "{n}" (', f"CREATE TABLE {n} (", 1),)
+        assert row == at4[n], n
+    c.close()

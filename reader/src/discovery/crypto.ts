@@ -37,10 +37,13 @@ export async function deploymentIdOf(genesisKey: string): Promise<string | null>
   return `dep_${hex(await sha256(fromBase64Url(genesisKey))).slice(0, 32)}`;
 }
 
+/** The Ed25519 base point, a valid public key: an all-zero key is a small-order point some engines refuse to import. */
+const BASE_POINT = Uint8Array.from([0x58, ...new Array<number>(31).fill(0x66)]);
+
 /** Whether this browser can verify Ed25519 at all. */
 export async function ed25519Available(): Promise<boolean> {
   try {
-    await crypto.subtle.importKey('raw', new Uint8Array(32), 'Ed25519', false, ['verify']);
+    await crypto.subtle.importKey('raw', BASE_POINT, 'Ed25519', false, ['verify']);
     return true;
   } catch {
     return false;

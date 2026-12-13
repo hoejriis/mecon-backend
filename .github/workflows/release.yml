@@ -1,7 +1,7 @@
 name: release
 # Pushing a tag vX.Y.Z builds the Reader with the tagged commit stamped in,
-# and attaches mecon-reader-dist-vX.Y.Z.tar.gz plus its .sha256 to a GitHub
-# release. Static hosts (production included) deploy that tarball; the container
+# and attaches mecon-reader-dist-vX.Y.Z.tar.gz plus its .sha256 to the
+# repository's release on its own forge (Forgejo API, the run's own token). Static hosts (production included) deploy that tarball; the container
 # image is for other deployers and is built from reader/Dockerfile.
 on:
   push:
@@ -36,9 +36,22 @@ jobs:
           cat "${name}.tar.gz.sha256"
       - name: Publish release assets
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
         run: |
+          set -euo pipefail
           name="mecon-reader-dist-${GITHUB_REF_NAME}"
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "Release notes to follow."
-          gh release upload "$GITHUB_REF_NAME" "${name}.tar.gz" "${name}.tar.gz.sha256" --clobber
+          auth="Authorization: token $TOKEN"
+          id=$(curl -sS -H "$auth" "$API/releases/tags/$GITHUB_REF_NAME" | jq -r '.id // empty')
+          if [ -z "$id" ]; then
+            body=$(jq -n --arg t "$GITHUB_REF_NAME" '{tag_name: $t, name: $t, body: "Release notes to follow."}')
+            id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' "$API/releases" -d "$body" | jq -r .id)
+          fi
+          for f in "${name}.tar.gz" "${name}.tar.gz.sha256"; do
+            old=$(curl -fsS -H "$auth" "$API/releases/$id/assets" | jq -r --arg n "$f" '.[] | select(.name == $n) | .id')
+            for a in $old; do curl -fsS -X DELETE -H "$auth" "$API/releases/$id/assets/$a"; done
+            curl -fsS -X POST -H "$auth" -F "attachment=@$f" "$API/releases/$id/assets?name=$f" >/dev/null
+          done
+          # Read back: the published .sha256 must name the tarball's own hash.
+          curl -fsSL "${{ github.server_url }}/${{ github.repository }}/releases/download/$GITHUB_REF_NAME/${name}.tar.gz.sha256" \
+            | diff - "${name}.tar.gz.sha256"

@@ -22,7 +22,7 @@ x-hardening: &hardening
 services:
   capture:
     <<: *hardening
-    image: ghcr.io/hoejriis/mecon-capture:${MECON_VERSION:?set MECON_VERSION in .env}
+    image: ${MECON_REGISTRY:?set MECON_REGISTRY in .env to the forge registry host}/hoejriis/mecon-capture:${MECON_VERSION:?set MECON_VERSION in .env}
     # Root-only file with two lines, MESHAT_USERNAME=... and MESHAT_PASSWORD=..., provisioned by the operator.
     env_file: /opt/mecon-backend/secrets/meshat.env
     volumes:
@@ -35,7 +35,7 @@ services:
 
   processing:
     <<: *hardening
-    image: ghcr.io/hoejriis/mecon-processing:${MECON_VERSION:?set MECON_VERSION in .env}
+    image: ${MECON_REGISTRY:?set MECON_REGISTRY in .env to the forge registry host}/hoejriis/mecon-processing:${MECON_VERSION:?set MECON_VERSION in .env}
     volumes:
       - ./processing.toml:/etc/mecon/processing.toml:ro
       - /var/lib/mecon-capture:/var/lib/mecon-capture:ro
@@ -47,7 +47,7 @@ services:
 
   public-map:
     <<: *hardening
-    image: ghcr.io/hoejriis/mecon-public-map:${MECON_VERSION:?set MECON_VERSION in .env}
+    image: ${MECON_REGISTRY:?set MECON_REGISTRY in .env to the forge registry host}/hoejriis/mecon-public-map:${MECON_VERSION:?set MECON_VERSION in .env}
     environment:
       MECON_PUBLIC_MAP_STORE: /var/lib/mecon-processing/processing.sqlite3
       MECON_PUBLIC_MAP_ELIGIBILITY_FILE: /etc/mecon/eligibility/eligibility.toml

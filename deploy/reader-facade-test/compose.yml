@@ -5,7 +5,7 @@
 name: mecon-reader-facade-test
 services:
   facade:
-    image: ${FACADE_IMAGE:?set FACADE_IMAGE to ghcr.io/hoejriis/mecon-reader-facade:<version>@sha256:<digest>}
+    image: ${FACADE_IMAGE:?set FACADE_IMAGE to <forge registry>/hoejriis/mecon-reader-facade:<version>@sha256:<digest>}
     container_name: mecon-reader-facade-test
     restart: unless-stopped
     read_only: true

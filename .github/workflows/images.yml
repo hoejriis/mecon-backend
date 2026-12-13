@@ -1,6 +1,6 @@
 name: images
 # Builds the first block's three container images (capture, processing, public map feed), the app test endpoint's
-# image and the Reader API facade's image, smoke-runs each, and on a release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
+# image and the Reader API facade's image, smoke-runs each, and on a release tag vX.Y.Z publishes them to the forge's container registry (<forge host>/<owner>/<image>) tagged X.Y.Z. Nothing is published from a pull request or a branch.
 # Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md), deploy/app-test/ (docs/RUNBOOK_APP_TEST.md) and
 # deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
 on:
@@ -97,7 +97,7 @@ jobs:
         run: |
           printf 'MESHAT_USERNAME=ci\nMESHAT_PASSWORD=ci\n' > "$RUNNER_TEMP/meshat.env"
           sed "s#/opt/mecon-backend/secrets/meshat.env#$RUNNER_TEMP/meshat.env#" compose.yml > compose.ci.yml
-          MECON_VERSION=0.0.0 PROXY_NETWORK=ci-proxy PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 docker compose -f compose.ci.yml config > /dev/null
+          MECON_VERSION=0.0.0 MECON_REGISTRY=registry.example PROXY_NETWORK=ci-proxy PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 docker compose -f compose.ci.yml config > /dev/null
       - name: The feed is bound to loopback and off by default; no fleet lookup, no other-fleet entries
         working-directory: deploy/first-block
         run: |
@@ -131,15 +131,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: image-${{ matrix.image }}
-      - name: Push ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.ref_name }} without the v
+      - name: Push ${{ matrix.image }}:${{ github.ref_name }} without the v to the forge's registry
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          SERVER: ${{ github.server_url }}
         run: |
+          set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          registry="${SERVER#https://}"
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          target="ghcr.io/$owner/${{ matrix.image }}"
+          target="$registry/$owner/${{ matrix.image }}"
           gunzip -c ${{ matrix.image }}.tar.gz | docker load
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | docker login "$registry" -u "$GITHUB_ACTOR" --password-stdin
           docker tag ${{ matrix.image }}:ci "$target:$version"
           docker push "$target:$version"
           docker inspect --format '{{index .RepoDigests 0}}' "$target:$version" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logout "$registry"

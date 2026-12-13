@@ -315,7 +315,9 @@ class FakeReaderCore(WritesMixin, PushMixin):
         msgs = [m for m in w.messages if m.conv_key == c.key]
         last = max([m.observed_at for m in msgs], default=c.created_at)
         if kind == "contact":
-            tid, title = w.id_of("contacts", target), w.contacts[target]["display_name"]
+            # Reader API draft 23: the caller's own label for the contact, else its display_name (Issue #532).
+            label = w.contact_state.get((u.name, target), {}).get("label")
+            tid, title = w.id_of("contacts", target), label or w.contacts[target]["display_name"]
         else:
             tid, title = w.id_of("channels", target), w.channels[target]["name"]
         return {"id": w.conversation_id(u, c.key), "identity_id": w.id_of("identities", ident),

@@ -9,7 +9,7 @@ import type { KvStore } from '../storage/migrations';
 
 export const ATTEMPT_PREFIX = 'discovery:attempt:v1:';
 
-export type LedgerPhase = 'posting' | 'accepted' | 'ambiguous' | 'rejected';
+export type LedgerPhase = 'posting' | 'waiting' | 'accepted' | 'ambiguous' | 'rejected';
 
 export interface LedgerEntry {
   attemptId: string;
@@ -70,6 +70,21 @@ export class AttemptLedger {
   /** The active endpoint was lost: every attempt in flight on that instance is ambiguous (cmd-ambiguous). Nothing is resent. */
   async markLost(instanceId: string): Promise<void> {
     for (const e of this.entries.values()) if (e.instanceId === instanceId && e.phase === 'posting') await this.save({ ...e, phase: 'ambiguous' });
+  }
+
+  /** Every attempt held, for a handoff to another origin (state and bound instance only; never a request or a credential). */
+  all(): LedgerEntry[] {
+    return [...this.entries.values()];
+  }
+
+  /**
+   * An attempt that arrived in a handoff, kept as it was: bound to the instance it was first posted to, never
+   * rebound. A posting attempt arrives ambiguous (its outcome is unknown here) and nothing is posted by the
+   * receiver (web-handoff). An attempt already held keeps its own record.
+   */
+  async adopt(attemptId: string, instanceId: string, phase: LedgerPhase): Promise<void> {
+    if (this.entries.has(attemptId)) return;
+    await this.save({ attemptId, draftId: '', instanceId, phase: phase === 'posting' ? 'ambiguous' : phase, replaces: null });
   }
 
   /** True while an attempt is being posted: a return to a better endpoint waits for it (sw-safe-point). */

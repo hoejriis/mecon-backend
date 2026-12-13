@@ -25,7 +25,7 @@ Run from `reader/`:
 | `npm run build` | Typecheck and production build into `dist/`. |
 | `npm run gen:api` | Regenerate `reader/src/api/schema.gen.ts` from `contracts/reader-api/v1/openapi.yaml`, `observations.gen.ts` from `contracts/observations/v1/openapi.yaml` and `deviceManagement.gen.ts` from `contracts/device-management/v1/openapi.yaml` (openapi-typescript, pinned exactly). The output is committed; a unit test fails when it is stale (`npm run gen:api:check` does the same check alone). |
 | `npm run e2e` | Builds, serves with `vite preview` under the production CSP, and runs headless Chromium at 390x844, 820x1180 and 1440x900. Screenshots go to `e2e-artifacts/` (gitignored). `e2e/updates.spec.ts` builds two production builds with different commits and serves them from a small server (`e2e/swapServer.ts`) that swaps the served build, to exercise the service worker update lifecycle. `e2e/rollback.spec.ts` rolls that server back to builds with no worker (built with `MECON_SW=off`, which leaves the `mecon-service-worker` plugin out and is a test-only flag) and to one serving the kill switch. |
-| `node scripts/mutation.mjs` | Mutation check for the Reader's security rules (send-safety capability checks, device ownership and destination tokens, the offline lease guard, the CSRF retry, the probe allowlist, and the contact writes: their capability gate, the Idempotency-Key, ambiguous answers shown as unknown and repeated only by Check again under the same key, `expected_revision` and the conflict re-read, the bounded follow of a queued device write and its stop on unmount, and the Companion choice that is never made for the user; and the channel writes: the same gate on the catalogue and invites, the CSRF token on an invite, a channel key kept out of every URL, cleared from its input once submitted and dropped from memory once the outcome is definite, the key and name limits, sharing only where the Backend grants it, the leave confirmation, and the applied slot). It runs the unmutated suite as a control and aborts if that fails; then, for each listed mutant, it breaks one rule in the source (every pattern must occur exactly once), runs the relevant vitest files, and restores the file in a `finally`. A mutant is killed only when vitest reports at least one failed test; a crash, a compile error or a timeout is reported as inconclusive, never as a kill. It prints `N of M mutants killed` with the survivors and inconclusive ones, re-runs the baseline, and exits non-zero on any survivor, inconclusive mutant or failing baseline. `--check-patterns` only verifies the patterns without running vitest. `MUTATION_SHARD=i/n` runs the i-th of n parts of the selected mutants (index modulo n), each with its own control. CI runs it as eight shards and one aggregate check, `reader-mutation`. Add a mutant to its list whenever a new security rule gets a test. |
+| `node scripts/mutation.mjs` | Mutation check for the Reader's security rules (send-safety capability checks, device ownership and destination tokens, the offline lease guard, the CSRF retry, the probe allowlist, and the contact writes: their capability gate, the Idempotency-Key, ambiguous answers shown as unknown and repeated only by Check again under the same key, `expected_revision` and the conflict re-read, the bounded follow of a queued device write and its stop on unmount, and the Companion choice that is never made for the user; and the channel writes: the same gate on the catalogue and invites, the CSRF token on an invite, a channel key kept out of every URL, cleared from its input once submitted and dropped from memory once the outcome is definite, the key and name limits, sharing only where the Backend grants it, the leave confirmation, and the applied slot). It runs the unmutated suite as a control and aborts if that fails; then, for each listed mutant, it breaks one rule in the source (every pattern must occur exactly once), runs the relevant vitest files, and restores the file in a `finally`. A mutant is killed only when vitest reports at least one failed test; a crash, a compile error or a timeout is reported as inconclusive, never as a kill. It prints `N of M mutants killed` with the survivors and inconclusive ones, re-runs the baseline, and exits non-zero on any survivor, inconclusive mutant or failing baseline. `--check-patterns` only verifies the patterns without running vitest. `MUTATION_SHARD=i/n` runs the i-th of n parts of the selected mutants (index modulo n), each with its own control. CI runs it as eight shards and one aggregate check, `reader-mutation`. Add a mutant to its list whenever a new security rule gets a test. The `hand` mutants cover the endpoint handoff (payload checks, window-message origins, priming, the policy and its wiring); run them alone with `MUTATION_ONLY=hand`. |
 
 Docker image, built from the repository root:
 
@@ -339,7 +339,23 @@ see `deploy/reader-headers.caddy`). Do not add inline scripts, inline
 `<style>` blocks, `style="..."` attributes in markup, `eval`, or third-party
 origins. Put styles in CSS files and scripts in modules. If you change the
 policy, change it in both `deploy/reader-headers.caddy` and `preview.headers`
-in `reader/vite.config.ts`, so the e2e run keeps testing what is deployed.
+in `reader/vite.config.ts`, so the e2e run keeps testing what is deployed. Both
+take the policy from `reader/src/discovery/csp.ts`, and
+`reader/src/discovery/csp.test.ts` fails if they drift.
+
+A Deployment served from more than one web address (a cloud and a proxy address)
+sets one environment variable on every address's Reader server, at deploy time:
+`MECON_ENDPOINT_ORIGINS`, the web origins of the Deployment's cloud and proxy
+endpoints, space separated, for example
+`https://cloud.example.test https://proxy.example.test`. Caddy reads it at start
+(`docker run -e MECON_ENDPOINT_ORIGINS=...`); `vite preview` reads it too. Only
+then are exactly those origins added to `connect-src` (the identity and catalogue
+probes), `frame-src` and `frame-ancestors` (the hidden frame that primes another
+address's shell and service worker). Unset or empty, the policy is the strict
+single-origin one. A value that is not a list of plain `https://host[:port]`
+origins (a scheme alone, a wildcard, `http`, a path) widens nothing in Caddy, and
+makes `vite preview` refuse to start. Never put a local or pinned endpoint's
+origin in it: a web Reader never uses one.
 
 ## Brand rule
 

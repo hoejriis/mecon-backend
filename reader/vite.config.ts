@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import { writeSw } from './src/sw/buildSw.ts';
+import { buildCsp, ENDPOINT_ORIGINS_ENV, parseEndpointOrigins } from './src/discovery/csp.ts';
 
 const commit = process.env.RENDER_GIT_COMMIT?.trim();
 // MECON_SW=off builds without the service worker (no /sw.js). Test-only: it
@@ -45,10 +46,10 @@ function serviceWorker(): Plugin {
   };
 }
 
-// Keep in sync with deploy/reader-headers.caddy. Applied to `vite preview` so the
-// e2e run exercises the built app under the production CSP.
-const CSP =
-  "default-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// The same policy as deploy/reader-headers.caddy, from the same builder (src/discovery/csp.ts); a test compares
+// them. Applied to `vite preview` so the e2e run exercises the built app under the production CSP. With
+// MECON_ENDPOINT_ORIGINS unset it is exactly the strict single-origin policy.
+const CSP = buildCsp(parseEndpointOrigins(process.env[ENDPOINT_ORIGINS_ENV]));
 
 export default defineConfig({
   plugins: [react(), versionJson(), ...(swEnabled ? [serviceWorker()] : [])],

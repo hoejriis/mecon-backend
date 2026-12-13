@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { DeviceProvider } from './device/DeviceContext';
 import { Connectivity } from './components/Connectivity';
+import { HandoffNotice } from './discovery/HandoffNotice';
 import { BUILD_COMMIT } from './buildInfo';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
@@ -120,6 +121,7 @@ export function App() {
   return (
     <DeviceProvider>
     <UpdateBanner controller={updates} />
+    <HandoffNotice />
     <Routes>
       <Route
         path="/probe/ble"

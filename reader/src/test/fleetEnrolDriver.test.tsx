@@ -352,3 +352,180 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     expect(box.empty).toBe(true);
   });
 });
+
+describe('add device: how the device reaches the broker, checked before the bind', () => {
+  const BROKER_CAPS = ['hello', 'status.get', 'deployment.get', 'deployment.provision', 'mqtt.profile.anchor'];
+  const SECRET = 'synthetic-wifi-secret';
+  const wifiRig = (connectivity: NonNullable<EnrolPeerOptions['connectivity']>, o: EnrolPeerOptions = {}) => rig({ schema: 'wifi-companion', capabilities: BROKER_CAPS, connectivity, ...o });
+  const applies = (peer: EnrolPeer) => peer.received.filter((e) => e.op === 'config.apply');
+  const bindCalls = (b: Backend) => calls(b, 'POST', '/enrolments/enr-1/bind');
+
+  it('a Bluetooth-mode device: switches to Wi-Fi with its network, restarts, and the same enrolment goes on to bind after Connect again', async () => {
+    const { peer, driver } = wifiRig({ mode: 'ble', wifiEnabled: false, wifiProfileSet: false });
+    const b = backend();
+    const { onAdded } = mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    expect(sec().getByText(/This device is set to Bluetooth, so it will not reach the broker/)).toBeInTheDocument();
+    expect(bindCalls(b)).toHaveLength(0);
+    fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
+    fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
+    await click('Switch to Wi-Fi and restart', 300);
+    expect(applies(peer)).toHaveLength(1);
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': SECRET } });
+    expect(peer.restarts).toBe(1);
+    // restarting: the connection is closed, the enrolment is open and nothing is bound or created again
+    expect(sec().getByText(/is restarting/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(bindCalls(b)).toHaveLength(0);
+    expect(calls(b, 'POST', '/fleets/fl-a/enrolments')).toHaveLength(1);
+    await click('Connect again', 150);
+    await settle(150);
+    // the device now says Wi-Fi with a network: it goes straight on, with no new enrolment
+    await click('Continue without Wi-Fi', 150);
+    await settle(150);
+    expect(calls(b, 'POST', '/fleets/fl-a/enrolments')).toHaveLength(1);
+    expect(bindCalls(b)).toHaveLength(1);
+    expect(JSON.parse(bindCalls(b)[0]!.body!)).toMatchObject({ binding_nonce: NONCE, fleet_id: 'fl-a' });
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(peer.received.filter((e) => e.op === 'config.get')).toHaveLength(2);
+  });
+
+  it('a Bluetooth-mode device with no network entered: the switch writes only the mode and Wi-Fi on', async () => {
+    const { peer, driver } = wifiRig({ mode: 'ble', wifiProfileSet: false });
+    mount(backend(), driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    await click('Switch to Wi-Fi and restart', 300);
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+  });
+
+  it('"Go on with Bluetooth" binds the device as it is, and says it will not reach the broker', async () => {
+    const { peer, driver } = wifiRig({ mode: 'ble', wifiEnabled: false, wifiProfileSet: false });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    await click('Go on with Bluetooth', 150);
+    await settle(150);
+    expect(bindCalls(b)).toHaveLength(1);
+    expect(applies(peer)).toHaveLength(0);
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+    expect(sec().getByText(/set to Bluetooth, so it will not reach the broker until its Wi-Fi is set by a signed change/)).toBeInTheDocument();
+  });
+
+  it('Wi-Fi mode with no network set and none entered: warns, and goes on only when told to', async () => {
+    const { driver } = wifiRig({ mode: 'wifi', wifiEnabled: true, wifiProfileSet: false });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    await click('Continue without Wi-Fi');
+    expect(sec().getByText(/No Wi-Fi network is set on this device, and none is entered/)).toBeInTheDocument();
+    expect(bindCalls(b)).toHaveLength(0);
+    await click('Go back and enter a network');
+    expect(sec().queryByText(/No Wi-Fi network is set/)).toBeNull();
+    expect(bindCalls(b)).toHaveLength(0);
+    await click('Continue without Wi-Fi');
+    await click('Go on anyway', 150);
+    await settle(150);
+    expect(bindCalls(b)).toHaveLength(1);
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+  });
+
+  it('Wi-Fi mode with no network set but one entered: no warning, the network is written', async () => {
+    const { peer, driver } = wifiRig({ mode: 'wifi', wifiEnabled: true, wifiProfileSet: false });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
+    fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
+    await click('Continue with this Wi-Fi', 150);
+    await settle(150);
+    expect(bindCalls(b)).toHaveLength(1);
+    expect(peer.settings.get('wifi.profile.0.ssid')).toBe('synthetic-net');
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it('Wi-Fi mode with a network set, and a board with no switch: straight on as before, no warning', async () => {
+    for (const connectivity of [{ mode: 'wifi' as const, wifiEnabled: true, wifiProfileSet: true }, { mode: null, wifiProfileSet: false }]) {
+      const { peer, driver } = wifiRig(connectivity);
+      const b = backend();
+      const { unmount } = mount(b, driver);
+      await click('Open an enrolment');
+      await click('Connect over USB cable', 150);
+      await settle(150);
+      await click('Continue without Wi-Fi', 150);
+      await settle(150);
+      expect(sec().queryByText(/No Wi-Fi network is set/)).toBeNull();
+      expect(bindCalls(b)).toHaveLength(1);
+      expect(applies(peer)).toHaveLength(0);
+      expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('a refused switch leaves the Wi-Fi fields and the password emptied, the enrolment unbound, and offers the choice again', async () => {
+    const { driver } = wifiRig({ mode: 'ble', wifiProfileSet: false }, { setup: 'refuse-apply' });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
+    fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
+    await click('Switch to Wi-Fi and restart', 300);
+    expect(sec().getByText(/The switch failed/)).toBeInTheDocument();
+    expect((sec().getByLabelText('Password') as HTMLInputElement).value).toBe('');
+    expect((sec().getByLabelText('Network name') as HTMLInputElement).value).toBe('');
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(sec().getByRole('button', { name: 'Go on with Bluetooth' })).toBeInTheDocument();
+    expect(bindCalls(b)).toHaveLength(0);
+  });
+
+  it('a Bluetooth-mode device whose schema lists no Wi-Fi fields is still offered the choice, with no network to enter', async () => {
+    const { peer, driver } = wifiRig({ mode: 'ble', wifiProfileSet: false }, { schema: 'plain' });
+    mount(backend(), driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    expect(sec().getByText(/This device is set to Bluetooth/)).toBeInTheDocument();
+    expect(sec().queryByLabelText('Network name')).toBeNull();
+    await click('Switch to Wi-Fi and restart', 300);
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+  });
+
+  it('a board that cannot answer the read leaves a note, and the enrolment goes on as before', async () => {
+    const { driver } = wifiRig({ mode: 'ble', get: 'refuse' });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    expect(sec().getByText(/did not say how it connects/)).toBeInTheDocument();
+    expect(sec().queryByRole('button', { name: 'Go on with Bluetooth' })).toBeNull();
+    await click('Continue without Wi-Fi', 150);
+    await settle(150);
+    expect(bindCalls(b)).toHaveLength(1);
+  });
+
+  it('a device with no broker (no anchor capability) is not asked how it connects', async () => {
+    const { peer, driver } = rig({ schema: 'wifi-companion', connectivity: { mode: 'ble' } });
+    const b = backend();
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 150);
+    await settle(150);
+    expect(peer.received.some((e) => e.op === 'config.get')).toBe(false);
+    expect(sec().queryByText(/set to Bluetooth/)).toBeNull();
+  });
+});
+

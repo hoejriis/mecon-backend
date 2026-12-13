@@ -70,7 +70,7 @@ describe('enrolment request validation', () => {
   });
 
   it('refuses every other operation, including the other writes', () => {
-    for (const op of ['config.apply', 'device.reboot', 'device.reset', 'deployment.reset', 'deployment.authority_update', 'identity.rotate', 'password.set', 'ble.pin.set', 'update.offer', 'message.send', 'advert.send', 'packet.transmit', 'log.erase', 'status.get', 'clock.get', 'sub.start', 'config.get'])
+    for (const op of ['config.apply', 'device.reboot', 'device.reset', 'deployment.reset', 'deployment.authority_update', 'identity.rotate', 'password.set', 'ble.pin.set', 'update.offer', 'message.send', 'advert.send', 'packet.transmit', 'log.erase', 'status.get', 'clock.get', 'sub.start'])
       expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op }))), op).toBe(true);
   });
 
@@ -210,6 +210,74 @@ describe('the setup steps before the provisioning', () => {
     ];
     for (const [why, args] of bad) expect(throws(() => validateEnrolRequest(anchor(args))), why).toBe(true);
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'mqtt.profile.anchor' })))).toBe(true);
+  });
+});
+
+const getKeys = (keys: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ v: 1, id: 'e7', op: 'config.get', args: { keys, ...extra } });
+
+describe('config.get and the switch to Wi-Fi: how the device connects, and nothing more', () => {
+  const writeAll = async (g: ByteTransport, units: Uint8Array[]) => {
+    for (const u of units) await g.writeBytes(u);
+  };
+  const READABLE = ['connectivity.mode', 'wifi.enabled', ...Array.from({ length: 10 }, (_, i) => `wifi.profile.${i}.ssid`)];
+
+  it('config.get: exactly a list of 1 to 16 of the three readable settings', () => {
+    expect(validateEnrolRequest(getKeys(READABLE))).toBe('config.get');
+    expect(validateEnrolRequest(getKeys(['connectivity.mode']))).toBe('config.get');
+    expect(validateEnrolRequest(getKeys(Array<string>(16).fill('wifi.enabled')))).toBe('config.get');
+  });
+
+  it('config.get: refuses every other setting, however close, and every other shape', () => {
+    for (const k of ['wifi.profile.0.pwd', 'wifi.profile.10.ssid', 'wifi.profile.0.ssid ', 'wifi.profile.*.ssid', 'mqtt.profile.0.pwd', 'mqtt.profile.0.host', 'connectivity.modes', 'xconnectivity.mode', 'ble.pin', 'password', '*', ''])
+      expect(throws(() => validateEnrolRequest(getKeys([k]))), k).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys(['connectivity.mode', 'wifi.profile.0.pwd'])))).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys([])))).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys(Array<string>(17).fill('wifi.enabled'))))).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys('connectivity.mode')))).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys([1])))).toBe(true);
+    expect(throws(() => validateEnrolRequest(getKeys(['wifi.enabled'], { confirm: true })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'e7', op: 'config.get' })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'e7', op: 'config.get', args: { set: { 'wifi.enabled': 'on' } } })))).toBe(true);
+  });
+
+  it('config.apply: connectivity.mode only as wifi, wifi.enabled only as on', () => {
+    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' }))).toBe('config.apply');
+    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'net', 'wifi.profile.0.pwd': 'pw' }))).toBe('config.apply');
+    for (const v of ['ble', 'WIFI', '', true, 1, null]) expect(throws(() => validateEnrolRequest(apply({ 'connectivity.mode': v }))), String(v)).toBe(true);
+    for (const v of ['off', 'ON', '', true, 1, null]) expect(throws(() => validateEnrolRequest(apply({ 'wifi.enabled': v }))), String(v)).toBe(true);
+  });
+
+  it('config.apply: no other new key, alone or beside the switch', () => {
+    for (const k of ['connectivity.modes', 'wifi.enable', 'ble.pin', 'bridge.mode', 'wifi.profile.0.bssid', 'device.name'])
+      for (const set of [{ [k]: 'wifi' }, { 'connectivity.mode': 'wifi', [k]: 'on' }]) expect(throws(() => validateEnrolRequest(apply(set))), k).toBe(true);
+  });
+
+  it('the switch is let through before the bind, once the enrolment is named; no other write is', async () => {
+    const cap = new EnrolCapability();
+    cap.scope(NONCE);
+    cap.verified(KEY);
+    expect(cap.writable).toBe(false);
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    await writeAll(g, cap.permit(getKeys(['connectivity.mode']), 'companion-frames', { xid: 1 }));
+    await writeAll(g, cap.permit(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'net' }), 'companion-frames', { xid: 2 }));
+    expect(t.wrote.length).toBe(2);
+    // wifi.enabled alone, the switch beside a broker key, and a plain Wi-Fi profile write still need the bind
+    for (const set of [{ 'wifi.enabled': 'on' }, { 'connectivity.mode': 'wifi', 'mqtt.profile.0.host': 'broker.example.org' }, { 'wifi.profile.0.ssid': 'net' }])
+      expect(throws(() => cap.permit(apply(set), 'companion-frames', { xid: 3 })), JSON.stringify(Object.keys(set))).toBe(true);
+    expect(t.wrote.length).toBe(2);
+  });
+
+  it('the switch needs the enrolment named, and is refused once the device is provisioned or the session is revoked', () => {
+    const unnamed = new EnrolCapability();
+    expect(throws(() => unnamed.permit(apply({ 'connectivity.mode': 'wifi' }), 'companion-frames', { xid: 1 }))).toBe(true);
+    expect(throws(() => unnamed.permit(getKeys(['connectivity.mode']), 'companion-frames', { xid: 1 }))).toBe(true);
+    const done = bound();
+    done.finish();
+    expect(throws(() => done.permit(apply({ 'connectivity.mode': 'wifi' }), 'companion-frames', { xid: 1 }))).toBe(true);
+    const gone = bound();
+    gone.revoke();
+    expect(throws(() => gone.permit(apply({ 'connectivity.mode': 'wifi' }), 'companion-frames', { xid: 1 }))).toBe(true);
   });
 });
 

@@ -17,10 +17,12 @@ import {
   utf8Bytes,
   wifiProblem,
   wifiStepFor,
+  type EnrolConnectivity,
   type EnrolDeviceSession,
   type EnrolRole,
   type EnrolTransport,
   type EnrolWifiFields,
+  type EnrolWifiStep,
   type PublicEnrolment,
 } from './enrol';
 import { isAccountId } from './changes';
@@ -43,6 +45,13 @@ import { ApiError } from '../api/client';
  * the Backend. A board without Wi-Fi is not asked: a Wi-Fi key it lacks would be refused and end the
  * enrolment.
  *
+ * How the device reaches the broker: when the enrolment will write broker steps (the device lists `mqtt.profile.anchor`),
+ * the device's `connectivity.mode` and Wi-Fi profiles are read before the bind, while it still takes unsigned cable writes
+ * (an enrolled device refuses them, so a device set to Bluetooth would enrol and never come online). In `ble` mode the person
+ * may switch it to Wi-Fi (the device saves and restarts, and the same open enrolment is connected again) or go on with
+ * Bluetooth deliberately; in `wifi` mode with no network set and none entered, the person is warned once. A board that cannot
+ * answer, or has no such switch, changes nothing.
+ *
  * The enrolee's side (`enrolee`): a Device User for whom a Fleet Owner opened an enrolment runs the same
  * device steps from their own Reader. Nothing is opened or cancelled here (both are the Fleet Owner's); the
  * enrolment's nonce is read with getEnrolment, which gives it to the account the enrolment names only,
@@ -56,7 +65,9 @@ type Phase =
   | { k: 'create_unknown'; checking: boolean; found: DmJob[] | null; error: string | null }
   | { k: 'open'; busy: string | null }
   /** The device answered the hello and lists Wi-Fi: waiting for the person's Wi-Fi, or none. Nothing is bound. */
-  | { k: 'wifi'; fields: EnrolWifiFields }
+  | { k: 'wifi'; fields: EnrolWifiFields | null; conn: EnrolConnectivity | null; warn: boolean }
+  /** The device was told to switch to Wi-Fi and restarts: its connection is closed, the enrolment is still open and unbound. */
+  | { k: 'restart' }
   | { k: 'bind_unknown'; checking: boolean }
   | { k: 'confirm_unknown'; checking: boolean; still: boolean }
   | { k: 'added' }
@@ -379,16 +390,38 @@ export function AddDevice({
     }
   };
 
+  /**
+   * How the device connects, read before the bind when the enrolment will write broker steps (the device lists the broker
+   * anchor). A driver without the read, a device with no broker and one that cannot answer get null: the enrolment goes on
+   * as it would without the check, with a note for the one that could not answer.
+   */
+  const readConnectivity = async (sess: EnrolDeviceSession, caps: readonly string[]): Promise<EnrolConnectivity | null> => {
+    if (!sess.connectivity || !caps.includes('mqtt.profile.anchor')) return null;
+    set({ phase: { k: 'open', busy: 'Reading how the device connects' } });
+    try {
+      return await sess.connectivity();
+    } catch (err) {
+      set({ note: `The device did not say how it connects (${err instanceof Error ? err.message : 'unknown error'}), so it was not checked whether it can reach the broker.` });
+      return null;
+    }
+  };
+
   /** The press after the Wi-Fi pause: the person's Wi-Fi (or none) goes into the box, the field is emptied, then bind, write, confirm. */
-  const continueWifi = (use: boolean) =>
+  const continueWifi = (use: boolean, anyway = false) =>
     guarded(async () => {
       const ph = stRef.current.phase;
       if (ph.k !== 'wifi') return;
+      // A device in Wi-Fi mode with no network set, and none entered: say so once before it is bound.
+      if (!use && !anyway && ph.conn?.mode === 'wifi' && !ph.conn.wifiProfileSet) {
+        set({ phase: { ...ph, warn: true } });
+        return;
+      }
       if (use) {
-        const step = wifiStepFor(ph.fields, wifiSsid, wifiPwd.current?.value ?? '', wifiPriority);
+        const step = ph.fields ? wifiStepFor(ph.fields, wifiSsid, wifiPwd.current?.value ?? '', wifiPriority) : null;
         if (!step) return;
         box.hold({ wifi: step });
       } else box.hold({ wifi: null });
+      if (!use && ph.conn?.mode === 'ble') set({ note: 'The device is set to Bluetooth, so it will not reach the broker until its Wi-Fi is set by a signed change.' });
       if (wifiPwd.current) wifiPwd.current.value = '';
       setWifiPwdBytes(0);
       // After a device refusal the device is already bound: "Write again" asks for the Wi-Fi again, then writes.
@@ -399,6 +432,41 @@ export function AddDevice({
       }
       set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
       if (await doBind()) await doWriteAndConfirm();
+    });
+
+  /**
+   * The press that switches a Bluetooth-mode device to Wi-Fi: one write of the mode, and the person's network when entered.
+   * The device saves and restarts, so its connection is closed; the enrolment stays open and unbound, and "Connect again"
+   * opens a new connection for it. The password is read once into the step, the field and the box are emptied.
+   */
+  const switchToWifi = () =>
+    guarded(async () => {
+      const ph = stRef.current.phase;
+      const sess = box.session;
+      if (ph.k !== 'wifi' || ph.conn?.mode !== 'ble' || !sess) return;
+      let step: EnrolWifiStep | undefined;
+      if (ph.fields && (wifiSsid !== '' || wifiPwdBytes > 0 || wifiPriority !== '')) {
+        step = wifiStepFor(ph.fields, wifiSsid, wifiPwd.current?.value ?? '', wifiPriority) ?? undefined;
+        if (!step) return;
+      }
+      box.hold({ wifi: null });
+      resetWifi();
+      if (!sess.switchToWifi) {
+        set({ failure: { kind: 'failed', message: 'This Reader cannot switch the device to Wi-Fi.', requestId: null } });
+        return;
+      }
+      set({ failure: null, phase: { k: 'open', busy: 'Switching the device to Wi-Fi' } });
+      try {
+        await sess.switchToWifi(step);
+      } catch (err) {
+        if (!alive.current) return;
+        set({ phase: { ...ph, warn: false }, failure: { kind: 'failed', message: `The switch failed: ${err instanceof Error ? err.message : 'unknown error'} The Wi-Fi fields were emptied; enter them again to retry.`, requestId: null } });
+        return;
+      }
+      // The device restarts: this connection is over, and nothing is bound.
+      box.hold({ session: null, bindRequest: null });
+      void sess.close().catch(() => {});
+      if (alive.current) set({ sessionOpen: false, phase: { k: 'restart' } });
     });
 
   /**
@@ -458,8 +526,10 @@ export function AddDevice({
         const fields = await readWifi(sess);
         if (!alive.current) return;
         wifiFields.current = fields;
-        if (fields) {
-          set({ phase: { k: 'wifi', fields } });
+        const conn = await readConnectivity(sess, device.capabilities);
+        if (!alive.current) return;
+        if (fields || conn?.mode === 'ble') {
+          set({ phase: { k: 'wifi', fields, conn, warn: false } });
           return;
         }
         set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
@@ -477,7 +547,7 @@ export function AddDevice({
       set({ failure: null, note: null, deviceRefusal: null });
       // The Wi-Fi was emptied when the last write ended: a board with Wi-Fi is asked for it again, never written from memory.
       if (wifiFields.current) {
-        set({ phase: { k: 'wifi', fields: wifiFields.current } });
+        set({ phase: { k: 'wifi', fields: wifiFields.current, conn: null, warn: false } });
         return;
       }
       await doWriteAndConfirm();
@@ -592,49 +662,104 @@ export function AddDevice({
         </button>
       </>
     );
+  } else if (ph.k === 'restart') {
+    content = (
+      <>
+        <p className="state-body" role="status">
+          The device was told to switch to Wi-Fi and is restarting. Enrolment {e!.enrolment_id} is still open and no device is bound yet. When the
+          device is back (a few seconds), connect to it again: the same enrolment goes on.
+        </p>
+        {st.failure && <Failure failure={st.failure} />}
+        <button type="button" className="btn btn-small" onClick={() => st.transport && connect(st.transport)} disabled={!online || !st.transport}>
+          Connect again
+        </button>
+        {!enrolee && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online}>
+            Cancel the enrolment
+          </button>
+        )}
+      </>
+    );
   } else if (ph.k === 'wifi') {
     const f = ph.fields;
+    const ble = ph.conn?.mode === 'ble';
     const typed = wifiSsid !== '' || wifiPwdBytes > 0 || wifiPriority !== '';
-    const problem = wifiProblem(f, wifiSsid, wifiPwdBytes, wifiPriority);
+    const problem = f ? wifiProblem(f, wifiSsid, wifiPwdBytes, wifiPriority) : null;
     content = (
       <>
         <p className="state-body">
           The device answered enrolment {e!.enrolment_id} with its code. No device is bound yet and nothing is added.
         </p>
         {st.failure && <Failure failure={st.failure} />}
-        <fieldset className="fleet-field">
-          <legend>Wi-Fi for this device</legend>
-          <p className="state-body">
-            This device has Wi-Fi. If it is to reach its broker over your Wi-Fi, give it your network here; it is written to the device
-            before anything else, as profile {f.profileLow}. The password goes to the device only: it is not shown again, not sent to the
-            Backend and not kept by this page after the write. Without it, the device can be given its Wi-Fi another way.
-          </p>
-          <label className="fleet-field">
-            Network name
-            <input type="text" value={wifiSsid} onChange={(ev) => setWifiSsid(ev.target.value)} autoComplete="off" spellCheck={false} />
-          </label>
-          <label className="fleet-field">
-            Password
-            <input type="password" ref={wifiPwd} onChange={(ev) => setWifiPwdBytes(utf8Bytes(ev.target.value))} autoComplete="off" spellCheck={false} />
-          </label>
-          {f.priority && (
-            <label className="fleet-field">
-              Priority (optional)
-              <input type="text" inputMode="numeric" value={wifiPriority} onChange={(ev) => setWifiPriority(ev.target.value)} autoComplete="off" spellCheck={false} />
-            </label>
-          )}
-          {typed && problem && (
-            <p className="notice" role="alert">
-              {problem}
+        {st.note && <p className="notice" role="status">{st.note}</p>}
+        {ble && (
+          <div className="notice" role="alert">
+            <p>
+              This device is set to Bluetooth, so it will not reach the broker: once it is enrolled it takes only signed changes, and its
+              Wi-Fi cannot be set from here any more. Switch it to Wi-Fi now, while it still takes changes over the cable. It restarts, and
+              you connect to it again.{ph.conn && !ph.conn.wifiProfileSet ? ' It has no Wi-Fi network yet: enter yours below.' : ''}
             </p>
-          )}
-        </fieldset>
-        <button type="button" className="btn btn-small" onClick={() => continueWifi(true)} disabled={!online || problem !== null}>
-          Continue with this Wi-Fi
-        </button>
-        <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false)} disabled={!online}>
-          Continue without Wi-Fi
-        </button>
+          </div>
+        )}
+        {f && (
+          <fieldset className="fleet-field">
+            <legend>Wi-Fi for this device</legend>
+            <p className="state-body">
+              This device has Wi-Fi. If it is to reach its broker over your Wi-Fi, give it your network here; it is written to the device
+              {ble ? ' with the switch' : ' before anything else'}, as profile {f.profileLow}. The password goes to the device only: it is not shown again, not sent to the
+              Backend and not kept by this page after the write. Without it, the device can be given its Wi-Fi another way.
+            </p>
+            <label className="fleet-field">
+              Network name
+              <input type="text" value={wifiSsid} onChange={(ev) => setWifiSsid(ev.target.value)} autoComplete="off" spellCheck={false} />
+            </label>
+            <label className="fleet-field">
+              Password
+              <input type="password" ref={wifiPwd} onChange={(ev) => setWifiPwdBytes(utf8Bytes(ev.target.value))} autoComplete="off" spellCheck={false} />
+            </label>
+            {f.priority && (
+              <label className="fleet-field">
+                Priority (optional)
+                <input type="text" inputMode="numeric" value={wifiPriority} onChange={(ev) => setWifiPriority(ev.target.value)} autoComplete="off" spellCheck={false} />
+              </label>
+            )}
+            {typed && problem && (
+              <p className="notice" role="alert">
+                {problem}
+              </p>
+            )}
+          </fieldset>
+        )}
+        {ph.warn && (
+          <div className="notice" role="alert">
+            <p>No Wi-Fi network is set on this device, and none is entered. It will not reach the broker until one is set by a signed change.</p>
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => set({ phase: { ...ph, warn: false } })}>
+              Go back and enter a network
+            </button>
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false, true)} disabled={!online}>
+              Go on anyway
+            </button>
+          </div>
+        )}
+        {ble ? (
+          <>
+            <button type="button" className="btn btn-small" onClick={switchToWifi} disabled={!online || (typed && problem !== null)}>
+              Switch to Wi-Fi and restart
+            </button>
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false)} disabled={!online}>
+              Go on with Bluetooth
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-small" onClick={() => continueWifi(true)} disabled={!online || !f || problem !== null}>
+              Continue with this Wi-Fi
+            </button>
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false)} disabled={!online || ph.warn}>
+              Continue without Wi-Fi
+            </button>
+          </>
+        )}
         {!enrolee && (
           <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online}>
             Cancel the enrolment

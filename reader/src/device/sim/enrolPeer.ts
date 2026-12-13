@@ -49,6 +49,19 @@ export interface EnrolPeerOptions {
   helloPage?: number;
   /** How a next hello page misbehaves: `stuck-next` names its own cursor again, `other-device` comes from another node key. */
   helloPaging?: 'ok' | 'stuck-next' | 'other-device';
+  /**
+   * How the device is set to reach a network (default: a build without the `connectivity.mode` switch; given an object, `wifi` mode, Wi-Fi on and a profile set unless said otherwise). `mode: null` is a build without
+   * the `connectivity.mode` switch (it answers `unknown-key`). `get` is how `config.get` is answered. `restartAnswer: false`
+   * is a device whose restart cuts the answer to the switch off. A `config.apply` of the switch is taken as the firmware
+   * takes it, saved, and followed by a restart, simulated as the link closing.
+   */
+  connectivity?: {
+    mode?: 'ble' | 'wifi' | null;
+    wifiEnabled?: boolean;
+    wifiProfileSet?: boolean;
+    get?: 'ok' | 'silent' | 'refuse' | 'malformed' | 'missing';
+    restartAnswer?: boolean;
+  };
 }
 
 /** A signature in the firmware's form that verifies under no key: the simulated read-backs carry it (the Backend checks those). */
@@ -80,7 +93,16 @@ export class EnrolPeer implements SerialPeer {
 
   /** The cursor of every hello received, 0 for a plain one. */
   readonly helloCursors: number[] = [];
-  constructor(readonly o: EnrolPeerOptions = {}) {}
+  /** How many times the device restarted (a switch to Wi-Fi). */
+  restarts = 0;
+  constructor(readonly o: EnrolPeerOptions = {}) {
+    const c = o.connectivity;
+    if (c) {
+      if (c.mode !== null) this.settings.set('connectivity.mode', c.mode ?? 'wifi');
+      this.settings.set('wifi.enabled', c.wifiEnabled === undefined ? 'on' : c.wifiEnabled ? 'on' : 'off');
+      if (c.wifiProfileSet ?? true) this.settings.set('wifi.profile.0.ssid', 'sim-net');
+    }
+  }
 
   linkUp(): void {
     this.linked = true;
@@ -211,6 +233,7 @@ export class EnrolPeer implements SerialPeer {
       return this.emit(o.provision === 'unsigned' || o.provision === 'unsigned-everywhere' ? JSON.stringify(body) : this.signed(body));
     }
     if (env.op === 'config.schema') return this.schemaRequest(env, id);
+    if (env.op === 'config.get') return this.getRequest(env, id);
     if (env.op === 'config.apply' || env.op === 'mqtt.profile.anchor') return this.setupRequest(env, id);
     return this.emit(JSON.stringify({ v: 1, id, status: 'unknown-op' }));
   }
@@ -228,6 +251,25 @@ export class EnrolPeer implements SerialPeer {
     return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: page.result }));
   }
 
+  /** `config.get` of the connectivity keys: a key the device lacks is `unknown-key`, an unset profile name is empty. */
+  private getRequest(env: Envelope, id: string): void {
+    const c = this.o.connectivity ?? {};
+    if (c.get === 'silent') return;
+    if (c.get === 'refuse') return this.emit(JSON.stringify({ v: 1, id, status: 'refused', error: 'locked' }));
+    if (c.get === 'missing') return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: { values: {} } }));
+    if (c.get === 'malformed') return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: { values: 'x' } }));
+    const keys = ((env.args as { keys?: unknown } | undefined)?.keys ?? []) as string[];
+    const values: Record<string, unknown> = {};
+    const errors: Record<string, string> = {};
+    for (const k of keys) {
+      if (k === 'connectivity.mode' && !this.settings.has(k)) errors[k] = 'unknown-key';
+      else if (this.settings.has(k)) values[k] = this.settings.get(k);
+      else if (/^wifi\.profile\.[0-9]\.ssid$/.test(k) || k === 'wifi.enabled') values[k] = k === 'wifi.enabled' ? 'on' : '';
+      else errors[k] = 'unknown-key';
+    }
+    this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: Object.keys(errors).length ? { values, errors } : { values } }));
+  }
+
   private setupRequest(env: Envelope, id: string): void {
     const o = this.o.setup ?? 'ok';
     const send = (status: string, extra: Record<string, unknown>) => this.emit(JSON.stringify({ v: 1, id, status, ...extra }));
@@ -235,8 +277,16 @@ export class EnrolPeer implements SerialPeer {
     const args = (env.args ?? {}) as Record<string, unknown>;
     if (env.op === 'config.apply') {
       if (o === 'refuse-apply') return send('invalid', { error: 'bad-key' });
-      for (const [k, v] of Object.entries((args.set ?? {}) as Record<string, unknown>)) this.settings.set(k, v);
-      return send('ok', { result: { applied: Object.keys((args.set ?? {}) as object).length } });
+      const set = (args.set ?? {}) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(set)) this.settings.set(k, v);
+      if (Object.hasOwn(set, 'connectivity.mode')) {
+        // The firmware saves and restarts: the answer may not get out, and the cable goes away.
+        if (this.o.connectivity?.restartAnswer !== false) send('ok', { result: { applied: Object.keys(set).length } });
+        this.restarts += 1;
+        setTimeout(() => this.dropLink('restart'), 5);
+        return;
+      }
+      return send('ok', { result: { applied: Object.keys(set).length } });
     }
     const profile = args.profile as number;
     if (o === 'silent-anchor') return;

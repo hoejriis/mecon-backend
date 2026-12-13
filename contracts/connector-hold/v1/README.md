@@ -53,7 +53,7 @@ An agent MUST use TLS (`wss`) for any Backend that is not on loopback.
 
 ### 2.2 Credential
 
-A **per-device token**: an opaque secret bound to one device. It opens only that device's hold and cannot mint other credentials. A token may be short-lived or long-lived and revocable; a long-lived one suits a standing agent. Revoking a token closes an open socket at once (a `refused` frame with the reason `connector token revoked`, then close 1008), and revoking the device's enrolment revokes every token for it. How tokens are minted is outside this protocol.
+A **per-device token**: an opaque secret bound to one device. It opens only that device's hold and cannot mint other credentials. A token may be short-lived or long-lived and revocable; a long-lived one suits a standing agent. Revoking a token closes an open socket at once (a `refused` frame with the reason `connector token revoked`, then close 1008), and revoking the device's enrolment revokes every token for it. A Backend may also close an open socket the same way when the token's binding stops holding without a revocation (access-tokens/v1, residual risks). How tokens are minted is outside this protocol.
 
 Present the token in one of two ways.
 

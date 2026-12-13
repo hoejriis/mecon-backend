@@ -85,7 +85,7 @@ const profile = {
   ],
   residual_risks: [
     'A token is a bearer credential: whoever holds the secret uses it, within its binding, until it expires or is revoked. The caps bound how long a leaked token is good for; the fleet bound and the areas bound what it opens.',
-    'A binding that stops holding without a revocation (an Instance Admin role withdrawn, a device moved to another fleet) refuses the next use and does not close a hold socket already open on the token.',
+    'A binding that stops holding without a revocation (an Instance Admin role withdrawn, a device moved to another fleet) refuses the next use. A hold socket already open on the token need not close at once; the Backend may close it sooner than this requires, with the same refused frame and close 1008 as a revoke, once it sees that the binding no longer holds.',
     'An owner or an Instance Admin cannot see or revoke by id a device token another person minted; to cut one off they act on the device or the person, which also ends that person\'s other tokens for the device or the fleet.',
     'The rate limit counts by clock minute, so a token may make twice its limit across the edge of two minutes.',
     'An agent token acts as its account in its areas. An Instance Admin who mints one with the `admin` area hands a tool the Admin API, within the token\'s access, until it expires or is revoked.',

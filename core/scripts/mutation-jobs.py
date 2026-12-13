@@ -34,11 +34,13 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
-         "tests/test_jobs_broker.py"]
+         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
 B, W = "jobs/broker.py", "jobs/worker.py"
+H = "jobs/hold.py"
+K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 
 MUTANTS = [
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
@@ -412,6 +414,64 @@ MUTANTS = [
        '"request_id": f"rq_{a[\'request_seq\']}", "job_number": a["job_number"],\n                      "bytes"')]),
     ("h4", "the second handover after a refusal signs new bytes", S,
      [('            a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]', '            a = self.make_attempt(j)')]),
+    # ---- the hold transport (contracts/connector-hold/v1) ----
+    ("hd1", "a second agent takes over the device's hold", H,
+     [('            if device in self.by_device:\n                taken = True', '            if False:\n                taken = True')]),
+    ("hd2", "a second agent is refused but its socket is left open", H,
+     [('            socket.close(POLICY_CLOSE, "refused")\n', '')]),
+    ("hd3", "a hold is routed before iface_relay", H,
+     [('            if hold is None or not hold.armed:\n                return None, "no_hold"',
+       '            if hold is None:\n                return None, "no_hold"')]),
+    ("hd4", "a request is sent again without an explicit retry", H,
+     [('                if not retry:\n                    return {"outcome": "refused", "reason": "already_sent"}\n', '')]),
+    ("hd5", "a retry sends the bytes it is given, not the ones first sent", H,
+     [('                payload = self.sent.d[request_id]\n', '                pass\n')]),
+    ("hd6", "a second request goes while one is in flight", H,
+     [('now - hold.inflight[1] < REQ_GAP_S', 'now - hold.inflight[1] < 0')]),
+    ("hd7", "a hold closed after a send reports the request as failed", H,
+     [('            if hold.inflight is not None:\n                self.count("closed_unanswered")\n',
+       '            if hold.inflight is not None:\n                self.count("closed_unanswered")\n'
+       '                if self.sink is not None:\n'
+       '                    self.sink.answer({"request_id": hold.inflight[0], "status": "failed"})\n')]),
+    ("hd8", "a revoked hold is not closed", H,
+     [('        hold.socket.close(POLICY_CLOSE, "revoked")\n', '')]),
+    ("hd10", "acceptance is recorded for a frame never queued", H,
+     [('            if not hold.socket.send_text(frame):\n                return {"outcome": "refused", "reason": "hold_closed"}\n',
+       '            if not hold.socket.send_text(frame):\n                self.sink.accepted(ack)\n                return {"outcome": "refused", "reason": "hold_closed"}\n')]),
+    ("hd11", "a hello for another device is recorded", H,
+     [('claimed.lower() != enrolled.lower()', 'False')]),
+    ("hd12", "a result on a hold not armed is recorded", H,
+     [('        if not hold.armed:\n            return self._refuse("refused: not relaying")\n', '')]),
+    ("hd13", "an answer is handed to the store twice", H,
+     [('            if key in self.seen:\n                return "duplicate"\n', '')]),
+    # ---- the hold socket (contracts/connector-hold/v1, 2 to 7) ----
+    ("hs1", "a token in the Authorization header is not looked at", K,
+     [('    header = ws.headers.get("authorization")\n    if header is not None:',
+       '    header = ws.headers.get("authorization")\n    if False:')]),
+    ("hs2", "bearer.<token> is a credential without mecon-bridge", K,
+     [('    if SUBPROTOCOL not in offered:\n        return None\n', '')]),
+    ("hs3", "the bearer.<token> entry is echoed", K,
+     [('subprotocol=SUBPROTOCOL if SUBPROTOCOL in offered else None',
+       'subprotocol=next((p for p in offered if p.startswith(BEARER_PREFIX)), None)')]),
+    ("hs4", "an agent token opens a hold", K,
+     [('    if row is None or row.cls not in ("bridge", "connector") or row.device_id is None:\n        return None\n',
+       '    if row is None:\n        return None\n', T),
+      ('row is None or row.cls == "agent" or (purpose', 'row is None or (purpose', T)]),
+    ("hs5", "a revoked token opens a hold", TS,
+     [('    if row is None or row.revoked_at is not None:\n        return False', '    if row is None:\n        return False')]),
+    ("hs6", "a bad token is refused after accept, not before", K,
+     [('await ws.send_denial_response(Response(status_code=403))', 'await ws.accept()\n        await ws.close(1008)')]),
+    ("hs7", "the recheck never revokes an open socket", K,
+     [('            if not ok:\n                await run_in_threadpool(transport.revoke, hold_id)', '            if False:\n                await run_in_threadpool(transport.revoke, hold_id)')]),
+    ("hs8", "the token is not touched on accept", K,
+     [('        if grant.stale:\n', '        if False:\n')]),
+    ("hs9", "a frame that is not JSON closes the socket", K,
+     [('                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id)\n                continue',
+       '                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id)\n                return')]),
+    ("hs10", "an upload's ack is not sent back", K,
+     [('            if ack is not None:\n                adapter.send_text', '            if False:\n                adapter.send_text')]),
+    ("hs11", "the hold is not released when the socket closes", K,
+     [('            await asyncio.shield(asyncio.ensure_future(run_in_threadpool(transport.detach, hold_id)))', '            pass')]),
 ]
 
 

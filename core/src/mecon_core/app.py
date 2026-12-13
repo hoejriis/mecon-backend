@@ -22,6 +22,11 @@ signs device requests, ``jobs.api.device_envelopes``): without ``[signer]``, or 
 checks, the start is refused. ``[signer]`` without ``[broker]`` has its key file checked at start too, and nothing else
 is built. Without ``[broker]`` nothing of the worker is built and the core runs exactly as before.
 
+With ``[broker]`` the core also serves ``/gateway/ws`` (``jobs.holdsocket``, contracts/connector-hold/v1): one
+``HoldTransport`` per core, on the broker service (``broker.hold``), answering through the same worker. Without
+``[broker]`` the path is not mounted (404): a hold has nowhere to put an answer and no dispatcher to send it a request,
+and nothing new is configured to say otherwise.
+
 With ``[deployment]`` this peer is its Deployment's authority (Issue #520; ``federation.api``): the root key file is
 loaded with the manager key's custody checks (refusals name ``deployment.root_key_file``, never the path), the data
 directory's Deployment and current root must be the configured ones, and the held authority set must list the manager
@@ -104,13 +109,18 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name)]
         if behind:
             raise StartRefused(f"[broker] needs the {' and '.join(behind)} module(s) at their head")
+        def read(fn):
+            with core.read(jobs_api.MODULE.file) as c:
+                return fn(c)
+
+        def node_key(device: str) -> str | None:
+            ident = read(lambda c: devices_api.device_identity(c, device))
+            return ident["node_key"] if isinstance(ident, dict) else None
+
         if envelopes is None and signer is not None:
-            def read(fn):
-                with core.read(jobs_api.MODULE.file) as c:
-                    return fn(c)
             envelopes = jobs_api.device_envelopes(signer, read, clock=core.clock)
         writer = core.writers[jobs_api.MODULE.file]
-        return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, **kw)
+        return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, node_key=node_key, **kw)
     except ConfigError as e:
         raise StartRefused(str(e)) from None
 
@@ -161,12 +171,14 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                identity: "identity_api.Identity | None" = None,
                broker: "jobs_api.BrokerService | None" = None,
                enrolments: "devices_api.Enrolments | None" = None,
-               discovery: "federation_api.Discovery | None" = None) -> Starlette:
+               discovery: "federation_api.Discovery | None" = None,
+               hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; nothing configures one yet, so a core started from its config serves no enrolment. ``discovery`` defaults
-    to the one ``[endpoints]`` configures (none without it)."""
+    to the one ``[endpoints]`` configures (none without it). ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
+    token is checked again."""
     if identity is None:
         identity = build_identity(core)
     authority = build_authority(core)
@@ -257,6 +269,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += endpoint_exchange.routes(identity, discovery)
         if discovery is not None:
             identity.stale_check = discovery.stale
+    if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
+        routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
     app.state.identity = identity

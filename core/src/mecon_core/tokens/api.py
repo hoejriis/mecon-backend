@@ -7,6 +7,8 @@
 - ``agent_by_secret`` and ``live_agent``: an agent token, checked live, for the session lookup and for every later
   caller-scoped core operation that carries its id as ``session_ref`` (``mecon_core.access``).
 - ``verify_device_token``: a bridge or connector token, checked live, for the hold socket and the DFU package fetch.
+- ``verify_hold_token`` and ``device_token_live``: the hold socket's two checks: a presented secret, by its own
+  binding (the device is the token's), and an open socket's token by id, asked again for as long as the socket is open.
 - ``touch``, ``audit_write``: an accepted use's ``last_used_at`` (at most once a minute), a write's audit entry.
 - ``end_for_device`` and ``end_for_fleet_transfer``: the revocations that follow an enrolment revoked, a device
   retired and a fleet transferred, for the code that will make those changes (the core has none of them yet).
@@ -93,6 +95,24 @@ def verify_device_token(conn: sqlite3.Connection, secret: str, purpose: str, dev
     return DeviceGrant(row.id, row.cls, device_id, row.fleet_id, store.stale(row, now))
 
 
+def verify_hold_token(conn: sqlite3.Connection, secret: str, now: int) -> DeviceGrant | None:
+    """A token presented at the hold socket, which names no device: the bridge or connector token whose secret this
+    is, checked live against the device it is bound to. None for every refusal alike: unknown, an agent token,
+    expired, revoked, or a binding that no longer holds."""
+    row = store.by_secret(conn, secret)
+    if row is None or row.cls not in ("bridge", "connector") or row.device_id is None:
+        return None
+    return verify_device_token(conn, secret, "hold", row.device_id, now)
+
+
+def device_token_live(conn: sqlite3.Connection, token_id: str, device_id: str, now: int) -> bool:
+    """Whether the bridge or connector token with this id still opens the hold of ``device_id``: the same checks as
+    ``verify_hold_token``, for a socket that is already open."""
+    row = store.by_id(conn, token_id)
+    return (row is not None and row.cls in ("bridge", "connector") and row.device_id == device_id
+            and store.alive(conn, row, now))
+
+
 def touch(conn: sqlite3.Connection, token_id: str, now: int) -> bool:
     """Record an accepted use of the token, in the caller's write transaction; ``last_used_at`` moves at most once in
     60 seconds."""
@@ -135,6 +155,7 @@ def audit_entries(conn: sqlite3.Connection) -> list[dict]:
 
 
 __all__ = ["MODULE", "routes", "AgentGrant", "DeviceGrant", "agent_by_secret", "live_agent", "device_in_fleet",
-           "verify_device_token", "touch", "audit_write", "token_state", "end_for_device", "end_for_fleet_transfer",
+           "verify_device_token", "verify_hold_token", "device_token_live", "touch", "audit_write", "token_state",
+           "end_for_device", "end_for_fleet_transfer",
            "sweep", "audit_entries", "is_token_ref", "Refusal", "AREAS", "CLASSES", "LIFETIMES", "EXPIRY_FLOOR_S",
            "RATE_DEFAULT_PER_MIN", "RATE_CAP_PER_MIN", "LAST_USED_GRANULARITY_S"]

@@ -36,6 +36,13 @@ of its end is written). The schema holds:
   consumed once and never back.
 - An apply's first answer is kept as it was and never changes; a key is one caller's own.
 - A job's operation, fleet and preview never change, and its audit mark only rises.
+
+Step 5: a request with no job number (contracts/device-dispatch/v1, section 1.1: ``deployment.authority_update``, one
+plain request the Deployment's authority key signed). An attempt's and a request's ``job_number`` may now be NULL, and
+the schema holds the rule that it is NULL exactly for that op: a numbered op's request always has its number, and the
+un-numbered op's never does. The two columns lose their NOT NULL by the documented rewrite of the table's text
+(``writable_schema``, then a schema reset and a schema-version bump so that every connection re-reads it); no row, index
+or trigger of either table is touched. Going down is refused while any such request exists.
 """
 from __future__ import annotations
 
@@ -421,3 +428,58 @@ DROP TABLE jobs_dm_previews;
 )
 
 STEPS = STEPS + (STEP_2, STEP_3, STEP_4)
+
+
+_UNNUMBERED_OP = "deployment.authority_update"  # the one op with no job number (contracts/device-dispatch/v1, 1.1)
+_ATTEMPT_NUMBER = "job_number        INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295)"
+_ATTEMPT_NUMBER_NULLABLE = "job_number        INTEGER CHECK (job_number IS NULL OR job_number BETWEEN 1 AND 4294967295)"
+_REQUEST_NUMBER = "job_number   INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295)"
+_REQUEST_NUMBER_NULLABLE = "job_number   INTEGER CHECK (job_number IS NULL OR job_number BETWEEN 1 AND 4294967295)"
+
+
+def _rewrite(table: str, old: str, new: str) -> str:
+    """The documented rewrite of one table's text (sqlite.org/lang_altertable.html, "Making Other Kinds Of Table
+    Schema Changes", for a dropped NOT NULL), then a reset of this connection's schema and a bump of the schema
+    version, so that every other connection re-reads it. It fails, and the step with it, when the text is not found."""
+    return f"""
+PRAGMA writable_schema = ON;
+UPDATE sqlite_schema SET sql = replace(sql, '{old}', '{new}') WHERE type = 'table' AND name = '{table}';
+INSERT INTO jobs_counters (name, value)
+    SELECT 'step_5_text_not_found', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = '{table}'
+                                                         AND instr(sql, '{new}') > 0);
+PRAGMA writable_schema = RESET;
+CREATE TABLE jobs_schema_bump (x);
+DROP TABLE jobs_schema_bump;
+"""
+
+
+STEP_5 = Step(
+    5,
+    up=_rewrite("jobs_attempts", _ATTEMPT_NUMBER, _ATTEMPT_NUMBER_NULLABLE)
+    + _rewrite("jobs_requests", _REQUEST_NUMBER, _REQUEST_NUMBER_NULLABLE)
+    + f"""
+CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract((SELECT command FROM jobs_jobs WHERE seq = NEW.job_seq),
+                                                           '$.op'), '') = '{_UNNUMBERED_OP}')
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract(NEW.command, '$.op'), '') = '{_UNNUMBERED_OP}')
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_request_number_fits_its_op;
+DROP TRIGGER jobs_attempt_number_fits_its_op;
+INSERT INTO jobs_counters (name, value)
+    SELECT 'step_5_has_unnumbered_requests', 0
+    WHERE EXISTS (SELECT 1 FROM jobs_attempts WHERE job_number IS NULL)
+       OR EXISTS (SELECT 1 FROM jobs_requests WHERE job_number IS NULL);
+"""
+    + _rewrite("jobs_requests", _REQUEST_NUMBER_NULLABLE, _REQUEST_NUMBER)
+    + _rewrite("jobs_attempts", _ATTEMPT_NUMBER_NULLABLE, _ATTEMPT_NUMBER),
+)
+
+STEPS = STEPS + (STEP_5,)

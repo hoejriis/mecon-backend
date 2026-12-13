@@ -5,8 +5,12 @@ the dispositions of one attempt. The job store and the dispatcher's routes (``ro
 from __future__ import annotations
 
 from . import schema
-from .catalogue import OPS
+from .catalogue import OPS, numbered
 
+UPDATE_OP = "deployment.authority_update"  # the un-numbered, unsigned op (device-dispatch/v1, section 1.1)
+# What the device itself refuses an authority update with (AUTHORITY.md sections 5 and 13); under ``refused``.
+UPDATE_REFUSALS = ("bad_authority_set", "untrusted_authority_key", "bad_authority_signature", "wrong_deployment",
+                   "stale_revision")
 ANSWER_STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "busy", "failed")
 # Each error code and the one status it may come with.
 ERROR_CODES = {"replay": "refused", "duplicate": "failed", "job-open": "busy", "unknown-job": "failed"}
@@ -47,11 +51,20 @@ def status_read(op: str) -> str:
     return OPS[op]["status_read"]
 
 
-def correlates(device: str, request_id: str, job_number: int | None, result: dict) -> bool:
-    """A result belongs to a request only when signed by its device and naming its request id and its job number."""
+def un_numbered(op: object) -> bool:
+    """The op is delivered as one plain request with no job number (device-dispatch/v1, section 1.1)."""
+    return isinstance(op, str) and op in OPS and not numbered(op)
+
+
+def correlates(device: str, request_id: str, job_number: int | None, result: dict, op: str | None = None) -> bool:
+    """A result belongs to a request only when signed by its device and naming its request id and its job number. A
+    request of an un-numbered op (``op`` given) has no job number: its result belongs to it only when it also names
+    that op and carries no job number (section 3)."""
     signed_by = result.get("signed_by")
-    return (isinstance(signed_by, str) and signed_by == device and result.get("request_id") == request_id
-            and _same_number(result.get("job_number"), job_number))
+    same = isinstance(signed_by, str) and signed_by == device and result.get("request_id") == request_id
+    if op is not None:
+        return same and result.get("op") == op and result.get("job_number") is None
+    return same and _same_number(result.get("job_number"), job_number)
 
 
 def _same_number(a: object, b: object) -> bool:
@@ -63,6 +76,8 @@ def classify(r: dict, command: dict) -> str | None:
     status = r.get("status")
     if status not in ANSWER_STATUSES:
         return None
+    if command["op"] == UPDATE_OP:
+        return _classify_update(r, status)
     error = r.get("error")
     extras = "outcome" in r or "duty_held" in r
     if error is not None:
@@ -109,6 +124,19 @@ def classify(r: dict, command: dict) -> str | None:
         if st in states:
             return "unknown_state" if kind == "unknown" else kind
     return None
+
+
+def _classify_update(r: dict, status: str) -> str | None:
+    """The answer to an ``deployment.authority_update``: ``ok`` has no job state and is final; the device's own refusal
+    codes come under ``refused`` and prove nothing ran; any other status means what it means for any op."""
+    if any(k in r for k in ("state", "mark", "outcome", "duty_held")):
+        return None
+    error = r.get("error")
+    if error is not None:
+        return "nothing_ran" if status == "refused" and error in UPDATE_REFUSALS else None
+    if status == "ok":
+        return "final_success"
+    return "busy" if status == "busy" else "failed" if status == "failed" else "nothing_ran"
 
 
 def new_dispositions() -> dict:

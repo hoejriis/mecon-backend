@@ -91,7 +91,10 @@ def well_formed(r: object) -> bool:
     if not isinstance(r, dict):
         return False
     n = r.get("job_number")
-    if not (_is_int(n) and 1 <= n <= 4294967295):
+    if n is None:  # an un-numbered op's answer names its op instead of a job number (section 1.1)
+        if not isinstance(r.get("op"), str):
+            return False
+    elif not (_is_int(n) and 1 <= n <= 4294967295):
         return False
     if "rf_count" in r and not (_is_int(r["rf_count"]) and r["rf_count"] >= 1):
         return False
@@ -236,7 +239,7 @@ class RouteTx:
         self.c.execute("UPDATE jobs_counters SET value = value + 1 WHERE name = 'req'")
         return self.c.execute("SELECT value FROM jobs_counters WHERE name = 'req'").fetchone()[0]
 
-    def declare(self, seq: int, device: str, command: dict, job_number: int, *, via: str | None = None,
+    def declare(self, seq: int, device: str, command: dict, job_number: int | None, *, via: str | None = None,
                 owner: str = "dispatch", job_seq: int | None = None, bytes_: str | None = None) -> dict:
         """A request with its fixed facts; signed now when its bytes are given."""
         disp = dispatch.new_dispositions()
@@ -271,6 +274,8 @@ class RouteTx:
             return {"outcome": "refused", "reason": "invalid_args"}
         if via is not None and not relayable(command["op"]):
             return {"outcome": "refused", "reason": "not_relayable"}
+        if dispatch.un_numbered(command["op"]):  # no job number and no signature of ours: only ``create_backend_job``
+            return {"outcome": "refused", "reason": "un_numbered_op"}
         op, args = command["op"], command["args"]
         if op == "job.get":
             number = args["target_job_number"]
@@ -422,11 +427,14 @@ class RouteTx:
         is applied; it settles the open delivery from any route. Anything else is ignored and counted."""
         u = self.find(r.get("request_id")) if isinstance(r, dict) else None
         if (u is None or u["bytes"] is None or not well_formed(r)
-                or not dispatch.correlates(u["device"], f"rq-{u['request_seq']}", u["job_number"], r)):
+                or not dispatch.correlates(u["device"], f"rq-{u['request_seq']}", u["job_number"], r,
+                                           None if u["job_number"] is not None else u["command"]["op"])):
             _bump(self.c, "ignored")
             return {"outcome": "ignored"}
         kind = dispatch.classify(r, u["command"])
-        if kind is None:
+        # An un-numbered request has no job number for the device to refuse a repeat with (section 3): the same answer
+        # twice is recorded once, so after any answer but a plain busy a later one is ignored and counted.
+        if kind is None or (u["job_number"] is None and self.closed(u)):
             _bump(self.c, "ignored")
             return {"outcome": "ignored"}
         dispatch.apply_result(u["dispositions"], r, iso(self.now))

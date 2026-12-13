@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
-export const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 export const CATALOGUE = JSON.parse(readFileSync(new URL('./device-dispatch/v1/schemas/catalogue.json', import.meta.url), 'utf8'));
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const argValidators = Object.fromEntries(CATALOGUE.ops.map((o) => [o.op, ajv.compile(o.args)]));
@@ -52,17 +52,24 @@ export const cancellable = (op, state) => !!CATALOGUE.ops.find((o) => o.op === o
 // Section 2: the dispositions of one attempt, each with its own timestamp or null.
 export const newDispositions = () => ({ signed: null, transport_accepted: null, device_answered: null, rf_transmitted: null, acked: null });
 
-// Section 3: a result belongs to an attempt only when signed by that attempt's device and naming its request id
-// and its job number.
-export const correlates = (target, result) =>
-  typeof result.signed_by === 'string' && result.signed_by === target.device
-  && result.request_id === target.request_id && result.job_number === target.job_number;
+// Section 3: a result belongs to an attempt only when signed by that attempt's device and naming its request id and
+// its job number. An attempt of an un-numbered op (section 1.1) has no job number: its result belongs to it only when it
+// is signed by the device, names the request id and carries the attempt's own op and no job number.
+export const UNNUMBERED_OPS = CATALOGUE.ops.filter((o) => o.numbered === false).map((o) => o.op);
+export const AUTHORITY_UPDATE = 'deployment.authority_update';
+export const AUTHORITY_DEVICE_REFUSALS = CATALOGUE.ops.find((o) => o.op === AUTHORITY_UPDATE).device_refusals;
+export const correlates = (target, result) => {
+  const same = typeof result.signed_by === 'string' && result.signed_by === target.device && result.request_id === target.request_id;
+  if (target.job_number === null) return same && result.op === target.command?.op && (result.job_number ?? null) === null;
+  return same && result.job_number === target.job_number;
+};
 
 // Section 3: what a well-formed answer means for a command. Null for an answer the contract does not allow: an unknown
 // status, an error code under the wrong status, a state without `ok` or missing with it, a mark without `replay`, a
 // state of the wrong kind for the op, an `acked` for a channel message, an outcome or duty hold where they do not belong.
 export function classify(r, command) {
   if (!ANSWER_STATUSES.includes(r.status)) return null;
+  if (command.op === AUTHORITY_UPDATE) return classifyAuthorityUpdate(r);
   const error = r.error ?? null;
   const extras = r.outcome !== undefined || r.duty_held !== undefined;
   if (error !== null) {
@@ -96,12 +103,26 @@ export function classify(r, command) {
   return { kind: cls === 'unknown' ? 'unknown_state' : cls };
 }
 
+// Section 1.1: the answer to a deployment.authority_update. `ok` carries no job state and is final; a refusal carries
+// one of the device's own codes under `refused` and proves nothing ran; a plain `busy`, `failed` and the other statuses
+// mean what they mean for any op. A state, a mark, an outcome or a duty hold is not well formed here.
+function classifyAuthorityUpdate(r) {
+  if (r.state !== undefined || r.mark !== undefined || r.outcome !== undefined || r.duty_held !== undefined) return null;
+  const error = r.error ?? null;
+  if (error !== null) return r.status === 'refused' && AUTHORITY_DEVICE_REFUSALS.includes(error) ? { kind: 'nothing_ran' } : null;
+  if (r.status === 'ok') return { kind: 'final_success' };
+  return { kind: r.status === 'busy' ? 'busy' : r.status === 'failed' ? 'failed' : 'nothing_ran' };
+}
+
 // Section 3 and 4: apply a device result to an attempt `{ device, request_id, job_number, command, dispositions }`
 // at time `at` (an ISO string). Returns { applied }. A result that does not correlate, is not well formed or
 // claims what the op cannot have is not applied, and the attempt is unchanged.
 export function applyResult(att, result, at) {
   if (!correlates(att, result) || !classify(result, att.command)) return { applied: false };
   const d = att.dispositions;
+  // Section 1.1: an un-numbered request has no replay guard of a job number, so the same answer twice is recorded once:
+  // after an answer that is not a plain busy, a later one is ignored and counted.
+  if (att.job_number === null && d.device_answered !== null && d.device_answered.status !== 'busy') return { applied: false };
   const transmitted = result.state === 'transmitted' || (result.state === 'applied' && result.outcome === 'transmitted');
   if (transmitted) {
     const n = result.rf_count ?? 1;

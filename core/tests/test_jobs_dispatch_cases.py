@@ -38,7 +38,7 @@ DD = ROOT / "device-dispatch/v1"
 FX = {p.stem[0]: json.loads(p.read_text("utf-8")) for p in sorted((DD / "fixtures").glob("*.json"))}
 ID = "https://example.test/mecon/device-dispatch/v1/"
 CHECKER = jschema.Checker({p.name: json.loads(p.read_text("utf-8")) for p in (DD / "schemas").glob("*.schema.json")})
-VERSION = "1.0.0-draft.3"
+VERSION = "1.0.0-draft.4"
 
 
 def canon(v) -> str:
@@ -181,7 +181,12 @@ def test_fixture_j_a_command_is_checked_before_anything_is_signed(tmpdb, case):
                   "owner": "acc_1", "assigned": None}}})
     try:
         r = rig.d.create("dev_1", case["command"], by=case["by"]).response
-        if case["expect"]["valid"]:
+        if case["expect"]["valid"] and dispatch.un_numbered(case["command"]["op"]):
+            # No job number and no signature of the manager's: the dispatcher never makes it (``create_backend_job`` does)
+            assert r == {"outcome": "refused", "reason": "un_numbered_op"}
+            assert rig.signer.signed == [] and rig.d.views() == {}
+            assert rig.conn.execute("SELECT count(*) FROM jobs_device_numbers").fetchone()[0] == 0
+        elif case["expect"]["valid"]:
             assert r == {"outcome": "created", "reason": None, "request_id": "rq-1"}
             assert rig.signer.signed == ["rq-1"]
         else:
@@ -341,7 +346,7 @@ def test_fixture_m_routes_replay_step_by_step(tmpdb, run):
 
 def test_the_fixtures_replay_every_step():
     """The counts the report gives: I, L and M steps, J cases and K documents."""
-    assert len(FX["I"]["steps"]) == 18 and len(J_CASES) == 27 and len(K_CASES) == 33
+    assert len(FX["I"]["steps"]) == 26 and len(J_CASES) == 33 and len(K_CASES) == 33
     assert (len(L_RUNS), sum(len(r["steps"]) for r in L_RUNS)) == (8, 54)
     assert (len(M_RUNS), sum(len(r["steps"]) for r in M_RUNS)) == (15, 106)
 

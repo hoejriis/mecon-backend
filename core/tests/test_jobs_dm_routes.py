@@ -168,6 +168,7 @@ def test_a_device_that_does_not_exist_is_not_found(w):
 
 @pytest.mark.parametrize("operation, extra, code", [
     ("device.vanish", {}, "invalid_value"),            # not an operation of the contract
+    ("deployment.authority_update", {}, "invalid_value"),  # a catalogue op only the Backend creates (no user route may)
     ("device.reboot", {"force": True}, "invalid_value"),  # nothing else is a member of a reboot's request
 ])
 def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operation, extra, code):

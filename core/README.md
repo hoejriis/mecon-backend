@@ -734,6 +734,15 @@ handed.
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
   that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
   that is not the attempt's latest or comes after a transport acceptance or a device answer.
+- **A request with no job number.** `deployment.authority_update` (the Deployment's authority set and any root rotation
+  statements, for a device that holds a record) is one plain request the authority key already signed. Only
+  `JobStore.create_backend_job` makes it: no route calls it, and the user-facing create, the dispatcher's create and the
+  device-management preview refuse it. The caller gives a builder for the request text (`federation.api`'s
+  `authority_update_request`, over `statements_from` for the device's epoch and key); the store stores exactly that text
+  as the attempt's bytes under the request id it chose, with no job number, never through the `Signer`, and hands the
+  same bytes over on each re-delivery, over a `direct` or `reader_bridge` route only. Its answer correlates by request id
+  and op, and the same answer twice is recorded once. The core does not record a device's authority epoch or key: the
+  caller gives them. The schema (jobs step 5) lets an attempt's and a request's job number be NULL for this op alone.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.

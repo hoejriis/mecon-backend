@@ -41,7 +41,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
-         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py"]
+         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
+         "tests/test_jobs_authority_update.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -50,6 +51,10 @@ H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
 DM_TESTS = ["tests/test_jobs_dm_routes.py"]
+VERIFIER_TESTS = ["tests/test_devices_enrolment.py"]
+FED = "federation/authority.py"
+RT = "federation/rotation.py"
+C = "jobs/catalogue.py"
 
 MUTANTS = [
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
@@ -98,10 +103,9 @@ MUTANTS = [
     ("l2", "an answer to a replaced attempt is applied", S,
      [(' or a["nothing_ran"] or a is not j.attempts[-1]:', ':')]),
     ("l3", "a result signed by another device correlates", D,
-     [('    return (isinstance(signed_by, str) and signed_by == device and result.get', '    return (result.get')]),
+     [('    same = isinstance(signed_by, str) and signed_by == device and result.get', '    same = result.get')]),
     ("l4", "a result's job number is not checked", D,
-     [('request_id") == request_id\n            and _same_number(result.get("job_number"), job_number))',
-       'request_id") == request_id)')]),
+     [('    return same and _same_number(result.get("job_number"), job_number)\n', '    return same\n')]),
     ("l5", "a malformed answer is applied", S,
      [('        if kind is None or j.state in TERMINAL', '        if j.state in TERMINAL'),
       ('        kind = dispatch.classify(r, j.command)\n', '        kind = dispatch.classify(r, j.command) or "open"\n')]),
@@ -252,7 +256,7 @@ MUTANTS = [
     ("t26", "a device answer does not settle the open delivery", R,
      [('            if d["settled"] is None:\n                self.settle(d, "device_answered")', '            pass')]),
     ("t27", "a result signed by the gateway is applied", R,
-     [('                or not dispatch.correlates(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], r)):', '):')]),
+     [('                or not dispatch.correlates(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], r,\n                                           None if u["job_number"] is not None else u["command"]["op"])):', '):')]),
     ("t28", "a result out of range (rf_count 0, epoch below 0) is applied", R,
      [('        if (u is None or u["bytes"] is None or not well_formed(r)\n', '        if (u is None or u["bytes"] is None\n')]),
     ("t29", "a plain busy ends the request", R,
@@ -587,6 +591,65 @@ MUTANTS = [
        "CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, fleet_id, preview_seq, args ON")], DM_TESTS),
     ("dm-s5", "a job's audit mark can fall", G,
      [("WHEN NEW.audited < OLD.audited\n", "WHEN 0\n")], DM_TESTS),
+
+    # ---- deployment.authority_update: one plain, already signed request with no job number (device-dispatch/v1, 1.1) ----
+    ("au1", "a user's create accepts the un-numbered op", D,
+     [('    if entry["internal"] and by != "backend":\n', '    if False:\n'),
+      ('_OP = re.compile(r"[a-z]+\\.[a-z]+")', '_OP = re.compile(r"[a-z]+\\.[a-z_]+")', S)]),
+    ("au2", "the internal check is dropped from the command check", D,
+     [('    if entry["internal"] and by != "backend":\n', '    if False:\n')]),
+    ("au3", "an un-numbered answer correlates by request id alone", D,
+     [('    if op is not None:\n        return same and result.get("op") == op and result.get("job_number") is None\n',
+       '    if op is not None:\n        return same\n')]),
+    ("au4", "an un-numbered answer may carry a job number", D,
+     [('        return same and result.get("op") == op and result.get("job_number") is None\n',
+       '        return same and result.get("op") == op\n')]),
+    ("au5", "the un-numbered request is passed through the signer", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": None, "bytes": self.s.signer.sign(device, rid, None, command),')]),
+    ("au6", "the un-numbered request is given a job number", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": self.next_number(device), "bytes": text,')]),
+    ("au7", "the stored request is re-encoded, not the bytes the builder gave", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": None, "bytes": json.dumps(json.loads(text)),')]),
+    ("au8", "a duplicate answer is applied twice by the store", S,
+     [('        if kind is None or j.state in TERMINAL or a["nothing_ran"]', '        if kind is None or a["nothing_ran"]')]),
+    ("au9", "a duplicate answer is applied twice by the routes", R,
+     [('        if kind is None or (u["job_number"] is None and self.closed(u)):', '        if kind is None:')]),
+    ("au10", "the statement window is bypassed in the federation's window", RT,
+     [('    if behind > MAX_STATEMENTS:\n', '    if False:\n')]),
+    ("au11", "the statement window is bypassed in the request", FED,
+     [('    if len(statements) > MAX_STATEMENTS:\n', '    if False:\n')]),
+    ("au12", "the un-numbered op is relayable in the catalogue", C,
+     [('"relay": false,\n      "signed": false', '"relay": true,\n      "signed": false')]),
+    ("au13", "the un-numbered op is offered a lora_relay route", R,
+     [('        if not relayable(u["command"]["op"]):\n            return None, None, None\n', '')]),
+    ("au14", "the verifier opens a plain answer that names no un-numbered op", P,
+     [('        unnumbered = job is None and un_numbered(env.get("op"))', '        unnumbered = job is None')], VERIFIER_TESTS),
+    ("au15", "step 5 does not tie a missing job number to the op", G,
+     [('CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts\nWHEN (NEW.job_number IS NULL)',
+       'CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts\nWHEN 0 AND (NEW.job_number IS NULL)')]),
+    ("au16", "step 5 does not tie a request's missing job number to the op", G,
+     [('CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN (NEW.job_number IS NULL)',
+       'CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN 0 AND (NEW.job_number IS NULL)')]),
+    ("au17", "step 5 down goes ahead over a request with no number", G,
+     [("    WHERE EXISTS (SELECT 1 FROM jobs_attempts WHERE job_number IS NULL)\n       OR EXISTS (SELECT 1 FROM jobs_requests WHERE job_number IS NULL);",
+       "    WHERE 0;")]),
+    ("au18", "a status read is sent for the un-numbered op", S,
+     [('        if cur["job_number"] is not None and (j.read_wanted or due):', '        if j.read_wanted or due:')]),
+    ("au19", "the store takes a request whose id is not the one it chose", S,
+     [(' or doc["v"] != 1 or doc["id"] != request_id:', ' or doc["v"] != 1:')]),
+    ("au20", "the Backend's job is made for a device the Backend may not act on", S,
+     [('        if role is None or not self.s.authority.allowed(BACKEND, device):\n            return error("not_found")\n        # The request id',
+       '        if role is None:\n            return error("not_found")\n        # The request id')]),
+    ("au21", "a plain busy ends the un-numbered request", D,
+     [('    return "busy" if status == "busy" else "failed" if status == "failed" else "nothing_ran"\n\n\ndef new_dispositions',
+       '    return "nothing_ran"\n\n\ndef new_dispositions')]),
+    ("au22", "any refusal code is the device's for the un-numbered op", D,
+     [('"nothing_ran" if status == "refused" and error in UPDATE_REFUSALS else None', '"nothing_ran" if status == "refused" else None')]),
+    ("au23", "the un-numbered answer may carry a state", D,
+     [('    if any(k in r for k in ("state", "mark", "outcome", "duty_held")):\n        return None\n    error = r.get("error")\n    if error is not None:\n        return "nothing_ran"', '    error = r.get("error")\n    if error is not None:\n        return "nothing_ran"')]),
 ]
 
 

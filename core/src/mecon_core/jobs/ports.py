@@ -31,6 +31,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+BACKEND = "backend"  # the Backend's own caller id; an account id is ``acc_<hex>`` and never this
+
+
 class Clock(Protocol):
     def __call__(self) -> int: ...
 

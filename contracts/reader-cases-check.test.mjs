@@ -300,6 +300,23 @@ test('every capture in a body is substituted before the schema check, not only t
   failsOnly(check(both(two, addCase([SIGN_IN, ...captures, read({ up_to: '${a}', also: 'cost$' })]))), /session-99 step 4: body fails the request schema/);
 });
 
+test('a member that is exactly a capture stands for a whole captured value; nothing else is excused', () => {
+  // ReadRequest made to take an object (a captured grant, say) and a string.
+  const obj = editDoc((doc) => {
+    doc.components.schemas.ReadRequest = { type: 'object', required: ['up_to'], additionalProperties: false, properties: { up_to: { type: 'object' }, also: { type: 'string' } } };
+  });
+  const cap = [SIGN_IN, { action: 'events-checkpoint', capture: 'cp' }];
+  const read = (body, expect = { status: 404, schema: 'Error' }, more = {}) => step('markConversationRead', expect, { path: { conversation_id: 'conv_x' }, body, ...more });
+  // The only error is at the member that is the capture: excused.
+  passes(check(both(obj, addCase([...cap, read({ up_to: '${cp}' })]))));
+  // Every error must be at such a member: one elsewhere still fails the body.
+  failsOnly(check(both(obj, addCase([...cap, read({ up_to: '${cp}', also: 5 })]))), /session-99 step 3: body fails the request schema/);
+  // The whole body being a capture is not excused.
+  failsOnly(check(both(obj, addCase([...cap, read('${cp}')]))), /session-99 step 3: body fails the request schema/);
+  // A body marked invalid gets no excuse, so it does not count as matching the schema.
+  passes(check(both(obj, addCase([...cap, read({ up_to: '${cp}' }, { status: 422, schema: 'Error' }, { invalid: true })]))));
+});
+
 test('a body is checked only against JSON request content; any other is a body the case may not send', () => {
   const plain = editDoc((doc) => {
     const rb = doc.paths['/login'].post.requestBody;

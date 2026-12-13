@@ -11,6 +11,10 @@
   ``discovery_routes`` (the reader-core operations ``endpointCatalogue`` and ``endpointIdentity``), and the grants of
   draft 18: ``Discovery.issue_grant`` and ``check_grant`` (the framework's ``endpoint_exchange`` routes call them),
   ``GrantRefused``, ``grant_shape`` and the limits ``GRANT_TTL_S``, ``GRANT_SKEW_S`` and ``EXCHANGED_MAX_S``.
+- Revocation and rotation (Issue #512; ``rotation``): ``next_set`` (the next signed set from a member list and the
+  revocation register), ``revoke_manager``, ``rotate_root`` (the old root's ``MECON-DAKROT-v1`` statement, the new root
+  at the next epoch), ``statements_from`` (the window a device at an epoch needs), ``revocation_register``,
+  ``rotation_text`` and ``verify_rotation``.
 - The backup's sealed root (``rootseal``) and the recovery file (``recovery``): ``sealed_root`` for a backup and
   ``open_sealed_root`` for the operator's check of one.
 """
@@ -25,12 +29,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..migrations import ModuleSpec
 from .authority import (AuthorityRefused, HeldSet, Member, RootKey, authority_update_request, authset_message,
                         current_root, deployment_row, ensure_first_set, firmware_id, held_set, instance_id_of,
-                        load_root_key, provisioning_record, record_deployment, set_text, verify_set)
+                        load_root_key, provisioning_record, record_deployment, set_text, verify_rotation,
+                        verify_set)
 from .discovery import (EXCHANGED_MAX_S, GRANT_SKEW_S, GRANT_TTL_S, INSTANCE_TEXT, Discovery, DiscoveryRefused,
                         GrantRefused, grant_shape)
 from .discovery import load as load_discovery
 from .discovery_http import routes as discovery_routes
 from .migrations import STEPS
+from .rotation import (MAX_CHAIN_EPOCH, next_set, register as revocation_register, revoke_manager, rotate_root,
+                       rotation_text, statements_from)
 from .recovery import RecoveryRefused, check_passphrase, deployment_id_of, open_recovery_file, wrap, \
     write_recovery_file
 from .rootseal import SealInvalid, montgomery_u, open_sealed, x25519_scalar
@@ -121,4 +128,5 @@ __all__ = ["MODULE", "SEALED_ROOT_FILE", "EXCHANGED_MAX_S", "GRANT_SKEW_S", "GRA
            "authority_update_request", "authset_message", "create_deployment", "current_root",
            "deployment_row", "ensure_first_set", "firmware_id", "held_set", "instance_id_of", "load_root_key",
            "montgomery_u", "open_sealed_root", "provisioning_record", "record_deployment", "sealed_root", "set_text",
-           "verify_set", "x25519_scalar"]
+           "verify_set", "x25519_scalar", "MAX_CHAIN_EPOCH", "next_set", "revocation_register", "revoke_manager",
+           "rotate_root", "rotation_text", "statements_from", "verify_rotation"]

@@ -28,7 +28,10 @@ epoch, the start's root, revision and member checks, the root key file's custody
 pickling, the recovery file never replaced, the passphrase never from the environment, the Deployment id's
 derivation, the set stored as its exact bytes, the manager never signing an authority update, the config's
 cross-check, and the sealed root: the Montgomery map, the clamping, the HKDF info (domain, NUL, epoch) and salt, the
-associated data, the all-zero shared secret refused, and the backup carrying the seal. And endpoint discovery (Issue #177): the host allowlist (the refusal, this instance's hosts only, lower case, no port),
+associated data, the all-zero shared secret refused, and the backup carrying the seal. And revocation and root rotation (Issue #512): the statement signed by the old root
+under its own domain with its NUL and ``to_epoch`` = ``from_epoch`` + 1, the set's domain, the collision and ``key_in_use`` refusals,
+the newest 16 revoked, the revision and admitted revisions, the 8-statement window and its refusals, the statements' order and
+place in the update request, the chain's limit and an atomic rotation. And endpoint discovery (Issue #177): the host allowlist (the refusal, this instance's hosts only, lower case, no port),
 the root chain verified link by link, the Deployment id's derivation and match, the root and instance key matches, the
 public form's filtering, the limits, the RFC 8785 order and the signature text, and the routes' token and body checks.
 Those mutants name their own
@@ -57,6 +60,7 @@ COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
+RT_TESTS = ("tests/test_federation_rotation.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
@@ -1022,6 +1026,53 @@ MUTANTS = [
          [("    if shared == ZERO_SHARED:\n", "    if False:\n")]),
         ("da26", "a backup with [deployment] carries no sealed root", "service.py",
          [("clock=self.clock, sealed_root=self._sealed_root())", "clock=self.clock)")]),
+    ]],
+    # ---- revocation and root rotation (Issue #512): its own tests only ----
+    *[(mid, desc, f, edits, RT_TESTS) for mid, desc, f, edits in [
+        ("rt1", "the rotation statement is signed by the new root, not the old", "federation/rotation.py",
+         [("old_root.sign_rotation(text)", "new_root.sign_rotation(text)")]),
+        ("rt2", "the statement's to_epoch is not from_epoch + 1", "federation/rotation.py",
+         [('"to_epoch": from_epoch + 1,', '"to_epoch": from_epoch + 2,')]),
+        ("rt3", "a new member whose first 6 bytes collide is admitted", "federation/rotation.py",
+         [("        if prefix in prefixes or prefix in others:\n", "        if False:\n")]),
+        ("rt4", "a revoked key is admitted again", "federation/rotation.py",
+         [("        if key in revoked_keys or instance_id_of(key) in revoked_ids:\n", "        if False:\n")]),
+        ("rt5", "the set carries the oldest 16 revoked, not the newest", "federation/rotation.py",
+         [('[r["manager_id"] for r in reg][-MAX_REVOKED:]', '[r["manager_id"] for r in reg][:MAX_REVOKED]')]),
+        ("rt6", "the window is one statement too wide", "federation/rotation.py",
+         [("    if behind > MAX_STATEMENTS:\n", "    if behind > MAX_STATEMENTS + 1:\n")]),
+        ("rt7", "a rotation is not one transaction", "federation/rotation.py",
+         [("        # one transaction: the statement, the new root, the chain and the set, or nothing\n        with transaction(c):\n",
+           "        if True:\n")]),
+        ("rt8", "the next set is signed under another domain", "federation/authority.py",
+         [('AUTHSET_DOMAIN = b"MECON-AUTHSET-v1"', 'AUTHSET_DOMAIN = b"MECON-AUTHSET-v0"')]),
+        ("rt9", "the rotation statement is signed under the set's domain", "federation/authority.py",
+         [('DAKROT_DOMAIN = b"MECON-DAKROT-v1"', 'DAKROT_DOMAIN = b"MECON-AUTHSET-v1"')]),
+        ("rt10", "the rotation statement has no NUL after its domain", "federation/authority.py",
+         [(r'    return DAKROT_DOMAIN + b"\x00" + text.encode("utf-8")', '    return DAKROT_DOMAIN + text.encode("utf-8")')]),
+        ("rt11", "a revocation does not enter the register", "federation/rotation.py",
+         [('        c.execute("INSERT INTO federation_revoked (manager_id, public_key, revoked_at, revoked_revision) "\n',
+           '        c.execute("SELECT ?, ?, ?, ? -- INSERT INTO federation_revoked (manager_id, public_key, revoked_at, revoked_revision) "\n')]),
+        ("rt12", "the next set keeps the held revision", "federation/rotation.py",
+         [("    revision = held.authority_revision + 1\n    reg = register(c)", "    revision = held.authority_revision\n    reg = register(c)")]),
+        ("rt13", "a new member is admitted at revision 1 and a kept one is re-admitted", "federation/rotation.py",
+         [("Member(instance_id_of(k), k, admitted.get(k, revision))", "Member(instance_id_of(k), k, revision)")]),
+        ("rt14", "the window does not check the device's key against the statements", "federation/rotation.py",
+         [("    if device_dak is not None and device_dak != continues:\n", "    if False:\n")]),
+        ("rt16", "the statements come newest first", "federation/rotation.py",
+         [('"WHERE epoch > ? ORDER BY epoch"', '"WHERE epoch > ? ORDER BY epoch DESC"')]),
+        ("rt17", "the update request puts the statements after the set", "federation/authority.py",
+         [('    args: dict = {}\n    if statements:\n        args["rotations"] = [{"rotation": st["rotation"], "sig": st["sig"]} for st in statements]\n    args.update(authority_set=held.authority_set, authority_set_sig=held.authority_set_sig)\n',
+           '    args: dict = dict(authority_set=held.authority_set, authority_set_sig=held.authority_set_sig)\n    if statements:\n        args["rotations"] = [{"rotation": st["rotation"], "sig": st["sig"]} for st in statements]\n')]),
+        ("rt18", "the update request sends the old key with each statement", "federation/authority.py",
+         [('[{"rotation": st["rotation"], "sig": st["sig"]} for st in statements]', '[dict(st) for st in statements]')]),
+        ("rt19", "a rotation reuses a root of the chain", "federation/rotation.py",
+         [('            if c.execute("SELECT 1 FROM federation_roots WHERE public_key = ?", (new_root.public_key,)).fetchone():\n',
+           "            if False:\n")]),
+        ("rt20", "a rotation past 16 epochs is accepted", "federation/rotation.py",
+         [("            if from_epoch + 1 > MAX_CHAIN_EPOCH:\n", "            if False:\n")]),
+        ("rt21", "the new root key never replaces the root key file",
+         "federation/rotation.py", [("        os.replace(pending, root_key_file)\n", "        os.replace(pending, pending)\n")]),
     ]],
     # ---- endpoint discovery (Issue #177, slice 1b): its own tests only ----
     *[(mid, desc, f, edits, DISC_TESTS) for mid, desc, f, edits in [

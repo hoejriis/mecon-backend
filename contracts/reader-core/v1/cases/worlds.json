@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.16",
+ "contract": "mecon-reader-core/1.0.0-draft.17",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -43,7 +43,7 @@
     "switch",
     "value"
    ],
-   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off."
+   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. `endpoint_discovery` (every world, draft 17): on (the core serves the signed catalogue and identity answers of endpoint discovery for a synthetic Deployment with a catalogue at version 1) or off (the default: both operations answer 404 `not_found`). In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off."
   },
   "age-out-events": {
    "args": [],

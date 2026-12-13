@@ -1,0 +1,529 @@
+{
+ "contract": "mecon-reader-core/1.0.0-draft.17",
+ "synthetic": true,
+ "group": "discovery",
+ "cases": [
+  {
+   "id": "discovery-01",
+   "title": "A core with no endpoint discovery configured answers 404 not_found on both operations, and signs nothing",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-02",
+   "title": "The catalogue is served in the form asked: public, then full, the same Deployment and version",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer",
+      "body": {
+       "/catalogue/form": "public",
+       "/catalogue/version": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "full"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer",
+      "body": {
+       "/catalogue/form": "full",
+       "/catalogue/version": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-03",
+   "title": "An identity answer names the nonce and the host it was asked for",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointIdentityAnswer",
+      "body": {
+       "/identity/nonce": "nonce-0001",
+       "/identity/host": "reader.example.test"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0002_ABC-xyz",
+       "host": "other.example.test"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointIdentityAnswer",
+      "body": {
+       "/identity/nonce": "nonce-0002_ABC-xyz",
+       "/identity/host": "other.example.test"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-04",
+   "title": "Without or with a wrong service token both operations answer 401 service_unauthorized",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      },
+      "service_token": "absent"
+     },
+     "expect": {
+      "status": 401,
+      "schema": "ServiceError",
+      "body": {
+       "/code": "service_unauthorized"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      },
+      "service_token": "absent"
+     },
+     "expect": {
+      "status": 401,
+      "schema": "ServiceError",
+      "body": {
+       "/code": "service_unauthorized"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      },
+      "service_token": "wrong"
+     },
+     "expect": {
+      "status": 401,
+      "schema": "ServiceError",
+      "body": {
+       "/code": "service_unauthorized"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      },
+      "service_token": "wrong"
+     },
+     "expect": {
+      "status": 401,
+      "schema": "ServiceError",
+      "body": {
+       "/code": "service_unauthorized"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-05",
+   "title": "A body outside the request schema answers 422 malformed_request with a fixed body",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "partial"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {},
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public",
+       "extra": 1
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "short",
+       "host": "reader.example.test"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "Reader.Example.Test"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test:8443"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce 0001",
+       "host": "reader.example.test"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-06",
+   "title": "A degraded core answers 503 core_unavailable on both operations, then recovers",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "action": "core-degraded",
+     "args": {}
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 503,
+      "schema": "Refusal",
+      "body": {
+       "/code": "core_unavailable",
+       "/retryable": true
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 503,
+      "schema": "Refusal",
+      "body": {
+       "/code": "core_unavailable",
+       "/retryable": true
+      }
+     }
+    },
+    {
+     "action": "core-recovered",
+     "args": {}
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer",
+      "body": {
+       "/catalogue/form": "public"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discovery-07",
+   "title": "Switching endpoint discovery off again answers 404 not_found",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "EndpointCatalogueAnswer",
+      "body": {
+       "/catalogue/form": "public"
+      }
+     }
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "endpoint_discovery",
+      "value": "off"
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointCatalogue",
+      "body": {
+       "form": "public"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "endpointIdentity",
+      "body": {
+       "nonce": "nonce-0001",
+       "host": "reader.example.test"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

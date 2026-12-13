@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.16
+  version: 1.0.0-draft.17
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -451,6 +451,8 @@ tags:
     description: The caller's incremental updates.
   - name: leases
     description: Offline leases and their verification keys.
+  - name: endpoint-discovery
+    description: The signed endpoint catalogue and identity answers of contracts/endpoint-discovery/v1 (draft 17).
 paths:
   /reader/health:
     get:
@@ -1719,6 +1721,77 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
         '429': { $ref: '#/components/responses/AgentRateLimited' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/endpoint-discovery/catalogue:
+    post:
+      tags: [endpoint-discovery]
+      operationId: endpointCatalogue
+      summary: The signed endpoint catalogue of the Deployment, in the form asked (draft 17)
+      description: |
+        Serves `GET /.well-known/mecon/endpoints/v1/catalogue` of `contracts/endpoint-discovery/v1`. The body is
+        `{"form": "public" | "full"}`; the answer is `{"catalogue": <the signed catalogue document>}` in that form
+        (`EndpointCatalogueDocument`, a copy of that contract's `schemas/catalogue.schema.json`). The core signs it
+        with the Deployment's root key, so the facade never holds a key. **The core decides nothing about who may
+        have the full form: the facade asks for it only for a request that carries a valid session cookie of this
+        instance** (the contract's rule `cat-forms`); a core answers whatever form it is asked. The `form` member of
+        the answer is the form asked, and a public form lists no endpoint with a pinned key or an address literal;
+        the facade refuses (503 to the caller) an answer of the wrong form. Pre-session, so no caller reference.
+        A core with no endpoint discovery configured answers **404 `not_found`** (the contract's `not_configured`:
+        nothing is signed, nothing is guessed). The request carries nothing about the caller, so nothing here is
+        scoped to a user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EndpointCatalogueRequest' }
+            examples:
+              public: { externalValue: fixtures/endpoint-catalogue-request.json }
+      responses:
+        '200':
+          description: The signed catalogue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointCatalogueAnswer' }
+              examples:
+                catalogue: { externalValue: fixtures/endpoint-catalogue.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/endpoint-discovery/identity:
+    post:
+      tags: [endpoint-discovery]
+      operationId: endpointIdentity
+      summary: One fresh signed identity answer to a challenge (draft 17)
+      description: |
+        Serves `GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>` of `contracts/endpoint-discovery/v1`.
+        The body is `{"nonce", "host"}`: the client's challenge and the host name the request arrived for (lower case,
+        no port; the facade takes it from the request's `Host` header). The answer is `{"identity": <the signed
+        identity document>}` (`EndpointIdentityDocument`, a copy of that contract's `schemas/identity.schema.json`),
+        signed with the instance key the catalogue lists for the endpoint, naming exactly the `nonce` and `host` of
+        the request. One fresh signature per call: a core never caches or replays an answer. The per-source limit of
+        600 a minute is the facade's. Pre-session, so no caller reference. A core with no endpoint discovery
+        configured answers **404 `not_found`**.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EndpointIdentityRequest' }
+            examples:
+              challenge: { externalValue: fixtures/endpoint-identity-request.json }
+      responses:
+        '200':
+          description: The signed identity answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointIdentityAnswer' }
+              examples:
+                identity: { externalValue: fixtures/endpoint-identity.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
 components:
@@ -3404,3 +3477,68 @@ components:
           uniqueItems: true
           items: { $ref: '#/components/schemas/OpaqueId' }
         expected_revision: { type: integer, minimum: 0 }
+
+    EndpointCatalogueRequest:
+      type: object
+      required: [form]
+      additionalProperties: false
+      properties:
+        form: { enum: [public, full] }
+
+    EndpointIdentityRequest:
+      type: object
+      required: [nonce, host]
+      additionalProperties: false
+      properties:
+        nonce: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+        host: { type: string, pattern: '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$', description: 'Lower case, no port, no brackets.' }
+
+    EndpointCatalogueAnswer:
+      type: object
+      required: [catalogue]
+      additionalProperties: false
+      properties:
+        catalogue: { $ref: '#/components/schemas/EndpointCatalogueDocument' }
+
+    EndpointIdentityAnswer:
+      type: object
+      required: [identity]
+      additionalProperties: false
+      properties:
+        identity: { $ref: '#/components/schemas/EndpointIdentityDocument' }
+
+    EndpointCatalogueDocument:
+      description: "Same as contracts/endpoint-discovery/v1/schemas/catalogue.schema.json (draft 17); contracts/validate-reader-core.mjs fails if it drifts."
+      type: "object"
+      required: ["contract", "deployment_id", "form", "genesis_key", "root_key", "root_chain", "version", "issued_at", "expires_at", "endpoints", "revoked_instances", "signature"]
+      additionalProperties: false
+      properties: {"contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"}, "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"}, "form": {"enum": ["public", "full"], "description": "public: no pinned key and no address literal; given to anyone who asks. full: given with a session of the instance or an invitation."}, "genesis_key": {"$ref": "#/components/schemas/EndpointDiscoveryKey", "description": "The first root public key. deployment_id is the first 32 hex digits of the SHA-256 of its 32 raw bytes."}, "root_key": {"$ref": "#/components/schemas/EndpointDiscoveryKey", "description": "The root public key that signed this document."}, "root_chain": {"type": "array", "maxItems": 16, "description": "Links from the genesis key to the root key, each signed by the key it leaves.", "items": {"type": "object", "required": ["from", "to", "signature"], "additionalProperties": false, "properties": {"from": {"$ref": "#/components/schemas/EndpointDiscoveryKey"}, "to": {"$ref": "#/components/schemas/EndpointDiscoveryKey"}, "signature": {"$ref": "#/components/schemas/EndpointDiscoverySignature"}}}}, "version": {"type": "integer", "minimum": 1, "description": "Rises with every change; a lower one is a rollback."}, "issued_at": {"type": "integer", "minimum": 0, "description": "Unix seconds, UTC."}, "expires_at": {"type": "integer", "minimum": 1, "description": "Unix seconds, UTC; at most 30 days after issued_at."}, "endpoints": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/components/schemas/EndpointDiscoveryEndpoint"}}, "revoked_instances": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Instances to forget at once, with every endpoint of them."}, "signature": {"$ref": "#/components/schemas/EndpointDiscoverySignature"}}
+
+    EndpointDiscoverySignature:
+      description: "Same as the $defs entry signature of the catalogue schema."
+      type: "string"
+      pattern: "^[A-Za-z0-9_-]{86}$"
+
+    EndpointDiscoveryPin:
+      description: "Same as the $defs entry pin of the catalogue schema."
+      type: "string"
+      pattern: "^[A-Za-z0-9_-]{43}$"
+
+    EndpointDiscoveryKey:
+      description: "Same as the $defs entry publicKey of the catalogue schema."
+      type: "string"
+      pattern: "^[A-Za-z0-9_-]{43}$"
+
+    EndpointDiscoveryEndpoint:
+      description: "Same as the $defs entry endpoint of the catalogue schema."
+      type: "object"
+      required: ["id", "kind", "instance_id", "instance_key", "origin", "tls"]
+      additionalProperties: false
+      properties: {"id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"}, "kind": {"enum": ["local", "cloud", "proxy"]}, "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "Stable for the life of the instance. A local endpoint and a proxy endpoint of the same Local Backend carry the same one."}, "instance_key": {"$ref": "#/components/schemas/EndpointDiscoveryKey", "description": "The public key the instance signs identity answers and grants with."}, "origin": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", "description": "Scheme, host and optional port only: no user information, path, query or fragment."}, "tls": {"oneOf": [{"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {"mode": {"const": "public_ca"}}}, {"type": "object", "required": ["mode", "pins"], "additionalProperties": false, "properties": {"mode": {"const": "pinned_spki"}, "pins": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/components/schemas/EndpointDiscoveryPin"}}}}]}, "rtt_hint_ms": {"type": "integer", "minimum": 0, "description": "Optional starting value for the tie-break within a kind; the client's own measurement replaces it."}}
+
+    EndpointIdentityDocument:
+      description: "Same as contracts/endpoint-discovery/v1/schemas/identity.schema.json (draft 17)."
+      type: "object"
+      required: ["contract", "deployment_id", "instance_id", "host", "nonce", "authz_age_s", "id_scope", "catalogue_version", "signature"]
+      additionalProperties: false
+      properties: {"contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"}, "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"}, "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "host": {"type": "string", "minLength": 1, "description": "The host name the request arrived for, as the instance saw it (for a Proxy endpoint, the Proxy's public name)."}, "nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$", "description": "The client's challenge, echoed."}, "authz_age_s": {"type": "integer", "minimum": 0, "description": "Seconds since the instance last converged with a peer; 0 for an instance with no peers."}, "catalogue_version": {"type": "integer", "minimum": 1, "description": "The version of the catalogue the instance serves. A client holding a lower one fetches the catalogue before it sends a credential to anyone."}, "id_scope": {"enum": ["deployment", "instance"]}, "signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "The 64 raw bytes of an Ed25519 signature as base64url without padding: 86 characters."}}

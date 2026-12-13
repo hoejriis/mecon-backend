@@ -1015,6 +1015,65 @@ MUTANTS = [
        '        cursor = request.query_params.get("cursor")\n')]),
     ("is3", "an event frame carries no id, so a reconnect cannot resume where it was", "sse.py",
      [("    head = f\"id: {envelope['event_id']}\\n\" if with_id else \"\"\n", '    head = ""\n')]),
+    # ---- endpoint discovery (endpoint_discovery.py, fakes/discovery.py; tests/test_endpoint_discovery.py) ----
+    ('ed1', 'every request is given the full catalogue form', 'endpoint_discovery.py',
+     [('form = "full" if await has_session(request) else "public"', 'form = "full"')]),
+    ('ed2', 'a Mecon-Invite header is honoured in this slice', 'endpoint_discovery.py',
+     [('form = "full" if await has_session(request) else "public"', 'form = "full" if (await has_session(request) or request.headers.get("mecon-invite")) else "public"')]),
+    ('ed3', 'any answer the session lookup gives, even a denial, counts as a session', 'endpoint_discovery.py',
+     [('return isinstance(answer, Caller)', 'return True')]),
+    ('ed4', 'the session is resolved as a write (CSRF required) instead of a read', 'endpoint_discovery.py',
+     [('sessions.resolve(cookie, "read",', 'sessions.resolve(cookie, "write",')]),
+    ('ed5', 'the identity limit lets one more request through', 'endpoint_discovery.py',
+     [('if n >= self.limit:', 'if n > self.limit:')]),
+    ('ed6', 'the identity limit is shared by every source', 'endpoint_discovery.py',
+     [('wait = limiter.admit(address_of(request))', 'wait = limiter.admit("shared")')]),
+    ('ed7', 'the identity limit never starts a new window', 'endpoint_discovery.py',
+     [('            if w != window:\n                w, n = window, 0\n', '            if False:\n                w, n = window, 0\n')]),
+    ('ed8', 'the nonce is not validated', 'endpoint_discovery.py',
+     [('if nonce is None or NONCE.fullmatch(nonce) is None or', 'if nonce is None or False or')]),
+    ('ed9', 'a nonce may be far over 64 characters', 'endpoint_discovery.py',
+     [('NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")', 'NONCE = re.compile(r"[A-Za-z0-9_-]{8,640}")')]),
+    ('ed10', 'two nonce parameters are accepted', 'endpoint_discovery.py',
+     [(' or len(request.query_params.getlist("nonce")) != 1:', ':')]),
+    ('ed11', 'the host is not lower-cased', 'endpoint_discovery.py',
+     [('host = raw.strip().lower()', 'host = raw.strip()')]),
+    ('ed12', 'the port is not removed from the host', 'endpoint_discovery.py',
+     [('    if sep:\n', '    if False:\n')]),
+    ('ed13', 'an answer of another form than the one asked is passed on', 'endpoint_discovery.py',
+     [('if not isinstance(doc, dict) or doc.get("form") != form:', 'if not isinstance(doc, dict):')]),
+    ('ed14', 'a public form that lists a pinned key or an address literal is passed on', 'endpoint_discovery.py',
+     [('if e.get("tls", {}).get("mode") != "public_ca" or _address_literal(e.get("origin", "")):', 'if False:')]),
+    ('ed15', 'an identity answer for another nonce or host is passed on', 'endpoint_discovery.py',
+     [('return isinstance(doc, dict) and doc.get("nonce") == nonce and doc.get("host") == host', 'return isinstance(doc, dict)')]),
+    ('ed16', 'the discovery routes allow credentials', 'endpoint_discovery.py',
+     [('CORS = {"Access-Control-Allow-Origin": "*",', 'CORS = {"Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Origin": "*",')]),
+    ('ed17', 'the identity route reads the session cookie', 'endpoint_discovery.py',
+     [('        wait = limiter.admit(address_of(request))\n', '        await has_session(request)\n        wait = limiter.admit(address_of(request))\n')]),
+    ('ed18', 'every preflight is answered as a private-network one', 'endpoint_discovery.py',
+     [('if request.headers.get("access-control-request-private-network", "").lower() == "true":', 'if True:')]),
+    ('ed19', 'the identity answer may be cached', 'endpoint_discovery.py',
+     [('return JSONResponse(doc, headers={"Cache-Control": "no-store"})', 'return JSONResponse(doc, headers={"Cache-Control": "max-age=60"})')]),
+    ('ed20', 'the catalogue may be shared between a session and no session', 'endpoint_discovery.py',
+     [('headers={"Cache-Control": "private, no-cache", "Vary": "Cookie"}', 'headers={"Cache-Control": "public, max-age=60"}')]),
+    ('ed21', 'a core with no discovery is a 503, not a 404', 'endpoint_discovery.py',
+     [('if e.kind == "not_found":', 'if False:')]),
+    ('ed22', 'an error of a discovery route carries no CORS headers', 'endpoint_discovery.py',
+     [('            return cors_response(resp)\n        handler.__name__ = name', '            return resp\n        handler.__name__ = name')]),
+    ('ed23', 'the discovery routes are served with the flag off', 'app.py',
+     [('    if cfg.endpoint_discovery:\n', '    if True:\n')]),
+    ('ed24', 'the Reader API answers any origin', 'app.py',
+     [('            for k, val in _base_headers().items():\n                resp.headers.setdefault(k, val)\n            return resp', '            for k, val in (_base_headers() | {"Access-Control-Allow-Origin": "*"}).items():\n                resp.headers.setdefault(k, val)\n            return resp')]),
+    ('ed25', "the HTTP adapter passes on a 2xx answer that breaks the contract's schema", 'http_core.py',
+     [('            if body is _NOT_JSON or not valid(schema, body):\n                log.warning("reader core %s answered %s with a body that breaks %s", op, status, schema)', '            if body is _NOT_JSON:\n                log.warning("reader core %s answered %s with a body that breaks %s", op, status, schema)')]),
+    ('ed26', "the fake core's identity answer names another host", 'fakes/discovery.py',
+     [('"host": host, "nonce": nonce,', '"host": "other.example.test", "nonce": nonce,')]),
+    ('ed27', "the fake core's public form lists the pinned endpoint", 'fakes/discovery.py',
+     [('        if form == "full":\n            pin', '        if True:\n            pin')]),
+    ('ed28', 'the fake core signs the catalogue with the instance key', 'fakes/discovery.py',
+     [('return {**doc, "signature": sign(self.root, doc)}', 'return {**doc, "signature": sign(self.instance, doc)}')]),
+    ('ed29', 'canonical JSON sorts keys by code point, not by UTF-16 code unit', 'fakes/discovery.py',
+     [('for k in sorted(x, key=_utf16_key))', 'for k in sorted(x))')]),
 ]
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
@@ -1022,6 +1081,8 @@ PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py"
 APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
 # The isolation suite against the public core over HTTP and SSE (interop-marked: it starts the core on a socket).
 CORE_ISOLATION_TESTS = ["tests/test_core_isolation.py"]
+# The endpoint-discovery mutants (ed*) run only that suite: it holds the stub signer, the routes and the adapter checks.
+ENDPOINT_DISCOVERY_TESTS = ["tests/test_endpoint_discovery.py"]
 
 
 def run_tests(paths=(), marker="not interop"):
@@ -1087,6 +1148,7 @@ def main():
                         continue
                     rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else
                                         APP_TEST_TESTS if mid.startswith("at") else
+                                        ENDPOINT_DISCOVERY_TESTS if mid.startswith("ed") else
                                         CORE_ISOLATION_TESTS if mid.startswith("is") else
                                         ["--ignore=" + t for t in APP_TEST_TESTS],
                                         marker="interop" if mid.startswith("is") else "not interop")

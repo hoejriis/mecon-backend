@@ -54,6 +54,13 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--trusted-proxy", action="append", default=None,
                    help="an address or CIDR whose X-Forwarded-For is believed (repeatable; MECON_READER_TRUSTED_PROXIES, "
                         "comma-separated, when the option is not given)")
+    p.add_argument("--endpoint-discovery", action="store_true",
+                   default=os.environ.get("MECON_READER_ENDPOINT_DISCOVERY") in ("1", "true", "yes"),
+                   help="serve the endpoint-discovery routes under /.well-known/mecon/endpoints/v1/ "
+                        "(MECON_READER_ENDPOINT_DISCOVERY=1); the core must serve the two reader-core operations")
+    p.add_argument("--identity-rate-per-min", type=int,
+                   default=int(os.environ.get("MECON_READER_IDENTITY_RATE_PER_MIN") or 600),
+                   help="identity answers a minute per source address (MECON_READER_IDENTITY_RATE_PER_MIN, 600)")
     args = p.parse_args(argv)
     if args.trusted_proxy is None:
         env = os.environ.get("MECON_READER_TRUSTED_PROXIES") or ""
@@ -78,7 +85,9 @@ def build(args: argparse.Namespace):
 
         world, lookup, core = build_fake(desc)
         world.reader_origins = (args.origin,)
-        cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy))
+        cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy),
+                           endpoint_discovery=getattr(args, "endpoint_discovery", False),
+                           identity_rate_per_min=getattr(args, "identity_rate_per_min", 600))
         coverage = FakeCoverageCore(world) if world.coverage else None
         return create_app(lookup, core, cfg, token_core=FakeTokenCore(world), coverage_core=coverage), lookup, core
 
@@ -94,7 +103,9 @@ def build(args: argparse.Namespace):
     # The facade's own bounds sit just above the adapters', so an adapter's timeout answers first.
     cfg = FacadeConfig(reader_origins=(args.origin,), trusted_proxies=tuple(args.trusted_proxy),
                        lookup_timeout_s=args.lookup_timeout_s + 0.5,
-                       core_timeout_s=args.core_timeout_s + args.events_margin_s + 1.0)
+                       core_timeout_s=args.core_timeout_s + args.events_margin_s + 1.0,
+                       endpoint_discovery=getattr(args, "endpoint_discovery", False),
+                       identity_rate_per_min=getattr(args, "identity_rate_per_min", 600))
     tokens = HttpTokenCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     coverage = HttpCoverageCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     return create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage), lookup, core

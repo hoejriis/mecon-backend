@@ -152,7 +152,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.16"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.17"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -280,6 +280,9 @@ INVOCATIONS = [
     ("get_push_preferences", (C,), {}, "getPushPreferences", {"caller": REF}),
     ("update_push_preferences", (C, {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}), {},
      "updatePushPreferences", {"caller": REF, "request": {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}}),
+    ("endpoint_catalogue", ("full",), {}, "endpointCatalogue", {"form": "full"}),
+    ("endpoint_identity", ("n1-ep-local", "reader.example.test"), {}, "endpointIdentity",
+     {"nonce": "n1-ep-local", "host": "reader.example.test"}),
 ]
 
 
@@ -1058,7 +1061,19 @@ PATTERNED = {
     "^https://[^/?#]+$": ("https://push.example.test", 8),
     "^[0-9A-Fa-f]{16}$": ("0123456789abcdef", 3),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),
+    # endpoint discovery (draft 17)
+    "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$": ("mecon-endpoint-discovery/1.0.0-draft.3", 26),
+    "^dep_[0-9a-f]{32}$": ("dep_" + "0f3a" * 8, 5),
+    "^[A-Za-z0-9_-]{1,64}$": ("L1_a-3", 1),
+    "^[a-z0-9][a-z0-9-]{0,62}$": ("ep-cloud3", 3),
+    "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$": ("https://local.example.org:8443", 9),
+    "^[A-Za-z0-9_-]{86}$": ("Ab3_-" * 17 + "x", 20),
+    "^[A-Za-z0-9_-]{8,64}$": ("n1-ep-local", 3),
+    "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$": ("reader.example.test", 3),
 }
+# Patterns written with `\d`: the facade reads it as ECMA-262 does (ASCII only), the Python reference validator reads it as
+# Unicode, so the reference is not asked to refuse a non-ASCII digit for them.
+UNICODE_D = {"^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"}
 ARABIC_INDIC_THREE = "\u0663"
 
 
@@ -1082,7 +1097,7 @@ NEGATED_CLASS = {"^https://[^/?#]+$"}
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 17, [w for w, _ in found]
+    assert len(found) == 33, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where
@@ -1095,7 +1110,9 @@ def test_every_patterned_schema_is_exact():
             continue
         assert not check(sub, good + "\n"), f"{where}: a trailing newline must fail"
         assert not check(sub, good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:]), f"{where}: a non-ASCII digit"
-        assert ref.is_valid(good) and not ref.is_valid(good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:])
+        assert ref.is_valid(good)
+        if sub["pattern"] not in UNICODE_D:
+            assert not ref.is_valid(good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:])
 
 
 def test_a_whole_lease_with_a_trailing_newline_is_refused():

@@ -312,6 +312,19 @@ class ReaderCore(Protocol):
 
     async def list_lease_keys(self, caller: Caller) -> dict[str, Any]: ...
 
+    # ---- endpoint discovery (reader-core draft 17) ----
+    # No caller: the two documents are public. The core signs them (the facade holds no key) and a core with no endpoint
+    # discovery configured raises CoreError("not_found"). The facade decides who may have the full form; the core
+    # answers whatever form it is asked.
+
+    async def endpoint_catalogue(self, form: str) -> dict[str, Any]:
+        """The signed catalogue document (contracts/endpoint-discovery/v1) in `form`, "public" or "full"."""
+        ...
+
+    async def endpoint_identity(self, nonce: str, host: str) -> dict[str, Any]:
+        """One fresh signed identity document naming exactly this `nonce` (8 to 64 of A-Za-z0-9_-) and `host`."""
+        ...
+
 
 # ---- observations (contracts/observations/v1) ----
 

@@ -8,6 +8,8 @@
     writer_queue = 1000           # optional; jobs a file's writer holds before answering 503 core_unavailable
     busy_timeout_ms = 5000        # optional
     migrate_on_start = true       # optional; apply pending migrations (after a backup) when the service starts
+    backup_pages_per_step = 256   # optional; a backup copies this many pages per step ...
+    backup_pause_ms = 25          # optional; ... then pauses this long (0: no pause)
 
     [http]
     host = "127.0.0.1"            # optional
@@ -75,6 +77,8 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "writer_queue": (int, False, (1, 100_000)),
         "busy_timeout_ms": (int, False, (0, 600_000)),
         "migrate_on_start": (bool, False, None),
+        "backup_pages_per_step": (int, False, (1, 1_000_000)),
+        "backup_pause_ms": (int, False, (0, 60_000)),
     },
     "http": {
         "host": (str, False, None),
@@ -213,6 +217,8 @@ class Config:
     writer_queue: int = 1000
     busy_timeout_ms: int = 5000
     migrate_on_start: bool = True
+    backup_pages_per_step: int = 256
+    backup_pause_ms: int = 25
     host: str = "127.0.0.1"
     port: int = 8080
     health_probe_interval_s: int = 5

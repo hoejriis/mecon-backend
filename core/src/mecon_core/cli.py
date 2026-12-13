@@ -184,6 +184,13 @@ def _say(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
+def _backup_line(r: dict) -> None:
+    """One line per copy and one for the set, on stderr: stdout stays the backup's directory alone."""
+    what = r["file"] or "total"
+    _say(f"backup: {what}: {r['bytes'] / (1 << 20):.1f} MiB in {r['seconds']:.1f} s ({r['mib_per_s']} MiB/s, "
+         f"{r['steps']} steps)")
+
+
 def main(argv: list[str] | None = None) -> int:
     secure_process()
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
@@ -231,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "backup":
         try:
-            out = core.backup(args.dir)
+            out = core.backup(args.dir, report=_backup_line)
         except (B.BackupFailed, OSError) as e:
             _say(f"backup failed: {e}")
             return 1

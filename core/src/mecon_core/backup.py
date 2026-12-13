@@ -5,6 +5,11 @@ service keeps running. Each copy is turned into a single rollback-journal file, 
 ``foreign_key_check``, synced, and given a ``<name>.sha256`` file in ``sha256sum`` format. The set is written into a
 ``.partial`` directory that is renamed only when every copy has passed, so a directory without that suffix is whole.
 
+The copy is paced (``Pace``): ``pages_per_step`` pages, then a pause of ``pause_ms``, so a large file on a shared disk
+does not starve the service of IO. The source connection holds one read transaction for the whole copy, so a write
+between two steps does not restart it and the copy is the snapshot at its start. ``report`` receives each file's size,
+duration and pace, and the set's total.
+
 With ``sealed_root`` (a core with ``[deployment]``), the set also carries ``root-seal.json``, with its own ``.sha256``:
 the Deployment's root key sealed to the recovery key (the join-recovery contract's ``jr-backup-root-seal``). It is the
 one secret a backup carries, and only the recovery key, unwrapped by its passphrase, opens it
@@ -22,6 +27,7 @@ import sqlite3
 import time
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 
 from . import migrations as M
 from .db import connect
@@ -52,23 +58,54 @@ def _fsync(path: str) -> None:
         os.close(fd)
 
 
-def copy_file(src_path: str, dest_path: str, *, busy_timeout_ms: int) -> None:
-    """One online copy, checked and synced. Raises ``BackupFailed`` (and leaves no copy) if the copy fails its check."""
+@dataclass(frozen=True)
+class Pace:
+    """How fast a backup copies: ``pages_per_step`` pages, then a pause of ``pause_ms``. ``pause_ms = 0`` copies
+    without a pause (still in steps). The defaults cap the pace near 1 MiB per 25 ms (about 40 MiB/s at 4 KiB pages)."""
+    pages_per_step: int = 256
+    pause_ms: int = 25
+
+
+Report = Callable[[dict], None]
+
+
+def _rate(nbytes: int, seconds: float) -> float:
+    return round(nbytes / (1 << 20) / seconds, 1) if seconds > 0 else 0.0
+
+
+def copy_file(src_path: str, dest_path: str, *, busy_timeout_ms: int, pace: Pace = Pace(),
+              clock: Callable[[], float] = time.monotonic, pause: Callable[[float], None] = time.sleep) -> dict:
+    """One online copy, paced, checked and synced; returns its size, steps and seconds. Raises ``BackupFailed`` (and
+    leaves no copy) if the copy fails its check."""
+    started = clock()
+    steps = 0
     src = connect(src_path, busy_timeout_ms=busy_timeout_ms, read_only=True)
     try:
+        # One read transaction for the whole copy: a write between two steps then does not restart the backup.
+        src.execute("BEGIN")
+        src.execute("SELECT count(*) FROM sqlite_master").fetchone()
         dest = sqlite3.connect(dest_path, isolation_level=None)
         try:
-            src.backup(dest)
+            def progress(_status: int, remaining: int, _total: int) -> None:
+                nonlocal steps
+                steps += 1
+                if remaining and pace.pause_ms:
+                    pause(pace.pause_ms / 1000)  # sqlite3's own ``sleep`` applies only after BUSY, not per step
+
+            src.backup(dest, pages=pace.pages_per_step, progress=progress)
             dest.execute("PRAGMA journal_mode=DELETE")  # a single file, with no -wal beside it
             problems = full_check(dest)
         finally:
             dest.close()
     finally:
-        src.close()
+        src.close()  # ends the read transaction
     if problems:
         os.unlink(dest_path)
         raise BackupFailed(f"the copy of {os.path.basename(src_path)} failed its check: {'; '.join(problems[:5])}")
     _fsync(dest_path)
+    seconds = round(clock() - started, 3)
+    nbytes = os.path.getsize(dest_path)
+    return {"bytes": nbytes, "steps": steps, "seconds": seconds, "mib_per_s": _rate(nbytes, seconds)}
 
 
 SEALED_ROOT_FILE = "root-seal.json"
@@ -82,9 +119,15 @@ def _write_new(path: str, data: bytes) -> None:
 
 
 def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
-           clock: Callable[[], float] = time.time, label: str = "mecon-core", sealed_root: bytes | None = None) -> str:
+           clock: Callable[[], float] = time.time, label: str = "mecon-core", sealed_root: bytes | None = None,
+           pace: Pace = Pace(), report: Report | None = None, timer: Callable[[], float] = time.monotonic,
+           pause: Callable[[float], None] = time.sleep) -> str:
     """Copy every existing file of ``files`` (``name -> path``) into a new directory under ``out_dir``; return it.
-    ``sealed_root`` (the JSON of the root sealed to the recovery key) is written beside them as ``root-seal.json``."""
+    ``sealed_root`` (the JSON of the root sealed to the recovery key) is written beside them as ``root-seal.json``.
+    ``report`` gets ``{"file", "bytes", "steps", "seconds", "mib_per_s"}`` per copy, then the set's total with
+    ``"file": None``, after the set is renamed into place."""
+    started = timer()
+    copies: list[dict] = []
     os.makedirs(out_dir, mode=0o700, exist_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock()))
     base = os.path.join(out_dir, f"{label}-{stamp}")
@@ -99,7 +142,9 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
             if not os.path.exists(path):
                 continue  # a module file that was never created has nothing to keep
             copy = os.path.join(partial, f"{name}.sqlite3")
-            copy_file(path, copy, busy_timeout_ms=busy_timeout_ms)
+            copies.append({"file": f"{name}.sqlite3",
+                           **copy_file(path, copy, busy_timeout_ms=busy_timeout_ms, pace=pace, clock=timer,
+                                     pause=pause)})
             sidecar = copy + ".sha256"
             with open(os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 f.write(f"{sha256_file(copy)}  {name}.sqlite3\n")
@@ -115,6 +160,12 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
+    if report is not None:
+        for c in copies:
+            report(c)
+        nbytes, seconds = sum(c["bytes"] for c in copies), round(timer() - started, 3)
+        report({"file": None, "bytes": nbytes, "steps": sum(c["steps"] for c in copies), "seconds": seconds,
+                "mib_per_s": _rate(nbytes, seconds)})
     return final
 
 

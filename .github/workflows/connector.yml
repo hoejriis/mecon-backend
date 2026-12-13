@@ -55,7 +55,7 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -77,6 +77,9 @@ jobs:
 
   # Packaging. Shell scripts, the systemd unit, the udev template.
   deploy-static:
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +111,9 @@ jobs:
 
   # Real systemd (a VM, not a container): install, start with the hardening on, check, stop, uninstall.
   systemd-run:
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -122,6 +128,9 @@ jobs:
         run: sudo connector/deploy/smoke-systemd.sh
 
   install-test:
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -140,6 +149,9 @@ jobs:
 
   # Measurements on the runner. NOT a Pi: the label in the report says so.
   measure:
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
     strategy:
       fail-fast: false
       matrix:

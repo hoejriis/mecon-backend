@@ -1,6 +1,6 @@
 {
  "contract": "mecon-endpoint-discovery",
- "version": "1.0.0-draft.3",
+ "version": "1.0.0-draft.4",
  "status": "Draft, interface only; target, not built. No client, Backend or Proxy implements it.",
  "builds_on": {
   "reader_api": "mecon-reader-api/1.0.0-draft.24",
@@ -296,8 +296,8 @@
   },
   {
    "id": "bc-pwa-scope",
-   "constraint": "An installed web app is scoped to one origin. Navigating to another origin leaves the app window on some platforms and opens it in an in-app browser view on others.",
-   "effect": "A web client switches endpoints of different origins by navigation. Whether that stays inside the installed window depends on the platform and is not established here."
+   "constraint": "An installed web app is scoped to one origin. Opening another origin may leave the app window on some platforms and open it in an in-app browser view on others.",
+   "effect": "A web client switches endpoints of different origins by opening the other origin in a new window, which may leave the installed app window on some platforms. Whether the new window stays inside the installed app depends on the platform and is not established here."
   },
   {
    "id": "bc-no-discovery",
@@ -444,7 +444,7 @@
   },
   {
    "id": "web-navigate",
-   "text": "A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff and a visible notice. An origin with no session needs a sign-in there."
+   "text": "A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by opening that origin in a new window that receives a handoff, with a visible notice. An origin with no session needs a sign-in there."
   },
   {
    "id": "sel-order",
@@ -649,8 +649,8 @@
   },
   {
    "id": "dc-web-switch",
-   "by": "owner, 2026-12-02: \"Navigate with handoff\"",
-   "decision": "The web Reader moves between endpoints of different origins (cloud and proxy) by navigation with a handoff and a visible notice; on an installed iOS app that may leave the app window. Seamless in-process switching is the native client's.",
+   "by": "owner, 2026-12-02: \"Navigate with handoff\"; revised 2026-12-13: \"New window (Recommended)\"",
+   "decision": "The web Reader moves between endpoints of different origins (cloud and proxy) by opening the other origin in a new window of its app. That window receives the drafts and attempt states by the handoff, with a visible notice. The window left stays open and says the Reader continued in the other window. On an installed iOS app the new window may open outside the app window. Seamless in-process switching is the native client's.",
    "rules": [
     "web-navigate"
    ]
@@ -769,7 +769,7 @@
  "not_established": [
   "No implementation of any part exists; the cases run against a fake client and fake Backends only.",
   "The cases run against a stand-in signature with the interface of Ed25519; fixtures/wire.json carries the real Ed25519 and SPKI-pin vectors, verified with node:crypto, but no client or Backend has been tested against them. Canonical form is RFC 8785 as in the coverage contract; the reference's sorted-key JSON agrees with it only for documents of objects, arrays, strings and integers, which these are.",
-  "The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.",
+  "The behaviour of browsers for Private Network Access, an installed app opening another origin in a new window, a handoff over a window message, popup blocking, and priming in a partitioned hidden frame is described, not tested.",
   "Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.",
   "The measured availability, round trip and probe cost of real endpoints are unknown; the numbers are reference values.",
   "The universal-link domain, its association file and the rendering and scanning of a QR code belong to the app and are not specified or tested; the cases parse text. The reference stands in for presenting the invite token with a flag on the catalogue fetch; the header itself is described, not exercised.",

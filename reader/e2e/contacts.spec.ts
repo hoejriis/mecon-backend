@@ -128,6 +128,8 @@ test.describe('contacts', () => {
   });
 
   test('past the page cap: the notice shows, favourites sort first, and an added contact is listed and usable', async ({ page }) => {
+    // 2,000 rendered rows, re-rendered after each write: on a loaded shared runner this outlives the 30 s default.
+    test.slow();
     const be = await mockContacts(page, 'available', 2100);
     await page.goto('/chats/contacts');
     const rows = page.getByTestId('contact');

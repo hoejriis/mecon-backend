@@ -78,7 +78,16 @@ const click = async (name: string | RegExp, wait = 0) => {
 function rig(o: EnrolPeerOptions = {}) {
   const peer = new EnrolPeer(o);
   const r = serialRig(peer);
-  const driver = createUsbEnrolDriver({ makeTransport: () => r.bytes, consoleTryMs: 60, replyMs: 150, retryQuietMs: 5 });
+  // A silent device needs its window to run out, so it keeps the short one; a device that answers gets a ceiling a loaded
+  // CI runner cannot miss (a prompt answer still finishes fast). The console try stays short unless the cable reads console lines.
+  const silent = JSON.stringify(o).includes('silent');
+  const consoleLine = (o.carriage ?? 'companion-frames') === 'console-line';
+  const driver = createUsbEnrolDriver({
+    makeTransport: () => r.bytes,
+    consoleTryMs: !silent && consoleLine ? 1000 : 60,
+    replyMs: silent ? 150 : 2000,
+    retryQuietMs: 5,
+  });
   return { peer, r, driver };
 }
 

@@ -9,7 +9,18 @@ import type { EnrolProvisioning, EnrolStep, EnrolWifiStep } from '../fleet/enrol
 import type { ByteTransport } from './serialBytes';
 
 const NONCE = 'a7c603e7cb78fcd546c63a0e7318f319';
+// Short windows, for the tests that need a window to run out: a device that never answers, or a
+// console-line try on a Companion cable that ignores console lines before the frames fall back.
 const FAST = { consoleTryMs: 60, replyMs: 120, retryQuietMs: 5 };
+// A device that does answer: a window is only a ceiling, so it is long enough for a loaded CI runner.
+// The console try stays short unless the simulated cable reads console lines (it then must not run out).
+const ANSWERS = { consoleTryMs: 1000, replyMs: 2000, retryQuietMs: 5 };
+const ANSWERS_FRAMES = { ...FAST, replyMs: 2000 };
+/** The window set for a simulated device: FAST when any of its behaviours is "silent", else ANSWERS. */
+function windowsFor(o: EnrolPeerOptions) {
+  if (JSON.stringify(o).includes('silent')) return FAST;
+  return (o.carriage ?? 'companion-frames') === 'console-line' ? ANSWERS : ANSWERS_FRAMES;
+}
 const FIXTURE_STEPS = enrolmentBound.provisioning.before as EnrolProvisioning['before'];
 const BROKER = FIXTURE_STEPS.find((x) => x.kind === 'broker_profile') as Extract<EnrolStep, { kind: 'broker_profile' }>;
 const ANCHOR = FIXTURE_STEPS.find((x) => x.kind === 'ca_anchor') as Extract<EnrolStep, { kind: 'ca_anchor' }>;
@@ -18,7 +29,7 @@ const WIFI: EnrolWifiStep = { step: 1, kind: 'wifi_profile', profile: 0, ssid: '
 function setup(o: EnrolPeerOptions = {}, prov?: Partial<EnrolProvisioning>, now?: () => number) {
   const peer = new EnrolPeer(o);
   const r = serialRig(peer);
-  const driver = createUsbEnrolDriver({ makeTransport: () => r.bytes, ...FAST, now });
+  const driver = createUsbEnrolDriver({ makeTransport: () => r.bytes, ...windowsFor(o), now });
   const provisioning = { ...(enrolmentBound.provisioning as unknown as EnrolProvisioning), before: [], ...prov };
   // The fixture deployment is for another node key; the device on this cable is the simulated one.
   const text = JSON.parse(provisioning.deployment_text) as Record<string, unknown>;

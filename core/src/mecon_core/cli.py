@@ -44,6 +44,18 @@
                                                            terminal) in the new file RECOVERY_FILE; prints only
                                                            public values
     mecon-core [--config PATH] deployment show             the held authority set and its Deployment (public)
+    mecon-core [--config PATH] deployment rotate-root      a new root key at the next epoch: the old root signs the
+                                                           rotation statement, the new root signs the next set; the
+                                                           new key replaces the root key file (mode 600, never shown);
+                                                           prints only public values. Restart the serving process.
+                                                           Refused when the root key file is a mount point or its
+                                                           directory is not writable
+    mecon-core [--config PATH] deployment finish-rotation  after a stop between a rotation's commit and the file
+                                                           replace: moves the waiting .new root key file into place,
+                                                           only when it is the stored current root
+    mecon-core [--config PATH] deployment revoke-manager MANAGER_ID
+                                                           revokes a member of the held set and issues the next set
+                                                           without it; prints only public values
     mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
                                                            checks that a backup's sealed root opens with the
                                                            recovery key (passphrase asked at the terminal) and is
@@ -153,6 +165,11 @@ def _parser() -> argparse.ArgumentParser:
     dc.add_argument("root_key_file", help="the root key file to create (mode 600); an existing file is never replaced")
     dc.add_argument("recovery_file", help="the recovery file to create; an existing file is never replaced")
     dp.add_parser("show", help="the held authority set and its Deployment (public values only)")
+    dp.add_parser("rotate-root", help="rotate the root key: a statement and the next set; prints public values only")
+    dp.add_parser("finish-rotation", help="move a committed rotation's new root key file into place (after a stop "
+                                         "between the commit and the replace); prints public values only")
+    dr = dp.add_parser("revoke-manager", help="revoke a manager of the held set and issue the next set without it")
+    dr.add_argument("manager_id", help="the manager's instance id, 32 lowercase hex digits")
     do = dp.add_parser("open-sealed-root", help="check that a backup's sealed root opens with the recovery key")
     do.add_argument("backup", help="a backup directory, or its root-seal.json")
     do.add_argument("recovery_file")
@@ -297,6 +314,10 @@ def _deployment(core: Core, args: argparse.Namespace) -> int:
                            authority_set_sig=held.authority_set_sig)
             print(json.dumps(out, sort_keys=True))
             return 0
+        if args.action in ("rotate-root", "revoke-manager"):
+            return _authority_change(core, conn, args, name)
+        if args.action == "finish-rotation":
+            return _finish_rotation(core, conn, name)
         if federation_api.deployment_row(conn) is not None:
             _say(f"{name} refused: this data directory already has a Deployment (deployment_exists)")
             return 1
@@ -336,6 +357,66 @@ def _deployment(core: Core, args: argparse.Namespace) -> int:
         conn.close()
     _say(f"{name}: keep the recovery file and its passphrase apart, off this host; the core never holds them. Then "
          f"set [deployment] root_key_file and deployment_id, and [signer] deployment_id = the id without dep_")
+    print(json.dumps(out, sort_keys=True), flush=True)
+    return 0
+
+
+def _finish_rotation(core: Core, conn: sqlite3.Connection, name: str) -> int:
+    """``deployment finish-rotation``: the waiting ``.new`` root key file replaces ``[deployment]``'s root key file,
+    only when it holds the stored current root."""
+    dep_cfg = core.cfg.deployment
+    if dep_cfg is None:
+        _say(f"{name} refused: the config has no [deployment] section")
+        return 1
+    try:
+        dak = federation_api.finish_rotation(conn, dep_cfg.root_key_file)
+    except federation_api.AuthorityRefused as e:
+        _say(f"{name} refused: {e}")
+        return 1
+    _say(f"{name}: done; the root key file holds the current root; start the serving process")
+    print(json.dumps({"dak": dak}, sort_keys=True), flush=True)
+    return 0
+
+
+def _authority_change(core: Core, conn: sqlite3.Connection, args: argparse.Namespace, name: str) -> int:
+    """``deployment rotate-root`` and ``deployment revoke-manager``: the root is the one in ``[deployment]``'s key
+    file; the change is one transaction (``federation.rotation``); public values only are printed."""
+    dep_cfg = core.cfg.deployment
+    if dep_cfg is None:
+        _say(f"{name} refused: the config has no [deployment] section (its root_key_file is the root to use)")
+        return 1
+    try:
+        root = federation_api.load_root_key(dep_cfg.root_key_file)
+    except ConfigError as e:
+        _say(f"{name} refused: {e}")
+        return 1
+    now = int(core.clock())
+    try:
+        if args.action == "rotate-root":
+            held = federation_api.rotate_root(conn, root, dep_cfg.root_key_file, now)
+        else:
+            if not re.fullmatch(r"[0-9a-f]{32}", args.manager_id):
+                _say(f"{name} refused: a manager id is 32 lowercase hex digits")
+                return 1
+            if core.cfg.signer is not None:
+                from .jobs import api as jobs_api
+                own = jobs_api.load_manager_key(core.cfg.signer.manager_key_file)
+                if own.instance_id == args.manager_id:
+                    _say(f"{name} refused: that is this peer's own manager (own_manager)")
+                    return 1
+            held = federation_api.revoke_manager(conn, root, args.manager_id, now)
+    except federation_api.AuthorityRefused as e:
+        _say(f"{name} refused: {e.code}; nothing was changed" if e.code != "root_file_not_replaced"
+             else f"{name} failed: {e}")
+        return 1
+    except ConfigError as e:
+        _say(f"{name} refused: {e}")
+        return 1
+    out = {"deployment_id": held.deployment_id, "dak": held.dak, "authority_epoch": held.authority_epoch,
+           "authority_revision": held.authority_revision, "authority_set": held.authority_set,
+           "authority_set_sig": held.authority_set_sig}
+    _say(f"{name}: done; set [signer] authority_revision = {held.authority_revision} and restart the serving "
+         f"process, which holds the earlier root")
     print(json.dumps(out, sort_keys=True), flush=True)
     return 0
 

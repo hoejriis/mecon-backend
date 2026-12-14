@@ -34,7 +34,9 @@ jobs:
           # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
           # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
           sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
-          command -v mosquitto && mosquitto -h | head -1
+          # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
+          command -v mosquitto
+          { mosquitto -h 2>&1 || true; } | head -1
       - name: Contract fixtures, unit and integration tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
       - name: Mutation check (receive-only, capture and buffer rules)

@@ -5,6 +5,7 @@ the ingester under test only subscribes.
 """
 
 import base64
+import os
 import re
 import shutil
 import socket
@@ -46,7 +47,10 @@ class Mosq:
         self.port = port or free_port()
         self.conf = tmp / f"mosq-{self.port}.conf"
         self.conf.write_text(f"listener {self.port} 127.0.0.1\npersistence false\nallow_anonymous true\n"
-                             f"log_dest file {tmp}/mosq-{self.port}.log\n")
+                             f"log_dest file {tmp}/mosq-{self.port}.log\n"
+                             # Started as root (a container runner), mosquitto drops to its own user, which cannot open
+                             # files in root's private pytest directory; stay root for the test broker.
+                             + ("user root\n" if os.geteuid() == 0 else ""))
         self.proc = None
 
     def start(self):

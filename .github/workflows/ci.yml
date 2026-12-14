@@ -46,7 +46,7 @@ jobs:
           fi
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: reader-e2e-screenshots
@@ -69,6 +69,8 @@ jobs:
       matrix:
         shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     name: reader-mutation-shard (${{ matrix.shard }})
+    # The control run and each mutant's vitest run take several times as long on shared runners.
+    timeout-minutes: 240
     defaults:
       run:
         working-directory: reader
@@ -91,16 +93,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
+            || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
           base=$(git rev-parse HEAD^1)
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
-        # A self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
+        # A shared or self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
-          MUTATION_TIMEOUT_MINUTES: ${{ runner.environment == 'self-hosted' && '30' || '10' }}
+          MUTATION_TIMEOUT_MINUTES: '30'
         run: node scripts/mutation.mjs
 
   # One stable check name that passes only when every mutation shard passed.
@@ -112,23 +117,25 @@ jobs:
       - run: test "${{ needs.reader-mutation-shard.result }}" = "success"
 
   docker:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     steps:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -f reader/Dockerfile --build-arg RENDER_GIT_COMMIT="${GITHUB_SHA}" -t mecon-reader:ci .
       - name: Smoke test
         run: |
-          docker run -d --name reader-smoke -p 8080:8080 mecon-reader:ci
-          for i in $(seq 1 20); do
-            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
-            sleep 1
-          done
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          . .github/ci/docker-helpers.sh
+          docker rm -f reader-smoke >/dev/null 2>&1 || true
+          docker run -d --name reader-smoke mecon-reader:ci
+          wait_http reader-smoke http://127.0.0.1:8080/ 20
+          code=$(probe reader-smoke -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
           test "$code" = 200
-          curl -sI http://127.0.0.1:8080/ | tee headers.txt
+          probe reader-smoke -sI http://127.0.0.1:8080/ | tee headers.txt
           grep -i "^content-security-policy:.*default-src 'self'" headers.txt
           grep -i "^x-content-type-options: nosniff" headers.txt
       - name: Container logs
         if: failure()
         run: docker logs reader-smoke
+      - name: Remove the smoke container
+        if: always()
+        run: docker rm -f reader-smoke >/dev/null 2>&1 || true

@@ -57,7 +57,7 @@ const SELECTED = selectChanged(MUTANTS, {
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
 const runTests = () => {
-  const r = spawnSync('node', ['--test', '--test-reporter=spec', 'fleet-receivers-check.test.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 300000 });
+  const r = spawnSync('node', ['--test', '--test-reporter=spec', 'fleet-receivers-check.test.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: Math.max(300000, Number(process.env.MUTATION_TIMEOUT_MS) || 0) });
   const out = `${r.stdout}\n${r.stderr}`;
   const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
   return { status: r.status, signal: r.signal, named, out };

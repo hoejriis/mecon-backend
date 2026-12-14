@@ -8,6 +8,7 @@ logins and passwords only; nothing leaves the loopback interface.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -65,7 +66,10 @@ def mosquitto(tmp_path):
                    f"topic read {root}/req\n")
     conf = tmp_path / "mosquitto.conf"
     conf.write_text(f"listener {port} 127.0.0.1\npersistence false\nallow_anonymous false\npassword_file {pw}\n"
-                    f"acl_file {acl}\nlog_dest file {tmp_path}/mosquitto.log\n")
+                    f"acl_file {acl}\nlog_dest file {tmp_path}/mosquitto.log\n"
+                    # Started as root (a container runner), mosquitto drops to its own user, which cannot open
+                    # files in root's private pytest directory; stay root for the test broker.
+                    + ("user root\n" if os.geteuid() == 0 else ""))
     proc = subprocess.Popen(["mosquitto", "-c", str(conf)], stderr=subprocess.PIPE)
     try:
         def up() -> bool:

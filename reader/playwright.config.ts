@@ -4,6 +4,9 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './e2e-artifacts/results',
   reporter: [['list'], ['./e2e/bleMatrixReporter.ts']],
+  // A web-first assertion retries until this limit. 5 s (the default) was too short on a loaded shared runner for a page
+  // that renders 2,000 rows; the assertions themselves are unchanged.
+  expect: { timeout: 20_000 },
   use: { baseURL: 'http://127.0.0.1:4173' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(ble|usb|ble-device)\.spec\.ts/ },

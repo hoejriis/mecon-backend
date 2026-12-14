@@ -282,11 +282,16 @@ MUTANTS = [
 ]
 
 
+# One suite run's limit in seconds. MUTATION_TIMEOUT_S raises it where the runner is slow (a shared runner under load);
+# 120 is the floor, so the variable can never lower it.
+RUN_TIMEOUT_S = max(120, int(os.environ.get("MUTATION_TIMEOUT_S") or 0))
+
+
 def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
-                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=120)
+                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return 124, "FAILED (timeout: the suite hung under this mutant)"
     return p.returncode, p.stdout + p.stderr

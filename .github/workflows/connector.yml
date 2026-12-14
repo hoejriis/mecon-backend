@@ -34,7 +34,9 @@ jobs:
           # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
           # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
           sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
-          command -v mosquitto && mosquitto -h | head -1
+          # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
+          command -v mosquitto
+          { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit and integration tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
       - name: Mutation check (transport-safety rules)
@@ -45,7 +47,7 @@ jobs:
           git diff --exit-code -- ../contracts/connector/v1/fixtures
       - name: Hold fixtures are in sync with their generator
         run: python scripts/gen_hold_fixtures.py --check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: connector-pytest
@@ -53,7 +55,7 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -65,17 +67,24 @@ jobs:
           docker build -f connector/Dockerfile --target runtime -t mecon-connector:ci .
           test "$(docker run --rm mecon-connector:ci --version)" = "0.1.0"
           test "$(docker run --rm --entrypoint id mecon-connector:ci -u)" != "0"
-          docker run --rm -v "$PWD/connector/config.example.toml:/c.toml:ro" mecon-connector:ci --check-config --config /c.toml
+          . .github/ci/docker-helpers.sh
+          vol_from "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" connector/config.example.toml:c.toml
+          docker run --rm -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
       - name: Read-only root filesystem, no capabilities, as in the compose example
         run: |
+          trap 'docker volume rm -f "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" >/dev/null' EXIT
           docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 \
-            -v "$PWD/connector/config.example.toml:/c.toml:ro" mecon-connector:ci --check-config --config /c.toml
+            -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
       - name: Compose example is valid
         run: docker compose -f connector/deploy/docker-compose.example.yml config -q
 
   # Packaging. Shell scripts, the systemd unit, the udev template.
   deploy-static:
-    runs-on: ubuntu-24.04
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
@@ -106,7 +115,11 @@ jobs:
 
   # Real systemd (a VM, not a container): install, start with the hardening on, check, stop, uninstall.
   systemd-run:
-    runs-on: ubuntu-24.04
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install mosquitto and clients (the script starts its own throwaway broker)
@@ -120,7 +133,11 @@ jobs:
         run: sudo connector/deploy/smoke-systemd.sh
 
   install-test:
-    runs-on: ubuntu-24.04
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
+    # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install and uninstall in a Debian bookworm container (the Raspberry Pi OS base)
@@ -138,11 +155,14 @@ jobs:
 
   # Measurements on the runner. NOT a Pi: the label in the report says so.
   measure:
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
+    if: vars.VM_RUNNER == 'on'
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && matrix.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -171,7 +191,7 @@ jobs:
               print("```")
               print("Reconnect after broker restart (listening to ready, s):", [o["listening_to_ready_s"] for o in r["broker_restarts"]["runs"]])
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
           name: connector-measure-${{ matrix.runner }}

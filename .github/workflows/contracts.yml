@@ -47,9 +47,9 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     runs-on: ubuntu-latest
-    # A full set's slowest shard takes about an hour; a shard still running at two hours is stuck, and without a
-    # limit it held main's concurrency group (and a hosted slot) for GitHub's default six hours.
-    timeout-minutes: 120
+    # A full set's slowest shard takes about an hour on a hosted runner and up to two on the forge's shared ones; a shard
+    # still running at four hours is stuck, and without a limit it would hold main's concurrency group (and a slot) for six.
+    timeout-minutes: 240
     permissions:
       contents: read
       pull-requests: read
@@ -60,16 +60,16 @@ jobs:
           # The device management set is the largest; it runs in ten shards so the slowest shard stays well under an hour and each
           # mutant's run stays clear of the runner's 300 s limit (six shards of four workers on a hosted runner ran mutants into it). Its shards
           # come first: GitHub starts matrix jobs in order, so under the hosted concurrent-job limit the long ones never wait.
-          - { name: Device management 1/10, shard: 1/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 2/10, shard: 2/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 3/10, shard: 3/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 4/10, shard: 4/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 5/10, shard: 5/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 6/10, shard: 6/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 7/10, shard: 7/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 8/10, shard: 8/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 9/10, shard: 9/10, timeout_ms: '600000', script: mutation-device-management.mjs }
-          - { name: Device management 10/10, shard: 10/10, timeout_ms: '600000', script: mutation-device-management.mjs }
+          - { name: Device management 1/10, shard: 1/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 2/10, shard: 2/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 3/10, shard: 3/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 4/10, shard: 4/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 5/10, shard: 5/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 6/10, shard: 6/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 7/10, shard: 7/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 8/10, shard: 8/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 9/10, shard: 9/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
+          - { name: Device management 10/10, shard: 10/10, timeout_ms: '1800000', script: mutation-device-management.mjs }
           - { name: Public map, script: mutation-public-map.mjs }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
@@ -124,7 +124,10 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
+            || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
           base=$(git rev-parse HEAD^1)
           echo "pull request changes since $base"
@@ -133,7 +136,9 @@ jobs:
         env:
           # Only a script that reads it (device management) splits its set; the others run whole.
           MUTATION_SHARD: ${{ matrix.shard || '1/1' }}
-          MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '' }}
+          # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
+          # as on a hosted runner: 20 minutes per run by default, the device management shards 30.
+          MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
         run: node scripts/${{ matrix.script }}
 
   # One stable check name that passes only when every mutation job passed.

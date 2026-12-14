@@ -24,7 +24,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
 
 ## Deploy
 
-1. **The image.** A release `vX.Y.Z` publishes `ghcr.io/hoejriis/mecon-reader-facade:X.Y.Z` (the `images` workflow, which prints its digest in the run summary). Pin it by digest. Or build it from a checkout of the commit to deploy (the repository root):
+1. **The image.** A release `vX.Y.Z` publishes `<forge registry>/hoejriis/mecon-reader-facade:X.Y.Z` (the `images` workflow, which prints its digest in the run summary). Pin it by digest. Or build it from a checkout of the commit to deploy (the repository root):
    ```sh
    docker build -f reader-backend/Dockerfile.facade --target runtime --build-arg REVISION="$(git rev-parse HEAD)" -t mecon-reader-facade:local .
    ```

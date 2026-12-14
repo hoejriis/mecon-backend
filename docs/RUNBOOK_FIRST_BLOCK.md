@@ -4,9 +4,9 @@ Capture (subscribed to the public Meshat feed), processing (90-day retention) an
 
 | Service | Image | Runs | Reads | Writes |
 | --- | --- | --- | --- | --- |
-| `capture` | `ghcr.io/hoejriis/mecon-capture:<version>` | `mecon-capture` | the Meshat feed; the processing store (read-only, for its progress mark) | `/var/lib/mecon-capture` (the archive) |
-| `processing` | `ghcr.io/hoejriis/mecon-processing:<version>` | `mecon-processing` | the archive (read-only) | `/var/lib/mecon-processing` (the store) |
-| `public-map` | `ghcr.io/hoejriis/mecon-public-map:<version>` | `python -m mecon_reader_backend.public_map` | the store (read-only), the eligibility file | nothing |
+| `capture` | `<forge registry>/hoejriis/mecon-capture:<version>` | `mecon-capture` | the Meshat feed; the processing store (read-only, for its progress mark) | `/var/lib/mecon-capture` (the archive) |
+| `processing` | `<forge registry>/hoejriis/mecon-processing:<version>` | `mecon-processing` | the archive (read-only) | `/var/lib/mecon-processing` (the store) |
+| `public-map` | `<forge registry>/hoejriis/mecon-public-map:<version>` | `python -m mecon_reader_backend.public_map` | the store (read-only), the eligibility file | nothing |
 
 All three run as uid 10001 with a read-only root file system, no capabilities and `no-new-privileges`. No secret is in an image or in the repository.
 
@@ -194,7 +194,7 @@ for step in --check-config --once; do
     -v "$PWD/processing.toml:/etc/mecon/processing.toml:ro" \
     -v /var/lib/mecon-capture:/var/lib/mecon-capture:ro \
     -v /var/tmp/restore-test:/var/lib/mecon-processing \
-    "ghcr.io/hoejriis/mecon-processing:$MECON_VERSION" "$step" --config /etc/mecon/processing.toml
+    "$MECON_REGISTRY/hoejriis/mecon-processing:$MECON_VERSION" "$step" --config /etc/mecon/processing.toml
 done                                         # "config ok", then "once_done processed N"
 sqlite3 -readonly /var/tmp/restore-test/processing.sqlite3 'PRAGMA integrity_check;'     # ok
 rm -rf /var/tmp/restore-test

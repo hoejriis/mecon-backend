@@ -13,7 +13,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Shared runners are loaded: the pytest run, then one more suite run per mutant, take several times as long as on a VM.
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: coverage
@@ -29,6 +30,8 @@ jobs:
       - name: Contract replay, unit and route tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
       - name: Mutation check (dedup, durable acks, consent, bounds)
+        env:
+          MUTATION_TIMEOUT_S: '900'
         run: python scripts/mutation.py
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
@@ -38,37 +41,46 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build the runtime image
         run: docker build -f coverage/Dockerfile --target runtime -t mecon-coverage:ci .
       - name: Unprivileged, and off without a config
         run: |
+          . .github/ci/docker-helpers.sh
+          name="cov-off-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           test "$(docker run --rm --entrypoint id mecon-coverage:ci -u)" != "0"
           ! docker run --rm mecon-coverage:ci --check-config
-          docker run -d --rm --name cov-off -p 127.0.0.1:18081:8080 mecon-coverage:ci
-          for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18081/healthz && break; sleep 1; done
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/healthz)" = 503
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/api/coverage/v1/observations -d '{}')" = 404
-          docker stop cov-off
+          docker run -d --rm --name "$name" mecon-coverage:ci
+          wait_http "$name" http://127.0.0.1:8080/healthz 30
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)" = 503
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/coverage/v1/observations -d '{}')" = 404
+          docker stop "$name"
       - name: On with a config, read-only root and no capabilities; an upload is durable, a wrong token refused
         run: |
+          . .github/ci/docker-helpers.sh
+          name="cov-on-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          vol="cov-cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm -f "$vol" >/dev/null 2>&1 || true' EXIT
           d=$(mktemp -d)
           printf '%s' '{"deployment_id": "dep_ci", "credentials": [], "sources": [{"source_id": "src_0123456789abcdef", "contact_opt_in": false, "consent_record": {"source_id": "src_0123456789abcdef", "granted_by": "u", "granted_at": 1700000000, "notice_version": "coverage-consent-1", "scope": "deployment_storage"}}]}' > "$d/authority.json"
           printf '%s' '{"store_dir": "/data/store", "authority_file": "/etc/mecon-coverage/authority.json"}' > "$d/config.json"
-          tok=$(docker run --rm --user "$(id -u)" -v "$d:/w" --entrypoint python mecon-coverage:ci -m mecon_coverage.credentials new --file /w/authority.json --kind native --source src_0123456789abcdef)
-          chmod 644 "$d/authority.json"
-          docker run -d --rm --name cov-on --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /data:uid=10001,gid=10001 -v "$d/config.json:/etc/mecon-coverage/config.json:ro" \
-            -v "$d/authority.json:/etc/mecon-coverage/authority.json:ro" -p 127.0.0.1:18082:8080 mecon-coverage:ci
-          for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18082/healthz && break; sleep 1; done
-          test "$(curl -s http://127.0.0.1:18082/healthz)" = '{"status":"ok"}'
+          # The daemon cannot see this workspace: the two files go into a volume, owned by the image's user (10001).
+          vol_from "$vol" "$d/authority.json" "$d/config.json"
+          docker run --rm --user 0 --entrypoint chown -v "$vol:/w" mecon-coverage:ci -R 10001:10001 /w
+          tok=$(docker run --rm --user 10001 -v "$vol:/w" --entrypoint python mecon-coverage:ci -m mecon_coverage.credentials new --file /w/authority.json --kind native --source src_0123456789abcdef)
+          docker run --rm --user 0 --entrypoint chmod -v "$vol:/w" mecon-coverage:ci 644 /w/authority.json
+          docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /data:uid=10001,gid=10001 -v "$vol:/etc/mecon-coverage:ro" mecon-coverage:ci
+          wait_http "$name" http://127.0.0.1:8080/healthz 30
+          test "$(probe "$name" -s http://127.0.0.1:8080/healthz)" = '{"status":"ok"}'
           now=$(date +%s)
           body="{\"observations\":[{\"observation_id\":\"n_11111111111111111111111111111111\",\"kind\":\"rx\",\"captured_at\":$((now-60)),\"position\":{\"lat\":11.1,\"lon\":21.1},\"heard\":[{\"repeater_id\":\"4E\",\"id_bytes\":1,\"snr_db\":5}]}]}"
-          curl -s -X POST http://127.0.0.1:18082/api/coverage/v1/observations -H 'content-type: application/json' \
+          probe "$name" -s -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' \
             -H "authorization: Bearer $tok" -d "$body" | grep -q '"durable":true'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18082/api/coverage/v1/observations -H 'content-type: application/json' -H 'authorization: Bearer mcv_wrong' -d "$body")" = 401
-          ! docker logs cov-on 2>&1 | grep -qF "$tok"
-          docker stop cov-on
+          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' -H 'authorization: Bearer mcv_wrong' -d "$body")" = 401
+          ! docker logs "$name" 2>&1 | grep -qF "$tok"
+          docker stop "$name"

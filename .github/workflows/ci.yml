@@ -69,6 +69,8 @@ jobs:
       matrix:
         shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     name: reader-mutation-shard (${{ matrix.shard }})
+    # The control run and each mutant's vitest run take several times as long on shared runners.
+    timeout-minutes: 240
     defaults:
       run:
         working-directory: reader
@@ -100,10 +102,10 @@ jobs:
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
-        # A self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
+        # A shared or self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
-          MUTATION_TIMEOUT_MINUTES: ${{ runner.environment == 'self-hosted' && '30' || '10' }}
+          MUTATION_TIMEOUT_MINUTES: '30'
         run: node scripts/mutation.mjs
 
   # One stable check name that passes only when every mutation shard passed.

@@ -89,8 +89,8 @@ jobs:
       - name: Unprivileged, and refuses to start without a config
         run: |
           test "$(docker run --rm --entrypoint id mecon-core:ci -u)" != "0"
-          ! docker run --rm mecon-core:ci
-          ! docker run --rm mecon-core:ci --check-config
+          if docker run --rm mecon-core:ci; then exit 1; fi  # a "!" line cannot fail a set -e script
+          if docker run --rm mecon-core:ci --check-config; then exit 1; fi  # a "!" line cannot fail a set -e script
       - name: Starts on a fresh volume with a read-only root, survives a restart with the same instance
         run: |
           . .github/ci/docker-helpers.sh

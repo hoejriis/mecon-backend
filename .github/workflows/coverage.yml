@@ -53,7 +53,7 @@ jobs:
           name="cov-off-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           test "$(docker run --rm --entrypoint id mecon-coverage:ci -u)" != "0"
-          ! docker run --rm mecon-coverage:ci --check-config
+          if docker run --rm mecon-coverage:ci --check-config; then exit 1; fi  # a "!" line cannot fail a set -e script
           docker run -d --rm --name "$name" mecon-coverage:ci
           wait_http "$name" http://127.0.0.1:8080/healthz 30
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)" = 503
@@ -82,5 +82,5 @@ jobs:
           probe "$name" -s -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' \
             -H "authorization: Bearer $tok" -d "$body" | grep -q '"durable":true'
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' -H 'authorization: Bearer mcv_wrong' -d "$body")" = 401
-          ! docker logs "$name" 2>&1 | grep -qF "$tok"
+          if docker logs "$name" 2>&1 | grep -qF "$tok"; then exit 1; fi  # a "!" line cannot fail a set -e script
           docker stop "$name"

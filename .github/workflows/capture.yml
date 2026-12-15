@@ -40,6 +40,9 @@ jobs:
       - name: Contract fixtures, unit and integration tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
       - name: Mutation check (receive-only, capture and buffer rules)
+        env:
+          # Shared runners are often several jobs to a host: one suite run may take far longer than its 120 s floor.
+          MUTATION_TIMEOUT_S: '900'
         run: python scripts/mutation.py
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()

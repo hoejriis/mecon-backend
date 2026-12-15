@@ -161,11 +161,16 @@ MUTANTS = [
 ]
 
 
+# One suite run's limit in seconds. MUTATION_TIMEOUT_S raises it where the runner is slow (a shared runner under load);
+# 120 is the floor, so the variable can never lower it.
+RUN_TIMEOUT_S = max(120, int(os.environ.get("MUTATION_TIMEOUT_S") or 0))
+
+
 def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not integration"],
-                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=120)
+                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:  # a mutant that makes the suite hang is caught too
         return 124, "FAILED (timeout: the suite hung under this mutant)"
     return p.returncode, p.stdout + p.stderr
@@ -223,8 +228,10 @@ def main():
                     if not filecmp.cmp(SRC / f, b, shallow=False):
                         print(f"{mid}: RESTORE FAILED for {f}")
                         survivors.append(mid)
-    rc, _ = run_tests()
+    rc, out = run_tests()
     print("restored; control run " + ("passes" if rc == 0 else "FAILS"))
+    if rc != 0:
+        print(out[-2000:])
     total = len(todo)
     print(f"{total - len(survivors)} of {total} mutants killed")
     return 1 if survivors or rc != 0 else 0

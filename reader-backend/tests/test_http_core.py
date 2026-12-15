@@ -373,10 +373,12 @@ def stalled(seconds, status=200, body=None):
 
 
 def test_a_core_that_stalls_is_core_unavailable_within_the_call_timeout(tmp_path):
+    # The core stalls 10 s; the 0.5 s call timeout must end the call well before. The 5 s limit leaves a loaded runner
+    # time for the server's start (2 s was missed by 0.09 s on one), and is still half the stall.
     t0 = time.monotonic()
-    got, _ = run(calls(tmp_path, [stalled(3.0)], [("health", (), {})], timeout_s=0.5), bound=2.5)
+    got, _ = run(calls(tmp_path, [stalled(10.0)], [("health", (), {})], timeout_s=0.5), bound=6.0)
     assert got == [UNAVAILABLE]
-    assert time.monotonic() - t0 < 2.0
+    assert time.monotonic() - t0 < 5.0
 
 
 def test_read_events_is_bounded_by_wait_s_plus_the_margin(tmp_path):

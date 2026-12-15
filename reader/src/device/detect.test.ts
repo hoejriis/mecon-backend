@@ -4,10 +4,12 @@ import { companionRig, repeaterRig, silentRig } from './rig.test-util';
 
 const S = 'SIMULATED — not hardware verified: device detection';
 
-async function detect(r: { bytes: { requestDevice(): Promise<unknown>; connect(): Promise<void> } }, ms = 80) {
+/** `stepMs` is the wait for an answer: a device that answers ends it at once, so a long one costs a prompt run nothing and
+ * keeps a loaded runner from timing out a slow answer. `ms` is the console window, which a Companion always waits out. */
+async function detect(r: { bytes: { requestDevice(): Promise<unknown>; connect(): Promise<void> } }, ms = 80, stepMs = ms) {
   await r.bytes.requestDevice();
   await r.bytes.connect();
-  return detectDevice(r.bytes as never, { stepTimeoutMs: ms, consoleWindowMs: ms });
+  return detectDevice(r.bytes as never, { stepTimeoutMs: stepMs, consoleWindowMs: ms });
 }
 
 describe(S, () => {
@@ -87,10 +89,10 @@ describe(S, () => {
   it('survives split chunks, coalesced frames and garbage on the line', async () => {
     const r = companionRig();
     r.peer.faults = { splitBytes: 1, coalesce: false, garbageBeforeFrame: [0, 0xff, 0x41], oversizeLengthNoise: true };
-    expect(await detect(r, 300)).toMatchObject({ role: 'companion', companionBinary: true, firmware: 'mecon' });
+    expect(await detect(r, 300, 3000)).toMatchObject({ role: 'companion', companionBinary: true, firmware: 'mecon' });
     const r2 = companionRig();
     r2.peer.faults = { splitBytes: null, coalesce: true, garbageBeforeFrame: [], oversizeLengthNoise: false };
-    expect(await detect(r2, 300)).toMatchObject({ role: 'companion', companionBinary: true });
+    expect(await detect(r2, 300, 3000)).toMatchObject({ role: 'companion', companionBinary: true });
   });
 
   it('a link lost during detection is reported, not hidden', async () => {

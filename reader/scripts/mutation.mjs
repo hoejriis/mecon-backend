@@ -1689,7 +1689,17 @@ try {
   restoreAll();
 }
 
-const after = runVitest([]);
+let after = runVitest([]);
+// The closing run checks that every mutated file was restored: a broken restore fails the same tests again when they
+// run alone. A full run on a loaded shared runner can time out a heavy test (a contract generation, a long simulated
+// session), so the failing test files get one run on their own, and only a second failure counts.
+if (after.kind === 'fail' && after.failed.length) {
+  const files = [...new Set(after.failed.map((f) => f.split(' > ')[0]))];
+  console.log(`\nclosing baseline: ${after.failed.length} failed on the full run (${after.failed.slice(0, 5).join('; ')}); running ${files.join(', ')} again alone`);
+  const again = runVitest(files);
+  console.log(`closing baseline, failing files alone: ${again.kind}${again.kind === 'pass' ? '' : ` -- ${again.detail || again.failed.slice(0, 5).join('; ')}`}`);
+  if (again.kind === 'pass') after = again;
+}
 console.log(`\nrestored; baseline ${after.kind === 'pass' ? 'passes' : 'FAILS'}`);
 // When the run after the matrix fails, say why (a timeout, a crash or the failing test), as the control does.
 if (after.kind !== 'pass') console.log(`closing baseline: ${after.kind} -- ${after.detail || after.failed.slice(0, 5).join('; ')}`);

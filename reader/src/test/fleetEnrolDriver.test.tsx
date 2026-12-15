@@ -69,6 +69,11 @@ const settle = async (ms = 0) => {
     await new Promise((r) => setTimeout(r, ms));
   });
 };
+/** Waits, in short steps, until `done` holds or `maxMs` passes: a prompt run ends in milliseconds, a loaded runner gets time. */
+const until = async (done: () => boolean, maxMs = 10_000) => {
+  const end = Date.now() + maxMs;
+  while (!done() && Date.now() < end) await settle(20);
+};
 const sec = () => within(screen.getByRole('region', { name: 'Add device' }));
 const click = async (name: string | RegExp, wait = 0) => {
   fireEvent.click(sec().getByRole('button', { name }));
@@ -103,8 +108,8 @@ describe('add device with the USB driver', () => {
     const b = backend();
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 100);
-    await settle(100);
+    await click('Connect over USB cable');
+    await until(() => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0 && sec().queryByText(/^Added: the Backend confirmed/) !== null);
     const bind = JSON.parse(calls(b, 'POST', '/enrolments/enr-1/bind')[0]!.body!);
     expect(bind).toMatchObject({ fleet_id: 'fl-a', binding_nonce: NONCE, connection: { transport: 'usb' }, device: { device_uid: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, deployment_state: 'none', role: 'companion' } });
     const confirm = JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!);
@@ -150,7 +155,8 @@ describe('add device with the USB driver', () => {
     const b = backend();
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 600);
+    await click('Connect over USB cable');
+    await until(() => sec().queryByText(/did not answer the provisioning/) !== null);
     expect(sec().getByText(/did not answer the provisioning/)).toBeInTheDocument();
     expect(calls(b, 'POST', '/enrolments/enr-1/confirm')).toHaveLength(0);
     expect(onAdded).not.toHaveBeenCalled();

@@ -106,6 +106,9 @@ jobs:
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
           MUTATION_TIMEOUT_MINUTES: '30'
+          # Vitest reads this itself. Its default (cores minus one) let each shard take a whole shared host; two workers
+          # keep one shard to about two cores, so the hosts can take more jobs side by side.
+          VITEST_MAX_WORKERS: '2'
         run: node scripts/mutation.mjs
 
   # One stable check name that passes only when every mutation shard passed.

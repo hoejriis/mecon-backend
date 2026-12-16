@@ -522,7 +522,10 @@ def test_replay_passes_against_the_running_endpoint_and_nothing_secret_leaks(mon
 
     token = "synthetic-service-token-for-the-leak-check-0123456789"
     monkeypatch.setattr(endpoint_mod, "new_service_token", lambda: token)
-    ep = make(approve_after_s=0.2, expire_after_s=1.0, login_lifetime_s=2.0)
+    # The replay reads each approved request's code through a fresh `ctl` subprocess. On a loaded runner a 2 s login
+    # lifetime ran out before that read; 8 s leaves room, and the unknown address's request (which expires at the
+    # login lifetime) gets a wait to match.
+    ep = make(approve_after_s=0.2, expire_after_s=1.0, login_lifetime_s=8.0)
     with short_dir() as d, caplog.at_level(logging.INFO):
         path = os.path.join(d, "c.sock")
         made: list[str] = []
@@ -536,7 +539,7 @@ def test_replay_passes_against_the_running_endpoint_and_nothing_secret_leaks(mon
             env_path = os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])
             monkeypatch.setenv("PYTHONPATH", env_path)
             code = app_test_replay.main(["--base-url", running.url, "--origin", ORIGIN, "--ctl", ctl,
-                                         "--approve-wait-s", "5", "--expire-wait-s", "10", "--unknown-wait-s", "10"])
+                                         "--approve-wait-s", "5", "--expire-wait-s", "10", "--unknown-wait-s", "16"])
             out = capsys.readouterr().out
             assert code == 0, out
             assert "12 passed, 0 failed" in out

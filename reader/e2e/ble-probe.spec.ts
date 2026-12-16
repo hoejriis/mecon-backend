@@ -140,7 +140,7 @@ test(`${SIM}: stock Companion over BLE: detected as not MECON, the native probe 
 });
 
 test(`${SIM}: unknown device over BLE: nothing answers, reported as unknown, nothing sent beyond the read-only hello and query`, async ({ page }) => {
-  test.setTimeout(60_000); // two 8 s answer windows on the production defaults
+  test.setTimeout(process.env.CI ? 120_000 : 60_000); // two 8 s answer windows on the production defaults; CI as the config
   const { handle, json } = await runProbeFor(page, { silent: true });
   expect(json.detected).toMatchObject({ firmware: 'unknown', role: 'unknown', capabilities: [] });
   await expect(page.getByTestId('probe-detected')).toContainText('Unknown device');

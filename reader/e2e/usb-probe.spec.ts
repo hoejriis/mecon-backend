@@ -4,7 +4,7 @@ import { mockBackend } from './backend';
 import { installUsbSim, USB_SIM_LABEL, type Device } from './usbSim';
 
 // The fake navigator.serial is injected into the PRODUCTION preview build (addInitScript). No test-only path exists in the app.
-test.setTimeout(60_000);
+test.setTimeout(process.env.CI ? 120_000 : 60_000); // CI as the config
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 const T = (name: string) => `${USB_SIM_LABEL}: ${name}`;
 const step = (page: Page, id: string) => page.locator(`[data-step="${id}"]`).getAttribute('data-status');

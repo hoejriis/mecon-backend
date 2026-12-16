@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import re
+import types
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -454,6 +455,10 @@ def test_a_session_cookie_sent_with_an_exchange_is_neither_needed_nor_asked_abou
 # ---- the rate ----
 
 def test_the_61st_exchange_a_minute_from_one_address_is_429_and_another_address_is_unaffected(monkeypatch):
+    # The limiter counts in fixed windows aligned to the clock: on a slow runner 61 exchanges could straddle a minute
+    # boundary and start a fresh count. The clock stands still, 30 s into a window, so all 61 fall in one.
+    monkeypatch.setattr(ed, "time", types.SimpleNamespace(time=lambda: 6_000_030.0))
+
     async def go():
         rig = Rig()
         g = await rig.a_grant()

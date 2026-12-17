@@ -3,7 +3,7 @@ import pathlib
 import signal
 import subprocess
 import sys
-import time
+import threading
 
 from mecon_capture.__main__ import main
 
@@ -54,7 +54,19 @@ def test_sigterm_stops_cleanly(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONDONTWRITEBYTECODE="1")
     p = subprocess.Popen([sys.executable, "-m", "mecon_capture", "--config", cfg], env=env,
                          stderr=subprocess.PIPE, text=True)
-    time.sleep(1.0)
+    # The signal handlers are installed before the "started" line. Signal only once that line is out, not after a
+    # fixed sleep: on a loaded runner the process was still starting after 1 s and died of the signal (-15).
+    killer = threading.Timer(60, p.kill)  # bounds the wait below if the line never comes
+    killer.start()
+    lines = []
+    try:
+        for line in p.stderr:
+            lines.append(line)
+            if '"event":"started"' in line:
+                break
+    finally:
+        killer.cancel()
+    assert any('"event":"started"' in line for line in lines), "".join(lines)
     p.send_signal(signal.SIGTERM)
-    out = p.communicate(timeout=20)[1]
+    out = "".join(lines) + p.communicate(timeout=20)[1]
     assert p.returncode == 0 and '"event":"stopped"' in out

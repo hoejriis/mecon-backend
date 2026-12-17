@@ -167,8 +167,9 @@ class FakeHoldServer:
 
     # -- test helpers --------------------------------------------------------------------------
 
-    def current(self, timeout: float = 5.0) -> Conn:
-        """The newest accepted, still open connection."""
+    def current(self, timeout: float = 30.0) -> Conn:
+        """The newest accepted, still open connection. It returns as soon as one is open; the 30 s limit is for a
+        loaded runner, where 5 s ran out before the connector had reconnected."""
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             with self._lock:

@@ -1,10 +1,15 @@
 name: reader-backend
 on:
   pull_request:
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', '.github/workflows/reader-backend.yml']
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'scripts/mutation_select.py', '.github/workflows/reader-backend.yml']
   push:
-    branches: [main, 'reader-backend/**']
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', '.github/workflows/reader-backend.yml']
+    branches: [main]
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'scripts/mutation_select.py', '.github/workflows/reader-backend.yml']
+  # Pull requests and pushes run only the mutants on changed lines; the full set runs nightly (staggered across
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots) and on a manual run.
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -101,9 +106,72 @@ jobs:
           docker rm -f "$name" || true
           docker volume rm -f "$name-tmp" "$name-replay" || true
 
-  # The mutants run in shards side by side; mutation-all is the one stable check name that passes only when every shard did.
-  mutation:
+  # Counts the mutants this change selects (standard library only, no tests), so the shards start only when there is
+  # something to run. A manual run, or a change to the script, the selection helper, the tests, their fixtures or the
+  # pytest configuration, selects every mutant.
+  select:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      count: ${{ steps.count.outputs.count }}
+    defaults:
+      run:
+        working-directory: reader-backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
+        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
+        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
+        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Count the selected mutants
+        id: count
+        run: python scripts/mutation.py --count
+
+  # The mutants run in shards side by side; mutation-all is the one stable check name that passes only when every shard did.
+  # The shards split the selected mutants; none start when nothing is selected.
+  mutation:
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     # The control run (the unmutated suite) and each surviving mutant take several times as long on shared runners.
     timeout-minutes: 240
     strategy:
@@ -116,6 +184,8 @@ jobs:
         working-directory: reader-backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -123,6 +193,38 @@ jobs:
           cache-dependency-path: reader-backend/requirements-dev.lock
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
+        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
+        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
+        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Patterns (every mutant, no tests)
         run: python scripts/mutation.py --check-patterns
       - name: Mutation check (CSRF, Origin, fail-closed lookup, idempotency, no-store, events, HTTP lookup adapter, reader-core scoping and idempotency, public map feed)
@@ -131,9 +233,17 @@ jobs:
           MUTATION_TIMEOUT_S: '1800'
         run: python scripts/mutation.py
 
+  # One stable check name that passes only when every mutation job passed. With nothing selected the shards are skipped,
+  # and only then does a skipped result count as a pass.
   mutation-all:
     if: always()
-    needs: mutation
+    needs: [select, mutation]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.mutation.result }}" = "success"
+      - run: |
+          test "${{ needs.select.result }}" = "success"
+          if [ "${{ needs.select.outputs.count }}" = 0 ]; then
+            test "${{ needs.mutation.result }}" = "skipped"
+          else
+            test "${{ needs.mutation.result }}" = "success"
+          fi

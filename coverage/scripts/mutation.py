@@ -5,6 +5,9 @@ Each mutant breaks one rule in the source; the tests must then fail. A control r
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from coverage/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
+change to this script, the tests or the contract fixtures selects every mutant. --count prints the number selected (and
+writes count=<n> to $GITHUB_OUTPUT) without running anything; with nothing selected the run exits 0 at once.
 """
 import filecmp
 import os
@@ -16,6 +19,24 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_coverage"
+
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+
+# MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
+# unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
+# mutants' tests run against (the tests, their helpers and fixtures, the pytest configuration).
+ALWAYS = ["coverage/scripts/mutation.py",
+          "scripts/mutation_select.py",
+          "coverage/tests/",
+          "coverage/pyproject.toml",
+          "contracts/coverage-ingestion/",
+          "contracts/coverage-ingestion-reference.mjs"]
+
+
+def spans(m):
+    """The (repository path, text to replace) of each edit of a mutant, for the selection."""
+    return [(mutation_select.repo_path(SRC / (e[2] if len(e) > 2 else m[2])), e[0]) for e in m[3]]
 
 MUTANTS = [
     # ---- stable dedup ----
@@ -298,11 +319,19 @@ def run_tests():
 
 
 def main(argv):
-    wanted = set(argv)
+    count_only = "--count" in argv
+    wanted = set(a for a in argv if a != "--count")
     unknown = wanted - {m[0] for m in MUTANTS}
     if unknown:
         print(f"unknown mutant ids: {sorted(unknown)}")
         return 2
+    todo = mutation_select.select([m for m in MUTANTS if not wanted or m[0] in wanted], spans, ALWAYS)
+    if count_only:
+        mutation_select.report_count(len(todo))
+        return 0
+    if not todo:
+        print("no mutant selected for this run: nothing to try, no control run")
+        return 0
     rc, out = run_tests()
     if rc != 0:
         print("control run FAILED; no mutant was tried\n" + out[-3000:])
@@ -310,9 +339,7 @@ def main(argv):
     print("control run passed")
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
-        for mid, desc, default_file, edits in MUTANTS:
-            if wanted and mid not in wanted:
-                continue
+        for mid, desc, default_file, edits in todo:
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
             try:

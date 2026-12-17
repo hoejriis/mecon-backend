@@ -5,6 +5,9 @@ Each mutant breaks one rule in the source; the unit tests must then fail. A cont
 unmutated tree comes first and must pass, so a failure is never a broken invocation. For every mutant
 the file is compared with its backup to prove the edit changed it, and it is restored afterwards (and
 compared again) whatever happens. Run from capture/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
+change to this script, the tests or the contract fixtures selects every mutant. --count prints the number selected (and
+writes count=<n> to $GITHUB_OUTPUT) without running anything; with nothing selected the run exits 0 at once.
 
 Needs the dev requirements (pytest, jsonschema). Integration tests are not run here; they need mosquitto.
 """
@@ -18,6 +21,24 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_capture"
+
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+
+# MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
+# unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
+# mutants' tests run against (the tests, their helpers and fixtures, the pytest configuration).
+ALWAYS = ["capture/scripts/mutation.py",
+          "scripts/mutation_select.py",
+          "capture/tests/",
+          "capture/pyproject.toml",
+          "contracts/raw-capture/",
+          "contracts/observation-subscription/"]
+
+
+def spans(m):
+    """The (repository path, text to replace) of each edit of a mutant, for the selection."""
+    return [(mutation_select.repo_path(SRC / (e[2] if len(e) == 3 else m[2])), e[0]) for e in m[3]]
 
 MUTANTS = [
     # ---- receive only ----
@@ -177,13 +198,20 @@ def run_tests():
 
 
 def main():
+    count_only = "--count" in sys.argv[1:]
+    only = set(a for a in sys.argv[1:] if a != "--count")
+    todo = mutation_select.select([m for m in MUTANTS if not only or m[0] in only], spans, ALWAYS)
+    if count_only:
+        mutation_select.report_count(len(todo))
+        return 0
+    if not todo:
+        print("no mutant selected for this run: nothing to try, no control run")
+        return 0
     rc, out = run_tests()
     if rc != 0:
         print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
         return 2
     print("control run: unmutated tree passes")
-    only = set(sys.argv[1:])
-    todo = [m for m in MUTANTS if not only or m[0] in only]
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         for mid, desc, fname, edits in todo:

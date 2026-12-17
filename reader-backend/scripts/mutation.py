@@ -15,6 +15,10 @@ Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
 matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
 without running any test.
+MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
+change to this script, the tests or the contract fixtures selects every mutant. The shard is taken from the selected
+mutants. --count prints the number selected (and writes count=<n> to $GITHUB_OUTPUT) without running anything; a shard
+with nothing selected exits 0 at once, with no control run.
 """
 import filecmp
 import os
@@ -27,6 +31,21 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_reader_backend"
+
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+
+# MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
+# unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
+# mutants' tests run against (the tests, the contracts' fixtures, the core's test helpers the interop tests import).
+ALWAYS = ["reader-backend/scripts/mutation.py", "scripts/mutation_select.py", "reader-backend/tests/",
+          "reader-backend/pyproject.toml", "contracts/", "core/tests/interop_driver.py",
+          "core/tests/identity_helpers.py", "core/tests/helpers.py"]
+
+
+def spans(m):
+    """The (repository path, text to replace) of each edit of a mutant, for the selection."""
+    return [(mutation_select.repo_path(SRC / m[2]), e[0]) for e in m[3]]
 
 MUTANTS = [
     # ---- CSRF and Origin reach the lookup on every write ----
@@ -1249,15 +1268,21 @@ def main():
     if not m or not 1 <= int(m[1]) <= int(m[2]):
         print("MUTATION_SHARD must be i/n with 1 <= i <= n")
         return 2
+    only = set(a for a in sys.argv[1:] if a != "--count")
+    todo = mutation_select.select([x for x in MUTANTS if not only or x[0] in only], spans, ALWAYS)
+    if "--count" in sys.argv[1:]:
+        mutation_select.report_count(len(todo))
+        return 0
+    todo = [x for i, x in enumerate(todo) if i % int(m[2]) == int(m[1]) - 1]
+    print(f"shard {m[1]}/{m[2]}: {len(todo)} mutants")
+    if not todo:
+        print("no mutant selected for this shard: nothing to try, no control run")
+        return 0
     rc, out = run_tests()
     if rc != 0:
         print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
         return 2
     print("control run: unmutated tree passes")
-    only = set(sys.argv[1:])
-    todo = [x for x in MUTANTS if not only or x[0] in only]
-    todo = [x for i, x in enumerate(todo) if i % int(m[2]) == int(m[1]) - 1]
-    print(f"shard {m[1]}/{m[2]}: {len(todo)} mutants")
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         for mid, desc, fname, edits in todo:

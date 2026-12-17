@@ -115,6 +115,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
@@ -129,7 +130,11 @@ jobs:
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
             || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
-          base=$(git rev-parse HEAD^1)
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: ${{ matrix.name }} checks, mutation check

@@ -1,10 +1,15 @@
 name: processing
 on:
   pull_request:
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'scripts/mutation_select.py', '.github/workflows/processing.yml']
   push:
-    branches: [main, 'processing/**']
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
+    branches: [main]
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'scripts/mutation_select.py', '.github/workflows/processing.yml']
+  # Pull requests and pushes run only the mutants on changed lines; the full set runs nightly (staggered across
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots) and on a manual run.
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -13,11 +18,16 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     defaults:
       run:
         working-directory: processing
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,6 +37,38 @@ jobs:
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Contract fixtures, unit and end-to-end tests
         run: python -m pytest -q -ra --junitxml=pytest.xml
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
+        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
+        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
+        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (framing, adapters, duplicate rule, atomic batches, aggregates)
         run: python scripts/mutation.py
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)

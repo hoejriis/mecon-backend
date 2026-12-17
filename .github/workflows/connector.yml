@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml']
   push:
-    branches: [main, 'connector/**']
+    branches: [main]
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml']
 permissions:
   contents: read

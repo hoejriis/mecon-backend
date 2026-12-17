@@ -1,10 +1,14 @@
 name: CI
 
 on:
+  # Only a change the Reader or its image can see runs this workflow: the Reader, the contracts it imports, the files
+  # its Docker build copies besides those, and this file. The nightly run covers everything else.
   pull_request:
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml']
   push:
     branches: [main]
-  # Every mutant, nightly and on demand. Pull requests run only the mutants in the code they change.
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml']
+  # Every mutant, nightly and on demand. Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
     - cron: '30 22 * * *'
   workflow_dispatch:
@@ -86,19 +90,33 @@ jobs:
       - run: npm ci
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
-        # (add the label, then re-run the jobs). Pushes to main, the nightly run and a manual run select every mutant.
-        if: github.event_name == 'pull_request'
+        # (add the label, then re-run the jobs). A push to main runs only the mutants on the lines that push changed
+        # (since the commit main was at before it). The nightly run and a manual run select every mutant.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
           # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
             || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
-          base=$(git rev-parse HEAD^1)
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)

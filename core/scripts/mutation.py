@@ -41,6 +41,9 @@ Each mutant breaks one rule in the source; the tests must then fail. A control r
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
+change to this script, the tests or the fixtures selects every mutant. --count prints the number selected (and writes
+count=<n> to $GITHUB_OUTPUT) without running anything; a shard with nothing selected exits 0 at once.
 MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
 with a fifth member runs those test files (and the control run includes them).
 """
@@ -54,6 +57,23 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
+
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+
+# MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
+# unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
+# mutants' tests run against (the tests, their helpers and fixtures, the pytest configuration).
+ALWAYS = ["core/scripts/mutation.py",
+          "scripts/mutation_select.py",
+          "core/tests/",
+          "core/pyproject.toml",
+          "contracts/"]
+
+
+def spans(m):
+    """The (repository path, text to replace) of each edit of a mutant, for the selection."""
+    return [(mutation_select.repo_path(SRC / (e[2] if len(e) > 2 else m[2])), e[0]) for e in m[3]]
 
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
@@ -1331,22 +1351,26 @@ def run_tests(own=None):
 
 
 def main(argv):
-    wanted = set(argv)
+    count_only = "--count" in argv
+    wanted = set(a for a in argv if a != "--count")
     unknown = wanted - {m[0] for m in MUTANTS}
     if unknown:
         print(f"unknown mutant ids: {sorted(unknown)}")
         return 2
-    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run every n-th mutant from the i-th (CI splits the run)
+    todo = mutation_select.select([m for m in MUTANTS if not wanted or m[0] in wanted], spans, ALWAYS)
+    if count_only:
+        mutation_select.report_count(len(todo))
+        return 0
+    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run every n-th selected mutant from the i-th (CI splits the run)
     if shard:
-        try:
-            i, n = (int(x) for x in shard.split("/"))
-            assert 1 <= i <= n
-        except (ValueError, AssertionError):
-            print(f"MUTATION_SHARD must be i/n with 1 <= i <= n, not {shard!r}")
+        todo, err = mutation_select.shard_of(todo, shard)
+        if err:
+            print(f"{err}, not {shard!r}")
             return 2
-        in_shard = {m[0] for k, m in enumerate(MUTANTS) if k % n == i - 1}
-        wanted = (wanted & in_shard) if wanted else in_shard
-        print(f"shard {i}/{n}: {len(wanted)} mutants")
+        print(f"shard {shard}: {len(todo)} mutants")
+    if not todo:
+        print("no mutant selected for this run: nothing to try, no control run")
+        return 0
     rc, out = run_tests()
     if rc != 0:
         print("control run FAILED; no mutant was tried\n" + out[-3000:])
@@ -1354,11 +1378,9 @@ def main(argv):
     print("control run passed")
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
-        for m in MUTANTS:
+        for m in todo:
             mid, desc, default_file, edits = m[:4]
             own = m[4] if len(m) > 4 else None
-            if wanted and mid not in wanted:
-                continue
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
             try:

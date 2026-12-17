@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { BIND_CAPABILITIES_MAX, bindCapabilities, CA_PIECE_CHARS, CAPABILITIES_MAX, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer, SCHEMA_PAGES_MAX, wifiFieldsOf } from './enrolDriver';
+import { MECON_LINE_PREFIX } from './meconIface';
 import { serialRig } from './rig.test-util';
 import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, SIM_SCHEMAS, SIM_SIG, type EnrolPeerOptions } from './sim/enrolPeer';
 import { wifiStepFor } from '../fleet/enrol';
@@ -684,7 +685,7 @@ describe('how the device connects, read and set before the bind', () => {
     const { peer, r, s } = await opened({ connectivity: { mode: 'ble', wifiEnabled: false, wifiProfileSet: false } });
     await s.switchToWifi!();
     expect(applies(peer)).toHaveLength(1);
-    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true } });
     expect(peer.restarts).toBe(1);
     await vi.waitFor(() => expect(r.h.closeCalls()).toBe(1));
     expect(await s.connectivity!().catch((x: unknown) => (x as EnrolDeviceError).kind)).toBe('closed');
@@ -694,7 +695,7 @@ describe('how the device connects, read and set before the bind', () => {
     const { peer, s } = await opened({ connectivity: { mode: 'ble', wifiProfileSet: false } });
     await s.switchToWifi!(WIFI);
     expect(applies(peer)[0]!.args).toEqual({
-      set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': 'synthetic-wifi-secret', 'wifi.profile.0.priority': 2 },
+      set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true, 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': 'synthetic-wifi-secret', 'wifi.profile.0.priority': 2 },
     });
   });
 
@@ -711,6 +712,46 @@ describe('how the device connects, read and set before the bind', () => {
     expect((e as EnrolDeviceError).kind).toBe('refused');
     expect((e as Error).message).not.toMatch(/synthetic/);
     expect(r.h.closeCalls()).toBe(0);
+    await s.close();
+  });
+
+  it('the simulated device takes wifi.enabled as a boolean, like the firmware: the string form is refused and nothing is applied', () => {
+    const peer = new EnrolPeer({ carriage: 'console-line', connectivity: { mode: 'ble', wifiEnabled: false } });
+    peer.linkUp();
+    const out: string[] = [];
+    peer.onOutput((b) => out.push(new TextDecoder().decode(b)));
+    const send = (id: string, set: Record<string, unknown>) =>
+      peer.receiveBytes(new TextEncoder().encode(`${MECON_LINE_PREFIX}${JSON.stringify({ v: 1, id, op: 'config.apply', args: { set } })}\r`));
+    send('s1', { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' });
+    expect(peer.settings.get('connectivity.mode')).toBe('ble');
+    expect(peer.settings.get('wifi.enabled')).toBe(false);
+    expect(peer.restarts).toBe(0);
+    return Promise.resolve().then(() => {
+      expect(out.join('')).toContain('"status":"invalid"');
+      expect(out.join('')).toContain('"error":"not-a-boolean:wifi.enabled"');
+      send('s2', { 'connectivity.mode': 'wifi', 'wifi.enabled': true });
+      expect(peer.settings.get('wifi.enabled')).toBe(true);
+      expect(peer.restarts).toBe(1);
+    });
+  });
+
+  it('switchToWifi over the simulated device is accepted and the next connection reads Wi-Fi mode, enabled', async () => {
+    const { peer, s } = await opened({ connectivity: { mode: 'ble', wifiEnabled: false, wifiProfileSet: false } });
+    await expect(s.switchToWifi!()).resolves.toBeUndefined();
+    expect(peer.settings.get('connectivity.mode')).toBe('wifi');
+    expect(peer.settings.get('wifi.enabled')).toBe(true);
+    expect(peer.restarts).toBe(1);
+    const again = await opened({ connectivity: { mode: 'wifi', wifiEnabled: true, wifiProfileSet: false } });
+    expect(await again.s.connectivity!()).toEqual({ mode: 'wifi', wifiEnabled: true, wifiProfileSet: false });
+    await again.s.close();
+  });
+
+  it('a refusal whose word carries a detail after a colon is surfaced as the bare code, not unknown', async () => {
+    const { s } = await opened({ connectivity: { mode: 'ble' }, setup: 'refuse-apply-detail' });
+    const e = await s.switchToWifi!().catch((x: unknown) => x);
+    expect((e as EnrolDeviceError).kind).toBe('refused');
+    expect((e as Error).message).toContain('(not_a_boolean)');
+    expect((e as Error).message).not.toContain('unknown');
     await s.close();
   });
 

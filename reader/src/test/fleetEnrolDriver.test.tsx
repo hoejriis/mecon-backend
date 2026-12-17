@@ -388,7 +388,7 @@ describe('add device: how the device reaches the broker, checked before the bind
     fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
     await click('Switch to Wi-Fi and restart', 300);
     expect(applies(peer)).toHaveLength(1);
-    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': SECRET } });
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true, 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': SECRET } });
     expect(peer.restarts).toBe(1);
     // restarting: the connection is closed, the enrolment is open and nothing is bound or created again
     expect(sec().getByText(/is restarting/)).toBeInTheDocument();
@@ -416,7 +416,7 @@ describe('add device: how the device reaches the broker, checked before the bind
     await click('Connect over USB cable', 150);
     await settle(150);
     await click('Switch to Wi-Fi and restart', 300);
-    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true } });
   });
 
   it('"Go on with Bluetooth" binds the device as it is, and says it will not reach the broker', async () => {
@@ -515,7 +515,7 @@ describe('add device: how the device reaches the broker, checked before the bind
     expect(sec().getByText(/This device is set to Bluetooth/)).toBeInTheDocument();
     expect(sec().queryByLabelText('Network name')).toBeNull();
     await click('Switch to Wi-Fi and restart', 300);
-    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' } });
+    expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true } });
   });
 
   it('a board that cannot answer the read leaves a note, and the enrolment goes on as before', async () => {

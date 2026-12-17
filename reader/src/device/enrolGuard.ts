@@ -24,7 +24,7 @@ import type { ByteTransport } from './serialBytes';
  *  - `config.apply` with `args` of exactly `{set: {...}}`: 1 to 16 keys, each a Wi-Fi or broker profile key
  *    (`wifi.profile.<n>.ssid|pwd|priority`, `mqtt.profile.<n>.type|host|port|tls|transport|path|site|user|pwd|priority`),
  *    each value a string of at most ENROL_VALUE_MAX_CHARS characters, a whole number or a boolean; or `connectivity.mode`
- *    with the value `"wifi"` and `wifi.enabled` with the value `"on"`; never `confirm`, `dry` or any other setting
+ *    with the value `"wifi"` and `wifi.enabled` with the boolean `true` (the firmware declares it a boolean and refuses the string `"on"`); never `confirm`, `dry` or any other setting
  *  - `mqtt.profile.anchor` with `args` of `{profile}` and exactly one of `ca`, `fingerprint`, `ca_begin`, `ca_add`
  *    or `ca_end`, in the firmware's form; never `clear`
  *  - `deployment.provision` with `args` of exactly `{deployment: <object>}`
@@ -80,7 +80,7 @@ export const ENROL_READ_KEY = /^(?:connectivity\.mode|wifi\.enabled|wifi\.profil
 /** The most keys one `config.get` names (the firmware's limit). */
 export const ENROL_GET_MAX_KEYS = 16;
 /** The values of the connectivity keys an enrolment may write: the switch to Wi-Fi, nothing else. */
-const CONNECTIVITY_VALUES: Readonly<Record<string, string>> = { 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' };
+const CONNECTIVITY_VALUES: Readonly<Record<string, string | boolean>> = { 'connectivity.mode': 'wifi', 'wifi.enabled': true };
 const WIFI_PROFILE_KEY = /^wifi\.profile\.(?:0|[1-9][0-9]?)\.(?:ssid|pwd|priority)$/;
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;

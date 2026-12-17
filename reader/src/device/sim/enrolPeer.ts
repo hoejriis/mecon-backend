@@ -40,7 +40,7 @@ export interface EnrolPeerOptions {
   provision?: 'ok' | 'silent' | 'unsigned' | 'refuse' | 'not-provisioned' | 'unsigned-everywhere';
   refuseWith?: string;
   /** How the device answers the setup requests (`config.apply`, `mqtt.profile.anchor`). */
-  setup?: 'ok' | 'silent' | 'refuse-apply' | 'refuse-anchor' | 'wrong-anchor' | 'wrong-staged' | 'silent-anchor';
+  setup?: 'ok' | 'silent' | 'refuse-apply' | 'refuse-apply-detail' | 'refuse-anchor' | 'wrong-anchor' | 'wrong-staged' | 'silent-anchor';
   limits?: { rx_bytes?: number; line_bytes?: number };
   /** Which recorded `config.schema` pages the device answers (default `plain`, a build without Wi-Fi), or how it misbehaves. */
   schema?: keyof typeof SIM_SCHEMAS | 'refuse' | 'silent' | 'stuck-next' | 'no-keys' | 'endless';
@@ -99,7 +99,7 @@ export class EnrolPeer implements SerialPeer {
     const c = o.connectivity;
     if (c) {
       if (c.mode !== null) this.settings.set('connectivity.mode', c.mode ?? 'wifi');
-      this.settings.set('wifi.enabled', c.wifiEnabled === undefined ? 'on' : c.wifiEnabled ? 'on' : 'off');
+      this.settings.set('wifi.enabled', c.wifiEnabled === undefined ? true : c.wifiEnabled);
       if (c.wifiProfileSet ?? true) this.settings.set('wifi.profile.0.ssid', 'sim-net');
     }
   }
@@ -264,7 +264,7 @@ export class EnrolPeer implements SerialPeer {
     for (const k of keys) {
       if (k === 'connectivity.mode' && !this.settings.has(k)) errors[k] = 'unknown-key';
       else if (this.settings.has(k)) values[k] = this.settings.get(k);
-      else if (/^wifi\.profile\.[0-9]\.ssid$/.test(k) || k === 'wifi.enabled') values[k] = k === 'wifi.enabled' ? 'on' : '';
+      else if (/^wifi\.profile\.[0-9]\.ssid$/.test(k) || k === 'wifi.enabled') values[k] = k === 'wifi.enabled' ? true : '';
       else errors[k] = 'unknown-key';
     }
     this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: Object.keys(errors).length ? { values, errors } : { values } }));
@@ -277,7 +277,11 @@ export class EnrolPeer implements SerialPeer {
     const args = (env.args ?? {}) as Record<string, unknown>;
     if (env.op === 'config.apply') {
       if (o === 'refuse-apply') return send('invalid', { error: 'bad-key' });
+      // The firmware names the offending key after a colon.
+      if (o === 'refuse-apply-detail') return send('invalid', { error: 'not-a-boolean:wifi.enabled' });
       const set = (args.set ?? {}) as Record<string, unknown>;
+      // Like the firmware: `wifi.enabled` is a boolean, and a request that gets it wrong applies nothing.
+      if (Object.hasOwn(set, 'wifi.enabled') && typeof set['wifi.enabled'] !== 'boolean') return send('invalid', { error: 'not-a-boolean:wifi.enabled' });
       for (const [k, v] of Object.entries(set)) this.settings.set(k, v);
       if (Object.hasOwn(set, 'connectivity.mode')) {
         // The firmware saves and restarts: the answer may not get out, and the cable goes away.

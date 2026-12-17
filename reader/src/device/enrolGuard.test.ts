@@ -240,11 +240,12 @@ describe('config.get and the switch to Wi-Fi: how the device connects, and nothi
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'e7', op: 'config.get', args: { set: { 'wifi.enabled': 'on' } } })))).toBe(true);
   });
 
-  it('config.apply: connectivity.mode only as wifi, wifi.enabled only as on', () => {
-    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' }))).toBe('config.apply');
-    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'net', 'wifi.profile.0.pwd': 'pw' }))).toBe('config.apply');
+  it('config.apply: connectivity.mode only as wifi, wifi.enabled only as the boolean true (the firmware refuses the string "on")', () => {
+    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': true }))).toBe('config.apply');
+    expect(throws(() => validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on' })))).toBe(true);
+    expect(validateEnrolRequest(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': true, 'wifi.profile.0.ssid': 'net', 'wifi.profile.0.pwd': 'pw' }))).toBe('config.apply');
     for (const v of ['ble', 'WIFI', '', true, 1, null]) expect(throws(() => validateEnrolRequest(apply({ 'connectivity.mode': v }))), String(v)).toBe(true);
-    for (const v of ['off', 'ON', '', true, 1, null]) expect(throws(() => validateEnrolRequest(apply({ 'wifi.enabled': v }))), String(v)).toBe(true);
+    for (const v of ['on', 'off', 'ON', '', false, 1, null]) expect(throws(() => validateEnrolRequest(apply({ 'wifi.enabled': v }))), String(v)).toBe(true);
   });
 
   it('config.apply: no other new key, alone or beside the switch', () => {
@@ -260,10 +261,10 @@ describe('config.get and the switch to Wi-Fi: how the device connects, and nothi
     const t = stub();
     const g = guardEnrolBytes(t, cap);
     await writeAll(g, cap.permit(getKeys(['connectivity.mode']), 'companion-frames', { xid: 1 }));
-    await writeAll(g, cap.permit(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': 'on', 'wifi.profile.0.ssid': 'net' }), 'companion-frames', { xid: 2 }));
+    await writeAll(g, cap.permit(apply({ 'connectivity.mode': 'wifi', 'wifi.enabled': true, 'wifi.profile.0.ssid': 'net' }), 'companion-frames', { xid: 2 }));
     expect(t.wrote.length).toBe(2);
     // wifi.enabled alone, the switch beside a broker key, and a plain Wi-Fi profile write still need the bind
-    for (const set of [{ 'wifi.enabled': 'on' }, { 'connectivity.mode': 'wifi', 'mqtt.profile.0.host': 'broker.example.org' }, { 'wifi.profile.0.ssid': 'net' }])
+    for (const set of [{ 'wifi.enabled': true }, { 'connectivity.mode': 'wifi', 'mqtt.profile.0.host': 'broker.example.org' }, { 'wifi.profile.0.ssid': 'net' }])
       expect(throws(() => cap.permit(apply(set), 'companion-frames', { xid: 3 })), JSON.stringify(Object.keys(set))).toBe(true);
     expect(t.wrote.length).toBe(2);
   });

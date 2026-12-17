@@ -341,7 +341,7 @@ function refusal(env: Envelope, what: string): EnrolDeviceError {
 /** The device's refusal word in the Backend's code alphabet (`not-permitted` reads `not_permitted`). */
 function codeOf(env: Envelope): string {
   const raw = typeof env.error === 'string' && env.error ? env.error : typeof env.status === 'string' ? env.status : '';
-  const c = raw.toLowerCase().replace(/-/g, '_');
+  const c = raw.split(':')[0]!.toLowerCase().replace(/-/g, '_');
   return CODE.test(c) ? c : 'unknown';
 }
 
@@ -583,7 +583,7 @@ class UsbEnrolSession implements EnrolDeviceSession {
 
   /**
    * Sets the device to Wi-Fi mode before the bind, while it still takes unsigned cable writes: one `config.apply` of
-   * `connectivity.mode` `wifi` and `wifi.enabled` `on`, with the person's Wi-Fi profile keys when a step is given
+   * `connectivity.mode` `wifi` and `wifi.enabled` boolean `true` (the firmware refuses the string `on`), with the person's Wi-Fi profile keys when a step is given
    * (planned like the setup keys). The device saves and restarts, so no answer may come: an answer or none counts as
    * sent, a refusal throws. Either way the session is closed afterwards.
    */
@@ -592,7 +592,7 @@ class UsbEnrolSession implements EnrolDeviceSession {
     const carriage = this.carriage;
     if (!carriage) throw new EnrolDeviceError('The device has not answered the hello of this enrolment.', 'closed');
     const [request] = wifi === undefined ? [] : await planSetup([], wifi);
-    const set = { [MODE_KEY]: 'wifi', [ENABLED_KEY]: 'on', ...((request?.args.set as Record<string, unknown> | undefined) ?? {}) };
+    const set = { [MODE_KEY]: 'wifi', [ENABLED_KEY]: true, ...((request?.args.set as Record<string, unknown> | undefined) ?? {}) };
     const a = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'config.apply', args: { set } }), carriage, this.o.replyMs);
     // The restart may cut the answer off: no answer is not a failure, a refusal is.
     if (a && a.env.status !== 'ok') throw refusal(a.env, 'the switch to Wi-Fi');

@@ -27,6 +27,7 @@ COMMANDS = {
     "capability": (2, "capability <name> available|unavailable   mark a capability unavailable or back"),
     "core": (1, "core up|down                    mark the core unavailable (503) or back"),
     "stale": (1, "stale on|off                  make the core stale (an exchanged session's writes and grants are refused 403 authorization_stale) or not"),
+    "coverage": ((0, 2), "coverage [--last N]           the coverage uploads received, oldest first: source id, status, code, stored"),
     "status": (0, "status                          accounts, reserved addresses, counts and switches"),
 }
 
@@ -35,7 +36,9 @@ def execute(endpoint, command: str, args: list[str]) -> dict[str, Any]:
     """One command against the endpoint; refusals come back as `{"ok": false, "error": ...}`."""
     if command not in COMMANDS:
         return {"ok": False, "error": "unknown command"}
-    if not isinstance(args, list) or len(args) != COMMANDS[command][0] or not all(isinstance(a, str) for a in args):
+    want = COMMANDS[command][0]
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args) \
+            or (len(args) not in want if isinstance(want, tuple) else len(args) != want):
         return {"ok": False, "error": "usage: " + COMMANDS[command][1]}
     try:
         if command == "approve":
@@ -50,6 +53,10 @@ def execute(endpoint, command: str, args: list[str]) -> dict[str, Any]:
             answer = endpoint.set_core(args[0])
         elif command == "stale":
             answer = endpoint.set_stale(args[0])
+        elif command == "coverage":
+            if args and (args[0] != "--last" or not args[1].isdecimal() or len(args[1]) > 6):
+                raise ValueError("usage: " + COMMANDS[command][1])
+            answer = endpoint.coverage_uploads(int(args[1]) if args else None)
         else:
             answer = endpoint.status()
     except ValueError as e:

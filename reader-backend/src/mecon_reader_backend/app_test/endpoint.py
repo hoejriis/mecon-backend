@@ -38,7 +38,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..fakes import FakeReaderCore, FakeSessionLookup, World
-from ..fakes.coverage import FakeCoverageCore
+from ..fakes.coverage import FakeCoverageCore, _digest
 from ..fakes.discovery import ORIGIN as DISCOVERY_ORIGIN, Discovery
 from ..fakes.stubs import StubCore, StubReaderCore, serve
 from ..fakes.world import iso, now
@@ -183,6 +183,7 @@ class Endpoint:
     core: AppTestCore
     origin: str
     capability_names: tuple[str, ...] = field(default=())
+    coverage: Any = field(default=None)  # the FakeCoverageCore, set by `run` when the world serves coverage sources
 
     @classmethod
     def build(cls, desc: dict[str, Any], *, origin: str, approve_after_s: float = 3.0, expire_after_s: float = 30.0,
@@ -287,6 +288,19 @@ class Endpoint:
         self.world.switches["endpoint_stale"] = state
         return {"stale": state}
 
+    def coverage_uploads(self, last: int | None = None) -> dict[str, Any]:
+        """The coverage uploads the ingestion stand-in has received, oldest first: its sequence number, the id of the
+        source whose credential was presented (None when none matched), the answer's status and code, and the stored
+        count. Never the presented credential or its hash."""
+        if self.coverage is None:
+            raise ValueError("this endpoint serves no coverage sources")
+        known = {c["hash"]: s["id"] for s in self.coverage.sources.values() for c in s["credentials"]}
+        items = [{"n": n, "source": known.get(_digest(u["credential"])), "status": u["status"], "code": u["code"],
+                  "stored": u["stored"]} for n, u in enumerate(self.coverage.uploads, 1)]
+        if last is not None:
+            items = items[len(items) - last:] if last else []
+        return {"uploads": items} if items else {"uploads": [], "message": "no coverage uploads"}
+
     def status(self) -> dict[str, Any]:
         """Counts and switches only: no request id, credential or session reference."""
         w, t = self.world, now()
@@ -355,7 +369,7 @@ async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, 
             f.write(token)
         reader_stub = StubReaderCore(endpoint.world, token, core=endpoint.core)
         if endpoint.world.coverage:  # the world lists the `coverage_sources` switch: serve the native credentials
-            reader_stub.coverage = FakeCoverageCore(endpoint.world)
+            reader_stub.coverage = endpoint.coverage = FakeCoverageCore(endpoint.world)
         internal = InternalApp(StubCore(endpoint.world, token, heartbeat_s=15.0, lookup=endpoint.lookup),
                                reader_stub)
         async with serve(internal, "127.0.0.1", 0, capture_signals=False) as internal_url:

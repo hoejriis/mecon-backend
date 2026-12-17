@@ -400,6 +400,55 @@ def test_the_operator_log_never_names_a_request_id(caplog):
     run(go())
 
 
+def _with_coverage(ep: Endpoint):
+    from mecon_reader_backend.fakes.coverage import FakeCoverageCore
+    ep.coverage = FakeCoverageCore(ep.world)
+    return ep.coverage
+
+
+def _source(cov, value: str, sid: str) -> None:
+    from mecon_reader_backend.fakes.coverage import _digest
+    cov.sources[sid] = {"id": sid, "owner": "u", "label": None, "created_at": now(), "state": "active",
+                        "consent": {"notice_version": "n1", "scope": "deployment_storage"},
+                        "credentials": [{"id": "ccr_x", "hash": _digest(value), "created_at": now(),
+                                         "revoked_at": None}]}
+
+
+def test_coverage_with_no_uploads_says_so_and_without_coverage_is_refused():
+    ep = make()
+    assert control.execute(ep, "coverage", [])["ok"] is False  # the world serves no coverage sources here
+    _with_coverage(ep)
+    assert control.execute(ep, "coverage", []) == {"ok": True, "uploads": [], "message": "no coverage uploads"}
+
+
+def test_coverage_lists_uploads_oldest_first_and_last_limits_them():
+    ep = make()
+    cov = _with_coverage(ep)
+    _source(cov, "mcv_good", "src_1")
+    cov.upload("mcv_good")
+    cov.upload("mcv_unknown")
+    cov.upload("mcv_good")
+    assert control.execute(ep, "coverage", []) == {"ok": True, "uploads": [
+        {"n": 1, "source": "src_1", "status": 200, "code": None, "stored": 1},
+        {"n": 2, "source": None, "status": 401, "code": "unauthenticated", "stored": 0},
+        {"n": 3, "source": "src_1", "status": 200, "code": None, "stored": 1}]}
+    assert [u["n"] for u in control.execute(ep, "coverage", ["--last", "2"])["uploads"]] == [2, 3]
+    assert [u["n"] for u in control.execute(ep, "coverage", ["--last", "9"])["uploads"]] == [1, 2, 3]
+    for bad in (["--last"], ["--last", "x"], ["--last", "-1"], ["-n", "1"], ["1", "2"]):
+        assert control.execute(ep, "coverage", bad)["ok"] is False
+
+
+def test_coverage_never_carries_a_credential():
+    from mecon_reader_backend.fakes.coverage import _digest
+    ep = make()
+    cov = _with_coverage(ep)
+    _source(cov, "mcv_secretvalue", "src_1")
+    cov.upload("mcv_secretvalue")
+    cov.upload("mcv_other")
+    dump = json.dumps(control.execute(ep, "coverage", []))
+    assert "mcv_" not in dump and _digest("mcv_secretvalue") not in dump and "credential" not in dump
+
+
 # ---- the control socket ----
 
 @contextlib.contextmanager

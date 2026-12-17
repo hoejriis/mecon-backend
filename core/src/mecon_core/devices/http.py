@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import time
 
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
 from .. import access
@@ -139,8 +140,12 @@ def enrolment_routes(identity, enrolments) -> list[Route]:
                                                         now, scope(allowed)))
 
     async def confirm(allowed, body):
-        return await run(lambda c, now: enrolments.confirm(c, allowed.account_id, body["enrolment_id"],
-                                                           body["request"], now, scope(allowed)))
+        status, answer = await run(lambda c, now: enrolments.confirm(c, allowed.account_id, body["enrolment_id"],
+                                                                     body["request"], now, scope(allowed)))
+        target = await identity.read(lambda c: enrolments.broker_target(c, status, answer))
+        if target is not None:  # the enrolment is committed; the broker is administered outside its transaction
+            await run_in_threadpool(enrolments.broker_enrolment.enrolled, *target)
+        return status, answer
 
     async def cancel(allowed, body):
         return await run(lambda c, now: enrolments.cancel(c, allowed.account_id, body["job_id"], now))

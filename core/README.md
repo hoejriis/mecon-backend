@@ -153,6 +153,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
 - The optional `[broker]` table attaches the jobs module's broker worker (see
   [The broker transport](#the-broker-transport)). Without it nothing of the worker is built.
+- The optional `[broker_admin]` table gives the core a broker administration port (see
+  [Broker administration](#broker-administration)). Without it the core administers no broker.
 - The optional `[signer]` table names the manager key that signs device requests (see
   [The device-request signer](#the-device-request-signer)). `[broker]` needs it: without it a core with `[broker]`
   refuses to start.
@@ -438,6 +440,45 @@ provisioning carries). **No config section sets one yet**, so a core started fro
   of operations this core does not serve (`getDevice`, the job reads, `readAudit`, capabilities, previews and the
   reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
   guarantees below the code and the jobs ports.
+
+### Broker administration
+
+A broker administration port lets the core create, read and delete a device's broker login and role through
+Mosquitto's dynamic-security plugin (`devices/broker_admin.py`). `DynsecAdmin` encodes each call as one JSON document
+published on `$CONTROL/dynamic-security/v1` and reads the answer from `$CONTROL/dynamic-security/v1/response`; the wire
+is a `Transport` (`PahoTransport`: one short session per request with the administrator login, its password read from
+`credential_file` at every request).
+
+```toml
+[broker_admin]                  # optional; without it the core administers no broker
+url = "mqtts://broker-a.example.org:8883"
+login = "core-admin"            # the administrator login, never the Backend's own
+credential_file = "/run/secrets/broker_admin_credential"
+writer = false                  # the default; true only on the one core that writes broker administration
+```
+
+- **One writer.** Only one Backend may write broker administration at a time, and the hand-over is a deliberate
+  switch: `writer = true` on exactly one core. A core without it refuses every write (`create_device`,
+  `delete_device`) with `AdminWriterRefused`, code `not_admin_writer`, before anything is sent. Reads stay allowed.
+- **Scope.** A device's role holds only its own topics, derived from `contracts/broker/v1` (`roles.device`): it
+  publishes `mecon/<device_id>/resp`, `/status`, `/probe` and `/ev/+`, and it subscribes `mecon/<device_id>/req` and
+  `/probe` (a subscribed topic is granted as `subscribeLiteral` and `publishClientReceive`), with no wildcard device
+  level. The client's id equals its login, `mecon-<node8>` (the first 4 bytes of the node key as 8 hex digits). Keep
+  the plugin's default ACL access denied, so that a client holds only what its role grants.
+- **Create, read, delete.** `create_device` refuses (`already_exists`) when the client or the role exists, and undoes
+  what it made on a part-way failure; `delete_device` removes the client and the role (`not_found` when neither
+  exists); `get_device` returns the client and its role, or None.
+- **The password** is sent once, inside the `createClient` command. It is never logged (commands are logged redacted),
+  never in a refusal, never returned by a read-back (a fixed allowlist of fields) and never stored by the core.
+- **The device lifecycle.** With `[broker_admin]` configured and `Enrolments.broker_enrolment` set (`create_app` sets
+  it from the config, given the enrolment path's `device_password(device_uid, node_key)` supplier), a completed
+  enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
+  and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; the core has no device removal or
+  revocation operation yet, so nothing calls it.
+- **Tests.** `tests/test_broker_admin.py` runs the port against a fake transport (encoding, scope against the contract
+  file, the guard, the password); `tests/test_broker_admin_mosquitto.py` runs it against a real Mosquitto with the
+  plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`
+  (`python scripts/mutation.py ba1 ba2 ...`).
 
 ### The capability resolver
 

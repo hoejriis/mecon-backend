@@ -81,6 +81,7 @@ SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
+BA_TESTS = ("tests/test_broker_admin.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
@@ -1328,6 +1329,60 @@ MUTANTS = [
         ('xg42', 'an agent token can ask for a grant', 'access.py',
          [('Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core")',
            'Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core", area="devices")')]),
+    ]],
+    # ---- the broker administration port (Issue #19): the scope of a device's role, the one-writer guard and the
+    # ---- password's redaction; its own unit tests only ----
+    *[(mid, desc, f, edits, BA_TESTS) for mid, desc, f, edits in [
+        ("ba1", "the role publishes on a wildcard device level, not the device's own id", "devices/broker_admin.py",
+         [('    pub = [t.replace("<device_id>", topic_id) for t in DEVICE_PUBLISH]',
+           '    pub = [t.replace("<device_id>", "+") for t in DEVICE_PUBLISH]')]),
+        ("ba2", "the role subscribes on a wildcard device level, not the device's own id", "devices/broker_admin.py",
+         [('    sub = [t.replace("<device_id>", topic_id) for t in DEVICE_SUBSCRIBE]',
+           '    sub = [t.replace("<device_id>", "+") for t in DEVICE_SUBSCRIBE]')]),
+        ("ba3", "a subscribed topic is not also receivable", "devices/broker_admin.py",
+         [('        acls.append({"acltype": "publishClientReceive", "topic": t})\n', '')]),
+        ("ba4", "a device id that is not 32 hex is accepted into the topic patterns", "devices/broker_admin.py",
+         [('    if not TOPIC_ID.fullmatch(topic_id):\n        raise BrokerAdminError("bad_device_id"',
+           '    if False:\n        raise BrokerAdminError("bad_device_id"')]),
+        ("ba5", "the role's grants are deny rules", "devices/broker_admin.py",
+         [('    return [{**a, "priority": 0, "allow": True} for a in acls]',
+           '    return [{**a, "priority": 0, "allow": False} for a in acls]')]),
+        ("ba6", "every device shares one role", "devices/broker_admin.py",
+         [('    return ROLE_PREFIX + topic_id', '    return ROLE_PREFIX')]),
+        ("ba7", "a create is not checked for the writer setting", "devices/broker_admin.py",
+         [('        self._require_writer()\n        _check_login(login)\n        if not isinstance(password',
+           '        _check_login(login)\n        if not isinstance(password')]),
+        ("ba8", "a delete is not checked for the writer setting", "devices/broker_admin.py",
+         [('        self._require_writer()\n        _check_login(login)\n        commands = [{"command": "deleteClient"',
+           '        _check_login(login)\n        commands = [{"command": "deleteClient"')]),
+        ("ba9", "the writer guard never refuses", "devices/broker_admin.py",
+         [('        if not self.writer:\n            raise AdminWriterRefused()',
+           '        if False:\n            raise AdminWriterRefused()')]),
+        ("ba10", "the writer setting is on unless set off", "config.py",
+         [('writer=bool(b.get("writer", False)))', 'writer=bool(b.get("writer", True)))')]),
+        ("ba11", "the built port always holds the writer setting", "app.py",
+         [('devices_api.DynsecAdmin(transport, writer=cfg.writer)', 'devices_api.DynsecAdmin(transport, writer=True)')]),
+        ("ba12", "a command is logged with its password", "devices/broker_admin.py",
+         [('    return {k: ("<redacted>" if k == "password" else v) for k, v in command.items()}',
+           '    return dict(command)')]),
+        ("ba13", "the logging path sends the raw command, not the redacted one", "devices/broker_admin.py",
+         [('json.dumps(redact(c), sort_keys=True)', 'json.dumps(c, sort_keys=True)')]),
+        ("ba14", "the read-back returns every field the broker sent", "devices/broker_admin.py",
+         [('        out = {"login": client.get("username"),', '        out = {**client, "login": client.get("username"),')]),
+        ("ba15", "a refusal carries the whole command, password included", "devices/broker_admin.py",
+         [('                return f"{c[\'command\']} refused: {r[\'error\']}"', '                return f"{c} refused: {r[\'error\']}"')]),
+        ("ba16", "a failed create is not undone", "devices/broker_admin.py",
+         [('            self._undo(role, login)\n', '            pass\n')]),
+        ("ba17", "a create over an existing client or role is attempted", "devices/broker_admin.py",
+         [('        if any("error" not in r for r in found):', '        if False:')]),
+        ("ba18", "a device's login is not derived from its node key's first four bytes", "devices/broker_admin.py",
+         [('        return "mecon-" + node_key[:8]', '        return "mecon-" + node_key[:7]')]),
+        ("ba19", "a response for another command is accepted", "devices/broker_admin.py",
+         [('            if r.get("command") != c["command"] or r.get("correlationData") != token:',
+           '            if False:')]),
+        ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
+         [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
+           ' \\\n                or answer.get("device_id") is None:')]),
     ]],
 ]
 

@@ -50,7 +50,9 @@ jobs:
           command -v mosquitto
           # the broker administration test needs mosquitto_ctrl and the dynamic-security plugin library
           command -v mosquitto_ctrl
-          ls /usr/lib/*/mosquitto_dynamic_security.so /usr/lib/mosquitto_dynamic_security.so 2>/dev/null || true
+          # The test skips without them; here their absence fails the job, so CI never passes on a skipped test.
+          ls /usr/lib/*/mosquitto_dynamic_security.so /usr/lib/mosquitto_dynamic_security.so 2>/dev/null | grep -q . \
+            || { echo "no mosquitto dynamic-security plugin: the broker administration test would skip"; exit 1; }
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
         run: python -m pytest -q -ra --junitxml=pytest.xml

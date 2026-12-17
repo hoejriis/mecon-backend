@@ -2646,6 +2646,16 @@ components:
         caller's read mark; the mark belongs to the caller's own side of the
         conversation, so marking one conversation read never changes another.
 
+        **The initial read mark (draft 25).** A caller with no read mark on a
+        conversation reads it as marked up to the newest row that existed when
+        the conversation first became visible to that caller; for a new
+        account that is its first sign-in. Rows from before then are not
+        unread, so `unread_count` counts only rows that arrive after it.
+
+        **The cap (draft 25).** A Backend may cap `unread_count`. When the true
+        count is above the value returned, it sets `unread_count_capped: true`.
+        Clients show such a count as "N+".
+
         `target.id` of a contact conversation equals the `Contact.id` of the
         peer; of a channel conversation, the `Channel.id`.
 
@@ -2675,6 +2685,13 @@ components:
             Changes when the Backend marks messages read, which a client
             requests with `POST /conversations/{conversation_id}/read`. A
             `conversation` event carries the new count.
+        unread_count_capped:
+          type: boolean
+          description: |
+            Optional. `true` when the Backend capped `unread_count` and the
+            true count is above the value returned (draft 25); absent or
+            `false` when `unread_count` is exact. Clients show a capped count
+            as "N+".
         last_activity_at: { $ref: '#/components/schemas/Timestamp' }
 
     ConversationList:

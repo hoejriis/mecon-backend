@@ -115,6 +115,21 @@ def _opt_time(r: dict, f: str, out: list[str], required: bool = False) -> None:
         out.append(f"{f} is not a time" if required or f in r else f"{f} is missing")
 
 
+UNNAMED = "Unnamed device"
+
+
+def device_label(r: dict) -> str:
+    """The core's label of an exported device. The core needs 1 to ``NAME_MAX`` characters; a device the Backend left
+    without a label (null or blank) takes its logical device id when that fits, else ``Unnamed device``."""
+    label = r.get("label")
+    if isinstance(label, str) and devices.clean_name(label) is not None:
+        return devices.clean_name(label)
+    device_id = r.get("device_id")
+    if isinstance(device_id, str) and devices.clean_name(device_id) is not None:
+        return devices.clean_name(device_id)
+    return UNNAMED
+
+
 def _check_record(t: str, r: dict) -> tuple[list[str], list[str]]:
     """(reasons, references): a record's own failures, and the (type, source_key) pairs it refers to that the file
     must hold. Fields that mean nothing to the core are checked for their shape only."""
@@ -176,8 +191,8 @@ def _check_record(t: str, r: dict) -> tuple[list[str], list[str]]:
         if _time(r.get("assigned_at")) and _time(r.get("revoked_at")) and r["revoked_at"] < r["assigned_at"]:
             out.append("revoked_at is before assigned_at")
     else:  # device, unassigned_device
-        if not isinstance(r.get("label"), str) or devices.clean_name(r["label"]) is None:
-            out.append(f"label is not 1 to {devices.NAME_MAX} characters")
+        if r.get("label") is not None and (not isinstance(r["label"], str) or len(r["label"].strip()) > devices.NAME_MAX):
+            out.append(f"label is not text of at most {devices.NAME_MAX} characters, or null")
         if r.get("role") not in ROLE_MAP:
             out.append("role is not one the core maps")
         if r.get("enrolment_state") not in ENROLMENT_STATES:
@@ -191,7 +206,7 @@ def _check_record(t: str, r: dict) -> tuple[list[str], list[str]]:
         ref("owner_user", "user", "users", True)
         if t == "device":
             ref("fleet", "fleet", "fleets")
-            _opt_time(r, "fleet_since", out, True)
+            _opt_time(r, "fleet_since", out)
     return out, refs
 
 
@@ -459,7 +474,8 @@ def apply(conn: sqlite3.Connection, p: Parsed, now: int) -> tuple[dict, list[Fai
             fleet_id = _mapped(conn, r["fleet"], "fleet")
             if fleet_id is None:
                 return ("skipped", "fleet_not_imported")
-            device_id = devices.import_device(conn, fleet_id, ROLE_MAP[r["role"]], r["label"], r["enrolled_at"], now)
+            device_id = devices.import_device(conn, fleet_id, ROLE_MAP[r["role"]], device_label(r), r["enrolled_at"],
+                                              now)
             operations.import_record(conn, key, "device", device_id, now)
             if r["enrolment_state"] == "revoked":
                 to_revoke.append(device_id)

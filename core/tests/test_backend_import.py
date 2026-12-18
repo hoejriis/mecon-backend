@@ -200,6 +200,21 @@ def test_a_second_run_changes_nothing(cfg, path, tmp_path, capsys):
     assert t["device_assignment"]["skipped"]["no_user"] == 1  # a skip is the same on every run
 
 
+def test_a_device_without_a_label_or_fleet_since_is_imported(cfg, path, tmp_path, capsys):
+    # The Backend leaves a label null on some devices and fleet_since null on most: neither refuses the file.
+    recs = base_records()
+    extra = [device(7, 1, None, device_id="gw-7"), device(8, 1, None, device_id=None), device(9, 1, "   ",
+                                                                                            device_id=None)]
+    for r in extra:
+        r["fleet_since"] = None
+    rc, rep, err = run(cfg, capsys, tmp_path, export(recs + extra))
+    assert rc == 0, err
+    sums_hold(rep)
+    assert rep["types"]["device"]["imported"] == 7
+    assert q(path, "SELECT label FROM devices_devices WHERE label IN ('gw-7', ?) ORDER BY label",
+             backend_import.UNNAMED) == [(backend_import.UNNAMED,), (backend_import.UNNAMED,), ("gw-7",)]
+
+
 def test_a_dry_run_writes_nothing_and_counts_the_same(cfg, path, tmp_path, capsys):
     before = dump(path)
     data = export(base_records())

@@ -1049,6 +1049,12 @@ MUTANTS = [
         ("bi28", "an imported account is created invited, not active", "identity/store.py",
          [('display_name, instance_admin, state, "\n                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",\n                 (acct.account_id, acct.address, acct.display_name, int(admin), "active", created_at, created_at))',
            'display_name, instance_admin, state, "\n                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",\n                 (acct.account_id, acct.address, acct.display_name, int(admin), "invited", created_at, created_at))')]),
+        ("bi29", "a device without a label is not given the fallback label", "backend_import.py",
+         [('    return UNNAMED\n', '    return label\n')]),
+        ("bi30", "a label longer than the core keeps is accepted", "backend_import.py",
+         [('len(r["label"].strip()) > devices.NAME_MAX', 'len(r["label"].strip()) > 10 * devices.NAME_MAX')]),
+        ("bi31", "a null fleet_since refuses the file", "backend_import.py",
+         [('            _opt_time(r, "fleet_since", out)\n', '            _opt_time(r, "fleet_since", out, True)\n')]),
     ]],
 
     *[(mid, desc, f, edits, DA_TESTS) for mid, desc, f, edits in [

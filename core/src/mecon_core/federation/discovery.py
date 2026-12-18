@@ -9,13 +9,20 @@ what it signs.
 
 **The start refuses** (``DiscoveryRefused``, which the app turns into ``StartRefused``; the reason names the setting
 or the member, never a key or a path) unless: the spec holds exactly the members above and no duplicate key; the
-Deployment id is the configured one and is ``dep_`` and the first 32 hex digits of the SHA-256 of the raw genesis key;
+Deployment id is the configured one and is ``dep_`` and the first 32 hex digits of the SHA-256 of the raw genesis key
+(for a Deployment taken over from another peer, whose id was given and not derived, the spec's genesis key is the stored
+one instead);
 the chain leads link by link from the genesis key to ``root_key``, each link signed by its ``from`` over the canonical
 form of ``{"from","to"}``; the loaded root key (``[deployment] root_key_file``) is ``root_key``; the limits hold (1 to 8
 endpoints, ids once, three kinds, ``https`` origins of a host and an optional port, 4 pins at most, a validity of at
 most 30 days, a version of at least 1); no endpoint is of a revoked instance; an instance has one key; this instance's
 key file holds the key every endpoint of ``instance_id`` lists, and at least one endpoint lists ``instance_id``; and the
 public form is not empty.
+
+**The id form** (``cat-id-form``). A Deployment whose id was given (imported) is served with ``deployment_id_form`` =
+``given``, so a client knows the id does not prove the genesis key and binds the pair by its own origin or its pin
+(``cat-given-pin``). Every other Deployment's catalogue has no such member, which a client reads as ``derived``: its bytes
+are what they were before the member existed.
 
 **What is signed.** Two documents, at start, once: the *full* form (every endpoint) and the *public* form (without an
 endpoint that has a pinned key or an address literal for a host), each over the RFC 8785 canonical form of the document
@@ -345,8 +352,11 @@ def _check_endpoint(i: int, ep: Any) -> dict:
 
 
 def check_spec(spec: dict, *, deployment_id: str, root_public_hex: str, instance_id: str,
-               instance_public: bytes) -> _Checked:
-    """Every start check of the module docstring on a spec. Returns what the signed forms are made of."""
+               instance_public: bytes, given_genesis_hex: str | None = None) -> _Checked:
+    """Every start check of the module docstring on a spec. Returns what the signed forms are made of.
+    ``given_genesis_hex`` is the stored genesis key of a Deployment whose id was given (imported), not derived: the
+    spec's genesis key must be that one, the hash rule does not apply, and the catalogue says ``deployment_id_form``
+    ``given``."""
     if set(spec) != SPEC_MEMBERS:
         extra, missing = sorted(set(spec) - SPEC_MEMBERS), sorted(SPEC_MEMBERS - set(spec))
         raise DiscoveryRefused(f"the catalogue file's members are not the spec's (unknown {extra}, missing {missing}); "
@@ -357,7 +367,10 @@ def check_spec(spec: dict, *, deployment_id: str, root_public_hex: str, instance
         raise DiscoveryRefused("the catalogue's deployment_id is not [deployment].deployment_id")
     genesis = _raw(spec["genesis_key"], KEY_TEXT, 32, "genesis_key")
     root = _raw(spec["root_key"], KEY_TEXT, 32, "root_key")
-    if deployment_id_of_genesis(genesis) != spec["deployment_id"]:
+    if given_genesis_hex is not None:
+        if genesis.hex() != given_genesis_hex:
+            raise DiscoveryRefused("genesis_key is not the genesis key this Deployment was imported with")
+    elif deployment_id_of_genesis(genesis) != spec["deployment_id"]:
         raise DiscoveryRefused("deployment_id is not derived from genesis_key (dep_ and the first 32 hex digits of "
                                "its SHA-256)")
     _verify_chain(genesis, root, spec["root_chain"])
@@ -393,6 +406,8 @@ def check_spec(spec: dict, *, deployment_id: str, root_public_hex: str, instance
     doc = {"deployment_id": spec["deployment_id"], "genesis_key": spec["genesis_key"], "root_key": spec["root_key"],
            "root_chain": spec["root_chain"], "version": spec["version"], "issued_at": issued, "expires_at": expires,
            "revoked_instances": list(revoked)}
+    if given_genesis_hex is not None:
+        doc["deployment_id_form"] = "given"
     return _Checked(genesis, root, eps, doc)
 
 
@@ -501,14 +516,15 @@ class Discovery:
         return f"Discovery(instance_id={self.instance_id!r}, version={self.version})"
 
 
-def load(cfg: EndpointsConfig, deployment_id: str, root: RootKey) -> Discovery:
+def load(cfg: EndpointsConfig, deployment_id: str, root: RootKey, *, given_genesis_hex: str | None = None) -> Discovery:
     """The discovery service from ``[endpoints]``, with every start check. ``DiscoveryRefused`` (or ``ConfigError`` from
-    the key file's custody checks) refuses the start."""
+    the key file's custody checks) refuses the start. ``given_genesis_hex``: see ``check_spec``."""
     seed = read_seed_file(cfg.instance_key_file, what="endpoints.instance_key_file")
     instance = Ed25519PrivateKey.from_private_bytes(seed)
     spec = read_spec(cfg.catalogue_file)
     checked = check_spec(spec, deployment_id=deployment_id, root_public_hex=root.public_key, instance_id=cfg.instance_id,
-                         instance_public=instance.public_key().public_bytes_raw())
+                         instance_public=instance.public_key().public_bytes_raw(),
+                         given_genesis_hex=given_genesis_hex)
     return Discovery(checked, instance, cfg.instance_id, root)
 
 

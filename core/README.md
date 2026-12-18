@@ -971,6 +971,11 @@ file, then restart the core.
   days of it); no endpoint is of a revoked instance and one `instance_id` has one key; at least one endpoint lists
   `instance_id`, and the public key of `instance_key_file` is the `instance_key` every endpoint of it lists (and is not
   the root key); and the public form lists at least one endpoint.
+- **The id form.** A Deployment taken over from another peer keeps the id its devices pinned, which is not the hash of its
+  genesis key. For one, the discovery loader is given the stored genesis key (`given_genesis_hex`): the start then
+  requires the spec's `genesis_key` to be that key instead of applying the hash rule, and both signed forms carry
+  `deployment_id_form` `given` (the contract's `cat-id-form`). Every other catalogue has no such member, which a client
+  reads as `derived`, and is byte for byte what it was.
 - **What is signed.** At start, once, two documents with the contract's field set, each over the RFC 8785 canonical text
   of the document without `signature`, with the root key (`RootKey.sign_catalogue`, which signs only the text of a JSON
   object, never an authority set), the signature as base64url without padding (86 characters): the **full** form

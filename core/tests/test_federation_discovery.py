@@ -269,6 +269,49 @@ def test_refuses_a_deployment_id_that_is_not_the_hash_of_the_genesis_key(env):
     refused(env, "not derived from genesis_key")
 
 
+GIVEN_ID = "dep_5b0e7c19d4a2386f1e90ab34c7d58f26"  # 16 random bytes: what a taken-over Deployment's devices pinned, not a hash
+
+
+def given_load(env: Env, genesis_hex: str | None = None) -> D.Discovery:
+    """The Deployment of ``env`` as one taken over from another peer: its id is the given one, ``genesis_hex`` the stored key."""
+    env.deployment_id = GIVEN_ID
+    env.spec["deployment_id"] = GIVEN_ID
+    cfg = env.cfg()
+    return F.load_discovery(cfg, GIVEN_ID, F.load_root_key(str(env.root_file)),
+                            given_genesis_hex=raw_pub(priv("t-genesis")).hex() if genesis_hex is None else genesis_hex)
+
+
+def test_a_deployment_made_here_is_served_without_an_id_form(env):
+    disc = env.load()
+    for form in ("full", "public"):
+        assert "deployment_id_form" not in disc.catalogue(form)
+
+
+def test_an_imported_deployment_is_served_with_the_given_id_form_in_both_forms_and_signed_over_it(env):
+    disc = given_load(env)
+    for form in ("full", "public"):
+        doc = disc.catalogue(form)
+        assert doc["deployment_id"] == GIVEN_ID and doc["deployment_id_form"] == "given"
+        assert D.deployment_id_of_genesis(unb64u(doc["genesis_key"])) != doc["deployment_id"]
+        valid(CATALOGUE_SCHEMA, doc)
+        verify(pub("t-root"), doc)
+        # The signature covers the member: a copy without it does not verify.
+        bare = {k: v for k, v in doc.items() if k != "deployment_id_form"}
+        with pytest.raises(InvalidSignature):
+            verify(pub("t-root"), bare)
+
+
+def test_an_imported_deployment_still_needs_its_stored_genesis_key(env):
+    with pytest.raises(D.DiscoveryRefused, match="not the genesis key this Deployment was imported with"):
+        given_load(env, genesis_hex=raw_pub(priv("t-other")).hex())
+
+
+def test_a_given_id_is_not_accepted_without_the_import_marker(env):
+    env.deployment_id = GIVEN_ID
+    env.spec["deployment_id"] = GIVEN_ID
+    refused(env, "not derived from genesis_key")
+
+
 def test_the_derivation_is_the_first_32_hex_digits_of_the_sha256(env):
     assert env.deployment_id == "dep_" + hashlib.sha256(raw_pub(priv("t-genesis"))).hexdigest()[:32]
     assert len(env.deployment_id) == 36

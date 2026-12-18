@@ -239,7 +239,7 @@ class Custody:
     def accept_export(self, conn: sqlite3.Connection, doc: object, now: int) -> Accepted | Refused:
         """``ic-export-accept``: the first failing check refuses, with nothing stored but its audit entry; the checks
         that need no private material come first, then a usable KEK, and only then is the seal opened."""
-        x = parse_export(doc, any_seal_length=True)
+        x = parse_export(doc)
         if x is None:
             return self._refuse(conn, doc, "malformed", now)
         code = self._pre_checks(conn, x)

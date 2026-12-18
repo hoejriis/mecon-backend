@@ -1162,8 +1162,8 @@ opened), `seal_failed`, `key_mismatch` and `custody_exists`.
   an export's sealed value, nonce or signature, or any key. A body that is not JSON is refused `malformed` and, naming
   no device, is not audited.
 - `tests/test_custody_cases.py` replays the contract's `export` cases against the core with real keys. Expectations of
-  the federation of a copy (`custodian_count` above 1, `copy_sealed` entries) are left out of the replay, and `exp-16`
-  expects `malformed`; the test file says so.
+  the federation of a copy (`custodian_count` above 1, `copy_sealed` entries) are left out of the replay; the test file
+  says so.
 
 ## Commands
 

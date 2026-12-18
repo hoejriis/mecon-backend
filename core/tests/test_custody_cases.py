@@ -15,9 +15,6 @@ here and nowhere silently dropped:
 
 - ``custodian_count`` above 1 and ``copy_sealed`` audit entries are the federation of a copy to the other peers, which
   this core does not do yet (Issue #134 stops at the custody record): those expectations are removed from the case.
-- exp-16 seals a plaintext of 63 bytes. A real seal of 63 bytes is a 79-byte ciphertext, which the export schema
-  (exactly 80) would refuse as ``malformed``; the core instead opens ciphertexts of 16 to 128 bytes, so the case's own
-  expectation, ``key_mismatch``, holds with a real seal.
 - ``kek_lost`` also says ``backend: running``; the adapter asserts the KEK is unusable and the core still answers.
 - The reference's ids (``dev-1``, ``usr_alice``) are mapped to the core's own ids; a device the case names but never
   assigns (``dev-9``) stays as it is, and is unknown to the core.

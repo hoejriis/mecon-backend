@@ -188,7 +188,7 @@ A use of a copy is refused, with nothing decrypted and nothing sent, as follows:
 - KDF: HKDF-SHA256;
 - AEAD: ChaCha20-Poly1305;
 - recipient key: the X25519 key derived from the recipient's Ed25519 instance key, as RFC 7748 and libsodium's conversion define it;
-- info: the string `mecon-identity-custody/1` followed by the Deployment id, the identity's public key and the recipient's instance id, so a sealed key cannot be replayed to another identity, peer or Deployment.
+- info: the string `mecon-identity-custody/1`, the Deployment id, the identity's public key and the recipient's instance id, joined by `|` (`mecon-identity-custody/1|<deployment id>|<public key>|<instance id>`; none of the parts can contain `|`), so a sealed key cannot be replayed to another identity, peer or Deployment.
 
 The sealed value is the encapsulated key and the ciphertext, each base64url without padding. Opening the seal gives exactly 64 bytes, and only this layout (`ic-plaintext`):
 

@@ -5,7 +5,7 @@ import type { AttemptLedger } from './attempts';
 import type { EventCursor } from './cursors';
 import type { HandoffDraft } from './handoff';
 import { type CatalogueEndpoint } from './catalogue';
-import { enrolEndpoints } from './enrol';
+import { enrolEndpoints, enrolFromBootstrap } from './enrol';
 import { primeOrigins } from './priming';
 import { DiscoveryRuntime, type RuntimeState } from './runtime';
 import type { AcceptResult } from './catalogueStore';
@@ -166,6 +166,23 @@ export function enrolWith(): DiscoveryValue['enrol'] {
       doc,
       invitedDeployment,
       fromOrigin,
+      ownOrigin: window.location.origin,
+      prime: (eps: readonly CatalogueEndpoint[], own: string) => primeOrigins({ document, setTimeout: (fn, ms) => window.setTimeout(fn, ms) }, eps, own),
+    });
+  };
+}
+
+/** Enrolment from an invitation: the page's own origin is `window.location.origin`; the bootstrap origin is where the catalogue is read from. */
+export function enrolFromBootstrapWith() {
+  return async (bootstrapOrigin: string, invitedDeployment: string, inviteToken?: string | null) => {
+    const store = await openIdbStore(DISCOVERY_DB);
+    return enrolFromBootstrap({
+      kv: store,
+      nowS: () => Math.floor(Date.now() / 1000),
+      fetch: (input, init) => window.fetch(input, init),
+      bootstrapOrigin,
+      inviteToken,
+      invitedDeployment,
       ownOrigin: window.location.origin,
       prime: (eps: readonly CatalogueEndpoint[], own: string) => primeOrigins({ document, setTimeout: (fn, ms) => window.setTimeout(fn, ms) }, eps, own),
     });

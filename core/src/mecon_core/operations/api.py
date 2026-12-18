@@ -18,3 +18,13 @@ def ensure_instance(conn: sqlite3.Connection, now: int) -> dict:
 def read_instance(conn: sqlite3.Connection) -> dict | None:
     """The instance record (``instance_id``, ``created_at``), or None before the first start."""
     return store.read(conn)
+
+
+def import_lookup(conn: sqlite3.Connection, source_key: str) -> tuple[str, str] | None:
+    """The (kind, core id) a Backend export's ``source_key`` was imported as, or None (``mecon-core import-backend``)."""
+    return store.import_lookup(conn, source_key)
+
+
+def import_record(conn: sqlite3.Connection, source_key: str, kind: str, core_id: str, now: int) -> None:
+    """Record an imported ``source_key`` with its core id, in the caller's write transaction."""
+    store.import_record(conn, source_key, kind, core_id, now)

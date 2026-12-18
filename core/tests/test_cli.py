@@ -18,15 +18,15 @@ def cfg(tmp_path):
 def test_migrate_up_down_up_from_the_command_line(cfg, tmp_path, capsys):
     data = tmp_path / "data"
     assert main(["--config", cfg, "migrate", "up"]) == 0
-    assert "operations: up 1" in capsys.readouterr().out
+    assert "operations: up 1 2" in capsys.readouterr().out
     assert not (data / "backups").exists()  # a fresh database has nothing to back up
     first = schema(str(data / "core.sqlite3"))
     assert main(["--config", cfg, "migrate", "down", "--module", "operations"]) == 0
     out = capsys.readouterr().out
-    assert "operations: down 1" in out and "backup: " in out
+    assert "operations: down 2" in out and "backup: " in out
     bk = out.split("backup: ")[1].split()[0]
     assert M.applied(raw(os.path.join(bk, "core.sqlite3")))["operations"]  # taken before the step was undone
-    assert main(["--config", cfg, "migrate", "up", "--module", "operations", "--to", "1"]) == 0
+    assert main(["--config", cfg, "migrate", "up", "--module", "operations", "--to", "2"]) == 0
     assert schema(str(data / "core.sqlite3")) == first
     assert main(["--config", cfg, "migrate", "up"]) == 0
     assert "nothing to do" in capsys.readouterr().out
@@ -107,6 +107,6 @@ def test_status_prints_the_detail_the_health_routes_leave_out(cfg, tmp_path, cap
     s = json.loads(capsys.readouterr().out)
     assert s["instance_id"] == core.instance["instance_id"] and s["behind_head"] == []
     from mecon_core import __version__
-    assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 1
+    assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 2
     assert set(s["schema"]) == {"messaging", "identity", "devices", "observations", "federation", "operations",
                                 "tokens", "jobs", "coverage_sources"}

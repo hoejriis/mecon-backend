@@ -22,7 +22,7 @@ from .limits import RateLimit
 from .migrations import STEPS
 from .service import Identity, Limits
 from . import store as _store
-from .store import IdentityRefused, Standing, resolve_account
+from .store import IdentityRefused, Standing, normalize_address, resolve_account
 from .store import active_account as _active_account
 from .store import live_caller as _live_caller
 
@@ -32,6 +32,19 @@ MODULE = ModuleSpec("identity", STEPS)
 def find_account(conn: sqlite3.Connection, ref: str) -> str:
     """The id of the account ``ref`` names (its id or its current address). Raises ``IdentityRefused``."""
     return resolve_account(conn, ref).account_id
+
+
+def import_account(conn: sqlite3.Connection, address: str, admin: bool, created_at: int, now: int,
+                   source_key: str) -> tuple[str, bool]:
+    """An ``active`` account for a user of a Backend export (``mecon-core import-backend``): it signs in by magic link
+    to its address, and no mail is sent. An account with that address already is kept as it is. Returns (account id,
+    created). The caller's write transaction holds it and its audit entry."""
+    return _store.import_account(conn, normalize_address(address), admin, created_at, now, source_key)
+
+
+def audit_note(conn: sqlite3.Connection, now: int, action: str, target: str, detail: str) -> None:
+    """One audit entry of the Backend import (actor ``backend import``), in the caller's write transaction."""
+    _store.audit(conn, now, action, target, detail, actor=_store.IMPORT_ACTOR)
 
 
 def live_caller(conn: sqlite3.Connection, user_id: str, session_ref: str, now: int) -> Standing | None:
@@ -57,4 +70,5 @@ def display_name(conn: sqlite3.Connection, account_id: str) -> str | None:
 
 
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "commands", "IdentityRefused", "find_account",
-           "Standing", "live_caller", "active_account", "announce_revocation", "display_name"]
+           "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
+           "announce_revocation", "display_name"]

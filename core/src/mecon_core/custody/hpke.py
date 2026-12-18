@@ -38,9 +38,11 @@ class SealFailed(Exception):
 
 def info(deployment_id: str, identity_public_key: str, instance_id: str) -> bytes:
     """The ``info`` of a seal: the domain, then the Deployment id, the identity's public key and the recipient's
-    instance id, each after a 0x00 byte, so the seal cannot be replayed to another identity, peer or Deployment."""
-    return b"\x00".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii"),
-                         instance_id.encode("ascii")))
+    instance id, each after a ``|``, as the contract's reference writes it (``mecon-identity-custody/1|<deployment>|
+    <public key>|<instance>``); none of the parts can hold a ``|``. So the seal cannot be replayed to another identity,
+    peer or Deployment."""
+    return b"|".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii"),
+                      instance_id.encode("ascii")))
 
 
 def _extract(salt: bytes, ikm: bytes) -> bytes:
@@ -80,9 +82,10 @@ def recipient_public(instance_public_key: bytes) -> bytes:
     return federation.montgomery_u(instance_public_key)
 
 
-def seal(recipient_x25519_public: bytes, info_: bytes, plaintext: bytes, *, ephemeral: X25519PrivateKey | None = None
-         ) -> tuple[bytes, bytes]:
-    """``(enc, ciphertext)``: ``plaintext`` sealed to the X25519 key. ``ephemeral`` is for tests only."""
+def seal(recipient_x25519_public: bytes, info_: bytes, plaintext: bytes, *, ephemeral: X25519PrivateKey | None = None,
+         aad: bytes = b"") -> tuple[bytes, bytes]:
+    """``(enc, ciphertext)``: ``plaintext`` sealed to the X25519 key. ``ephemeral`` is for tests only; the contract's
+    seal has no ``aad`` (the first message of a context, sequence number 0)."""
     eph = ephemeral or X25519PrivateKey.generate()
     enc = eph.public_key().public_bytes_raw()
     try:
@@ -90,16 +93,21 @@ def seal(recipient_x25519_public: bytes, info_: bytes, plaintext: bytes, *, ephe
     except ValueError:
         raise SealFailed() from None
     key, nonce = _key_and_nonce(_shared_secret(dh, enc, recipient_x25519_public), info_)
-    return enc, ChaCha20Poly1305(key).encrypt(nonce, plaintext, b"")
+    return enc, ChaCha20Poly1305(key).encrypt(nonce, plaintext, aad)
+
+
+def open_x25519(private_key: bytes, enc: bytes, ciphertext: bytes, info_: bytes, aad: bytes = b"") -> bytes:
+    """The plaintext of a seal made to the X25519 private key (32 bytes), or ``SealFailed``."""
+    try:
+        private = X25519PrivateKey.from_private_bytes(private_key)
+        public = private.public_key().public_bytes_raw()
+        dh = private.exchange(X25519PublicKey.from_public_bytes(enc))
+        key, nonce = _key_and_nonce(_shared_secret(dh, enc, public), info_)
+        return ChaCha20Poly1305(key).decrypt(nonce, ciphertext, aad)
+    except (InvalidTag, ValueError):
+        raise SealFailed() from None
 
 
 def open_sealed(instance_seed: bytes, enc: bytes, ciphertext: bytes, info_: bytes) -> bytes:
     """The plaintext of a seal made to the X25519 form of the instance key whose seed this is, or ``SealFailed``."""
-    try:
-        private = X25519PrivateKey.from_private_bytes(federation.x25519_scalar(instance_seed))
-        public = private.public_key().public_bytes_raw()
-        dh = private.exchange(X25519PublicKey.from_public_bytes(enc))
-        key, nonce = _key_and_nonce(_shared_secret(dh, enc, public), info_)
-        return ChaCha20Poly1305(key).decrypt(nonce, ciphertext, b"")
-    except (InvalidTag, ValueError):
-        raise SealFailed() from None
+    return open_x25519(federation.x25519_scalar(instance_seed), enc, ciphertext, info_)

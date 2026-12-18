@@ -1152,11 +1152,12 @@ opened), `seal_failed`, `key_mismatch` and `custody_exists`.
 - **The seal** is HPKE (RFC 9180) base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305, built
   here from `cryptography`'s primitives (the pinned release has no HPKE). The recipient key is the X25519 form of the
   instance key (`[endpoints] instance_key_file`). The `info` is the string `mecon-identity-custody/1`, then the
-  Deployment id, the identity's public key text and the recipient's instance id, each after a 0x00 byte. A known-answer
-  test fixes the construction; the vector was also opened by an independent HPKE implementation when it was made.
+  Deployment id, the identity's public key text and the recipient's instance id, each after a `|`, the form the
+  contract's reference writes (its text says only "followed by"). The tests run the construction against the RFC 9180
+  A.2.1 vectors and against an independent node:crypto seal.
 - **The key** must be 64 bytes with a clamped scalar that derives the stated public key (scalar times the base point).
-  A ciphertext that is not exactly 80 bytes is `malformed` before the seal is opened, so the contract's case that seals
-  63 bytes (`exp-16`) answers `malformed` here, not `key_mismatch`; the length check after opening stays.
+  A sealed value of 16 to 128 bytes is opened and, if its plaintext is not 64 bytes, refused `key_mismatch` (the
+  contract's case `exp-16`); other lengths are `malformed`.
 - **A refusal** is the contract's `custody_refusal` (a code and nothing else). No refusal, audit entry or log line holds
   an export's sealed value, nonce or signature, or any key. A body that is not JSON is refused `malformed` and, naming
   no device, is not audited.

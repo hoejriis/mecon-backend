@@ -91,7 +91,7 @@ EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
-EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_cases.py", "tests/test_custody.py")
+EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -1445,7 +1445,7 @@ MUTANTS = [
         ("ie25", "a nonce under 128 bits is accepted", "custody/export.py",
          [('NONCE = re.compile(r"[A-Za-z0-9_-]{22,64}")', 'NONCE = re.compile(r"[A-Za-z0-9_-]{1,64}")')]),
         ("ie26", "a sealed value of another length is accepted", "custody/export.py",
-         [('_bytes(s["ciphertext"], 80)', '_bytes(s["ciphertext"], len(unb64u(s["ciphertext"])))')]),
+         [('    return raw if 16 <= len(raw) <= 128 else None', '    return raw')]),
         ("ie27", "a sealed value of another suite is accepted", "custody/export.py",
          [(' and s["suite"] == SUITE', '')]),
         ("ie28", "an assignment stamp of lamport 0 is accepted", "custody/export.py",
@@ -1468,8 +1468,8 @@ MUTANTS = [
         ("ie36", "the shared secret is not bound to the recipient's key", "custody/hpke.py",
          [('    return _labeled_expand(KEM_SUITE, prk, b"shared_secret", enc + recipient_public, NH)', '    return _labeled_expand(KEM_SUITE, prk, b"shared_secret", enc, NH)')]),
         ("ie37", "the info of a seal leaves out the recipient", "custody/hpke.py",
-         [('    return b"\\x00".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii"),\n                         instance_id.encode("ascii")))',
-           '    return b"\\x00".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii")))')]),
+         [('    return b"|".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii"),\n                      instance_id.encode("ascii")))',
+           '    return b"|".join((INFO_DOMAIN, deployment_id.encode("ascii"), identity_public_key.encode("ascii")))')]),
         ("ie38", "a seal that does not open is read as an empty key", "custody/hpke.py",
          [('    except (InvalidTag, ValueError):\n        raise SealFailed() from None\n', '    except (InvalidTag, ValueError):\n        return bytes(64)\n')]),
         ("ie39", "the export route does not check the service token", "custody/http.py",
@@ -1478,6 +1478,12 @@ MUTANTS = [
          [('"replayed_nonce": 409,', '"replayed_nonce": 200,')]),
         ("ie41", "a body that is not JSON is not refused as malformed", "custody/http.py",
          [('            return _answer(422, {"kind": "custody_refusal", "code": "malformed"})', '            doc = None')]),
+        ("ie42", "the strict shape takes a sealed value of another length", "custody/export.py",
+         [('if any_seal_length else _bytes(s["ciphertext"], 80)', 'if True else _bytes(s["ciphertext"], 80)')]),
+        ("ie43", "the info is joined with another separator than the reference's", "custody/hpke.py",
+         [('    return b"|".join(', '    return b"\\x01".join(')]),
+        ("ie44", "a key of another length is not refused after the seal opens", "custody/keys.py",
+         [('    return (len(plaintext) == PLAINTEXT_BYTES and clamped', '    return (True and clamped')]),
     ]],
 ]
 

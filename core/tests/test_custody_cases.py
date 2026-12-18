@@ -16,7 +16,8 @@ here and nowhere silently dropped:
 - ``custodian_count`` above 1 and ``copy_sealed`` audit entries are the federation of a copy to the other peers, which
   this core does not do yet (Issue #134 stops at the custody record): those expectations are removed from the case.
 - exp-16 seals a plaintext of 63 bytes. A real seal of 63 bytes is a 79-byte ciphertext, which the export schema
-  (exactly 80) refuses first: the core answers ``malformed``, not ``key_mismatch``. The length check after opening stays.
+  (exactly 80) would refuse as ``malformed``; the core instead opens ciphertexts of 16 to 128 bytes, so the case's own
+  expectation, ``key_mismatch``, holds with a real seal.
 - ``kek_lost`` also says ``backend: running``; the adapter asserts the KEK is unusable and the core still answers.
 - The reference's ids (``dev-1``, ``usr_alice``) are mapped to the core's own ids; a device the case names but never
   assigns (``dev-9``) stays as it is, and is unknown to the core.
@@ -39,9 +40,8 @@ from mecon_core.custody.keys import b64u, fingerprint
 
 CASES = json.loads((pathlib.Path(sc.DIR) / "cases/export.json").read_text("utf-8"))["cases"]
 FEDERATION_ONLY = {"copy_sealed"}
-# exp-16 seals a 63-byte plaintext: the schema refuses the 79-byte ciphertext first, so the code is malformed
-OVERRIDE = {"exp-16": {"refused": "malformed"}}
-RENAMED_CODE = {"exp-16": ("key_mismatch", "malformed")}
+OVERRIDE: dict = {}
+RENAMED_CODE: dict = {}
 PEER_B = "peer-b"
 
 

@@ -41,17 +41,17 @@ def test_the_seal_opens_with_the_instance_key_and_with_nothing_else():
 
 
 KAT_SEED = bytes(range(32))
-KAT_INFO = b"mecon-identity-custody/1\x00dep_x\x00pk\x00peer-a"
+KAT_INFO = b"mecon-identity-custody/1|dep_x|pk|peer-a"
 KAT_PLAIN = bytes(range(64, 128))
 KAT_ENC = bytes.fromhex("358072d6365880d1aeea329adf9121383851ed21a28e3b75e965d0d2cd166254")
-KAT_CT = bytes.fromhex("953881e6b30b2e5ba6237163253a498315c9517c967242def6a90ab6a28f8b69d4f297d8e64059d047ca25d462c38083"
-                       "e5611b29b1a1b6a02ed6ba94e9bab40a3916aae0f54002eecccb26a98ad5b409")
+KAT_CT = bytes.fromhex("e874d1dd23119efaf4349c8dbcd500b59ee01d9aa9859a0fdfe6bb464dbafa5fddd5ce3192bc9765459a52d6201197177592ce92d3c48514"
+                       "aeda97908cbc1177a6af62a1c4b412ef1157f1401a583438")
 
 
 def test_the_seal_is_hpke_base_mode_by_a_known_answer():
-    """A fixed recipient seed, ephemeral key, ``info`` and plaintext give these bytes. The vector was made by this code
-    and, when it was made, opened by an independent HPKE implementation (the library's own, in a newer release than the
-    one this core pins), so a change to any label, order or length of the construction fails here."""
+    """A fixed recipient seed, ephemeral key, ``info`` and plaintext give these bytes. The vector was made by the
+    independent node:crypto seal of ``tests/node/hpke_seal.mjs`` (which itself reproduces RFC 9180 A.2.1), so a change
+    to any label, order or length of the construction fails here."""
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
     pub = Ed25519PrivateKey.from_private_bytes(KAT_SEED).public_key().public_bytes_raw()
     recipient = hpke.recipient_public(pub)
@@ -226,10 +226,9 @@ def test_a_key_that_is_not_64_bytes_not_clamped_or_not_the_stated_public_key_is_
     c = w.companion()
     job = w.job(c)
     i = new_identity()
-    # a plaintext of another length gives a ciphertext the schema refuses (80 bytes exactly): malformed, before the
-    # seal is opened; the length check after opening stays as a second line
-    refused_with(w, w.export(c, job, i, plain=i.plain[:63]), "malformed")
-    refused_with(w, w.export(c, job, i, plain=i.plain + b"\x00"), "malformed")
+    # a plaintext of another length (contract case exp-16) opens, and is refused for its length
+    refused_with(w, w.export(c, job, i, plain=i.plain[:63]), "key_mismatch")
+    refused_with(w, w.export(c, job, i, plain=i.plain + b"\x00"), "key_mismatch")
     refused_with(w, w.export(c, job, i, plain=bytes([i.plain[0] | 1]) + i.plain[1:]), "key_mismatch")
     j = new_identity()
     refused_with(w, w.export(c, job, i, plain=j.plain), "key_mismatch")
@@ -280,7 +279,7 @@ def test_no_refusal_or_audit_text_carries_key_material_sealed_values_or_nonces(w
     for d in docs:
         for secret in (d["nonce"], d["sealed_key"]["enc"], d["sealed_key"]["ciphertext"], d["signature"]):
             assert secret.encode() not in text
-    assert leaks(text, i.plain) == [] and {a.code for a in answers} == {"malformed", "key_mismatch", "seal_failed", "unknown_job"}
+    assert leaks(text, i.plain) == [] and {a.code for a in answers} == {"key_mismatch", "seal_failed", "unknown_job"}
 
 
 def test_the_checks_run_in_the_contracts_order(w):
@@ -315,3 +314,12 @@ def test_the_export_route_accepts_refuses_and_leaks_nothing(served):
 def served(tmp_path):
     with serving(tmp_path, ExportWorld) as s:
         yield s
+
+
+def test_a_sealed_value_shorter_than_a_tag_or_longer_than_128_bytes_is_malformed(w):
+    c = w.companion()
+    job = w.job(c)
+    for n in (15, 129):
+        doc = w.export(c, job)
+        doc["sealed_key"]["ciphertext"] = keys.b64u(os.urandom(n))
+        assert w.accept(doc) == Refused("malformed")

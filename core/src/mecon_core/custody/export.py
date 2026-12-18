@@ -61,6 +61,17 @@ def _bytes(v: object, n: int) -> bytes | None:
     return raw if len(raw) == n else None
 
 
+def _sealed_bytes(v: object) -> bytes | None:
+    """The ciphertext of a seal: 80 bytes for a 64-byte key, but any length from a bare tag to 128 bytes is a shape the
+    core opens, so that a key of another length is ``key_mismatch`` (``ic-plaintext``, case exp-16) and not
+    ``malformed``; the schema's exact 80 would make that code unreachable for a real seal."""
+    try:
+        raw = unb64u(v)  # type: ignore[arg-type]
+    except ValueError:
+        return None
+    return raw if 16 <= len(raw) <= 128 else None
+
+
 def _decodes(v: str) -> bool:
     try:
         unb64u(v)
@@ -69,7 +80,9 @@ def _decodes(v: str) -> bool:
     return True
 
 
-def parse_export(doc: object) -> Export | None:
+def parse_export(doc: object, *, any_seal_length: bool = False) -> Export | None:
+    """The export, or None when it does not fit its schema. ``any_seal_length`` lets a sealed key of another length
+    than the schema's 80 bytes through, for the acceptance to refuse it as ``key_mismatch`` once opened (exp-16)."""
     if not isinstance(doc, dict) or set(doc) != FIELDS or doc["contract"] != CONTRACT:
         return None
     a, r, s = doc["assignment"], doc["recipient"], doc["sealed_key"]
@@ -81,7 +94,8 @@ def parse_export(doc: object) -> Export | None:
         return None
     if not (isinstance(s, dict) and set(s) == {"suite", "enc", "ciphertext"} and s["suite"] == SUITE):
         return None
-    public, enc, ciphertext = _bytes(doc["identity_public_key"], 32), _bytes(s["enc"], 32), _bytes(s["ciphertext"], 80)
+    public, enc = _bytes(doc["identity_public_key"], 32), _bytes(s["enc"], 32)
+    ciphertext = _sealed_bytes(s["ciphertext"]) if any_seal_length else _bytes(s["ciphertext"], 80)
     signature = _bytes(doc["signature"], 64)
     if None in (public, enc, ciphertext, signature):
         return None

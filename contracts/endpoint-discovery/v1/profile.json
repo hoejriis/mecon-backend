@@ -66,7 +66,7 @@
   "route": "GET /.well-known/mecon/endpoints/v1/catalogue",
   "algorithm": "Ed25519 over the RFC 8785 (JCS) canonical form of the document without its signature field; the reference uses a stand-in with the same interface. The signature is written as the 64 raw bytes of the Ed25519 signature in base64url without padding, 86 characters; fixtures/wire.json carries real vectors",
   "key_encoding": "A public key is the 32 raw bytes of an Ed25519 public key, written as base64url without padding (43 characters). A signature is the 64 raw bytes, written the same way (86 characters).",
-  "deployment_id": "dep_ followed by 32 hex digits (128 bits): the first 32 hex digits of the SHA-256 of the 32 raw bytes of the genesis public key (the base64url text decoded, not the text), so a Deployment id proves its first root key and a key id that merely carries the same name proves nothing",
+  "deployment_id": "dep_ followed by 32 hex digits (128 bits): the first 32 hex digits of the SHA-256 of the 32 raw bytes of the genesis public key (the base64url text decoded, not the text), so a Deployment id proves its first root key and a key id that merely carries the same name proves nothing. That is the derived form, the default; a Deployment taken over from another peer keeps the given id its devices pinned (deployment_id_form \"given\", rules cat-id-form and cat-given-pin), which proves nothing about the genesis key",
   "max_endpoints": 8,
   "max_validity_s": 2592000,
   "timestamps": "Unix seconds, UTC. The conformance cases start the clock at zero.",
@@ -85,7 +85,10 @@
    "validity_too_long",
    "unknown_kind",
    "address_in_public_form",
-   "version_conflict"
+   "version_conflict",
+   "unknown_id_form",
+   "given_id_unpinned",
+   "pinned_pair_mismatch"
   ],
   "states": [
    "none",
@@ -312,7 +315,15 @@
   },
   {
    "id": "cat-genesis",
-   "text": "At enrolment the client holds only a Deployment id from the invitation (dep_ and 32 hex digits). The catalogue must name that id, and the id must be the first 32 hex digits of the SHA-256 of the raw bytes of the catalogue's genesis public key; a document that carries the right id but another key, whatever that key is called, is refused. The root chain must lead from the genesis key to the root key that signed the document."
+   "text": "At enrolment the client holds only a Deployment id from the invitation (dep_ and 32 hex digits). The catalogue must name that id, and, for a derived id (the default, see cat-id-form), the id must be the first 32 hex digits of the SHA-256 of the raw bytes of the catalogue's genesis public key; a document that carries the right id but another key, whatever that key is called, is refused. The root chain must lead from the genesis key to the root key that signed the document."
+  },
+  {
+   "id": "cat-id-form",
+   "text": "A catalogue names how its Deployment id is formed in deployment_id_form: \"derived\" (the default when the field is absent, so an older catalogue is unchanged) or \"given\". A derived id is checked as cat-genesis says. A given id is the id the Deployment's devices pinned at first provisioning, 16 random bytes written as dep_ and 32 hex digits, and it is not the hash of the genesis key; it is the case of a Deployment taken over from another peer, whose genesis key is its first root key. The core serves \"given\" for such a Deployment and \"derived\" otherwise. A value that is neither is refused as unknown_id_form; a catalogue whose id is not the hash of its genesis key and which does not say \"given\" is refused as genesis_mismatch."
+  },
+  {
+   "id": "cat-given-pin",
+   "text": "A given id proves nothing about the genesis key, so a client accepts one only when it can bind the pair (deployment id, genesis key) without trusting the catalogue alone. On first contact the web Reader accepts and pins the pair only from the origin it was itself loaded from, its existing trust anchor; from any other origin, and in a client that has no own origin (the native client), a given id is refused as given_id_unpinned. After that the pinned pair is the anchor: a catalogue with another id, another genesis key or another id form is refused as pinned_pair_mismatch, and the held catalogue stays."
   },
   {
    "id": "cat-chain",

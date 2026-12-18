@@ -1,13 +1,17 @@
 {
  "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
  "synthetic": true,
- "note": "A made-up world: two Deployments, three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.",
+ "note": "A made-up world: three Deployments (one with a given id), five instances, seven endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.",
  "deployments": {
   "D1": {
    "genesis_key": "key-d1-root"
   },
   "D2": {
    "genesis_key": "key-d2-root"
+  },
+  "D3": {
+   "genesis_key": "key-d3-root",
+   "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26"
   }
  },
  "instances": {
@@ -24,6 +28,16 @@
   "X2": {
    "deployment": "D2",
    "key": "key-x2",
+   "id_scope": "deployment"
+  },
+  "G1": {
+   "deployment": "D3",
+   "key": "key-g1",
+   "id_scope": "deployment"
+  },
+  "G2": {
+   "deployment": "D3",
+   "key": "key-g2",
    "id_scope": "deployment"
   }
  },
@@ -57,6 +71,20 @@
    "instance": "X2",
    "via": "direct",
    "spki": "xINl3j3VVklxEyMkyLf4AY_4xWH0kAN-J3d2L4pT-TA"
+  },
+  "ep-given": {
+   "origin": "https://given.example.org",
+   "instance": "G1",
+   "via": "direct",
+   "spki": "2JRGRjivcTeMyrURTUAdvBozQ2VHK4CZ0pscKhZ-kcc",
+   "catalogue": "cat-g1"
+  },
+  "ep-given-b": {
+   "origin": "https://given-b.example.org",
+   "instance": "G2",
+   "via": "direct",
+   "spki": "X0qGR9zvhc9M86wjcTIiqG3lMOuNqs4bHkIRMFWu8qQ",
+   "catalogue": "cat-g1"
   }
  },
  "default_catalogue": "cat-v1",
@@ -1224,6 +1252,381 @@
      }
     ],
     "revoked_instances": []
+   }
+  },
+  "cat-g1": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g2": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g-rot": {
+   "signed_by": "key-d3-n1",
+   "chain": [
+    [
+     "key-d3-root",
+     "key-d3-n1"
+    ]
+   ],
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-n1",
+    "form": "public",
+    "version": 3,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g-rot-2": {
+   "signed_by": "key-d3-n1",
+   "chain": [
+    [
+     "key-d3-root",
+     "key-d3-n1"
+    ]
+   ],
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-n1",
+    "form": "public",
+    "version": 4,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g-other-id": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_9c41d6e0a7b3528f4d1e6a0b3c97f815",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g-other-genesis": {
+   "signed_by": "key-d4-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d4-root",
+    "root_label": "key-d4-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-g-labelled-derived": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "derived"
+   }
+  },
+  "cat-g-unlabelled": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_5b0e7c19d4a2386f1e90ab34c7d58f26",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-given",
+      "kind": "cloud",
+      "instance_id": "G1",
+      "instance_key": "key-g1",
+      "origin": "https://given.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": []
+   }
+  },
+  "cat-d1-explicit": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d1-root",
+    "root_label": "key-d1-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-proxy",
+      "kind": "proxy",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://proxy.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "derived"
+   }
+  },
+  "cat-forged-id-explicit": {
+   "signed_by": "key-d2-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d2-root",
+    "root_label": "key-d2-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "derived"
+   }
+  },
+  "cat-forged-id-given": {
+   "signed_by": "key-d2-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d2-root",
+    "root_label": "key-d2-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "given"
+   }
+  },
+  "cat-id-form-unknown": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d1-root",
+    "root_label": "key-d1-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-proxy",
+      "kind": "proxy",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://proxy.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "deployment_id_form": "adopted"
    }
   },
   "cat-fresh": {

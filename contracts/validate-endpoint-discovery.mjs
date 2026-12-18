@@ -280,9 +280,12 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const golden = signCatalogue(world.catalogues['cat-v1']);
   if (JSON.stringify(golden) !== JSON.stringify(examples.catalogue)) fail('fixtures/examples.json: the catalogue is not what the reference signs for the world');
   for (const [name, c] of Object.entries(world.catalogues)) {
-    if (c.body.deployment_id !== deploymentIdOf(pub(c.body.genesis_label))) {
-      if (name !== 'cat-forged-id') fail(`fixtures/world.json: catalogue ${name} has a deployment id that is not its genesis key's`);
-    }
+    const derived = c.body.deployment_id === deploymentIdOf(pub(c.body.genesis_label));
+    const form = c.body.deployment_id_form ?? 'derived';
+    // A derived id is the hash of the genesis key; a given one is not (that is what it is for). Each catalogue below is a made-up forgery of that.
+    if (form === 'given' ? derived : !derived) {
+      if (!['cat-forged-id', 'cat-forged-id-explicit', 'cat-g-labelled-derived', 'cat-g-unlabelled'].includes(name)) fail(`fixtures/world.json: catalogue ${name} has a ${form} deployment id that is ${derived ? '' : 'not '}its genesis key's`);
+    } else if (['cat-forged-id', 'cat-forged-id-explicit', 'cat-g-labelled-derived', 'cat-g-unlabelled'].includes(name)) fail(`fixtures/world.json: catalogue ${name} should be a forged id and is not`);
     for (const e of c.body.endpoints) if (e.origin.startsWith('https://') && !world.endpoints[e.id] && !/^ep-x\d$/.test(e.id)) fail(`fixtures/world.json: catalogue ${name} lists ${e.id}, which is not in the world`);
   }
   for (const [id, e] of Object.entries(world.endpoints)) if (!world.instances[e.instance]) fail(`fixtures/world.json: endpoint ${id} has an unknown instance`);

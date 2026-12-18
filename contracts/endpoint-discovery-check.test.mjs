@@ -46,10 +46,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 104 cases', () => {
+test('the endpoint discovery contract validates, with 112 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 104);
+  assert.equal(r.cases, 112);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -228,8 +228,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'invitation', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 104);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 104);
+  assert.equal(cases.length, 112);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 112);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -864,4 +864,38 @@ test('the validator refuses a wire file, a profile or an example that differs fr
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.exchange_answer_with_session = x.grant_documents.exchange_answer; w('fixtures/examples.json', x); }, /should be refused/, 'an exchange answer that carries a session that passes');
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.grant_documents.exchange_answer = { expires: 'soon' }; w('fixtures/examples.json', x); }, /should pass/, 'a golden exchange answer that fails');
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.catalogue.signature = x.catalogue.signature.slice(1); w('fixtures/examples.json', x); }, /should pass/, 'a golden catalogue with a short signature');
+});
+
+test('the catalogue check: a given Deployment id is bound by the origin or the pinned pair, never by the catalogue alone', () => {
+  const GIVEN = world.catalogues['cat-g1'].body.deployment_id;
+  const inv = { deployment_id: GIVEN };
+  const own = { pinned: null, invitation: inv, now: 100, source: 'own_origin' };
+  const other = { ...own, source: 'other' };
+  assert.notEqual(deploymentIdOf(pub('key-d3-root')), GIVEN, 'a given id is not the hash of its genesis key');
+  assert.deepEqual(checkCatalogue(cat('cat-g1'), own), { ok: true }, 'from the own origin');
+  assert.equal(checkCatalogue(cat('cat-g1'), other).reason, 'given_id_unpinned', 'from any other source');
+  assert.equal(checkCatalogue(cat('cat-g1'), { pinned: null, invitation: inv, now: 100 }).reason, 'given_id_unpinned', 'with no source stated');
+  assert.equal(checkCatalogue(cat('cat-g-other-id'), own).reason, 'deployment_mismatch', 'the invitation still names the Deployment');
+  // Derived stays as before, whether the form is absent, explicit or forged.
+  assert.deepEqual(checkCatalogue(cat('cat-d1-explicit'), enrolCtx), { ok: true });
+  assert.equal(checkCatalogue(cat('cat-forged-id-explicit'), enrolCtx).reason, 'genesis_mismatch');
+  assert.equal(checkCatalogue(cat('cat-g-unlabelled'), { ...own, source: 'own_origin' }).reason, 'genesis_mismatch', 'a given id the catalogue does not call given is a forged derived one');
+  assert.equal(checkCatalogue(cat('cat-id-form-unknown'), enrolCtx).reason, 'unknown_id_form');
+  // Once pinned, the pair must be exactly the same.
+  const pin = { deployment_id: GIVEN, genesis_key: pub('key-d3-root'), id_form: 'given', root_key: pub('key-d3-root'), version: 1 };
+  const held = { pinned: pin, now: 100 };
+  assert.deepEqual(checkCatalogue(cat('cat-g2'), held), { ok: true });
+  assert.equal(checkCatalogue(cat('cat-g-other-id'), held).reason, 'pinned_pair_mismatch');
+  assert.equal(checkCatalogue(cat('cat-g-other-genesis'), held).reason, 'pinned_pair_mismatch');
+  assert.equal(checkCatalogue(cat('cat-g-labelled-derived'), held).reason, 'pinned_pair_mismatch');
+  assert.equal(checkCatalogue(cat('cat-forged-id-given'), { pinned, now: 100 }).reason, 'pinned_pair_mismatch', 'a given claim on a derived pin');
+  assert.equal(checkCatalogue(cat('cat-foreign'), held).reason, 'pinned_pair_mismatch', 'another Deployment against a given pin');
+  assert.equal(checkCatalogue(cat('cat-foreign'), { pinned, now: 100 }).reason, 'deployment_mismatch', 'a derived pin keeps its reason');
+});
+
+test('the validator refuses a world whose given Deployment id is the hash of its genesis key, and a derived one that is not', () => {
+  refuses((r, w) => { const f = r('fixtures/world.json'); f.catalogues['cat-g1'].body.deployment_id = deploymentIdOf(pub('key-d3-root')); w('fixtures/world.json', f); }, /has a given deployment id that is its genesis key's/, 'a given id that is derived');
+  refuses((r, w) => { const f = r('fixtures/world.json'); f.catalogues['cat-v1'].body.deployment_id_form = 'given'; w('fixtures/world.json', f); }, /has a given deployment id that is its genesis key's/, 'a derived id called given');
+  refuses((r, w) => { const f = r('fixtures/world.json'); f.catalogues['cat-v2'].body.deployment_id = `dep_${'3'.repeat(32)}`; w('fixtures/world.json', f); }, /has a derived deployment id that is not its genesis key's/, 'a derived id that is not the hash');
+  refuses((r, w) => { const f = r('fixtures/world.json'); f.catalogues['cat-forged-id-explicit'].body.deployment_id = deploymentIdOf(pub('key-d2-root')); w('fixtures/world.json', f); }, /should be a forged id and is not/, 'a forged id that is not forged');
 });

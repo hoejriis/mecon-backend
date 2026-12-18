@@ -141,10 +141,18 @@ export function signCatalogue(spec) {
 /** An endpoint that is not for a public catalogue: a pinned key, or an address literal for a host. */
 export const isPrivateEntry = (e) => e.tls?.mode === 'pinned_spki' || /^https:\/\/\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(e.origin ?? '');
 
-/** What the client checks about a catalogue document. Returns { ok, reason? } and, when ok, nothing is changed. */
+/** The two forms of a Deployment id: derived from the genesis key (the default), or given (kept from a Deployment taken over from another peer). */
+export const ID_FORMS = ['derived', 'given'];
+
+/**
+ * What the client checks about a catalogue document. Returns { ok, reason? } and, when ok, nothing is changed.
+ * ctx.source is where an enrolling document came from: 'own_origin' (the origin the web client itself was loaded from) or 'other'.
+ */
 export function checkCatalogue(doc, ctx) {
-  const { pinned, invitation, now, p = PARAMS } = ctx;
+  const { pinned, invitation, now, p = PARAMS, source = 'other' } = ctx;
   if (!doc || typeof doc !== 'object' || !Array.isArray(doc.endpoints)) return { ok: false, reason: 'malformed' };
+  const idForm = doc.deployment_id_form ?? 'derived';
+  if (!ID_FORMS.includes(idForm)) return { ok: false, reason: 'unknown_id_form' };
   const ids = new Set();
   for (const e of doc.endpoints) {
     if (!/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(e.origin ?? '')) return { ok: false, reason: /^https:\/\//.test(e.origin ?? '') ? 'origin_has_path' : 'insecure_origin' };
@@ -157,7 +165,10 @@ export function checkCatalogue(doc, ctx) {
   if (doc.expires_at - doc.issued_at > p.catalogue_max_validity_s) return { ok: false, reason: 'validity_too_long' };
   if (!pinned) {
     if (doc.deployment_id !== invitation.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
-    if (deploymentIdOf(doc.genesis_key) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+    if (idForm === 'given') {
+      // A given id proves nothing about the genesis key: only the origin the client was loaded from may bind the pair on first contact.
+      if (source !== 'own_origin') return { ok: false, reason: 'given_id_unpinned' };
+    } else if (deploymentIdOf(doc.genesis_key) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
     let at = doc.genesis_key;
     for (const l of doc.root_chain ?? []) {
       if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return { ok: false, reason: 'bad_chain' };
@@ -166,7 +177,10 @@ export function checkCatalogue(doc, ctx) {
     if (at !== doc.root_key) return { ok: false, reason: 'bad_chain' };
     if (!verifySig(doc.root_key, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };
   } else {
-    if (doc.deployment_id !== pinned.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
+    // A given id is judged against the pinned pair, exactly; so is any document that would change a given pin or claim one.
+    if (idForm === 'given' || pinned.id_form === 'given') {
+      if (idForm !== (pinned.id_form ?? 'derived') || doc.deployment_id !== pinned.deployment_id || doc.genesis_key !== pinned.genesis_key) return { ok: false, reason: 'pinned_pair_mismatch' };
+    } else if (doc.deployment_id !== pinned.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
     if (doc.root_key !== pinned.root_key) {
       // A new root is accepted only through links, each signed by the key before it, from the root the client holds.
       const links = doc.root_chain ?? [];
@@ -261,7 +275,7 @@ export class FakeWorld {
     return { body: doc };
   }
 
-  deploymentIdOf(d) { return deploymentIdOf(pub(this.spec.deployments[d].genesis_key)); }
+  deploymentIdOf(d) { const dep = this.spec.deployments[d]; return dep.deployment_id ?? deploymentIdOf(pub(dep.genesis_key)); }
 
   /** Pinned-key TLS check input for native clients: the key the endpoint presents. */
   presentedPin(epId) { return this.endpoints[epId].spki; }
@@ -361,6 +375,7 @@ export class FakeClient {
     this.user = setup.user ?? 'u1';
     this.reach = setup.reach ? [...setup.reach] : Object.keys(world.endpoints);
     this.spec = spec;
+    this.ownEndpoint = setup.own_endpoint ?? null;
     this.persist = { catalogue: null, pinned: null, sessions: {}, cursors: {}, drafts: {}, attempts: {}, pendingRevoke: [] };
     this.boot();
     if (setup.enrolled) this.enrol({ via: setup.enrolled.via, deployment: setup.enrolled.deployment });
@@ -396,9 +411,11 @@ export class FakeClient {
     this.persist.pinned = null;
     const r = this.world.serve(via, this.reach, { op: 'catalogue', invitation: true });
     if (!r.doc) return { accepted: false, reason: 'unreachable' };
-    const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment) }, now: this.now });
+    // Only a web client has an own origin: the one it was loaded from. A native client has none.
+    const source = this.kind === 'web' && this.ownEndpoint && this.world.endpoints[via].origin === this.world.endpoints[this.ownEndpoint].origin ? 'own_origin' : 'other';
+    const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment) }, now: this.now, source });
     if (!c.ok) return { accepted: false, reason: c.reason };
-    this.persist.pinned = { deployment_id: r.doc.deployment_id, root_key: r.doc.root_key, version: r.doc.version, digests: { [r.doc.form]: digestOf(r.doc) } };
+    this.persist.pinned = { deployment_id: r.doc.deployment_id, genesis_key: r.doc.genesis_key, id_form: r.doc.deployment_id_form ?? 'derived', root_key: r.doc.root_key, version: r.doc.version, digests: { [r.doc.form]: digestOf(r.doc) } };
     this.state = 'probing';
     this.persist.catalogue = r.doc;
     this.adopt(r.doc);

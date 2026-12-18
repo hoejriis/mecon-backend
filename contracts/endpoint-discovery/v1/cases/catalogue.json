@@ -1217,6 +1217,423 @@
      }
     }
    ]
+  },
+  {
+   "id": "cat-23",
+   "title": "A web client accepts a given Deployment id from its own origin on first contact, and pins the pair",
+   "rules": [
+    "cat-id-form",
+    "cat-given-pin"
+   ],
+   "setup": {
+    "client": "web",
+    "own_endpoint": "ep-given"
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D3",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "probing",
+      "catalogue": {
+       "version": 1,
+       "state": "valid",
+       "endpoints": [
+        "ep-given"
+       ],
+       "error": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-24",
+   "title": "A given Deployment id on first contact is refused from any source but the web client's own origin, and by a client that has no own origin",
+   "rules": [
+    "cat-id-form",
+    "cat-given-pin"
+   ],
+   "setup": {
+    "client": "web",
+    "own_endpoint": "ep-given"
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-given-b",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "given_id_unpinned"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "not_enrolled",
+      "catalogue": {
+       "version": null,
+       "state": "none"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D3",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-25",
+   "title": "A native client refuses a given Deployment id on first contact whatever endpoint serves it",
+   "rules": [
+    "cat-id-form",
+    "cat-given-pin"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "given_id_unpinned"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "not_enrolled",
+      "catalogue": {
+       "version": null,
+       "state": "none"
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-d1-explicit"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-26",
+   "title": "Once a given pair is pinned, a catalogue with another id, another genesis key or another id form is refused and the held one stays; the same pair is accepted",
+   "rules": [
+    "cat-given-pin"
+   ],
+   "setup": {
+    "client": "web",
+    "own_endpoint": "ep-given",
+    "enrolled": {
+     "via": "ep-given",
+     "deployment": "D3"
+    },
+    "login": [
+     "ep-given"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-other-id"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "pinned_pair_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-other-genesis"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "pinned_pair_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-labelled-derived"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "pinned_pair_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g2"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-27",
+   "title": "The pinned pair of a given id is the Deployment id and its genesis key, not its root key: a client enrolled after a root rotation keeps accepting the same pair",
+   "rules": [
+    "cat-given-pin",
+    "cat-rotation"
+   ],
+   "setup": {
+    "client": "web",
+    "own_endpoint": "ep-given",
+    "catalogue_at": {
+     "ep-given": "cat-g-rot"
+    },
+    "enrolled": {
+     "via": "ep-given",
+     "deployment": "D3"
+    },
+    "login": [
+     "ep-given"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "version": 3
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-other-genesis"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 3,
+      "error": "pinned_pair_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-rot-2"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 4,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-28",
+   "title": "A client that pinned a derived Deployment id refuses a catalogue that names the same id as given with another genesis key",
+   "rules": [
+    "cat-given-pin",
+    "cat-genesis"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-forged-id-given"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "pinned_pair_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v2"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-29",
+   "title": "A derived Deployment id is checked as before, declared or not: an id that is not the hash of the genesis key is refused, also when the catalogue does not say it is given",
+   "rules": [
+    "cat-id-form",
+    "cat-genesis"
+   ],
+   "setup": {
+    "client": "web",
+    "own_endpoint": "ep-given",
+    "catalogue_at": {
+     "ep-given": "cat-forged-id-explicit"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-g-unlabelled"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-given",
+     "catalogue": "cat-d1-explicit"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-given",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-30",
+   "title": "An id form the client does not know is refused, at enrolment and on refresh",
+   "rules": [
+    "cat-id-form"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-id-form-unknown"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "unknown_id_form"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    },
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-id-form-unknown"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "unknown_id_form"
+     }
+    }
+   ]
   }
  ]
 }

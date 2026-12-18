@@ -29,6 +29,7 @@
           "properties": {
             "client": {"enum": ["native", "web"]},
             "user": {"type": "string"},
+            "own_endpoint": {"type": "string", "description": "A web client only: the endpoint whose origin the client was loaded from, its own origin."},
             "reach": {"type": "array", "items": {"type": "string"}, "description": "Endpoints the client's network reaches; all of them when absent."},
             "enrolled": {"type": "object", "required": ["via", "deployment"], "additionalProperties": false, "properties": {"via": {"type": "string"}, "deployment": {"type": "string"}}},
             "login": {"type": "array", "items": {"type": "string"}, "description": "Endpoints the user has signed in at before the first step."},

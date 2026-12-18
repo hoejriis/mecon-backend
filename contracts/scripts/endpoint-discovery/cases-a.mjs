@@ -160,6 +160,61 @@ add('catalogue', 'cat', [
     { do: 'refresh_catalogue', expect: { version: 2, error: null } },
     chk({ catalogue: { endpoints: ['ep-cloud', 'ep-lan', 'ep-local', 'ep-proxy'] } }),
   ]),
+  T('A web client accepts a given Deployment id from its own origin on first contact, and pins the pair', ['cat-id-form', 'cat-given-pin'], { client: 'web', own_endpoint: 'ep-given' }, [
+    { do: 'enrol', via: 'ep-given', deployment: 'D3', expect: { accepted: true, version: 1 } },
+    chk({ state: 'probing', catalogue: { version: 1, state: 'valid', endpoints: ['ep-given'], error: null } }),
+  ]),
+  T('A given Deployment id on first contact is refused from any source but the web client\'s own origin, and by a client that has no own origin', ['cat-id-form', 'cat-given-pin'], { client: 'web', own_endpoint: 'ep-given' }, [
+    { do: 'enrol', via: 'ep-given-b', deployment: 'D3', expect: { accepted: false, reason: 'given_id_unpinned' } },
+    chk({ state: 'not_enrolled', catalogue: { version: null, state: 'none' } }),
+    ctl({ do: 'enrol', via: 'ep-given', deployment: 'D3', expect: { accepted: true, version: 1 } }),
+  ]),
+  T('A native client refuses a given Deployment id on first contact whatever endpoint serves it', ['cat-id-form', 'cat-given-pin'], bare(), [
+    { do: 'enrol', via: 'ep-given', deployment: 'D3', expect: { accepted: false, reason: 'given_id_unpinned' } },
+    chk({ state: 'not_enrolled', catalogue: { version: null, state: 'none' } }),
+    serveCat('ep-local', 'cat-d1-explicit'),
+    ctl(enrol('ep-local', { accepted: true, version: 1 })),
+  ]),
+  T('Once a given pair is pinned, a catalogue with another id, another genesis key or another id form is refused and the held one stays; the same pair is accepted', ['cat-given-pin'], { client: 'web', own_endpoint: 'ep-given', enrolled: { via: 'ep-given', deployment: 'D3' }, login: ['ep-given'] }, [
+    adv(2),
+    serveCat('ep-given', 'cat-g-other-id'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'pinned_pair_mismatch' } },
+    serveCat('ep-given', 'cat-g-other-genesis'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'pinned_pair_mismatch' } },
+    serveCat('ep-given', 'cat-g-labelled-derived'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'pinned_pair_mismatch' } },
+    serveCat('ep-given', 'cat-g2'),
+    ctl({ do: 'refresh_catalogue', expect: { version: 2, error: null } }),
+  ]),
+  T('The pinned pair of a given id is the Deployment id and its genesis key, not its root key: a client enrolled after a root rotation keeps accepting the same pair', ['cat-given-pin', 'cat-rotation'], { client: 'web', own_endpoint: 'ep-given', catalogue_at: { 'ep-given': 'cat-g-rot' }, enrolled: { via: 'ep-given', deployment: 'D3' }, login: ['ep-given'] }, [
+    adv(2, { catalogue: { version: 3 } }),
+    serveCat('ep-given', 'cat-g-other-genesis'),
+    { do: 'refresh_catalogue', expect: { version: 3, error: 'pinned_pair_mismatch' } },
+    serveCat('ep-given', 'cat-g-rot-2'),
+    ctl({ do: 'refresh_catalogue', expect: { version: 4, error: null } }),
+  ]),
+  T('A client that pinned a derived Deployment id refuses a catalogue that names the same id as given with another genesis key', ['cat-given-pin', 'cat-genesis'], nat(), [
+    adv(2),
+    serveCat('ep-local', 'cat-forged-id-given'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'pinned_pair_mismatch' } },
+    serveCat('ep-local', 'cat-v2'),
+    ctl({ do: 'refresh_catalogue', expect: { version: 2, error: null } }),
+  ]),
+  T('A derived Deployment id is checked as before, declared or not: an id that is not the hash of the genesis key is refused, also when the catalogue does not say it is given', ['cat-id-form', 'cat-genesis'], { client: 'web', own_endpoint: 'ep-given', catalogue_at: { 'ep-given': 'cat-forged-id-explicit' } }, [
+    { do: 'enrol', via: 'ep-given', deployment: 'D1', expect: { accepted: false, reason: 'genesis_mismatch' } },
+    serveCat('ep-given', 'cat-g-unlabelled'),
+    { do: 'enrol', via: 'ep-given', deployment: 'D3', expect: { accepted: false, reason: 'genesis_mismatch' } },
+    serveCat('ep-given', 'cat-d1-explicit'),
+    ctl({ do: 'enrol', via: 'ep-given', deployment: 'D1', expect: { accepted: true, version: 1 } }),
+  ]),
+  T('An id form the client does not know is refused, at enrolment and on refresh', ['cat-id-form'], bare({ catalogue_at: { 'ep-local': 'cat-id-form-unknown' } }), [
+    enrol('ep-local', { accepted: false, reason: 'unknown_id_form' }),
+    serveCat('ep-local', 'cat-v1'),
+    ctl(enrol('ep-local', { accepted: true, version: 1 })),
+    adv(2),
+    serveCat('ep-local', 'cat-id-form-unknown'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'unknown_id_form' } },
+  ]),
 ]);
 
 // ---------------------------------------------------------------- identity and trust

@@ -11,11 +11,37 @@ concurrency:
   group: connector-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
+  # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
+  # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
+  # need it treat empty outputs as "run everything" (full != 'false').
+  scope:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: short
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ github.workflow }}
+        run: |
+          python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     # A hang guard only: the mutation step still runs every connector mutant (about 1.5 h on a loaded runner). It comes
     # down to the 45-minute cap once that step runs only the mutants on changed lines, as the other components do (Issue #182).
     timeout-minutes: 150
+    needs: scope
+    if: ${{ !cancelled() }}
     defaults:
       run:
         working-directory: connector
@@ -46,6 +72,7 @@ jobs:
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
       - name: Mutation check (transport-safety rules)
+        if: needs.scope.outputs.full != 'false'
         run: python scripts/mutation.py
       - name: Fixtures are in sync with their generator
         run: |
@@ -61,6 +88,8 @@ jobs:
           if-no-files-found: ignore
 
   image:
+    needs: scope
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
@@ -123,9 +152,10 @@ jobs:
 
   # Real systemd (a VM, not a container): install, start with the hardening on, check, stop, uninstall.
   systemd-run:
+    needs: scope
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
-    if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
@@ -142,9 +172,10 @@ jobs:
         run: sudo connector/deploy/smoke-systemd.sh
 
   install-test:
+    needs: scope
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
-    if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
@@ -165,9 +196,10 @@ jobs:
 
   # Measurements on the runner. NOT a Pi: the label in the report says so.
   measure:
+    needs: scope
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
-    if: vars.VM_RUNNER == 'on'
     strategy:
       fail-fast: false
       matrix:

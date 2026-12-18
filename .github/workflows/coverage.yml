@@ -16,8 +16,34 @@ concurrency:
   group: coverage-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
+  # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
+  # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
+  # need it treat empty outputs as "run everything" (full != 'false').
+  scope:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: short
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ github.workflow }}
+        run: |
+          python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       pull-requests: read
@@ -44,7 +70,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
         # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: needs.scope.outputs.full != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,12 +103,13 @@ jobs:
       - name: Nightly run covers the guarded mutants only
         # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
-        if: github.event_name == 'schedule'
+        if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
         working-directory: .
         run: |
           ids=$(python3 scripts/guarded_mutation.py ids coverage)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (dedup, durable acks, consent, bounds)
+        if: needs.scope.outputs.full != 'false'
         # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
         # carry one), so the run itself turns a scheduled failure into a warning.
         env:
@@ -99,6 +126,8 @@ jobs:
           if-no-files-found: ignore
 
   image:
+    needs: scope
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 30
     steps:

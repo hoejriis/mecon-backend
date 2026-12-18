@@ -208,7 +208,7 @@ jobs:
           python scripts/mutation.py --count $MUTATION_IDS
 
   mutation:
-    needs: [select, scope]
+    needs: [select, scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' }}
     # Every mutant runs the whole suite, so the set is split across shards to stay well inside the timeout. The shards
     # split the selected mutants; none start when nothing is selected.
@@ -294,7 +294,7 @@ jobs:
   # and only then does a skipped result count as a pass.
   mutation-all:
     if: always()
-    needs: [scope, select, mutation]
+    needs: [scope, test, select, mutation]
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -306,6 +306,7 @@ jobs:
             test "${{ needs.mutation.result }}" = "skipped"
             echo "mutation shards skipped: the pull request ran them on this content"; exit 0
           fi
+          test "${{ needs.test.result }}" = "success"
           if [ "${{ needs.select.outputs.count }}" = 0 ]; then
             test "${{ needs.mutation.result }}" = "skipped"
           else
@@ -313,7 +314,7 @@ jobs:
           fi
 
   image:
-    needs: scope
+    needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 30

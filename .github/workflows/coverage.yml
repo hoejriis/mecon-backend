@@ -126,7 +126,7 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    needs: scope
+    needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 30

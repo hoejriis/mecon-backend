@@ -69,7 +69,7 @@ jobs:
   # The app test endpoint (docs/RUNBOOK_APP_TEST.md): build its image, run it as deployed (read-only root, no
   # capabilities, loopback only) and replay its guarantees against it over HTTP, the operator commands through its control socket.
   app-test-endpoint:
-    needs: scope
+    needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 40
@@ -205,7 +205,7 @@ jobs:
   # The mutants run in shards side by side; mutation-all is the one stable check name that passes only when every shard did.
   # The shards split the selected mutants; none start when nothing is selected.
   mutation:
-    needs: [select, scope]
+    needs: [select, scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' }}
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
@@ -292,7 +292,7 @@ jobs:
   # and only then does a skipped result count as a pass.
   mutation-all:
     if: always()
-    needs: [scope, select, mutation]
+    needs: [scope, test, select, mutation]
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -304,6 +304,7 @@ jobs:
             test "${{ needs.mutation.result }}" = "skipped"
             echo "mutation shards skipped: the pull request ran them on this content"; exit 0
           fi
+          test "${{ needs.test.result }}" = "success"
           if [ "${{ needs.select.outputs.count }}" = 0 ]; then
             test "${{ needs.mutation.result }}" = "skipped"
           else

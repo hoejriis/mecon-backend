@@ -93,7 +93,7 @@ jobs:
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
   # when every shard did. Every shard runs on the mecon-be-ci label (no keys, no Docker), see below.
   reader-mutation-shard:
-    needs: scope
+    needs: [scope, reader]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
   # One stable check name that passes only when every mutation shard passed.
   reader-mutation:
     if: always()
-    needs: [scope, reader-mutation-shard]
+    needs: [scope, reader, reader-mutation-shard]
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -183,10 +183,12 @@ jobs:
             test "${{ needs.reader-mutation-shard.result }}" = "skipped"
             echo "mutation shards skipped: the pull request ran them on this content"; exit 0
           fi
+          # A shard skipped because the reader job failed is not a pass.
+          test "${{ needs.reader.result }}" = "success"
           test "${{ needs.reader-mutation-shard.result }}" = "success"
 
   docker:
-    needs: scope
+    needs: [scope, reader]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     steps:

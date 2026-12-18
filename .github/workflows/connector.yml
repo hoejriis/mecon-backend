@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    needs: scope
+    needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
@@ -152,7 +152,7 @@ jobs:
 
   # Real systemd (a VM, not a container): install, start with the hardening on, check, stop, uninstall.
   systemd-run:
-    needs: scope
+    needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
@@ -172,7 +172,7 @@ jobs:
         run: sudo connector/deploy/smoke-systemd.sh
 
   install-test:
-    needs: scope
+    needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
@@ -196,7 +196,7 @@ jobs:
 
   # Measurements on the runner. NOT a Pi: the label in the report says so.
   measure:
-    needs: scope
+    needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.

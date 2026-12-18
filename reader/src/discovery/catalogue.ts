@@ -1,7 +1,7 @@
 /**
  * The signed endpoint catalogue of a Deployment (contracts/endpoint-discovery/v1): its shape, and the checks a
- * client makes before it believes one. Rules: cat-signed, cat-genesis, cat-chain, cat-deployment, cat-rollback,
- * cat-expiry, cat-forms, cat-origin, cat-limits, cat-rotation.
+ * client makes before it believes one. Rules: cat-signed, cat-genesis, cat-id-form, cat-given-pin, cat-chain,
+ * cat-deployment, cat-rollback, cat-expiry, cat-forms, cat-origin, cat-limits, cat-rotation.
  */
 import { deploymentIdOf, ed25519Available, KEY_PATTERN, SIGNATURE_PATTERN, verifyDocument } from './crypto';
 import { jcs, signedText } from './jcs';
@@ -25,9 +25,14 @@ export interface RootLink {
   signature: string;
 }
 
+/** How the Deployment id is formed: the hash of the genesis key (the default), or the id the Deployment's devices pinned (a taken-over one). */
+export type IdForm = 'derived' | 'given';
+
 export interface Catalogue {
   contract: string;
   deployment_id: string;
+  /** Absent means `derived`. */
+  deployment_id_form?: IdForm;
   form: 'public' | 'full';
   genesis_key: string;
   root_key: string;
@@ -63,10 +68,14 @@ export type CatalogueRefusal =
   | 'rollback'
   | 'version_conflict'
   | 'expired'
-  | 'unsupported_crypto';
+  | 'unsupported_crypto'
+  | 'unknown_id_form'
+  | 'given_id_unpinned'
+  | 'pinned_pair_mismatch';
 
 export type CatalogueCheck = { ok: true } | { ok: false; reason: CatalogueRefusal };
 
+const ID_FORMS: readonly string[] = ['derived', 'given'];
 const KINDS: readonly string[] = ['local', 'cloud', 'proxy'];
 const ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 const DEPLOYMENT_ID = /^dep_[0-9a-f]{32}$/;
@@ -86,6 +95,7 @@ function shapeRefusal(doc: unknown): CatalogueRefusal | null {
   if (!isObj(doc)) return 'malformed';
   if (typeof doc.contract !== 'string' || !/^mecon-endpoint-discovery\/\d+\.\d+\.\d+(-draft\.\d+)?$/.test(doc.contract)) return 'malformed';
   if (typeof doc.deployment_id !== 'string' || !DEPLOYMENT_ID.test(doc.deployment_id)) return 'malformed';
+  if (doc.deployment_id_form !== undefined && (typeof doc.deployment_id_form !== 'string' || !ID_FORMS.includes(doc.deployment_id_form))) return 'unknown_id_form';
   if (doc.form !== 'public' && doc.form !== 'full') return 'malformed';
   if (typeof doc.genesis_key !== 'string' || !KEY_PATTERN.test(doc.genesis_key)) return 'malformed';
   if (typeof doc.root_key !== 'string' || !KEY_PATTERN.test(doc.root_key)) return 'malformed';
@@ -119,6 +129,9 @@ function shapeRefusal(doc: unknown): CatalogueRefusal | null {
 /** What a client holds to judge the next catalogue against (the same data as the persisted record, see catalogueStore). */
 export interface Pinned {
   deployment_id: string;
+  /** The genesis key and id form of the pinned pair (cat-given-pin). */
+  genesis_key: string;
+  id_form: IdForm;
   root_key: string;
   version: number;
   /** The canonical text (RFC 8785, without the signature) of the held document of each form, at the held version. */
@@ -132,6 +145,11 @@ export interface CheckContext {
   invitedDeployment?: string;
   /** After enrolment: what is held. Exactly one of `invitedDeployment` and `pinned` is given. */
   pinned?: Pinned | null;
+  /**
+   * At enrolment: where the catalogue came from. `own_origin` only for a web Reader reading its own origin, its trust
+   * anchor; absent or `other` for anything else (a native client has no own origin).
+   */
+  source?: 'own_origin' | 'other';
 }
 
 /**
@@ -145,11 +163,24 @@ export async function checkCatalogue(raw: unknown, ctx: CheckContext): Promise<C
   if (doc.form === 'public' && doc.endpoints.some(isPrivateEntry)) return { ok: false, reason: 'address_in_public_form' };
   if (doc.expires_at - doc.issued_at > CATALOGUE_MAX_VALIDITY_S) return { ok: false, reason: 'validity_too_long' };
   const pinned = ctx.pinned ?? null;
-  const expected = pinned ? pinned.deployment_id : ctx.invitedDeployment;
-  // Never accept a catalogue of another Deployment, signed or not (cat-deployment, neg-cross-deployment).
-  if (!expected || doc.deployment_id !== expected) return { ok: false, reason: 'deployment_mismatch' };
-  // The id proves the genesis key (cat-genesis); a right id with another key, whatever it is called, is refused.
-  if ((await deploymentIdOf(doc.genesis_key)) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+  const idForm: IdForm = doc.deployment_id_form ?? 'derived';
+  if (pinned && (idForm === 'given' || pinned.id_form === 'given')) {
+    // A given id is judged against the pinned pair, exactly, form included (cat-given-pin).
+    if (idForm !== pinned.id_form || doc.deployment_id !== pinned.deployment_id || doc.genesis_key !== pinned.genesis_key) return { ok: false, reason: 'pinned_pair_mismatch' };
+  } else {
+    const expected = pinned ? pinned.deployment_id : ctx.invitedDeployment;
+    // Never accept a catalogue of another Deployment, signed or not (cat-deployment, neg-cross-deployment).
+    if (!expected || doc.deployment_id !== expected) return { ok: false, reason: 'deployment_mismatch' };
+  }
+  if (idForm === 'given') {
+    // Only an enrolment reaches here with a given id (a pinned one was judged above, and an enrolment's id is the
+    // invited one). The id proves nothing about the genesis key, so the pair is bound by the origin the Reader was
+    // loaded from, or not at all.
+    if (!pinned && ctx.source !== 'own_origin') return { ok: false, reason: 'given_id_unpinned' };
+  } else if ((await deploymentIdOf(doc.genesis_key)) !== doc.deployment_id) {
+    // A derived id proves the genesis key (cat-genesis); a right id with another key, whatever it is called, is refused.
+    return { ok: false, reason: 'genesis_mismatch' };
+  }
   if (!(await ed25519Available())) return { ok: false, reason: 'unsupported_crypto' };
 
   const links = doc.root_chain;

@@ -14,10 +14,13 @@ export async function enrolEndpoints(i: {
   doc: unknown;
   invitedDeployment: string;
   ownOrigin: string;
+  /** The origin the document was fetched from. A given Deployment id (cat-given-pin) is accepted only when it is `ownOrigin`. */
+  fromOrigin?: string;
   prime: (endpoints: readonly CatalogueEndpoint[], ownOrigin: string) => string[];
 }): Promise<{ result: AcceptResult; primed: string[] }> {
   const store = new CatalogueStore(i.kv, i.nowS);
   await store.load();
-  const result = await store.enrol(i.doc, i.invitedDeployment);
+  const source = i.fromOrigin !== undefined && i.fromOrigin !== '' && i.fromOrigin === i.ownOrigin ? 'own_origin' : 'other';
+  const result = await store.enrol(i.doc, i.invitedDeployment, source);
   return { result, primed: result.ok ? i.prime(store.endpoints(), i.ownOrigin) : [] };
 }

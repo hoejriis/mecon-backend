@@ -71,12 +71,15 @@ export class CatalogueStore {
 
   private pinned(): Pinned | null {
     const h = this.held;
-    return h ? { deployment_id: h.doc.deployment_id, root_key: h.doc.root_key, version: h.doc.version, canonical: h.canonical } : null;
+    return h ? { deployment_id: h.doc.deployment_id, genesis_key: h.doc.genesis_key, id_form: h.doc.deployment_id_form ?? 'derived', root_key: h.doc.root_key, version: h.doc.version, canonical: h.canonical } : null;
   }
 
-  /** First catalogue, from the bootstrap origin, judged against the Deployment id of the invitation. */
-  async enrol(doc: unknown, invitedDeployment: string): Promise<AcceptResult> {
-    const c = await checkCatalogue(doc, { now: this.clock(), invitedDeployment });
+  /**
+   * First catalogue, from the bootstrap origin, judged against the Deployment id of the invitation. `source` says
+   * whether it was read from the Reader's own origin; a given Deployment id is accepted (and its pair pinned) only then.
+   */
+  async enrol(doc: unknown, invitedDeployment: string, source: 'own_origin' | 'other' = 'other'): Promise<AcceptResult> {
+    const c = await checkCatalogue(doc, { now: this.clock(), invitedDeployment, source });
     if (!c.ok) return c;
     return this.adopt(doc as Catalogue, true);
   }

@@ -17,6 +17,9 @@
     mecon-core [--config PATH] invite ADDRESS [--admin] [--name NAME] [--print-link-to-file PATH]
                                                            an invited account: its invitation mailed (7 days) with
                                                            SMTP configured, else a printed bearer link (15 minutes)
+    mecon-core [--config PATH] import-backend FILE --expect-format NAME [--dry-run]
+                                                           the Backend export's accounts, fleets, roles and devices,
+                                                           all or nothing; prints the counts per record type
     mecon-core [--config PATH] recover ACCOUNT --address NEW [--confirm CURRENT] [--print-link-to-file PATH]
                                                            ends every session of ACCOUNT (an id or its address) and
                                                            moves its sign-in to NEW; an Instance Admin needs
@@ -79,6 +82,7 @@ import re
 import sqlite3
 import sys
 
+from . import backend_import
 from . import backup as B
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
@@ -153,6 +157,11 @@ def _parser() -> argparse.ArgumentParser:
     which = au.add_mutually_exclusive_group()
     which.add_argument("--fleet")
     which.add_argument("--device")
+    ib = sub.add_parser("import-backend", help="import the current Backend's export (accounts, fleets, roles, devices)")
+    ib.add_argument("file")
+    ib.add_argument("--expect-format", required=True, metavar="NAME",
+                    help="the format name the file's header must carry")
+    ib.add_argument("--dry-run", action="store_true", help="run everything, write nothing, print the same counts")
     sg = sub.add_parser("signer", help="the manager key that signs device requests").add_subparsers(
         dest="action", required=True)
     kg = sg.add_parser("keygen", help="a new manager key file (mode 600) and instance id; prints only public values")
@@ -216,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         return _deployment(core, args)
     if args.command == "serve":
         return _serve(core)
+    if args.command == "import-backend":
+        return _import_backend(core, args)
     if args.command == "check":
         results = core.full_check()
         bad = {f: p for f, p in results.items() if p}
@@ -482,6 +493,35 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
     _say(out.message)
     if out.value:
         print(out.value, flush=True)
+    return 0
+
+
+def _import_backend(core: Core, args: argparse.Namespace) -> int:
+    """``import-backend``: validate the whole file, then write it in one transaction (core/README.md, "Importing the
+    Backend export"). A refusal lists each failing line by number, record type and reason, never a value from the
+    file; the counts are the only thing on stdout."""
+    name = "import-backend"
+    try:
+        with open(args.file, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        _say(f"{name} refused: the file cannot be read ({type(e).__name__})")
+        return 1
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    conn = connect(core.path(identity_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        report, failures = backend_import.run_import(conn, data, args.expect_format, int(core.clock()), args.dry_run)
+    finally:
+        conn.close()
+    if report is None:
+        for f in failures:
+            _say(f"line {f.line}: {f.kind}: {f.reason}")
+        _say(f"{name} refused: {len(failures)} failure(s); nothing was written")
+        return 1
+    print(json.dumps({"dry_run": args.dry_run, "types": report}, sort_keys=True, indent=2), flush=True)
+    _say(f"{name}: {'dry run, nothing written' if args.dry_run else 'done'}")
     return 0
 
 

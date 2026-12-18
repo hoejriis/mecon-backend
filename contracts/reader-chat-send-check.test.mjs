@@ -81,7 +81,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread'].sort());
 });
 
 // ---- bytes, budget, scopes

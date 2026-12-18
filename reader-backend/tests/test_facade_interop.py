@@ -22,7 +22,8 @@ BY_ID = {c["id"]: c for c in CASES}
 # observation of the stand-in push service. Only the fake world can do those, so over HTTP a real core reports them not
 # applicable, as it does the observe-* cases; the in-process replay runs them all.
 PUSH_NOT_APPLICABLE_OVER_HTTP = {f"push-{n}" for n in (
-    "06", 15, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 33, 34, 35, 36, 37, 38, 39, 40)}
+    "06", 15, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 33, 34, 35, 36, 37, 38, 39, 40)} | {
+    "unread-02"}  # a channel message received after the sign-in (receive-channel), likewise a core-side event
 
 
 def in_process_failure(case):

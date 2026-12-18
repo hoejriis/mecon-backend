@@ -1367,6 +1367,90 @@
         "native-uploads",
         "retired-sources"
       ]
+    },
+    "unread-initial-mark": {
+      "description": "The initial read mark (draft 25). One account, Nina, with one Companion and one identity, and no read mark on any conversation. The public channel is visible to her and holds four rows that were there before she first signed in: they carry no `read` flag, which in this world means they predate her first sign-in, so the initial read mark covers them and none is unread. A row that arrives after her first sign-in (the `receive-channel` action) is unread. No case in this world sets a read mark. Push is not used; `push_hosts` is declared only so the runner can map `receive-channel`. Every name, key prefix and address is made up.",
+      "fleets": [
+        "north"
+      ],
+      "users": {
+        "nina": {
+          "email": "nina@example.test",
+          "display_name": "Nina (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "nina_companion"
+          ],
+          "identities": [
+            "nina_id"
+          ]
+        }
+      },
+      "devices": {
+        "nina_companion": {
+          "role": "companion",
+          "label": "Nina companion (synthetic)",
+          "reachable": true
+        }
+      },
+      "identities": {
+        "nina_id": {
+          "display_name": "Nina (synthetic)",
+          "public_key_prefix": "a7a7a7a7",
+          "device": "nina_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "nina"
+        }
+      },
+      "contacts": {},
+      "channels": {
+        "public": {
+          "name": "Public (synthetic)",
+          "visibility": "public",
+          "fleets": [
+            "north"
+          ]
+        }
+      },
+      "messages": [
+        {
+          "identity": "nina_id",
+          "channel": "public",
+          "direction": "inbound",
+          "sender_label": "Gus (synthetic)",
+          "text": "older note one (synthetic)"
+        },
+        {
+          "identity": "nina_id",
+          "channel": "public",
+          "direction": "inbound",
+          "sender_label": "Hana (synthetic)",
+          "text": "older note two (synthetic)"
+        },
+        {
+          "identity": "nina_id",
+          "channel": "public",
+          "direction": "inbound",
+          "sender_label": "Gus (synthetic)",
+          "text": "older note three (synthetic)"
+        },
+        {
+          "identity": "nina_id",
+          "channel": "public",
+          "direction": "inbound",
+          "sender_label": "Hana (synthetic)",
+          "text": "older note four (synthetic)"
+        }
+      ],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on"
+      },
+      "push_hosts": [
+        "push.example.test",
+        "updates.example.test"
+      ]
     }
   },
   "actions": {

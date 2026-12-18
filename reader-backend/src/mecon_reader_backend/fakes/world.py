@@ -113,6 +113,7 @@ class Message:
     attempt_id: str | None = None
     packet_hash: str | None = None  # 16 uppercase hex digits, the merge key of the chat send extensions
     heard: dict | None = None  # {"count", "first_heard_at"} with a packet hash
+    initial: bool = False  # a seeded row the world gave no `read` flag: its status is the initial read mark's (Reader API draft 25)
 
 
 @dataclass
@@ -158,6 +159,7 @@ class World:
     logins: dict[str, LoginRequest] = field(default_factory=dict)
     links: dict[str, Link] = field(default_factory=dict)  # by approve token
     conversations: dict[tuple, Conversation] = field(default_factory=dict)
+    first_visible: dict[str, int] = field(default_factory=dict)  # user name -> newest message seq at the user's first sign-in
     messages: list[Message] = field(default_factory=list)
     attempts: dict[str, dict] = field(default_factory=dict)  # by attempt id
     attempt_index: dict[tuple, str] = field(default_factory=dict)  # (user, client_attempt_id) -> attempt id
@@ -236,7 +238,8 @@ class World:
             w.conversations.setdefault(key, Conversation(key, at))
             seq = next(w._seq)
             w.messages.append(Message("msg_" + secrets.token_hex(8), seq, m["identity"], key, m["direction"],
-                                      m["text"], m.get("sender_label"), at, bool(m.get("read", False))))
+                                      m["text"], m.get("sender_label"), at, bool(m.get("read", False)),
+                                      initial="read" not in m))
         for r in sorted(desc.get("receptions", []), key=lambda r: -r["ago_s"]):  # oldest first
             w.add_reception(r["observer"], r["packet"], r["rssi"], r.get("snr", 0), ago_s=r["ago_s"])
         w.radio = dict(desc["radio"]) if "radio" in desc else None
@@ -377,11 +380,25 @@ class World:
         return next((c for c in self.user_conversations(user) if self.conversation_id(user, c.key) == conversation_id), None)
 
     def unread(self, conv: Conversation) -> int:
-        return sum(1 for m in self.messages if m.conv_key == conv.key and not m.read and m.seq > conv.read_mark)
+        """Rows newer than the caller's read mark. With no mark (Reader API draft 25, the initial read mark) the
+        conversation reads as marked up to the newest row that existed at the caller's first sign-in: a seeded row with
+        no `read` flag (`initial`) is covered by it, never counted. A row with an explicit flag, and every row that
+        arrives later, is counted as before; a mark the caller has set always wins, since the rule applies only
+        while `read_mark` is -1."""
+        owner = next((u for u in self.users.values() if conv.key[1] in u.identities), None)
+        # Before any sign-in nothing is visible yet, so every seeded row is covered.
+        boundary = self.first_visible.get(owner.name, float("inf")) if owner is not None else float("inf")
+        no_mark = conv.read_mark < 0
+        return sum(1 for m in self.messages
+                   if m.conv_key == conv.key and not m.read and m.seq > conv.read_mark
+                   and not (no_mark and m.initial and m.seq <= boundary))
 
     # ---- sessions ----
 
     def mint_session(self, user: str) -> Session:
+        # The user's first sign-in is when their conversations first become visible: the initial read mark is the
+        # newest row of the world now (`unread`). A later sign-in leaves it where it was.
+        self.first_visible.setdefault(user, max((m.seq for m in self.messages), default=0))
         cred = secrets.token_urlsafe(32)
         s = Session("ses_" + secrets.token_hex(8), cred, user, now() + self.session_lifetime)
         self.sessions[cred] = s

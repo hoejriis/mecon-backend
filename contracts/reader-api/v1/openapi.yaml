@@ -2776,6 +2776,7 @@ components:
         the conversation first became visible to that caller; for a new
         account that is its first sign-in. Rows from before then are not
         unread, so `unread_count` counts only rows that arrive after it.
+        A read mark the caller has set always takes precedence over the initial mark.
 
         **The cap (draft 25).** A Backend may cap `unread_count`. When the true
         count is above the value returned, it sets `unread_count_capped: true`.

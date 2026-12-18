@@ -8,7 +8,8 @@ their assignment to accounts, managed by operator commands (see [Devices and acc
 the `coverage_sources` module holds the sources, native credentials and consent records of the Reader API's native
 coverage credentials (see [Coverage sources](#coverage-sources));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
-contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet.
+contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet; the `custody`
+module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
@@ -19,8 +20,9 @@ yet.
 
 ## Modules
 
-The core is one process with nine modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources` and `jobs`.
+The core is one process with ten modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources`, `jobs` and
+`custody`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -51,6 +53,9 @@ The core is one process with nine modules, each a subpackage of `mecon_core`:
   opaque ids to it, and the facts a route needs come through a port.
 - `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
   and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
+- `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
+  generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
+  other module's tables: the devices facts it needs come through `devices.api`.
 - `observations` is an empty skeleton with no migration steps.
 
 ## Storage
@@ -161,6 +166,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   `[deployment]`'s without `dep_`.
 - The optional `[endpoints]` table serves the signed endpoint catalogue and identity answer (see
   [Endpoint discovery](#endpoint-discovery)). It needs `[deployment]` and `[identity]`.
+- The optional `[custody]` table (`kek_dir`) turns identity custody on (see [Identity custody](#identity-custody)). It
+  needs `[endpoints]` (the instance key) and `[deployment]`, and `kek_dir` must not be inside `data_dir`.
 
 ## Health
 
@@ -1081,6 +1088,54 @@ mints a session, so every rule has a test that fails when it is broken and a mut
   a blocked device halting re-delivery, the presence rule, and one job from create through signing, delivery and the
   device's answer. `scripts/mutation-jobs.py` breaks the ports and the presence rule one at a time too.
 
+## Identity custody
+
+The core's side of contracts/identity-custody/v1 (draft): the Backend's delegated copy of a Companion's MeshCore
+identity key, kept sealed at rest. Implemented and tested in this
+repository; it has not run in any deployment.
+
+With `[custody]` (`kek_dir`), and `[endpoints]` and `[deployment]`, the `custody` module is served. Without them nothing
+of it is built and the module's tables stay empty.
+
+### The record, the copy and the key-encryption key
+
+- **The record** (`custody_records`) is the custody of one identity: the device, the assigned account, the
+  assignment's stamp, whether the identity may send, its state (`pending`, `held`, `suspended`, `unavailable`,
+  `ended`), the identity's public key (null while pending), the accepted job and the time of the last change. No column
+  of any table can hold key material.
+- **The copy** (`custody_wraps`) is the identity's 64-byte expanded key (the clamped scalar and the prefix) wrapped with
+  ChaCha20-Poly1305 under the key-encryption key (KEK): a 12-byte nonce, an 80-byte ciphertext, and the KEK generation.
+  The column takes exactly 80 bytes, so a plaintext does not fit; a trigger refuses a copy for a record that holds no
+  key. The wrap's associated data names the identity, this instance and the generation, so a wrap cannot be moved to
+  another identity or generation.
+- **The KEK** is 32 random bytes in `<kek_dir>/kek-<n>.key`, in the key-file format (64 hex digits, mode 0600, owned by
+  the running user, never a link), outside the data directory (the config refuses a `kek_dir` inside it) and so outside
+  every backup of it. `custody kek-init` makes generation 1 and never replaces a file. A restart reads the KEK and needs
+  no person.
+- **A lost KEK** (the file is missing, refused by the key-file checks, or is another key) is a state, not an error: a
+  copy it wrapped reads as `unavailable` (the status view's state; the reason `kek_lost` is on `Status.reason` and in
+  the CLI's stderr), a new copy is refused `custody_unavailable`, and the rest of the core runs.
+- **Rotation** (`custody kek-rotate`) makes the next generation and re-wraps every copy that opens, in one transaction;
+  the old generation is retired and its file kept. A copy that cannot be opened (its generation is lost) stays as it is
+  and is counted as `unreadable`. If the transaction fails, the new file is removed. `custody kek-destroy N` destroys a
+  retired generation's file once the operator knows no retained backup needs it; it refuses the current generation and
+  any generation a copy is still wrapped under. The core does not track which backup needs which generation: a backup
+  is a copy of the database, so it holds the wraps and their generation numbers, and the operator keeps a KEK that a
+  retained backup needs.
+- **The status view** (`Custody.status`, and `POST /custody/status/read` with the capability `custody.status`: the
+  device's assigned user, a Fleet Owner of its fleet, an Instance Admin; no agent token) is the contract's
+  `custody_status`: the state, the identity's public-key fingerprint, the device, the user, the number of peers known to
+  hold a copy and the limits of an end. It has no field that can carry key material.
+- **The audit log** (`custody_audit`, `custody audit`) records ids, fingerprints and codes in the contract's audit form,
+  and cannot be changed or deleted.
+- **The identity job.** The core has no federated assignment record and no identity job in the job store yet. A device's
+  live assignment is stamped `<instance id>:<n>` with `lamport` = `n`, the devices module's own increasing assignment
+  sequence, and `custody job DEVICE` makes the identity job of that assignment: a pending record, the job number
+  (`job-<n>`), this peer as the recipient and the stamp. Nothing dispatches the job to a Companion yet.
+
+Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer), the uses of a
+copy, the end of custody with the assignment, and cold recovery.
+
 ## Commands
 
 ```sh
@@ -1098,6 +1153,7 @@ mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see 
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
+mecon-core [--config PATH] custody kek-init | kek-rotate | kek-destroy N | kek-status | job DEVICE | status DEVICE | audit   # see Identity custody
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -1124,6 +1180,7 @@ python scripts/mutation-jobs.py   # the jobs module's mutants, against its own t
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
 MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg25
 python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests
+python scripts/mutation.py ic1 ic2 ic3   # identity custody: the copy at rest and the KEK (ic1 to ic20)
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

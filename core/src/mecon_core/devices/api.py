@@ -25,6 +25,8 @@
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
+- ``live_assignment``: a device's live assignment (id, account and an increasing sequence number), read now, for the
+  custody module's identity jobs and the acceptance of an export.
 """
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ from .http import enrolment_routes, routes
 from .proofs import open_signed_result
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, PRESENCE_STALE_S, DevicesRefused, device_exists, device_facts,
-                    fleets_without_owner, live_holder, presence, record_presence)
+                    fleets_without_owner, live_assignment, live_holder, presence, record_presence)
 from .store import fleet_exists as _fleet_exists
 
 
@@ -94,4 +96,4 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "device_identity", "topic_ids",
-           "open_signed_result"]
+           "open_signed_result", "live_assignment"]

@@ -113,6 +113,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # identity custody: the status view of a device's identity key custody (no key material in it). No area: no agent
+    # token reaches it. Served only while the core has a ``[custody]``.
+    Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
+               content=False, served=True, source="core"),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),

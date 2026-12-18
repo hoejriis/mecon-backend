@@ -139,7 +139,7 @@ def test_without_migrate_on_start_the_core_starts_behind_its_head(tmp_path):
     core = Core(make_cfg(tmp_path, migrate_on_start=False)).open()
     try:
         assert core.at_head_missing() == ["messaging", "identity", "devices", "federation", "operations", "tokens",
-                                           "jobs", "coverage_sources"] \
+                                           "jobs", "coverage_sources", "custody"] \
             and core.instance is None
     finally:
         core.close()

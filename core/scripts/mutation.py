@@ -34,6 +34,14 @@ the newest 16 revoked, the revision and admitted revisions, the 8-statement wind
 place in the update request, the chain's limit and an atomic rotation. And endpoint discovery (Issue #177): the host allowlist (the refusal, this instance's hosts only, lower case, no port),
 the root chain verified link by link, the Deployment id's derivation and match, the root and instance key matches, the
 public form's filtering, the limits, the RFC 8785 order and the signature text, and the routes' token and body checks.
+And identity custody (contracts/identity-custody/v1): the wrap's associated data (identity, instance, generation), its
+cipher and nonce, the 80-byte column and the copy-needs-a-held-record trigger, the status view's ``kek_lost`` and
+fingerprint, the KEK's rotation (every copy re-wrapped, a failed rotation's file removed) and destruction (never the
+current generation, never one a copy needs), the ``[custody]`` config check, the status capability; and, for the
+export, every check of ``ic-export-accept`` and its order (shape, Deployment, recipient, device, revocation, node-key
+signature, job, assignment, nonce, KEK before the seal, seal, key match, one key per assignment, replay), the seal's
+construction (labels, info, KEM), the derivation of the public key and the clamping, the refusal's audit entry and the
+route's token and codes.
 Those mutants name their own
 test files (a fifth member), so they do not rerun the whole suite.
 
@@ -82,6 +90,7 @@ DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
+CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -1328,6 +1337,56 @@ MUTANTS = [
         ('xg42', 'an agent token can ask for a grant', 'access.py',
          [('Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core")',
            'Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core", area="devices")')]),
+    ]],
+    # ---- identity custody, Issue #133: the copy at rest, the status view, the KEK: its own tests only ----
+    *[(mid, desc, f, edits, CUSTODY_TESTS) for mid, desc, f, edits in [
+        ("ic1", "a wrap is not bound to its identity", "custody/kek.py",
+         [('    return b"\\x00".join((WRAP_DOMAIN, identity_id.encode("ascii"), instance_id.encode("ascii"),\n                         str(generation).encode("ascii")))',
+           '    return b"\\x00".join((WRAP_DOMAIN, instance_id.encode("ascii"), str(generation).encode("ascii")))')]),
+        ("ic2", "a wrap is not bound to its KEK generation", "custody/kek.py",
+         [('instance_id.encode("ascii"),\n                         str(generation).encode("ascii")))',
+           'instance_id.encode("ascii")))')]),
+        ("ic3", "a wrap is not bound to this instance", "custody/kek.py",
+         [('identity_id.encode("ascii"), instance_id.encode("ascii"),', 'identity_id.encode("ascii"),')]),
+        ("ic4", "the copy is stored unwrapped", "custody/kek.py",
+         [('    return nonce, ChaCha20Poly1305(kek).encrypt(nonce, secret, _aad(identity_id, instance_id, generation))',
+           '    return nonce, secret + bytes(16)')]),
+        ("ic5", "every wrap uses the same nonce", "custody/kek.py",
+         [('    nonce = os.urandom(12)\n    return nonce, ChaCha20', '    nonce = bytes(12)\n    return nonce, ChaCha20')]),
+        ("ic6", "the copy column takes a 64-byte plaintext", "custody/migrations.py",
+         [("wrapped     BLOB    NOT NULL CHECK (length(wrapped) = 80)", "wrapped     BLOB    NOT NULL CHECK (length(wrapped) >= 64)")]),
+        ("ic7", "a copy can be stored for a record that holds no key", "custody/migrations.py",
+         [("WHEN NOT EXISTS (SELECT 1 FROM custody_records WHERE identity_id = NEW.identity_id", "WHEN 0 AND NOT EXISTS (SELECT 1 FROM custody_records WHERE identity_id = NEW.identity_id")]),
+        ("ic8", "a copy under a KEK that cannot be read is shown as held", "custody/service.py",
+         [('        if state in ("held", "suspended", "unavailable") and self._open(conn, identity_id) is None:',
+           '        if False:')]),
+        ("ic9", "the status view shows a hash of the encoded key where the fingerprint is", "custody/service.py",
+         [('fp = None if key is None else fingerprint(unb64u(key))', 'fp = None if key is None else fingerprint(key.encode())')]),
+        ("ic10", "a rotation does not re-wrap the copies", "custody/service.py",
+         [('                    conn.execute("UPDATE custody_wraps SET generation = ?, nonce = ?, wrapped = ? WHERE identity_id = ?",\n                                 (new, nonce, wrapped, identity_id))\n', '')]),
+        ("ic11", "a failed rotation leaves its new KEK file", "custody/service.py",
+         [('        except BaseException:\n            self.keks.destroy(new)\n            raise', '        except BaseException:\n            raise')]),
+        ("ic12", "the current generation can be destroyed", "custody/service.py",
+         [('        if row[0] == "current":\n            raise CustodyRefused("kek_current")\n', '')]),
+        ("ic13", "a generation a copy still needs can be destroyed", "custody/service.py",
+         [('        if conn.execute("SELECT 1 FROM custody_wraps WHERE generation = ?", (generation,)).fetchone() is not None:\n            raise CustodyRefused("kek_needed")\n', '')]),
+        ("ic14", "a copy is kept for a record that is not pending", "custody/service.py",
+         [('        if conn.execute("SELECT 1 FROM custody_records WHERE identity_id = ? AND state = \'pending\'",\n                        (identity_id,)).fetchone() is None:\n            raise CustodyRefused("not_pending")\n', '')]),
+        ("ic15", "a copy is kept with no usable KEK", "custody/service.py",
+         [('        current = self._current(conn)\n        if current is None:\n            raise CustodyRefused("custody_unavailable")\n        gen, key = current\n',
+           '        gen, key = (self._current(conn) or (1, bytes(32)))\n')]),
+        ("ic16", "the KEK directory may be inside the data directory", "config.py",
+         [("    if kek_dir == data_dir or kek_dir.startswith(data_dir + os.sep):", "    if False:")]),
+        ("ic17", "the assigned user cannot read the custody status", "access.py",
+         [('frozenset({"assigned_user", "fleet_owner", "instance_admin"}),\n               content=False, served=True, source="core"),',
+           'frozenset({"fleet_owner", "instance_admin"}),\n               content=False, served=True, source="core"),')]),
+        ("ic18", "an agent token can read the custody status", "access.py",
+         [('frozenset({"assigned_user", "fleet_owner", "instance_admin"}),\n               content=False, served=True, source="core"),',
+           'frozenset({"assigned_user", "fleet_owner", "instance_admin"}),\n               content=False, served=True, source="core", area="devices"),')]),
+        ("ic19", "the status route answers a device with no custody as found", "custody/http.py",
+         [('        if out is None:\n            return 404, {"code": "not_found", "retryable": False}\n', '')]),
+        ("ic20", "an unreadable KEK file is read as a KEK", "custody/kek.py",
+         [("        except (ConfigError, OSError):\n            return None", "        except (ConfigError, OSError):\n            return bytes(32)")]),
     ]],
 ]
 

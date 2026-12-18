@@ -82,6 +82,7 @@ DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
 BA_TESTS = ("tests/test_broker_admin.py",)
+BL_TESTS = ("tests/test_broker_logins.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
 MUTANTS = [
@@ -1383,6 +1384,30 @@ MUTANTS = [
         ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
          [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
            ' \\\n                or answer.get("device_id") is None:')]),
+    ]],
+    *[(mid, desc, f, edits, BL_TESTS) for mid, desc, f, edits in [
+        # ---- a device's broker login over its lifecycle (Issues #195 and #196) ----
+        ("bl1", "a revocation does not ask the broker to remove the login", "devices/broker_logins.py",
+         [("        return change, self.remove_pending(conn, now)", "        return change, Removals()")]),
+        ("bl2", "a revocation does not record the pending removal", "devices/store.py",
+         [("    if client_id is not None:\n        held = ", "    if False:\n        held = ")]),
+        ("bl3", "a broker failure makes the revocation raise", "devices/broker_logins.py",
+         [("        return change, self.remove_pending(conn, now)",
+           "        done = self.remove_pending(conn, now)\n        if done.failed:\n"
+           "            raise BrokerAdminError('transport')\n        return change, done")]),
+        ("bl4", "a client the broker no longer has keeps its removal pending", "devices/broker_logins.py",
+         [('                    if e.code != "not_found":', "                    if True:")]),
+        ("bl5", "the retry never finds a pending removal", "devices/broker_logins.py",
+         [("WHERE l.state = 'removal_pending' ORDER BY", "WHERE l.state = 'never' ORDER BY")]),
+        ("bl6", "a revoked device's login is shown as present while its removal is pending", "devices/store.py",
+         [("\"VALUES (?, ?, 'removal_pending', ?)\"", "\"VALUES (?, ?, 'present', ?)\"")]),
+        ("bl7", "a second revocation is not a no-op", "devices/store.py",
+         [('    if row[1] != "active":\n        return {"changed": False', '    if False:\n        return {"changed": False')]),
+        ("bl8", "the removal's audit entry does not name the client", "devices/broker_logins.py",
+         [("device_id=device_id, client_id=client_id)\n        except", "device_id=device_id, client_id=None)\n        except")]),
+        ("bl9", "a failed removal is recorded as removed", "devices/broker_logins.py",
+         [("                out.failed[device_id] = e.code\n", "                out.failed[device_id] = e.code\n"
+           "                self._removed(conn, device_id, client_id, fleet_id, now)\n")]),
     ]],
 ]
 

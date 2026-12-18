@@ -363,4 +363,24 @@ DROP TRIGGER devices_identities_fixed;
 DROP TABLE devices_identities;
 """,
     ),
+    Step(
+        4,
+        up="""
+CREATE TABLE devices_broker_logins (
+    device_id  TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    client_id  TEXT    NOT NULL CHECK (length(client_id) BETWEEN 1 AND 64),
+    state      TEXT    NOT NULL CHECK (state IN ('present', 'removal_pending', 'removed')),
+    attempts   INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    last_error TEXT,
+    updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX devices_broker_logins_client ON devices_broker_logins (client_id) WHERE state != 'removed';
+ALTER TABLE devices_audit ADD COLUMN client_id TEXT;
+""",
+        down="""
+ALTER TABLE devices_audit DROP COLUMN client_id;
+DROP INDEX devices_broker_logins_client;
+DROP TABLE devices_broker_logins;
+""",
+    ),
 )

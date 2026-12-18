@@ -65,7 +65,7 @@ def test_a_fleet_a_device_and_an_assignment_with_their_audit(cfg, db, capsys):
         ("local operator", "device_registered"), ("local operator", "device_assigned"),
         ("local operator", "device_unassigned")]
     assert set(entries[0]) == {"seq", "at", "actor", "action", "fleet_id", "device_id", "account_id",
-                               "assignment_id", "enrolment_id", "job_id"}
+                               "assignment_id", "enrolment_id", "job_id", "client_id"}
     assert "handheld" not in out and "@" not in out and "Alice" not in out  # ids and times only
     rc, out, _ = run(cfg, capsys, "access", "audit", "--device", dev)
     assert [json.loads(line)["action"] for line in out.splitlines()] == [
@@ -192,3 +192,26 @@ def test_migrate_down_identity_is_refused_while_devices_is_up(cfg, db, capsys):
     assert run(cfg, capsys, "migrate", "down", "--module", "tokens")[0] == 0
     assert run(cfg, capsys, "migrate", "down", "--module", "devices", "--to", "0")[0] == 0
     assert run(cfg, capsys, "migrate", "up")[0] == 0
+
+
+def test_device_revoke_from_the_command_line_is_idempotent_and_leaves_a_pending_removal_with_no_port(cfg, db, capsys):
+    path, ids = db
+    _, dev = fleet_with_device(cfg, capsys, ids)
+    conn = connect(path)
+    conn.execute("INSERT INTO devices_identities (device_id, device_uid, node_key, binding_nonce, binding_sig, "
+                 "enrolment_id, usig_boot, usig_seq, enrolled_at) VALUES (?, ?, ?, ?, ?, 'e-1', 0, 0, 1)",
+                 (dev, "00112233445566778899aabbccddeeff", "0a1b2c3d" + "ab" * 28, "0" * 32, "A" * 86 + "=="))
+    conn.close()
+    rc, out, err = run(cfg, capsys, "device", "revoke", dev)
+    assert rc == 0 and out == dev and "is revoked" in err and "administers no broker" in err
+    assert q(path, "SELECT lifecycle FROM devices_devices WHERE device_id = ?", dev) == [("revoked",)]
+    assert q(path, "SELECT client_id, state FROM devices_broker_logins") == [("mecon-0a1b2c3d", "removal_pending")]
+    rc, _, err = run(cfg, capsys, "device", "revoke", dev)
+    assert rc == 0 and "nothing changed" in err
+    rc, _, err = run(cfg, capsys, "broker", "retry-removals")
+    assert rc == 0 and "administers no broker" in err
+    rc, _, err = run(cfg, capsys, "device", "revoke", "dev_nope")
+    assert rc == 1 and "no such device" in err
+    entries = [json.loads(line) for line in run(cfg, capsys, "access", "audit", "--device", dev)[1].splitlines()]
+    assert [(e["action"], e["client_id"]) for e in entries][-2:] == [
+        ("device_revoked", None), ("broker_client_removal_pending", "mecon-0a1b2c3d")]

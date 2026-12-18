@@ -95,11 +95,12 @@ def _name(value: str) -> str:
 
 def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_id: str | None = None,
           device_id: str | None = None, account_id: str | None = None, assignment_id: str | None = None,
-          enrolment_id: str | None = None, job_id: str | None = None) -> int:
+          enrolment_id: str | None = None, job_id: str | None = None, client_id: str | None = None) -> int:
     """One audit entry, ids and the time only, in the caller's transaction. Returns its ``seq``."""
     cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "
-                       "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))
+                       "enrolment_id, job_id, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,
+                        client_id))
     return int(cur.lastrowid)
 
 
@@ -226,7 +227,7 @@ def unassign(conn: sqlite3.Connection, device_id: str, now: int, actor: str = LO
 # -- the audit log ---------------------------------------------------------------------------------------------------
 
 _AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",
-               "enrolment_id", "job_id")
+               "enrolment_id", "job_id", "client_id")
 
 
 def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,
@@ -323,7 +324,8 @@ def presence(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
 def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
     """What the device is now, read in one place: its ``fleet``, ``role`` and ``lifecycle`` from its record,
     ``online`` by the presence rule, the fleet's ``owners`` and its ``assigned`` user (active accounts only, through
-    the module's principals view), or None when there is no such device."""
+    the module's principals view), and its ``broker_login`` (None, ``present``, ``removal_pending`` or ``removed``),
+    or None when there is no such device."""
     row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ?",
                        (device_id,)).fetchone()
     if row is None:
@@ -334,5 +336,53 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
     held = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? AND principal = "
                         "'assigned_user'", (device_id,)).fetchone()
     return {"fleet": row[0], "role": row[1], "lifecycle": row[2], "online": online_now(conn, device_id, now),
-            "owners": owners, "assigned": None if held is None else held[0]}
+            "owners": owners, "assigned": None if held is None else held[0],
+            "broker_login": broker_login_state(conn, device_id)}
 
+
+
+# -- the broker login of a device (Issue #195, #196) -----------------------------------------------------------------
+
+LIFECYCLE_ACTIONS = {"revoked": "device_revoked", "lost": "device_lost"}
+
+
+def broker_login_state(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """The state of the device's broker login as the core records it: ``present``, ``removal_pending`` (the device is
+    revoked and the broker has not yet confirmed the removal), ``removed``, or None when none is recorded."""
+    row = conn.execute("SELECT state FROM devices_broker_logins WHERE device_id = ?", (device_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def revoke_device(conn: sqlite3.Connection, device_id: str, now: int, actor: str = LOCAL_OPERATOR,
+                  lifecycle: str = "revoked") -> dict:
+    """End a device's credentials (``revoked``, or ``lost``, a report of loss that revokes them), in the caller's write
+    transaction, with its audit entry. An enrolled device's broker login is marked ``removal_pending`` in the same
+    transaction, with an audit entry naming the client, so the removal is recorded whatever happens to the broker
+    afterwards. A device that is not active already is left as it is: ``changed`` is False and nothing is written.
+    Returns ``{"changed": bool, "client_id": str | None}``."""
+    from .broker_admin import DeviceEnrolment
+
+    if lifecycle not in LIFECYCLE_ACTIONS:
+        raise ValueError(f"lifecycle must be one of {tuple(LIFECYCLE_ACTIONS)}")
+    row = conn.execute("SELECT fleet_id, lifecycle FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+    if row is None:
+        raise DevicesRefused("not_found")
+    ident = conn.execute("SELECT node_key FROM devices_identities WHERE device_id = ?", (device_id,)).fetchone()
+    client_id = None if ident is None else DeviceEnrolment.login_of(ident[0])
+    if row[1] != "active":
+        return {"changed": False, "client_id": client_id}
+    conn.execute("UPDATE devices_devices SET lifecycle = ?, revision = revision + 1, updated_at = ? "
+                 "WHERE device_id = ?", (lifecycle, now, device_id))
+    audit(conn, now, actor, LIFECYCLE_ACTIONS[lifecycle], fleet_id=row[0], device_id=device_id)
+    if client_id is not None:
+        held = conn.execute("SELECT state FROM devices_broker_logins WHERE device_id = ?", (device_id,)).fetchone()
+        if held is None:
+            conn.execute("INSERT INTO devices_broker_logins (device_id, client_id, state, updated_at) "
+                         "VALUES (?, ?, 'removal_pending', ?)", (device_id, client_id, now))
+        elif held[0] != "removed":
+            conn.execute("UPDATE devices_broker_logins SET state = 'removal_pending', updated_at = ? "
+                         "WHERE device_id = ?", (now, device_id))
+        if held is None or held[0] != "removed":
+            audit(conn, now, actor, "broker_client_removal_pending", fleet_id=row[0], device_id=device_id,
+                  client_id=client_id)
+    return {"changed": True, "client_id": client_id}

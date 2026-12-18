@@ -7,6 +7,9 @@ entry (actor ``local operator``) in the same transaction, so a change whose entr
 They are not routes and do not go through the capability resolver. ``ACCOUNT`` is an account id or its current
 address; fleets and devices are named by their ids.
 
+``device revoke`` ends a device's credentials (``--lost``: reports it lost) and removes its broker login in the same
+operation; ``broker retry-removals`` asks the broker again for every removal still pending (``broker_logins``).
+
 ``device add`` makes a record only: the device has no node key, nothing is enrolled, and it cannot be reached. It
 exists until enrolment is built.
 """
@@ -20,6 +23,7 @@ from typing import TypeVar
 from ..db import transaction
 from ..identity import api as identity_api
 from . import store
+from .broker_logins import BrokerLogins, Removals
 from .store import DevicesRefused
 
 T = TypeVar("T")
@@ -95,3 +99,33 @@ def access_audit(conn: sqlite3.Connection, *, fleet_id: str | None = None,
                  device_id: str | None = None) -> list[dict]:
     """The devices audit log: ids and times only."""
     return store.audit_entries(conn, fleet_id=fleet_id, device_id=device_id)
+
+
+def _removals_text(r: Removals) -> str:
+    if not (r.removed or r.failed or r.skipped):
+        return "no broker login removal is pending"
+    parts = []
+    if r.removed:
+        parts.append(f"broker login removed for {len(r.removed)} device(s)")
+    if r.failed:
+        parts.append(f"removal failed for {len(r.failed)} device(s) and stays pending ("
+                     + ", ".join(sorted(set(r.failed.values()))) + ")")
+    if r.skipped:
+        parts.append(f"{len(r.skipped)} removal(s) pending: this core administers no broker")
+    return "; ".join(parts)
+
+
+def device_revoke(conn: sqlite3.Connection, logins: BrokerLogins, device_id: str, now: int, *,
+                  lost: bool = False) -> Outcome:
+    """Revoke the device (or report it lost) and remove its broker login. The revocation does not wait for the broker:
+    a removal that cannot be done now is reported as pending and retried. A device that is not active is left alone
+    (not an error)."""
+    change, removals = logins.revoke(conn, device_id, now, lifecycle="lost" if lost else "revoked")
+    word = "lost" if lost else "revoked"
+    head = (f"{device_id} is {word}" if change["changed"] else f"{device_id} is not active already: nothing changed")
+    return Outcome(f"{head}; {_removals_text(removals)}", device_id)
+
+
+def broker_retry_removals(conn: sqlite3.Connection, logins: BrokerLogins, now: int) -> Outcome:
+    removals = logins.remove_pending(conn, now)
+    return Outcome(_removals_text(removals), str(len(removals.removed)))

@@ -473,11 +473,22 @@ writer = false                  # the default; true only on the one core that wr
 - **The device lifecycle.** With `[broker_admin]` configured and `Enrolments.broker_enrolment` set (`create_app` sets
   it from the config, given the enrolment path's `device_password(device_uid, node_key)` supplier), a completed
   enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
-  and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; the core has no device removal or
-  revocation operation yet, so nothing calls it.
+  and does not undo the enrolment.
+- **Revoking a device removes its login.** `device revoke DEVICE [--lost]` ends the device's credentials (`lost`
+  reports it lost, which revokes them too) and, for an enrolled device, removes its broker client and role in the same
+  operation (`devices/broker_logins.py`). The revocation, its audit entry and the pending removal (a row of
+  `devices_broker_logins`, state `removal_pending`, with an audit entry naming the client) commit first; the broker is
+  asked after that, so revocation is never blocked on it. A removal that is done sets the row `removed` with a
+  `broker_client_removed` audit entry naming the client; a broker that is down, or a core that is not the admin writer
+  or has no `[broker_admin]`, leaves the row `removal_pending` with its attempt count and last failure code. The
+  device's status (`device_facts`, key `broker_login`) shows `removal_pending` until it is gone. Every revocation (a
+  repeated one included, which changes nothing else) and `broker retry-removals` ask again for every pending removal;
+  run `broker retry-removals` from a timer or cron job for a retry that does not wait for the next revocation. A
+  broker answer `not_found` (the client and role are gone already) counts as done. The core does not yet end a revoked
+  device's access tokens or assignment: that is the tokens module's call, not this one's.
 - **Tests.** `tests/test_broker_admin.py` runs the port against a fake transport (encoding, scope against the contract
   file, the guard, the password); `tests/test_broker_admin_mosquitto.py` runs it against a real Mosquitto with the
-  plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`
+  plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`; the login lifecycle's tests are `tests/test_broker_logins.py` (mutants `bl1` and on)
   (`python scripts/mutation.py ba1 ba2 ...`).
 
 ### The capability resolver
@@ -606,6 +617,8 @@ mecon-core [--config PATH] fleet create NAME --owner ACCOUNT          # prints t
 mecon-core [--config PATH] fleet grant FLEET ACCOUNT --role owner|member
 mecon-core [--config PATH] fleet remove FLEET ACCOUNT
 mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL   # prints the device id
+mecon-core [--config PATH] device revoke DEVICE [--lost]              # also removes its broker login
+mecon-core [--config PATH] broker retry-removals                      # asks the broker again for pending removals
 mecon-core [--config PATH] assign DEVICE ACCOUNT                      # prints the assignment id
 mecon-core [--config PATH] unassign DEVICE
 mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]

@@ -29,6 +29,11 @@
                                                            holds a device of the fleet
     mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL
                                                            a record only: no node key, not enrolled, not reachable
+    mecon-core [--config PATH] device revoke DEVICE [--lost]
+                                                           end a device's credentials (--lost: report it lost) and
+                                                           remove its broker login; the revocation never waits for
+                                                           the broker (a removal not done stays removal_pending)
+    mecon-core [--config PATH] broker retry-removals       ask the broker again for every pending login removal
     mecon-core [--config PATH] assign DEVICE ACCOUNT
     mecon-core [--config PATH] unassign DEVICE
     mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
@@ -91,7 +96,7 @@ from .service import Core, secure_process
 
 GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
-DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access")
+DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access", "broker")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -143,6 +148,11 @@ def _parser() -> argparse.ArgumentParser:
     da.add_argument("fleet")
     da.add_argument("--role", required=True, choices=devices_api.DEVICE_ROLES)
     da.add_argument("--label", required=True)
+    dr = dv.add_parser("revoke", help="revoke a device's credentials and remove its broker login")
+    dr.add_argument("device")
+    dr.add_argument("--lost", action="store_true", help="report it lost (this also revokes its credentials)")
+    bk = sub.add_parser("broker", help="devices' broker logins").add_subparsers(dest="action", required=True)
+    bk.add_parser("retry-removals", help="ask the broker again to remove every login whose removal is pending")
     asg = sub.add_parser("assign", help="assign a Companion to an account")
     asg.add_argument("device")
     asg.add_argument("account")
@@ -447,6 +457,13 @@ def _prepare(core: Core, command: str) -> int | None:
     return None
 
 
+def _broker_logins(core: Core) -> devices_api.BrokerLogins:
+    """The devices' broker logins over this core's broker administration port (none without ``[broker_admin]``)."""
+    from .app import build_broker_admin
+
+    return devices_api.BrokerLogins(build_broker_admin(core))
+
+
 def _devices(core: Core, args: argparse.Namespace) -> int:
     """A devices command (``fleet``, ``device``, ``assign``, ``unassign``, ``access audit``) on this host's data
     directory, beside a serving process or without one: one transaction with its audit entry."""
@@ -470,6 +487,10 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
             out = cmds.fleet_remove(conn, args.fleet, args.account, now)
         elif name == "device add":
             out = cmds.device_add(conn, args.fleet, args.role, args.label, now)
+        elif name == "device revoke":
+            out = cmds.device_revoke(conn, _broker_logins(core), args.device, now, lost=args.lost)
+        elif name == "broker retry-removals":
+            out = cmds.broker_retry_removals(conn, _broker_logins(core), now)
         elif name == "assign":
             out = cmds.assign(conn, args.device, args.account, now)
         else:

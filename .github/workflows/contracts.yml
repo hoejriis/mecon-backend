@@ -46,7 +46,9 @@ jobs:
   # Each contract's mutation check runs as its own job, in parallel. Run one after another in a
   # single job they took over four hours; each is independent of the others.
   mutation:
-    runs-on: ubuntu-latest
+    # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
+    # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
+    runs-on: [mecon-be-ci]
     # A full set's slowest shard takes about an hour on a hosted runner and up to two on the forge's shared ones; a shard
     # still running at four hours is stuck, and without a limit it would hold main's concurrency group (and a slot) for six.
     timeout-minutes: 240
@@ -99,11 +101,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: contracts/package-lock.json
+      # The mecon-be-ci image has Node 22 on its PATH and no tool cache, so setup-node would download Node on every shard.
+      - name: Node 22 from the image
+        run: node -e 'const m = +process.versions.node.split(".")[0]; if (m !== 22) { console.error("need node 22, got " + process.version); process.exit(1) }'
       - run: npm ci --ignore-scripts
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label

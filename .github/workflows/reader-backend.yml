@@ -168,7 +168,9 @@ jobs:
   mutation:
     needs: select
     if: needs.select.outputs.count != '0'
-    runs-on: ubuntu-latest
+    # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
+    # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
+    runs-on: [mecon-be-ci]
     permissions:
       contents: read
       pull-requests: read
@@ -186,11 +188,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: reader-backend/requirements-dev.lock
+      # The mecon-be-ci image has no tool cache, so setup-python would download Python on every shard. Its own Python 3.12
+      # is used instead, in a venv: the system interpreter refuses pip installs (PEP 668).
+      - name: Python 3.12 from the image, in a venv
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Which mutants run

@@ -59,15 +59,14 @@ jobs:
 
   # Node only, and the longest job most pull requests run.
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
-  # when every shard did. Hosted by default. While the repository variable SELF_HOSTED_OVERFLOW is `on`, the last
-  # two shards go to the project's own runners (no keys, no Docker; slower, but they start at once when the shared
-  # hosted queue is full) and the rest stay hosted. Pull requests from forks always stay on hosted runners, so
-  # outside code never runs on the project's machines.
+  # when every shard did. Every shard runs on the mecon-be-ci label (no keys, no Docker), see below.
   reader-mutation-shard:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && contains(fromJSON('["7/8","8/8"]'), matrix.shard) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
+    # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
+    # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
+    runs-on: [mecon-be-ci]
     strategy:
       fail-fast: false
       matrix:
@@ -82,11 +81,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: reader/package-lock.json
+      # The mecon-be-ci image has Node 22 on its PATH and no tool cache, so setup-node would download Node on every shard.
+      - name: Node 22 from the image
+        run: node -e 'const m = +process.versions.node.split(".")[0]; if (m !== 22) { console.error("need node 22, got " + process.version); process.exit(1) }'
       - run: npm ci
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label

@@ -1,12 +1,12 @@
 name: coverage
 on:
   pull_request:
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', '.github/workflows/coverage.yml']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/coverage.yml']
   push:
     branches: [main]
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', '.github/workflows/coverage.yml']
-  # Pull requests and pushes run only the mutants on changed lines; the full set runs nightly (staggered across
-  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots) and on a manual run.
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/coverage.yml']
+  # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
     - cron: '0 1 * * *'
   workflow_dispatch:
@@ -71,10 +71,26 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Guarded mutants list is current
+        working-directory: .
+        run: python3 scripts/guarded_mutation.py check coverage
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids coverage)
+          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (dedup, durable acks, consent, bounds)
+        # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
+        # carry one), so the run itself turns a scheduled failure into a warning.
         env:
           MUTATION_TIMEOUT_S: '900'
-        run: python scripts/mutation.py
+        run: |
+          # shellcheck disable=SC2086
+          python scripts/mutation.py $MUTATION_IDS \
+            || { [ "$GITHUB_EVENT_NAME" = schedule ] && echo "::warning::nightly mutation results are advisory: survivors above"; }
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:

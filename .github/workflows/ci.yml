@@ -4,11 +4,12 @@ on:
   # Only a change the Reader or its image can see runs this workflow: the Reader, the contracts it imports, the files
   # its Docker build copies besides those, and this file. The nightly run covers everything else.
   pull_request:
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml']
   push:
     branches: [main]
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml']
-  # Every mutant, nightly and on demand. Pull requests and pushes to main run only the mutants on the lines they change.
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml']
+  # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
+  # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
     - cron: '30 22 * * *'
   workflow_dispatch:
@@ -28,6 +29,9 @@ jobs:
         working-directory: reader
     steps:
       - uses: actions/checkout@v4
+      - name: Guarded mutants list is current
+        working-directory: .
+        run: python3 scripts/guarded_mutation.py check reader
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -72,6 +76,8 @@ jobs:
       matrix:
         shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     name: reader-mutation-shard (${{ matrix.shard }})
+    # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
+    continue-on-error: ${{ github.event_name == 'schedule' }}
     # The control run and each mutant's vitest run take several times as long on shared runners.
     timeout-minutes: 240
     defaults:
@@ -116,6 +122,13 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids reader --sep ,)
+          echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
         # A shared or self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
@@ -132,7 +145,9 @@ jobs:
     needs: reader-mutation-shard
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.reader-mutation-shard.result }}" = "success"
+      - run: |
+          if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
+          test "${{ needs.reader-mutation-shard.result }}" = "success"
 
   docker:
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner

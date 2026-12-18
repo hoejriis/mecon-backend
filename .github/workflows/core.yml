@@ -1,12 +1,12 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'scripts/mutation_select.py', '.github/workflows/core.yml']
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/core.yml']
   push:
     branches: [main]
-    paths: ['core/**', 'scripts/mutation_select.py', '.github/workflows/core.yml']
-  # Pull requests and pushes run only the mutants on changed lines; the full set runs nightly (staggered across
-  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots) and on a manual run.
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/core.yml']
+  # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
     - cron: '0 23 * * *'
   workflow_dispatch:
@@ -83,10 +83,23 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids core-jobs)
+          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Jobs mutation check (send safety, unknown, late answers, lease, cancel, authority, routes, broker)
+        # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
+        # carry one), so the run itself turns a scheduled failure into a warning.
         env:
           MUTATION_TIMEOUT_S: '900'
-        run: python scripts/mutation-jobs.py
+        run: |
+          # shellcheck disable=SC2086
+          python scripts/mutation-jobs.py $MUTATION_IDS \
+            || { [ "$GITHUB_EVENT_NAME" = schedule ] && echo "::warning::nightly mutation results are advisory: survivors above"; }
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
@@ -147,9 +160,24 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Guarded mutants list is current
+        working-directory: .
+        run: |
+          python3 scripts/guarded_mutation.py check core-mutation core-jobs
+          python3 -m unittest scripts/test_guarded_mutation.py
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids core-mutation)
+          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Count the selected mutants
         id: count
-        run: python scripts/mutation.py --count
+        run: |
+          # shellcheck disable=SC2086
+          python scripts/mutation.py --count $MUTATION_IDS
 
   mutation:
     # Every mutant runs the whole suite, so the set is split across shards to stay well inside the timeout. The shards
@@ -159,6 +187,8 @@ jobs:
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     runs-on: [mecon-be-ci]
+    # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
+    continue-on-error: ${{ github.event_name == 'schedule' }}
     permissions:
       contents: read
       pull-requests: read
@@ -216,11 +246,21 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids core-mutation)
+          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check, shard ${{ matrix.shard }} of 14 (data guards, identity and sign-in guards, devices rules)
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/14
           MUTATION_TIMEOUT_S: '1800'
-        run: python scripts/mutation.py
+        run: |
+          # shellcheck disable=SC2086
+          python scripts/mutation.py $MUTATION_IDS
 
   # One stable check name that passes only when every mutation job passed. With nothing selected the shards are skipped,
   # and only then does a skipped result count as a pass.
@@ -230,6 +270,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
+          if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
           test "${{ needs.select.result }}" = "success"
           if [ "${{ needs.select.outputs.count }}" = 0 ]; then
             test "${{ needs.mutation.result }}" = "skipped"

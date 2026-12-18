@@ -1,0 +1,473 @@
+# Which mutants the NIGHTLY mutation runs cover.
+#
+# Rule (owner): mutation testing runs only where the testing rules require it. On pull requests that is the changed
+# lines (unchanged here). A nightly run covers a full set only for GUARDED code: security and authentication,
+# authority, destructive or irreversible logic (deletion, retention, backups, irreversible device operations, signatures),
+# and the regression tests of fixed bugs. Everything else gets no nightly mutation. Nightly results
+# are advisory; a manual run (workflow_dispatch) still runs every mutant.
+#
+# One entry per mutation script, under `scripts:`. Each has
+#   guarded: groups the nightly run executes. Each group has a name, `ids` and a one-line `reason` (auth, authority,
+#            destructive, regression, or a short statement of which of these it is).
+#   unsure:  groups that might belong in guarded; the nightly run does NOT execute them until someone moves them up.
+#            Each has the reason it is unsure.
+#   not_guarded: groups read and judged not to be about the rules above (optional, same form as guarded).
+# Every mutant must be classified: `check` fails when a mutant is in none of guarded, unsure and not_guarded, unless it is
+# in .github/ci/guarded-mutation-baseline.txt (the mutants that existed when the baseline was generated, not yet
+# classified; `guarded_mutation.py baseline` rewrites it). A new mutant is classified in the PR that adds it. `check` also
+# fails when a mutant is in two of the three.
+#
+# `ids` tokens: an exact id (at15), an inclusive range inside one prefix (a1-a6; only ids made of the prefix and digits
+# match, so c6b needs its own token), or a prefix family (cs*, every id that is the prefix and digits). A token that
+# matches no mutant, or a range whose endpoints are not both mutants, is an error: scripts/guarded_mutation.py check fails, so a renamed or removed mutant cannot leave a
+# stale entry. `python scripts/guarded_mutation.py ids <script>` prints the guarded ids for the nightly step.
+#
+# Contracts (contracts/scripts/mutation-*.mjs) have no entry under `scripts:`: their scripts take no list of ids (several
+# filter by MUTATION_ONLY with their own token rules), so the nightly run executes WHOLE scripts, and only the guarded
+# ones. Pull requests and pushes run the changed-lines job as before; a manual run and a pull request labelled full-ci
+# run every script. The guarded scripts carry `nightly: true` in the matrix of .github/workflows/contracts.yml, and on a
+# schedule the other matrix entries skip their steps:
+#   guarded (nightly): access-tokens (auth), identity-custody (custody), admin-api (authority), settings-scopes (authority),
+#     federation (authority and signatures), device-management (authorization rules, ten shards), join-recovery (recovery
+#     and authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch
+#     (irreversible device operations), reader-native (coverage credentials), reader-offers (device assignment authority),
+#     public-map (irreversible publication of positions).
+#   not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
+#     reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
+# The connector has no scheduled workflow; its entries record what a future schedule would run.
+# Flow lists and double-quoted strings only, so scripts/guarded_mutation.py can read this with the standard library.
+version: 1
+scripts:
+  core-mutation:
+    component: core
+    path: core/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: sessions
+        ids: [a1-a6]
+        reason: "auth: expired, revoked, unknown and disabled-account sessions, session end on admin change"
+      - group: csrf-origin
+        ids: [x1-x2, o1-o4]
+        reason: "auth: CSRF and Origin checks on writes, login start and approve"
+      - group: login-links-and-codes
+        ids: [l1-l5, k1-k6]
+        reason: "auth: approve tokens used once, expiry, code attempts, a poll never carries a session"
+      - group: bootstrap-recover
+        ids: [b1-b3, d1-d4]
+        reason: "auth/authority: first-admin bootstrap, recover ends sessions, last Instance Admin, local audit"
+      - group: no-account-oracle
+        ids: [u1-u4]
+        reason: "auth: unknown address gives no mail, expiry or code difference"
+      - group: login-rate-limits
+        ids: [r1-r11]
+        reason: "auth: login, poll, link, mail and code limits (a limit that never refuses)"
+      - group: hashed-credentials
+        ids: [s1-s4]
+        reason: "auth: session and approve secrets stored hashed, secret file modes"
+      - group: service-token
+        ids: [t1-t4]
+        reason: "auth: the service token on lookup, reader-core and revocation routes"
+      - group: assignment-authority
+        ids: [v4-v6, v11-v13, v16, v17, v19, v22, v24-v27]
+        reason: "authority and destructive: who may hold a device, assignment history never deleted or changed, authorization_changed on loss of access, last owner, fleet members"
+      - group: capability-resolver
+        ids: [z1-z22]
+        reason: "authority: deny by default, session re-check, same 404 for forbidden, admin and owner scopes"
+      - group: cursor-binding
+        ids: [w1-w4]
+        reason: "authority: list and event cursors are MACed and bound to the account and the list"
+      - group: list-and-event-scope
+        ids: [g1-g4, g7, g8, e1-e4, e8, e12, e13]
+        reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
+      - group: isolation-walk
+        ids: [y1-y18]
+        reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"
+      - group: tokens
+        ids: [at1-at43, at46-at72]
+        reason: "auth: token lifetimes, caps, hash-only storage, live checks, areas, fleet bound, revocation and every cascade"
+      - group: coverage-credentials-and-consent
+        ids: [cs1-cs14, cs17, cs18]
+        reason: "auth and destructive: credential hashed, rotate and revoke, disable retires sources and withdraws consent with deletion"
+      - group: enrolment-binding
+        ids: [en1-en19, en22]
+        reason: "authority: binding signature and nonce, one device id and node key, nonce read only by the enrolee, opener authority"
+      - group: device-request-signer
+        ids: [sg1-sg25]
+        reason: "signature and irreversible device operations: domain, NUL, target key, job number, stored bytes, key file mode"
+      - group: deployment-authority
+        ids: [da1-da26]
+        reason: "authority: authority set signing, root key custody, recovery file, sealed root"
+      - group: revocation-and-rotation
+        ids: [rt1-rt26]
+        reason: "authority and irreversible: root rotation and revocation statements, chain limit, atomic rotation"
+      - group: endpoint-discovery
+        ids: [ed1-ed15, ed22-ed31, ed38]
+        reason: "signature and auth: host allowlist, root chain, identity signature, service token on the routes"
+      - group: exchange-grants
+        ids: [xg1-xg14, xg19-xg35, xg36-xg42]
+        reason: "auth: cross-instance sign-in grants (signature, audience, expiry, replay, session limit, Origin)"
+      - group: migration-guard-and-integrity
+        ids: [c1-c3, n1-n3, i1-i5]
+        reason: "destructive: a newer or changed schema and a failed integrity check are refused, so the database is never run or altered on the wrong schema"
+    unsure:
+      - group: data-dir-modes
+        ids: [m1-m3]
+        reason: "umask and directory modes of the data and backup directories; hardening of data at rest"
+      - group: devices-rules
+        ids: [v1-v3, v7-v10, v14, v15, v18, v20, v21, v23, v28-v33]
+        reason: "device assignment invariants, audit entries, views and module order; rules and audit rather than auth"
+      - group: coverage-capability-gates
+        ids: [cs15, cs16]
+        reason: "capability switch for the coverage source operations; a feature gate"
+      - group: enrolment-ports
+        ids: [en20, en21, en23, en24]
+        reason: "revoked device in topic ids, node key ports, broker steps for the anchor profile"
+      - group: cursor-and-feed-detail
+        ids: [w5, g5, g6, e5-e7, e9-e11]
+        reason: "cursor size, paging and coalescing; not auth by themselves"
+      - group: endpoint-public-form
+        ids: [ed16-ed21, ed32, ed33]
+        reason: "public form filtering of pinned and literal endpoints, request member checks; privacy of endpoints"
+      - group: exchange-staleness
+        ids: [xg15-xg18]
+        reason: "a stale instance stops issuing and accepting grants; availability policy"
+
+  core-jobs:
+    component: core
+    path: core/scripts/mutation-jobs.py
+    kind: python
+    guarded:
+      - group: redelivery-send-safety
+        ids: [d1-d8]
+        reason: "irreversible device operations: a signed request is re-sent only as a transport retry, never after an answer that may mean it ran"
+      - group: unknown-outcome
+        ids: [u1-u6]
+        reason: "irreversible device operations: unknown is never failed and never sent again"
+      - group: late-and-forged-answers
+        ids: [l1-l7]
+        reason: "signature and irreversible: a forged or late answer never moves a terminal job"
+      - group: lease
+        ids: [r1-r5]
+        reason: "irreversible device operations: a lease void after a restart, a lapsed lease delivers nothing"
+      - group: authority-and-reads
+        ids: [a1-a9]
+        reason: "authority: re-check before create, signing and delivery; reads and cancels only by the creator"
+      - group: idempotency
+        ids: [i1, i2]
+        reason: "irreversible: a conflicting key reuse is not replayed, keys are per caller"
+      - group: schema-guards
+        ids: [s1-s5]
+        reason: "signature and immutability: attempt bytes, delivery count, transition table, terminal jobs"
+      - group: route-safety
+        ids: [t1, t3, t4, t5, t14, t17-t19, t27, t30]
+        reason: "authority and irreversible: no second route while a delivery is open, same bytes on a route change, eligible gateways and bridges only"
+      - group: origin-authority
+        ids: [o6]
+        reason: "authority: a gateway no longer authorised is not chosen"
+      - group: device-ports-authority
+        ids: [p1-p8, p15]
+        reason: "authority: who has a right on the device, blocked or revoked devices, fleet read live"
+      - group: broker-send-safety
+        ids: [b3, b4, b5, b7, b13]
+        reason: "irreversible device operations: a request is never retained, re-sent by itself or sent to every broker"
+      - group: hold-authority-and-resend
+        ids: [hd1, hd2, hd4-hd6, hd8]
+        reason: "authority and irreversible: one agent per hold, no resend without explicit retry, a revoked hold is closed"
+      - group: hold-socket-auth
+        ids: [hs1-hs8]
+        reason: "auth: bridge token on the hold socket, no agent or revoked token, recheck revokes an open socket"
+      - group: origin-scheduling
+        ids: [o1-o5, o7]
+        reason: "irreversible: origin chosen twice, native ACK handling, send lifetime; duplicate send risk"
+      - group: cancel-ordering
+        ids: [c1-c5]
+        reason: "irreversible: whether a running device operation is stopped by a cancel after delivery"
+      - group: route-send-safety
+        ids: [t2, t6, t7, t9, t12, t13, t15, t16, t23, t24, t26, t32-t34]
+        reason: "irreversible: a relay answer is not a device result, a non-relayable op is never relayed, only eligible gateways relay and a refusing one is not asked again, transport acceptance is recorded once and after signing"
+      - group: broker-send-detail
+        ids: [b2, b8, b10-b12, b14, h1-h4]
+        reason: "irreversible: the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+    unsure:
+      - group: expiry
+        ids: [e1, e2]
+        reason: "expiry of dispatched and undelivered jobs"
+      - group: route-detail
+        ids: [t8, t10, t11, t20-t22, t25, t28, t29, t31, t35, t36]
+        reason: "relay routing details, deadlines and budgets; some bear on send safety; the auth and send-safety ids moved to route-send-safety"
+      - group: store-wiring
+        ids: [q1-q6]
+        reason: "the store's use of the route rules; wiring"
+      - group: ports-presence
+        ids: [p9-p14, p16]
+        reason: "presence and status ordering of devices"
+      - group: broker-detail
+        ids: [b1, b6, b9, b15, x1, x2]
+        reason: "broker transport accounting and handover after refusal; some bear on send safety; the auth and send-safety ids moved to broker-send-detail"
+      - group: hold-detail
+        ids: [hd3, hd7, hd10-hd13, hs9-hs11]
+        reason: "hold frames and socket handling"
+
+  reader-backend:
+    component: reader-backend
+    path: reader-backend/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: csrf-origin-lookup
+        ids: [c1-c9, a1-a6]
+        reason: "auth: CSRF token and Origin passed and checked on writes, bearer token asked from the lookup"
+      - group: session-handling
+        ids: [s1, s4-s9, s6b, s6c, is1]
+        reason: "auth: expired, malformed and revoked sessions, logout, cookie cleared, one caller never served for another credential"
+      - group: cookie-and-cache-headers
+        ids: [h1, h2]
+        reason: "auth: no-store on responses, HttpOnly session cookie"
+      - group: stream-revocation
+        ids: [e5-e8, r1, r2, g1-g3, rc13]
+        reason: "auth: an open stream learns of revocation, no caching while the revocation feed is down"
+      - group: login-origin
+        ids: [l1-l4, l6, l7, l4b, c6, c6b, c6c, o1-o4, p1-p4]
+        reason: "auth: login Origin and Sec-Fetch-Site rules, no account oracle, in the facade and the fake core"
+      - group: observations-scope
+        ids: [b1, b2, b4, b8, b9, b12, b14-b17, b19]
+        reason: "authority: observations scoped to the grant, withdrawn grant closes the stream, cursor bound to the caller"
+      - group: lookup-adapter-auth
+        ids: [hl5, hl5b, hl5c, hl9, hl10, hl11, hl24, hl25]
+        reason: "auth: service token on lookup and feed, no redirects, caller credential and capabilities validated"
+      - group: fake-core-authority
+        ids: [rc1-rc10, rc15-rc19, rc27-rc29]
+        reason: "authority: another user's conversation, send, events and sessions refused; same 404; X-Forwarded-For only from a trusted proxy; assignee-scoped device status"
+      - group: core-adapter-auth
+        ids: [hc1, hc15, hc3]
+        reason: "auth: service token on core calls, redirects not followed, session_ended path"
+      - group: bearer
+        ids: [br1-br11, br13-br17, br22]
+        reason: "auth: agent bearer tokens are looked up as tokens, never cookies, never cached, not with a cookie"
+      - group: token-routes
+        ids: [tk1-tk4, tk9, tk10, tk12-tk17, ht1, ht4]
+        reason: "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens"
+      - group: exchange-session
+        ids: [xg1-xg3, xg10, xg12-xg16, xg18, xg23, xg26-xg29, xg32-xg38]
+        reason: "auth: cross-instance grant exchange to a session (Origin, Secure cookie, lifetime, replay, exchanged-session limits)"
+      - group: discovery-cors
+        ids: [ed16, ed17, ed24]
+        reason: "auth: no credentialed or any-origin CORS on the discovery routes"
+      - group: public-map-authority
+        ids: [pm2, pm3, pm26, pm50, pm51, pm66, pm67, pm74, pm77, pm78, pm83, pm84, pm86]
+        reason: "authority and auth: only the owner's own fleet receivers count, signed cursors, service token and token file mode"
+      - group: push-authority
+        ids: [wp21, wp23, cw35]
+        reason: "authority: push endpoint host allowlist, another user's subscription or conversation peer"
+      - group: public-map-privacy
+        ids: [pm1, pm4, pm33-pm35, pm37, pm38, pm44-pm49, pm52-pm58, pm59, pm85]
+        reason: "irreversible: which nodes and positions become public; a publication cannot be undone"
+      - group: push-log-privacy
+        ids: [wp17, wp18]
+        reason: "privacy: a push endpoint or refused value is never logged or echoed"
+      - group: lookup-adapter-auth-detail
+        ids: [hl1-hl3, hl7, hl12-hl14, hl17, hl19, hl20, hl22]
+        reason: "auth: a 503 or 401 never becomes a caller or a session denial, a 403 is final, the token file is re-read, CSRF only on writes and well formed, a refused service token is reported and not leaked"
+    unsure:
+      - group: outage-statuses
+        ids: [s2, s3, s10, s11]
+        reason: "lookup outage answered 503 not 401, cookie kept; availability behaviour tied to sessions"
+      - group: observations-detail
+        ids: [b3, b5-b7, b10, b11, b13, b18, b20-b22]
+        reason: "observation cursors, correlation and observer ids (privacy), headers, rssi range"
+      - group: lookup-adapter-detail
+        ids: [hl4, hl6, hl8, hl15, hl16, hl18, hl21, hl23]
+        reason: "lookup protocol robustness; some parts are auth-adjacent; the auth and send-safety ids moved to lookup-adapter-auth-detail"
+      - group: fake-core-detail
+        ids: [rc11, rc12, rc14, rc20-rc26]
+        reason: "degraded core, stream caps, rate-limit pass-through, stub bodies"
+      - group: token-adapter-detail
+        ids: [tk5-tk8, tk11, ht2, ht3, ht5-ht12]
+        reason: "token route and adapter validation and error mapping"
+      - group: discovery-detail
+        ids: [ed3, ed4, ed23]
+        reason: "discovery session resolution and flag"
+      - group: capability-gates
+        ids: [ex1-ex3, cw1-cw6, wp1-wp8]
+        reason: "routes gated on optional capabilities (send extensions, contact and channel writes, web push); the core enforces authority again"
+      - group: exchange-detail
+        ids: [xg4-xg9, xg11, xg17, xg19-xg22, xg24, xg25, xg30, xg31]
+        reason: "grant request shape, rate limit, stale denial, logging of the jti"
+
+  coverage:
+    component: coverage
+    path: coverage/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: consent-and-credentials
+        ids: [c1-c7, e1-e4, e8, e9, ca1-ca5, ca9]
+        reason: "auth and authority: consent, withdrawn consent, revoked or expired or wrong-kind credential, retired source, authority file and credential tool"
+      - group: federation-isolation
+        ids: [f1, f2]
+        reason: "authority: catch-up needs a peer credential of this Deployment"
+      - group: deletion-and-retention
+        ids: [f3-f7, f17, b4, b5, t3, t5, t7, t8, t14, s1, s2, ca8]
+        reason: "destructive: tombstones and retired sources never stored again, retention and day-file deletion only when safe, retention cap"
+      - group: reader-access
+        ids: [r1-r7, r11-r13]
+        reason: "authority: raw records for no one but allowed readers, fleet view redacted, no other owner's or fleet's records"
+      - group: credential-creation
+        ids: [m1-m6]
+        reason: "authority: who may create a credential for a source"
+    unsure:
+      - group: maintenance-and-followups
+        ids: [s3-s14, t1, t2, t4, t6, t9-t13]
+        reason: "finishing interrupted deletions and compaction; bears on deletion but mostly durability"
+
+  capture:
+    component: capture
+    path: capture/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: transport-tls
+        ids: [w4, w5]
+        reason: "auth: certificate verification cannot be turned off"
+      - group: archive-prune
+        ids: [k1, k2, k5-k11, k15]
+        reason: "destructive: the prune never deletes a capture the processor has not committed, honours the window and the dry run"
+      - group: capture-never-publishes
+        ids: [p1-p3]
+        reason: "irreversible: the capture service must never publish; a transmission cannot be undone"
+    unsure:
+      - group: prune-detail
+        ids: [k3, k4, k12, k13, k14, k16]
+        reason: "prune batch bounds, incremental archive, scheduling"
+
+  processing:
+    component: processing
+    path: processing/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: retention-deletion
+        ids: [r1, r2, r7-r17, r22]
+        reason: "destructive: retention window, no deletion of rows still referenced, aggregates rebuild, retention mark, dry run"
+      - group: advertisement-signature
+        ids: [v11, v22, v23]
+        reason: "signature: an advertisement whose signature does not verify is never recorded"
+      - group: position-privacy
+        ids: [v21]
+        reason: "irreversible: a newer advertisement without a position withdraws it, so a position is not kept public"
+    unsure:
+      - group: retention-detail
+        ids: [r3-r6, r18-r21]
+        reason: "batch bounds, stop between batches, scheduling of the prune"
+
+  connector:
+    component: connector
+    path: connector/scripts/mutation.py
+    kind: python
+    guarded:
+      - group: command-gate
+        ids: [i1, i2, j, k, l, m, p]
+        reason: "authority: the downlink gate stays closed for an unprovisioned or unsigned device and after a reboot"
+      - group: no-repeat-of-device-commands
+        ids: [b2, f1, f3, f4]
+        reason: "irreversible device operations: a command is not written again, not accepted retained, not held across an unplug"
+      - group: broker-tls
+        ids: [fb2, fb3]
+        reason: "auth: certificate and host name verification"
+      - group: c3-stand-in
+        ids: [u1, u2, u7]
+        reason: "irreversible device operations and signature: the stand-in builds read requests only, the observer takes signed events only"
+      - group: fixed-bug-gate-busy
+        ids: [gp1-gp5, gb1-gb9, gb11, gb12]
+        reason: "regression: a fixed bug in how a busy answer counts toward closing the gate (Issue 151)"
+      - group: topic-injection
+        ids: [s2, s3, s10, s11]
+        reason: "security: an unsafe event name becomes a topic level, so requests go to other topics"
+      - group: port-path-validation
+        ids: [t1-t7]
+        reason: "security: serial port selector injection and traversal (raw tty, dot-dot, wildcard)"
+    unsure:
+
+  connector-hold:
+    component: connector
+    path: connector/scripts/mutation.py
+    kind: python
+    list: HOLD_MUTANTS
+    guarded:
+      - group: hold-token
+        ids: [h4, h4b, h5, h22, h23, h24, hd8]
+        reason: "auth: a refused token is not retried, never in a log or the URL, token file mode, no keys or signatures in logs"
+      - group: hold-gate
+        ids: [h14, h19, h20, h21]
+        reason: "authority: the socket and the gate open only with a link, a hello and a known device"
+      - group: hold-no-resend
+        ids: [h7, h9, h10]
+        reason: "irreversible device operations: one request at a time, a duplicate id is ignored, no resend after a refused acknowledgement"
+      - group: dfu-package
+        ids: [x1, x2, x4, x5, x7, x8]
+        reason: "irreversible device operations: package SHA-256 and size checked, DFU only inside an armed job's window"
+      - group: dfu-interrupted-marker
+        ids: [u2-u4, u7, u13-u15]
+        reason: "irreversible device operations: the needs-UF2 marker blocks a serial retry and clears only for the same device"
+      - group: fixed-bug-gate-busy-hold
+        ids: [gp1h, gp2h, gp3h, gp4h, gp5h, gb1h, gb2h, gb3h, gb4h, gb5h, gb6h, gb7h, gb8h, gb9h, gb11h, gb12h, gb13h]
+        reason: "regression: the same fixed bug (Issue 151), hold mode"
+    unsure:
+      - group: hold-detail
+        ids: [h1, h1b, h6, h12, h12b, h27, h34, x3, x3b, x9-x12]
+        reason: "wire re-serialising, forwarded events, DFU socket keeping"
+
+  connector-deploy:
+    component: connector
+    path: connector/scripts/mutation_deploy.py
+    kind: python
+    guarded:
+      - group: installer-secrets-and-config
+        ids: [a1, a2, b1-b5]
+        reason: "destructive and auth: the installer never overwrites an existing config, no secret in the unit or output, credential through LoadCredential"
+      - group: service-privileges
+        ids: [c1-c5, d1-d4]
+        reason: "authority: the service never runs as root, no capabilities, hashed dependencies, config dir and install tree not writable or readable too widely"
+    unsure:
+      - group: deploy-hardening-detail
+        ids: [a3, d5-d10]
+        reason: "uninstall, writable paths, compose and udev defaults"
+
+  reader:
+    component: reader
+    path: reader/scripts/mutation.mjs
+    kind: mjs
+    guarded:
+      - group: send-safety
+        ids: [msg1-msg3, lnk1, cw9, disc22-disc26, hand15, hand16, hand34, hand36]
+        reason: "irreversible: a send is never repeated, an uncertain send is never posted again to another instance"
+      - group: device-session-authority
+        ids: [own1-own4, tok1-tok6, lse1, gate1-gate6]
+        reason: "authority: device ownership, device session tokens, lease keys, the offline send guard"
+      - group: csrf
+        ids: [csrf1-csrf5, ch3]
+        reason: "auth: CSRF token sent, rotated and cleared at sign-out"
+      - group: probe-allowlist
+        ids: [probe1-probe12]
+        reason: "irreversible device operations: only read-only frames and CLI lines reach a device in a probe"
+      - group: endpoint-discovery-trust
+        ids: [disc1-disc16, disc21]
+        reason: "signature and authority: catalogue signature, version, root chain, identity answers, probe allowlist"
+      - group: handoff-origin
+        ids: [hand1-hand6, hand9-hand13, hand28-hand32]
+        reason: "auth: handoff only from known origins, target origins pinned, frame-ancestors policy"
+      - group: firmware-apply
+        ids: [fwc1-fwc3, fwc8]
+        reason: "irreversible device operations: a firmware update is applied only after a fresh confirmed preview and once"
+      - group: fixed-bug-regressions
+        ids: [fwr25, fwr28, dm1]
+        reason: "regression: tests of fixed bugs"
+      - group: send-paths
+        ids: [path1-path5, snd1-snd4, scp1-scp7, dpf1-dpf5]
+        reason: "authority and irreversible: which sender and path the composer offers; a wrong choice sends from the wrong identity"
+    unsure:
+      - group: capability-and-role-gating
+        ids: [cap1-cap4, flt1, flt2, set1-set4, fws1, flt3]
+        reason: "UI gating on capabilities and roles; the Backend enforces authority again"
+      - group: push-client
+        ids: [wp1, wp3, wp5]
+        reason: "sign-out cleans push, notification click URL; privacy and open redirect"
+      - group: cancel-and-confirm
+        ids: [fwr4-fwr6, fwr12, fwr16, cw7, cw8]
+        reason: "cancel of a device operation and write confirmation; irreversible device operations at the UI"

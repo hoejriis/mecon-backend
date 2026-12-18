@@ -1,6 +1,6 @@
 {
  "contract": "mecon-endpoint-discovery",
- "version": "1.0.0-draft.3",
+ "version": "1.0.0-draft.4",
  "status": "Draft, interface only; target, not built. No client, Backend or Proxy implements it.",
  "builds_on": {
   "reader_api": "mecon-reader-api/1.0.0-draft.25",

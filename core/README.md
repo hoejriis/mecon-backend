@@ -942,7 +942,7 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
 ### Endpoint discovery
 
 With `[endpoints]` the core serves the two reader-core operations of
-[`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) (draft.3), which the Reader API facade calls
+[`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) (draft.4), which the Reader API facade calls
 for `GET /.well-known/mecon/endpoints/v1/catalogue` and `.../identity`. Without the table (and with `[identity]`) the two paths are still routes:
 each answers 401 `service_unauthorized` without the service token, then 404 `{"code":"not_found","retryable":false}`,
 which the facade's adapter reads as "not configured".

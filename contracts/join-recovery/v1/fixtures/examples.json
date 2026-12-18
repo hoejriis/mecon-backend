@@ -16,7 +16,7 @@
   },
   "hello_answer": {
    "doc": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "form": "full",
     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -54,7 +54,7 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "sLJW4MuC2MCwr3Ho_GYWP0Gc2ZlhpCMqN3q4BgtHFtmi2qb-owCkKplYDEiTBQQeiC5IIuH1zN9DBOwnrwD8RA"
+    "signature": "oYxFcM5TUR9l5L-Q6vJh_cT3l2CLbxClFPbcEvd1nOzBYAzC5TgBCj4LxnW2y0ztnFW6mlYpqVCZLznzvqPE-A"
    },
    "identity": {
     "instance_id": "peer-a",
@@ -149,7 +149,7 @@
    "taken_at": 0,
    "taken_from": "peer-a",
    "catalogue": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "form": "full",
     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -177,7 +177,7 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+    "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
    },
    "entries": [
     {
@@ -252,14 +252,14 @@
     "ephemeral_key": "C71fR7Yxt79r29iBZ1pIEdtgeoUEdYILH8st15f9vjs",
     "ciphertext": "uF8M3EqRtXsT0oKgamDwivsq"
    },
-   "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+   "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
    "sealed_with": "passphrase"
   },
   "recovery_request": {
    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
    "host": "peer-r",
    "kind": "local",
-   "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+   "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
    "known": [
     "peer-x"
    ],
@@ -386,7 +386,7 @@
    "schema": "hello_answer",
    "doc": {
     "doc": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -424,7 +424,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "sLJW4MuC2MCwr3Ho_GYWP0Gc2ZlhpCMqN3q4BgtHFtmi2qb-owCkKplYDEiTBQQeiC5IIuH1zN9DBOwnrwD8RA"
+     "signature": "oYxFcM5TUR9l5L-Q6vJh_cT3l2CLbxClFPbcEvd1nOzBYAzC5TgBCj4LxnW2y0ztnFW6mlYpqVCZLznzvqPE-A"
     },
     "identity": {
      "instance_id": "peer-a",
@@ -752,7 +752,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -780,7 +780,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+     "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
     },
     "entries": [
      {
@@ -855,7 +855,7 @@
      "ephemeral_key": "C71fR7Yxt79r29iBZ1pIEdtgeoUEdYILH8st15f9vjs",
      "ciphertext": "uF8M3EqRtXsT0oKgamDwivsq"
     },
-    "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "sealed_with": "none"
    }
   },
@@ -867,7 +867,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -895,7 +895,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+     "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
     },
     "entries": [
      {
@@ -970,7 +970,7 @@
      "ephemeral_key": "C71fR7Yxt79r29iBZ1pIEdtgeoUEdYILH8st15f9vjs",
      "ciphertext": "uF8M3EqRtXsT0oKgamDwivsq"
     },
-    "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "sealed_with": "passphrase",
     "recovery_key": "x"
    }
@@ -981,7 +981,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "known": [
      "peer-x"
     ],
@@ -995,7 +995,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "known": [
      "peer-x"
     ]
@@ -1007,7 +1007,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "known": [
      "peer-x"
     ],
@@ -1021,7 +1021,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "local",
-    "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "known": [
      "peer-x"
     ],
@@ -1039,7 +1039,7 @@
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
     "host": "peer-r",
     "kind": "proxy",
-    "backup_digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "backup_digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "known": [
      "peer-x"
     ],
@@ -1054,7 +1054,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -1082,7 +1082,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+     "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
     },
     "entries": [
      {
@@ -1149,7 +1149,7 @@
      "statements": [],
      "revocation_register": []
     },
-    "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "sealed_with": "passphrase"
    }
   },
@@ -1161,7 +1161,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -1189,7 +1189,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+     "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
     },
     "entries": [
      {
@@ -1265,7 +1265,7 @@
      "ciphertext": "uF8M3EqRtXsT0oKgamDwivsq",
      "root_seed": "x"
     },
-    "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "sealed_with": "passphrase"
    }
   },
@@ -1277,7 +1277,7 @@
     "taken_at": 0,
     "taken_from": "peer-a",
     "catalogue": {
-     "contract": "mecon-endpoint-discovery/1.0.0-draft.3",
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
      "form": "full",
      "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
@@ -1305,7 +1305,7 @@
       }
      ],
      "revoked_instances": [],
-     "signature": "XRPmuz6ckTKgTKkpYEsCfHKObq_PD_SWiIdc4TEjbu9C4SLjUUEvOCJRN8TQH0nfL6rZ0SljFPnJAp1Wt8SU_A"
+     "signature": "TPi7GJSgwCrWyyGwYdChNffyJLSazaHqlzzRFU9Zc5gxyOGbQ34JFEHbRYhg2aBc5PAPZVylwv_aSgAq4RBrzw"
     },
     "entries": [
      {
@@ -1372,7 +1372,7 @@
      "ephemeral_key": "C71fR7Yxt79r29iBZ1pIEdtgeoUEdYILH8st15f9vjs",
      "ciphertext": "uF8M3EqRtXsT0oKgamDwivsq"
     },
-    "digest": "0f1f9b87999e70317d1ba382f7fec489b15e177a2f5d8e74d57c98bfa3940ad5",
+    "digest": "e8d1f8bfcb188e3bd3da75dd504f9a59e6a19847ad99efffa5c7e1a27b005fe0",
     "sealed_with": "passphrase"
    }
   },

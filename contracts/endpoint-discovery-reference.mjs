@@ -10,7 +10,7 @@
 // Nothing here talks to a network.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
 /** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
 export const WEB_KINDS = ['cloud', 'proxy'];

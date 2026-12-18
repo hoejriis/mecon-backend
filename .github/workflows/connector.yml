@@ -13,6 +13,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A hang guard only: the mutation step still runs every connector mutant (about 1.5 h on a loaded runner). It comes
+    # down to the 45-minute cap once that step runs only the mutants on changed lines, as the other components do (Issue #182).
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: connector
@@ -56,6 +59,7 @@ jobs:
 
   image:
     runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
+    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -85,6 +89,7 @@ jobs:
     if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
@@ -120,6 +125,7 @@ jobs:
     if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
       - name: Install mosquitto and clients (the script starts its own throwaway broker)
@@ -138,6 +144,7 @@ jobs:
     if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
       - name: Install and uninstall in a Debian bookworm container (the Raspberry Pi OS base)
@@ -163,6 +170,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ vars.VM_RUNNER == 'on' && matrix.runner || 'ubuntu-latest' }}
+    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

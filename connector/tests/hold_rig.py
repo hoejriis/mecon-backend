@@ -89,7 +89,9 @@ class HoldRig:
 
     def up(self):
         """Runs until the hold is open and the Connector has declared and said hello. Returns the server-side Conn."""
-        self.wait(lambda: self.bridge._state == "connected")
+        # A loaded runner can take more than the default 6 s for a (TLS) connect. The longer real wait uses smaller
+        # clock steps, so the Connector's own connect timeout (on this fake clock) cannot fire while it waits.
+        self.wait(lambda: self.bridge._state == "connected", timeout=30.0, dt=0.0002)
         conn = self.server.current()
         self.wait(lambda: len(conn.frames) >= 2)
         return conn

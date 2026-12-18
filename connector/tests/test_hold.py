@@ -182,6 +182,10 @@ def _dropped(r, conn):
     conn.drop()
     r.wait(lambda: r.bridge._state == "idle")
     assert '"code":1006' in r.logbuf.getvalue()
+    # The fake server must also have seen the socket go, or it still counts it as held and refuses the reconnect with
+    # its own "another agent holds this device", whatever refuse_reason the test set. A real wait: the Connector's
+    # clock does not move, so the reconnect stays where it was scheduled.
+    assert conn.closed.wait(10), "the fake server never saw the dropped socket close"
 
 
 def _due(r):

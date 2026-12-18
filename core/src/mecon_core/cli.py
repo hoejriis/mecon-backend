@@ -202,7 +202,7 @@ def _say(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, device_password=None) -> int:
     secure_process()
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "deployment" and args.action == "open-sealed-root":
@@ -260,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in IDENTITY_COMMANDS:
         return _identity(core, args)
     if args.command in DEVICES_COMMANDS:
-        return _devices(core, args)
+        return _devices(core, args, device_password)
     return 2
 
 
@@ -465,11 +465,13 @@ def _prepare(core: Core, command: str) -> int | None:
     return None
 
 
-def _broker_logins(core: Core) -> devices_api.BrokerLogins:
-    """The devices' broker logins over this core's broker administration port (none without ``[broker_admin]``)."""
+def _broker_logins(core: Core, device_password=None) -> devices_api.BrokerLogins:
+    """The devices' broker logins over this core's broker administration port (none without ``[broker_admin]``).
+    ``device_password(device_uid, node_key)`` is the enrolment path's password source (``main``'s argument, which the
+    program that embeds the CLI injects); without it no login is created from the command line."""
     from .app import build_broker_admin
 
-    return devices_api.BrokerLogins(build_broker_admin(core))
+    return devices_api.BrokerLogins(build_broker_admin(core), device_password)
 
 
 def _end_device_tokens(device_id: str, lost: bool, now: int):
@@ -481,7 +483,7 @@ def _end_device_tokens(device_id: str, lost: bool, now: int):
     return lambda conn: tokens_api.end_for_device(conn, device_id, reason, "local operator", now)
 
 
-def _devices(core: Core, args: argparse.Namespace) -> int:
+def _devices(core: Core, args: argparse.Namespace, device_password=None) -> int:
     """A devices command (``fleet``, ``device``, ``assign``, ``unassign``, ``access audit``) on this host's data
     directory, beside a serving process or without one: one transaction with its audit entry."""
     name = " ".join(x for x in (args.command, getattr(args, "action", None)) if x)
@@ -508,7 +510,7 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
             out = cmds.device_revoke(conn, _broker_logins(core), args.device, now, lost=args.lost,
                                     also=_end_device_tokens(args.device, args.lost, now))
         elif name == "broker ensure-client":
-            out = cmds.broker_ensure_client(conn, _broker_logins(core), args.device, now)
+            out = cmds.broker_ensure_client(conn, _broker_logins(core, device_password), args.device, now)
         elif name == "broker missing":
             out = cmds.broker_missing(conn, _broker_logins(core))
         elif name == "broker retry-removals":

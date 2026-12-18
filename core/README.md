@@ -480,8 +480,10 @@ writer = false                  # the default; true only on the one core that wr
   is left alone (a no-op that records it), a missing one is created, and nothing is created for a revoked, lost,
   unknown or not enrolled device or when the client id is held by another device (the table of logins, and the
   client's role on the broker, are checked; the refusal names the other holder). The database allows one live row per
-  client id. The repair makes the login's password at random and does not keep it, so a device whose enrolment never
-  delivered a password has to be given a new one. `broker missing` counts the enrolled, active devices the core records
+  client id. A new login's password comes from the enrolment path's `device_password(device_uid, node_key)` source, the one
+  `create_app` injects; the command line has one only when the program that embeds it passes `device_password` to
+  `cli.main`. Without a source `ensure-client` is refused (`no_password_source`) and creates nothing; a client that
+  exists needs none. `broker missing` counts the enrolled, active devices the core records
   no client for and the broker does not hold either; it creates nothing. A core without `[broker_admin]` refuses
   `ensure-client` (`no_port`) and counts every unrecorded device.
 - **Revoking a device removes its login.** `device revoke DEVICE [--lost]` ends the device's credentials (`lost`

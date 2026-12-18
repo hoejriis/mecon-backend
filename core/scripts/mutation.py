@@ -1440,6 +1440,11 @@ MUTANTS = [
          [("                                    also=_end_device_tokens(args.device, args.lost, now))", "                                    also=None)")]),
         ("bl25", "a lost device's tokens are ended as a plain revocation's", "cli.py",
          [('    reason = "device_retired" if lost else "enrolment_revoked"', '    reason = "enrolment_revoked"')]),
+        ("bl26", "a login is created with a random password when no source is configured", "devices/broker_logins.py",
+         [("            if self.password_for is None:\n                raise EnsureRefused(\"no_password_source\"",
+           "            if False:\n                raise EnsureRefused(\"no_password_source\"")]),
+        ("bl27", "a repair ignores the password source for a random one", "devices/broker_logins.py",
+         [("self.password_for(plan.device_uid, plan.node_key))", "__import__('secrets').token_urlsafe(32))")]),
     ]],
     *[(mid, desc, f, edits, ENROL_TESTS) for mid, desc, f, edits in [
         ("bl21", "a completed enrolment does not create the device's broker client", "devices/http.py",

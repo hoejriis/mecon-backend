@@ -231,6 +231,8 @@ def test_broker_ensure_client_and_missing_from_the_command_line(cfg, db, capsys)
     assert rc == 0 and out == "1" and "1 enrolled device(s) without a broker client" in err
     rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)
     assert rc == 1 and "(no_port)" in err and "administers no broker" in err
+    rc = main(["--config", cfg, "broker", "ensure-client", dev], device_password=lambda uid, key: "made-up")
+    assert rc == 1 and "(no_port)" in capsys.readouterr().err
     assert q(path, "SELECT count(*) FROM devices_broker_logins") == [(0,)]
     assert run(cfg, capsys, "device", "revoke", dev)[0] == 0
     rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)

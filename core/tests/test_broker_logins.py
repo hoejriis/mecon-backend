@@ -36,7 +36,7 @@ class World:
         self.transport = Down(self.fake)
         self.transport.up = not down
         self.admin = BA.DynsecAdmin(self.transport, writer=writer)
-        self.logins = BrokerLogins(self.admin)
+        self.logins = BrokerLogins(self.admin, lambda uid, key: PASSWORD + uid[:4])
         self.now = T0
 
     def enrolled_device(self, uid=ID_A, key=NODE_KEY, label="handheld") -> str:
@@ -363,3 +363,25 @@ def test_the_commands_report_a_repair_a_no_op_a_refusal_and_the_count(w):
     assert "created" in cmds.broker_ensure_client(w.conn, w.logins, dev, T0).message
     assert "nothing changed" in cmds.broker_ensure_client(w.conn, w.logins, dev, T0 + 1).message
     assert cmds.broker_missing(w.conn, w.logins).value == "0"
+
+
+def test_a_repair_uses_the_password_source_of_enrolment_for_the_devices_uid_and_key(w):
+    dev = w.enrolled_device()
+    seen = []
+
+    def supply(uid, key):
+        seen.append((uid, key))
+        return "supplied-" + uid[:6]
+    assert BrokerLogins(w.admin, supply).ensure(w.conn, dev, T0) == "created"
+    assert seen == [(ID_A, NODE_KEY)] and w.fake.clients[LOGIN]["password"] == "supplied-" + ID_A[:6]
+
+
+def test_with_no_password_source_nothing_is_created(w):
+    dev = w.enrolled_device()
+    with pytest.raises(EnsureRefused) as e:
+        BrokerLogins(w.admin).ensure(w.conn, dev, T0)
+    assert e.value.code == "no_password_source" and w.fake.clients == {} and w.facts(dev)["broker_login"] is None
+    assert all(b"createClient" not in p for p in w.fake.payloads)
+    # a client that exists needs no password: the no-op still works
+    BrokerLogins(w.admin, lambda *_: PASSWORD).ensure(w.conn, dev, T0)
+    assert BrokerLogins(w.admin).ensure(w.conn, dev, T0 + 1) == "exists"

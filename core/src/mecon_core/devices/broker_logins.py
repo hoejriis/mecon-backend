@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 
 from ..db import transaction
 from . import store
-from .broker_admin import ROLE_PREFIX, BrokerAdmin, BrokerAdminError, DeviceEnrolment, generate_password, role_name
+from .broker_admin import ROLE_PREFIX, BrokerAdmin, BrokerAdminError, DeviceEnrolment, role_name
 
 LOG = logging.getLogger("mecon_core.devices.broker_logins")
 
@@ -48,7 +48,7 @@ class Removals:
 
 class EnsureRefused(Exception):
     """``ensure`` refused: ``code`` is ``not_found``, ``device_revoked``, ``not_enrolled``, ``client_collision``,
-    ``client_mismatch``, ``no_port`` or ``broker_failed``; the message names the reason. Nothing was created."""
+    ``client_mismatch``, ``no_port``, ``no_password_source`` or ``broker_failed``; the message names the reason. Nothing was created."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -66,19 +66,16 @@ class Plan:
     recorded: bool  # the core already records this client as present
 
 
-def _default_password(_uid: str, _key: str) -> str:
-    return generate_password()
-
-
 class BrokerLogins:
     """The core's side of device broker logins. ``admin`` is the broker administration port, or None when the core
     administers no broker (a pending removal then waits for a core that has one, and ``ensure`` is refused).
-    ``password_for(device_uid, node_key)`` supplies a new login's password; by default a random one that nobody is
-    told, so a login made by a repair has a password the device must be given again."""
+    ``password_for(device_uid, node_key)`` supplies a new login's password, the source enrolment uses; with none
+    configured a login is never created (``no_password_source``), because a password nobody can give the device is of
+    no use to it. Removal needs no password."""
 
     def __init__(self, admin: BrokerAdmin | None, password_for: Callable[[str, str], str] | None = None,
                  log: logging.Logger = LOG) -> None:
-        self.admin, self.password_for, self.log = admin, password_for or _default_password, log
+        self.admin, self.password_for, self.log = admin, password_for, log
 
     # -- creation and repair ----------------------------------------------------------------------------------------
 
@@ -124,6 +121,9 @@ class BrokerLogins:
                     raise EnsureRefused("client_mismatch", f"broker client {plan.client_id} exists but is not this "
                                                            f"device's (id or role differs); nothing was changed")
                 return "exists"
+            if self.password_for is None:
+                raise EnsureRefused("no_password_source", "no password source is configured for new broker logins "
+                                                          "(the one enrolment uses); nothing was created")
             self.admin.create_device(plan.device_uid, plan.client_id, self.password_for(plan.device_uid, plan.node_key))
         except BrokerAdminError as e:
             raise EnsureRefused("broker_failed", f"the broker did not take it ({e.code}); nothing is recorded") from None

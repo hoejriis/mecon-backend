@@ -72,8 +72,8 @@ port = 8080
 # instance_key_file = "/run/secrets/instance-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
 # instance_id = "instance-a"
 
-# Identity custody (core/README.md, "Identity custody"): a delegated Companion identity key kept sealed at rest.
-# Needs [endpoints] (the instance) and [deployment].
+# Identity custody (core/README.md, "Identity custody"): a delegated Companion identity key kept sealed at rest, and the
+# acceptance of a Companion's export. Needs [endpoints] (the export is sealed to its instance key) and [deployment].
 # kek_dir holds the key-encryption keys (kek-<n>.key, mode 600); it must be outside data_dir and any backup of it.
 # Make the first key with: mecon-core custody kek-init
 # [custody]

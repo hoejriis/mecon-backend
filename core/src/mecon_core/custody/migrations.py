@@ -1,7 +1,8 @@
 """The custody module's schema steps, in order (``mecon_core.migrations``).
 
 Step 1: the custody record of an identity, its wrapped copy, the key-encryption key generations, the identity jobs the
-core made and the audit log. The schema holds the rules no code path may skip:
+core made and the audit log. Step 2: the nonces and the exports it accepted (the acceptance of an export). The schema
+holds the rules no code path may skip:
 
 - No column of any table can hold plain key material. The record holds the identity's public key only (32 bytes as
   43 base64url characters). The copy is in ``custody_wraps`` as a ChaCha20-Poly1305 ciphertext of exactly
@@ -89,6 +90,26 @@ DROP TABLE custody_jobs;
 DROP TABLE custody_wraps;
 DROP TABLE custody_keks;
 DROP TABLE custody_records;
+""",
+    ),
+    Step(
+        2,
+        up="""
+CREATE TABLE custody_nonces (
+    device_id TEXT    NOT NULL,
+    nonce     TEXT    NOT NULL,
+    at        INTEGER NOT NULL,
+    PRIMARY KEY (device_id, nonce)
+) WITHOUT ROWID;
+CREATE TABLE custody_exports (
+    digest      TEXT    PRIMARY KEY CHECK (length(digest) = 64),
+    identity_id TEXT    NOT NULL REFERENCES custody_records (identity_id),
+    at          INTEGER NOT NULL
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE custody_exports;
+DROP TABLE custody_nonces;
 """,
     ),
 )

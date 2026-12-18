@@ -154,5 +154,5 @@ def test_every_real_module_has_a_public_interface_and_a_migration_set():
                                          "tokens", "jobs", "coverage_sources", "custody"]
     assert {m.name: m.head for m in MODULES} == {"messaging": 2, "identity": 2, "devices": 3, "observations": 0,
                                                   "federation": 2, "operations": 1, "tokens": 1, "jobs": 3,
-                                                  "coverage_sources": 1, "custody": 1}
+                                                  "coverage_sources": 1, "custody": 2}
     assert all(m.file == "core" for m in MODULES)

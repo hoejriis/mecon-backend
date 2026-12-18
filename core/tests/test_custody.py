@@ -64,6 +64,36 @@ def dump_all(w) -> bytes:
     return b"\n".join(blobs)
 
 
+def test_the_derivation_of_a_public_key_from_a_clamped_scalar_matches_ed25519():
+    for _ in range(25):
+        i = new_identity()
+        assert keys.derive_public(i.plain[:32]) == i.public and keys.key_matches(i.plain, i.public)
+
+
+def test_a_scalar_that_is_not_clamped_does_not_match_even_when_its_public_key_was_derived_from_it():
+    i = new_identity()
+    scalar = bytearray(i.plain[:32])
+    for index, change in ((0, 0x01), (0, 0x02), (0, 0x04), (31, 0x80)):  # a bit that must be clear, set
+        bad = bytearray(scalar)
+        bad[index] |= change
+        assert not keys.clamped(bytes(bad))
+        assert not keys.key_matches(bytes(bad) + i.plain[32:], keys.derive_public(bytes(bad)))
+    bad = bytearray(scalar)
+    bad[31] &= 0xBF  # the bit that must be set, clear
+    assert not keys.clamped(bytes(bad))
+    assert not keys.key_matches(bytes(bad) + i.plain[32:], keys.derive_public(bytes(bad)))
+    assert keys.key_matches(i.plain, keys.derive_public(i.plain[:32]))
+
+
+def test_a_key_that_is_not_64_bytes_or_not_clamped_or_not_this_public_key_does_not_match():
+    i, j = new_identity(), new_identity()
+    assert not keys.key_matches(i.plain[:63], i.public)
+    assert not keys.key_matches(i.plain + b"\x00", i.public)
+    unclamped = bytes([i.plain[0] | 1]) + i.plain[1:]
+    assert not keys.clamped(unclamped[:32]) and not keys.key_matches(unclamped, i.public)
+    assert not keys.key_matches(i.plain, j.public)
+
+
 def test_a_wrap_opens_only_under_its_kek_identity_instance_and_generation():
     kek, other = os.urandom(32), os.urandom(32)
     n, c = kekmod.wrap(kek, 1, "idn_a", INSTANCE, b"s" * 64)
@@ -106,7 +136,8 @@ def test_what_the_core_stores_and_serves_validates_against_the_contract(w):
 
 
 def test_no_column_can_hold_plain_key_material(w):
-    for table in ("custody_records", "custody_wraps", "custody_keks", "custody_jobs", "custody_audit"):
+    for table in ("custody_records", "custody_wraps", "custody_keks", "custody_jobs", "custody_nonces",
+                  "custody_exports", "custody_audit"):
         names = [r[1] for r in w.conn.execute(f"PRAGMA table_info({table})")]
         assert not [n for n in names if any(word in n for word in ("secret", "seed", "private", "scalar", "plain"))]
     c = w.companion()
@@ -138,7 +169,7 @@ def test_a_database_dump_a_backup_the_logs_and_every_answer_hold_no_plain_key(w,
     out = capsys.readouterr()
     blob = dump_all(w) + visible + caplog.text.encode() + out.out.encode() + out.err.encode()
     assert leaks(blob, ident.plain) == []
-    # and the same test finds the key where it is: in the Companion's own copy, and in the clear
+    # and the same test finds the key where it is: in the Companion's own copy, and in the sealed export in clear
     assert leaks(ident.plain, ident.plain) and leaks(b"x" + ident.plain.hex().encode(), ident.plain)
     # the KEK is not in the database or the dump either
     kek = open(os.path.join(w.kek_dir, "kek-1.key"), "rb").read().strip()
@@ -336,7 +367,7 @@ def test_the_module_up_down_up_and_its_checksum_are_the_registry_s(tmp_path):
     M.ensure_framework(conn)
     for m in MODULES:
         M.up(conn, m)
-    assert M.current(conn, "custody") == 1
+    assert M.current(conn, "custody") == 2
     for m in reversed(MODULES):
         M.down(conn, m, 0)
     assert not [r for r in conn.execute("SELECT name FROM sqlite_master WHERE name LIKE 'custody_%'")]
@@ -400,5 +431,5 @@ def test_the_status_capability_is_the_assigned_user_the_fleet_owner_and_the_admi
 
 
 def test_without_custody_configured_no_custody_route_exists(rig):
-    for path in ("/custody/status/read",):
+    for path in ("/custody/exports/accept", "/custody/status/read"):
         assert rig.client.post(path, json={}, headers=rig.auth()).status_code == 404

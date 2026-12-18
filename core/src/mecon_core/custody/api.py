@@ -1,11 +1,11 @@
 """The custody module's public interface: the only part of it another module, or the framework, may import.
 
-- ``MODULE``: its schema steps (custody records, wrapped copies, KEK generations, identity jobs and the custody audit
-  log).
-- ``Custody``: this peer's custody (``service``): ``open_identity_job``, ``hold``, ``status``, ``record``, ``audit``,
-  and the KEK's ``kek_init``, ``kek_state``, ``rotate_kek`` and ``destroy_kek``; ``Status``, ``Rotation`` and
-  ``CustodyRefused`` are what they answer or raise. ``KekDir`` is the KEK directory.
-- ``routes``: the status read, served when the app is given a ``Custody``.
+- ``MODULE``: its schema steps (custody records, wrapped copies, KEK generations, identity jobs, accepted exports and
+  nonces, and the custody audit log).
+- ``Custody``: this peer's custody (``service``): ``open_identity_job``, ``accept_export``, ``status``, ``record``,
+  ``audit``, and the KEK's ``kek_init``, ``kek_state``, ``rotate_kek`` and ``destroy_kek``; ``Accepted``, ``Refused``,
+  ``Status``, ``Rotation`` and ``CustodyRefused`` are what they answer or raise. ``KekDir`` is the KEK directory.
+- ``routes``: the acceptance of an export and the status read, served when the app is given a ``Custody``.
 - ``load``: a ``Custody`` from the config's ``[custody]``, ``[deployment]`` and ``[endpoints]`` (the instance key).
 """
 from __future__ import annotations
@@ -13,11 +13,12 @@ from __future__ import annotations
 from ..config import Config, ConfigError
 from ..keyfile import read_seed_file
 from ..migrations import ModuleSpec
+from .export import CONTRACT, parse_export
 from .http import routes
 from . import kek
 from .kek import KekDir
 from .migrations import STEPS
-from .service import LIMITS, STATES, Custody, CustodyRefused, Rotation, Status
+from .service import (EXPORT_REFUSALS, LIMITS, STATES, Accepted, Custody, CustodyRefused, Refused, Rotation, Status)
 
 MODULE = ModuleSpec("custody", STEPS)
 
@@ -33,5 +34,5 @@ def load(cfg: Config) -> Custody | None:
                    instance_seed=seed, keks=KekDir(cfg.custody.kek_dir))
 
 
-__all__ = ["MODULE", "Custody", "KekDir", "Status", "Rotation", "CustodyRefused", "routes", "load", "kek", "LIMITS",
-           "STATES", "ConfigError"]
+__all__ = ["MODULE", "Custody", "KekDir", "Accepted", "Refused", "Status", "Rotation", "CustodyRefused", "routes",
+           "load", "kek", "CONTRACT", "parse_export", "EXPORT_REFUSALS", "LIMITS", "STATES", "ConfigError"]

@@ -198,7 +198,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; nothing configures one yet, so a core started from its config serves no enrolment. ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). ``custody`` defaults to the one ``[custody]`` configures
-    (none without it): the custody status route. ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
+    (none without it): the export acceptance and the custody status routes. ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:
         identity = build_identity(core)

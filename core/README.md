@@ -1091,8 +1091,8 @@ mints a session, so every rule has a test that fails when it is broken and a mut
 ## Identity custody
 
 The core's side of contracts/identity-custody/v1 (draft): the Backend's delegated copy of a Companion's MeshCore
-identity key, kept sealed at rest. Implemented and tested in this
-repository; it has not run in any deployment.
+identity key, kept sealed at rest, and the acceptance of the Companion's export. Implemented and tested in this
+repository; it has not run in any deployment, and the firmware that would make the export has not run the sealing.
 
 With `[custody]` (`kek_dir`), and `[endpoints]` and `[deployment]`, the `custody` module is served. Without them nothing
 of it is built and the module's tables stay empty.
@@ -1136,6 +1136,34 @@ of it is built and the module's tables stay empty.
 Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer), the uses of a
 copy, the end of custody with the assignment, and cold recovery.
 
+### Accepting an export
+
+`custody accept FILE` and `POST /custody/exports/accept` (the service token; the export's node-key signature is its
+credential) take a Companion's export (`schemas/export.schema.json`) and run the checks of `ic-export-accept` in the
+contract's order. The first that fails refuses, with nothing stored but its audit entry:
+
+`malformed`, `foreign_deployment`, `wrong_recipient` (another instance id, or another key fingerprint than this
+instance's), `unknown_device` (not enrolled), `device_revoked` (revoked or lost), `bad_signature` (the node key's Ed25519
+signature over the domain `MECON-IC-EXPORT-v1`, a NUL and the export without its signature, in sorted-key compact JSON),
+`unknown_job`, `stale_assignment` (the stamp is not the device's live assignment, or not the job's), an export delivered
+again (answered as the first time), `replayed_nonce` (per device), `custody_unavailable` (no usable KEK; the seal is not
+opened), `seal_failed`, `key_mismatch` and `custody_exists`.
+
+- **The seal** is HPKE (RFC 9180) base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305, built
+  here from `cryptography`'s primitives (the pinned release has no HPKE). The recipient key is the X25519 form of the
+  instance key (`[endpoints] instance_key_file`). The `info` is the string `mecon-identity-custody/1`, then the
+  Deployment id, the identity's public key text and the recipient's instance id, each after a 0x00 byte. A known-answer
+  test fixes the construction; the vector was also opened by an independent HPKE implementation when it was made.
+- **The key** must be 64 bytes with a clamped scalar that derives the stated public key (scalar times the base point).
+  A ciphertext that is not exactly 80 bytes is `malformed` before the seal is opened, so the contract's case that seals
+  63 bytes (`exp-16`) answers `malformed` here, not `key_mismatch`; the length check after opening stays.
+- **A refusal** is the contract's `custody_refusal` (a code and nothing else). No refusal, audit entry or log line holds
+  an export's sealed value, nonce or signature, or any key. A body that is not JSON is refused `malformed` and, naming
+  no device, is not audited.
+- `tests/test_custody_cases.py` replays the contract's `export` cases against the core with real keys. Expectations of
+  the federation of a copy (`custodian_count` above 1, `copy_sealed` entries) are left out of the replay, and `exp-16`
+  expects `malformed`; the test file says so.
+
 ## Commands
 
 ```sh
@@ -1153,7 +1181,7 @@ mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see 
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
-mecon-core [--config PATH] custody kek-init | kek-rotate | kek-destroy N | kek-status | job DEVICE | status DEVICE | audit   # see Identity custody
+mecon-core [--config PATH] custody kek-init | kek-rotate | kek-destroy N | kek-status | job DEVICE | accept FILE | status DEVICE | audit   # see Identity custody
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -1180,7 +1208,7 @@ python scripts/mutation-jobs.py   # the jobs module's mutants, against its own t
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
 MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg25
 python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests
-python scripts/mutation.py ic1 ic2 ic3   # identity custody: the copy at rest and the KEK (ic1 to ic20)
+python scripts/mutation.py ic1 ic2 ic3   # identity custody: the copy at rest and the KEK (ic1 to ic20); the export (ie1 to ie41)
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

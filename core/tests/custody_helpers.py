@@ -1,5 +1,6 @@
 """Test helpers for the custody module: a migrated database with made-up accounts, an enrolled and assigned Companion
-that holds its own node key, a ``Custody`` over a temp KEK directory and an identity a Companion made. Every key is made up here."""
+that holds its own node key, a ``Custody`` over a temp KEK directory, and exports built the way a Companion builds
+them (an identity it made, sealed to the recipient, signed by the node key). Every key is made up here."""
 from __future__ import annotations
 
 import hashlib

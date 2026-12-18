@@ -1,4 +1,9 @@
-"""The encodings the custody documents use: unpadded base64url, the fingerprint of a key, and a canonical JSON form."""
+"""The identity key of ``ic-plaintext`` and ``ic-key-matches``, and the encodings the custody documents use.
+
+The sealed plaintext is 64 bytes: the clamped Ed25519 secret scalar (little-endian), then the 32-byte prefix MeshCore
+keeps beside it. ``derive_public`` is the scalar times the Ed25519 base point, encoded as RFC 8032 encodes a point; it
+does not hash a seed. It is plain integer arithmetic, run once per accepted export, never on a hot path.
+"""
 from __future__ import annotations
 
 import base64
@@ -6,6 +11,11 @@ import hashlib
 import json
 import re
 
+P = 2 ** 255 - 19
+L = 2 ** 252 + 27742317777372353535851937790883648493
+D = (-121665 * pow(121666, P - 2, P)) % P
+BASE_Y = 4 * pow(5, P - 2, P) % P
+PLAINTEXT_BYTES = 64
 B64U = re.compile(r"[A-Za-z0-9_-]*")
 
 
@@ -32,3 +42,51 @@ def canonical(doc: object) -> bytes:
     """Sorted keys, no spaces, UTF-8, no ASCII escaping: for the contract's documents (strings, integers, objects)
     this is RFC 8785's form."""
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _x(y: int, sign: int) -> int:
+    x2 = (y * y - 1) * pow(D * y * y + 1, P - 2, P) % P
+    x = pow(x2, (P + 3) // 8, P)
+    if (x * x - x2) % P:
+        x = x * pow(2, (P - 1) // 4, P) % P
+    return P - x if x & 1 != sign else x
+
+
+_BASE = (_x(BASE_Y, 0), BASE_Y, 1, _x(BASE_Y, 0) * BASE_Y % P)
+
+
+def _add(p: tuple, q: tuple) -> tuple:
+    a = (p[1] - p[0]) * (q[1] - q[0]) % P
+    b = (p[1] + p[0]) * (q[1] + q[0]) % P
+    c = 2 * p[3] * q[3] * D % P
+    d = 2 * p[2] * q[2] % P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % P, g * h % P, f * g % P, e * h % P)
+
+
+def _mul(scalar: int, point: tuple) -> tuple:
+    out = (0, 1, 1, 0)
+    while scalar:
+        if scalar & 1:
+            out = _add(out, point)
+        point = _add(point, point)
+        scalar >>= 1
+    return out
+
+
+def clamped(scalar: bytes) -> bool:
+    """Bits 0, 1 and 2 of the first byte clear, bit 7 of the last byte clear and bit 6 set (``ic-plaintext``)."""
+    return len(scalar) == 32 and scalar[0] & 7 == 0 and scalar[31] & 0x80 == 0 and scalar[31] & 0x40 != 0
+
+
+def derive_public(scalar: bytes) -> bytes:
+    """The Ed25519 public key (32 bytes) of a clamped scalar: the scalar times the base point."""
+    x, y, z, _ = _mul(int.from_bytes(scalar, "little"), _BASE)
+    zi = pow(z, P - 2, P)
+    return ((y * zi % P) | ((x * zi % P & 1) << 255)).to_bytes(32, "little")
+
+
+def key_matches(plaintext: bytes, public_key: bytes) -> bool:
+    """``ic-key-matches``: the plaintext is 64 bytes, its scalar is clamped, and it derives ``public_key``."""
+    return (len(plaintext) == PLAINTEXT_BYTES and clamped(plaintext[:32]) and len(public_key) == 32
+            and derive_public(plaintext[:32]) == public_key)

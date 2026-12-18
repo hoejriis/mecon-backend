@@ -72,6 +72,8 @@
     mecon-core [--config PATH] custody job DEVICE [--receive-only]
                                                            the identity job of DEVICE's assignment: custody pending,
                                                            the job id, the recipient and the assignment's stamp
+    mecon-core [--config PATH] custody accept FILE         accept the export in FILE (JSON): prints the answer, or the
+                                                           refusal's code, which is also audited; exit 1 on a refusal
     mecon-core [--config PATH] custody status DEVICE       the status view of DEVICE's newest custody (JSON)
     mecon-core [--config PATH] custody audit               the custody audit log (JSON lines; ids and codes only)
 
@@ -107,7 +109,7 @@ from .service import Core, secure_process
 GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
 DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access")
-
+MAX_EXPORT_FILE = 16384
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -169,7 +171,7 @@ def _parser() -> argparse.ArgumentParser:
     which = au.add_mutually_exclusive_group()
     which.add_argument("--fleet")
     which.add_argument("--device")
-    cu = sub.add_parser("custody", help="identity custody: the KEK, identity jobs and the custody status").add_subparsers(
+    cu = sub.add_parser("custody", help="identity custody: the KEK, identity jobs and exports").add_subparsers(
         dest="action", required=True)
     cu.add_parser("kek-init", help="the first key-encryption key")
     cu.add_parser("kek-rotate", help="a new KEK generation; every copy re-wrapped in one transaction")
@@ -179,6 +181,8 @@ def _parser() -> argparse.ArgumentParser:
     cj = cu.add_parser("job", help="the identity job of a device's assignment")
     cj.add_argument("device")
     cj.add_argument("--receive-only", action="store_true", help="the identity may not send (may_send false)")
+    ca = cu.add_parser("accept", help="accept a Companion's export from a JSON file")
+    ca.add_argument("file")
     cs = cu.add_parser("status", help="the status view of a device's custody")
     cs.add_argument("device")
     cu.add_parser("audit", help="the custody audit log")
@@ -517,7 +521,7 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
 
 
 def _custody(core: Core, args: argparse.Namespace) -> int:
-    """A custody command (``custody kek-init|kek-rotate|kek-destroy|kek-status|job|status|audit``) on this
+    """A custody command (``custody kek-init|kek-rotate|kek-destroy|kek-status|job|accept|status|audit``) on this
     host's data directory, beside a serving process or without one. Nothing it prints carries a key."""
     name = f"custody {args.action}"
     if core.cfg.custody is None:
@@ -550,6 +554,19 @@ def _custody(core: Core, args: argparse.Namespace) -> int:
             with transaction(conn):
                 out = custody.open_identity_job(conn, args.device, now, may_send=not args.receive_only)
             print(json.dumps(out, sort_keys=True))
+        elif args.action == "accept":
+            try:
+                with open(args.file, "rb") as f:
+                    raw = f.read(MAX_EXPORT_FILE + 1)
+                doc = json.loads(raw) if len(raw) <= MAX_EXPORT_FILE else None
+            except (OSError, ValueError, RecursionError):
+                doc = None
+            with transaction(conn):
+                out = custody.accept_export(conn, doc, now)
+            if isinstance(out, custody_api.Refused):
+                print(json.dumps({"kind": "custody_refusal", "code": out.code}))
+                return 1
+            print(json.dumps({"accepted": True, "identity_id": out.identity_id, "state": out.state}))
         elif args.action == "status":
             st = custody.status(conn, args.device)
             if st is None:

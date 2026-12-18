@@ -1,5 +1,5 @@
 """Custody on this peer (contracts/identity-custody/v1): the record of an identity's custody, the copy wrapped at rest,
-the status view, and the KEK's life (``ic-kek-rotate``).
+the status view, the acceptance of an export (``ic-export-accept``) and the KEK's life (``ic-kek-rotate``).
 
 Every function that writes runs in the caller's write transaction (``BEGIN IMMEDIATE`` on the core's file), except
 ``rotate_kek`` and ``kek_init``, which own theirs because a file is made beside the transaction.
@@ -13,21 +13,28 @@ Federation of a copy to the other peers, uses, the end of custody and cold recov
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 import sqlite3
 from dataclasses import dataclass
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.exceptions import InvalidSignature
 
 from ..db import transaction
 from ..devices import api as devices
-from . import kek as kekmod
-from .keys import fingerprint, unb64u
+from . import hpke, kek as kekmod
+from .export import ID, JOB, Export, parse_export, signed_bytes
+from .keys import canonical, fingerprint, key_matches, unb64u
 from .kek import KekDir, generation_name
 
 STATES = ("pending", "held", "suspended", "unavailable", "ended")
 LIMITS = ["history_kept", "companion_copy_until_retired", "operator_copy_unrecallable",
           "isolated_peer_until_it_hears"]
+# The order of ic-export-accept, as the README's refusal table has it.
+EXPORT_REFUSALS = ("malformed", "foreign_deployment", "wrong_recipient", "unknown_device", "device_revoked",
+                   "bad_signature", "unknown_job", "stale_assignment", "replayed_nonce", "custody_unavailable",
+                   "seal_failed", "key_mismatch", "custody_exists")
 
 
 class CustodyRefused(Exception):
@@ -36,6 +43,17 @@ class CustodyRefused(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+@dataclass(frozen=True)
+class Accepted:
+    identity_id: str
+    state: str
+
+
+@dataclass(frozen=True)
+class Refused:
+    code: str
 
 
 @dataclass(frozen=True)
@@ -216,6 +234,85 @@ class Custody:
             "SELECT device_id FROM custody_records WHERE identity_id = ?", (identity_id,)).fetchone()[0]
         self._audit(conn, now, "system", "custody_held", identity_id=identity_id, device_id=device_id)
 
+    # -- the export ----------------------------------------------------------------------------------------------
+
+    def accept_export(self, conn: sqlite3.Connection, doc: object, now: int) -> Accepted | Refused:
+        """``ic-export-accept``: the first failing check refuses, with nothing stored but its audit entry; the checks
+        that need no private material come first, then a usable KEK, and only then is the seal opened."""
+        x = parse_export(doc)
+        if x is None:
+            return self._refuse(conn, doc, "malformed", now)
+        code = self._pre_checks(conn, x)
+        if code is not None:
+            return self._refuse(conn, doc, code, now)
+        digest = hashlib.sha256(canonical(x.raw)).hexdigest()
+        again = conn.execute("SELECT identity_id FROM custody_exports WHERE digest = ?", (digest,)).fetchone()
+        if again is not None:  # ic-export-replay: answered as the first time, nothing new
+            return Accepted(again[0], "held")
+        if conn.execute("SELECT 1 FROM custody_nonces WHERE device_id = ? AND nonce = ?",
+                        (x.device_id, x.nonce)).fetchone() is not None:
+            return self._refuse(conn, doc, "replayed_nonce", now)
+        if self._current(conn) is None:
+            return self._refuse(conn, doc, "custody_unavailable", now)
+        try:
+            plain = hpke.open_sealed(self._seed, x.enc, x.ciphertext,
+                                     hpke.info(x.deployment_id, x.identity_public_key_text, self.instance_id))
+        except hpke.SealFailed:
+            return self._refuse(conn, doc, "seal_failed", now)
+        if not key_matches(plain, x.identity_public_key):
+            return self._refuse(conn, doc, "key_mismatch", now)
+        identity_id, have, state = conn.execute(
+            "SELECT identity_id, identity_public_key, state FROM custody_records WHERE device_id = ? "
+            "AND assignment_lamport = ?", (x.device_id, x.lamport)).fetchone()
+        if have is None and state != "pending":
+            return self._refuse(conn, doc, "stale_assignment", now)
+        if have is not None and have != x.identity_public_key_text:
+            return self._refuse(conn, doc, "custody_exists", now)
+        conn.execute("INSERT INTO custody_nonces (device_id, nonce, at) VALUES (?, ?, ?)", (x.device_id, x.nonce, now))
+        if have is None:
+            self._audit(conn, now, "system", "export_accepted", identity_id=identity_id,
+                        fp=fingerprint(x.identity_public_key), device_id=x.device_id, stamp=x.stamp(),
+                        job_id=x.job_id)
+            self.hold(conn, identity_id, x.identity_public_key_text, plain, x.job_id, now)
+        conn.execute("INSERT INTO custody_exports (digest, identity_id, at) VALUES (?, ?, ?)",
+                     (digest, identity_id, now))
+        return Accepted(identity_id, "held")
+
+    def _pre_checks(self, conn: sqlite3.Connection, x: Export) -> str | None:
+        """The checks of ``ic-export-accept`` that need no private material, in the contract's order, up to the
+        current assignment; the code of the first that fails, or None."""
+        if x.deployment_id != self.deployment_id:
+            return "foreign_deployment"
+        if x.instance_id != self.instance_id or x.instance_key_fingerprint != self.instance_fingerprint:
+            return "wrong_recipient"
+        identity = devices.device_identity(conn, x.device_id)
+        if identity is None:
+            return "unknown_device"
+        record = devices.device_record(conn, x.device_id)
+        if record is None:
+            return "unknown_device"
+        if record[1] != "active":
+            return "device_revoked"
+        if not _signature_ok(identity["node_key"], x):
+            return "bad_signature"
+        job = conn.execute("SELECT assignment_event_id, assignment_lamport FROM custody_jobs WHERE job_number = ? "
+                           "AND device_id = ?", (int(x.job_id[4:]), x.device_id)).fetchone()
+        if job is None:
+            return "unknown_job"
+        live = devices.live_assignment(conn, x.device_id)
+        stamp = (x.event_id, x.lamport)
+        if live is None or stamp != (f"{self.instance_id}:{live['seq']}", live["seq"]) or stamp != tuple(job):
+            return "stale_assignment"
+        return None
+
+    def _refuse(self, conn: sqlite3.Connection, doc: object, code: str, now: int) -> Refused:
+        device = doc.get("device_id") if isinstance(doc, dict) else None
+        job = doc.get("job_id") if isinstance(doc, dict) else None
+        self._audit(conn, now, "system", "export_refused", code=code,
+                    device_id=device if isinstance(device, str) and ID.fullmatch(device) else "unknown",
+                    job_id=job if isinstance(job, str) and JOB.fullmatch(job) else None)
+        return Refused(code)
+
     # -- the audit log -------------------------------------------------------------------------------------------
 
     def _audit(self, conn: sqlite3.Connection, now: int, actor: str, kind: str, *, identity_id: str | None = None,
@@ -283,3 +380,11 @@ class Custody:
                 "device_id": rec["device_id"], "user_id": rec["user_id"], "state": state,
                 "custodian_count": 1 if state == "held" else 0, "state_changed_at": changed, "limits": list(LIMITS)}
         return Status(view, reason)
+
+
+def _signature_ok(node_key_hex: str, x: Export) -> bool:
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(node_key_hex)).verify(x.signature, signed_bytes(x.raw))
+    except (InvalidSignature, ValueError):
+        return False
+    return True

@@ -23,7 +23,7 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
-    [custody]                     # optional; needs [endpoints] and [deployment]; without it no custody is kept
+    [custody]                     # optional; needs [endpoints] and [deployment]; without it no export is accepted
     kek_dir = "/var/lib/mecon-custody"   # the key-encryption keys (kek-<n>.key, mode 600), outside data_dir and any backup
 
     [identity.smtp]               # optional; without it no mail is sent and links are printed by the commands
@@ -401,7 +401,7 @@ def _custody(values: dict[str, dict[str, object]], data_dir: str, endpoints: End
     if c is None:
         return None
     if endpoints is None or deployment is None:
-        raise ConfigError("[custody] needs [endpoints] and [deployment]: the KEK custody is bound to the instance of "
+        raise ConfigError("[custody] needs [endpoints] and [deployment]: an export is sealed to the instance key of "
                           "the Deployment")
     kek_dir = os.path.abspath(str(c["kek_dir"]))
     if kek_dir == data_dir or kek_dir.startswith(data_dir + os.sep):

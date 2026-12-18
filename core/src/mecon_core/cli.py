@@ -34,6 +34,11 @@
                                                            remove its broker login; the revocation never waits for
                                                            the broker (a removal not done stays removal_pending)
     mecon-core [--config PATH] broker retry-removals       ask the broker again for every pending login removal
+    mecon-core [--config PATH] broker ensure-client DEVICE create the broker client of an enrolled, active device that
+                                                           has none (repair); a no-op when it has it; refused for a
+                                                           revoked or unknown device and for a client id another
+                                                           device holds
+    mecon-core [--config PATH] broker missing              count enrolled devices with no broker client
     mecon-core [--config PATH] assign DEVICE ACCOUNT
     mecon-core [--config PATH] unassign DEVICE
     mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
@@ -152,6 +157,9 @@ def _parser() -> argparse.ArgumentParser:
     dr.add_argument("device")
     dr.add_argument("--lost", action="store_true", help="report it lost (this also revokes its credentials)")
     bk = sub.add_parser("broker", help="devices' broker logins").add_subparsers(dest="action", required=True)
+    be = bk.add_parser("ensure-client", help="create the broker client of an enrolled device that has none")
+    be.add_argument("device")
+    bk.add_parser("missing", help="count the enrolled devices that have no broker client (creates nothing)")
     bk.add_parser("retry-removals", help="ask the broker again to remove every login whose removal is pending")
     asg = sub.add_parser("assign", help="assign a Companion to an account")
     asg.add_argument("device")
@@ -489,13 +497,17 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
             out = cmds.device_add(conn, args.fleet, args.role, args.label, now)
         elif name == "device revoke":
             out = cmds.device_revoke(conn, _broker_logins(core), args.device, now, lost=args.lost)
+        elif name == "broker ensure-client":
+            out = cmds.broker_ensure_client(conn, _broker_logins(core), args.device, now)
+        elif name == "broker missing":
+            out = cmds.broker_missing(conn, _broker_logins(core))
         elif name == "broker retry-removals":
             out = cmds.broker_retry_removals(conn, _broker_logins(core), now)
         elif name == "assign":
             out = cmds.assign(conn, args.device, args.account, now)
         else:
             out = cmds.unassign(conn, args.device, now)
-    except devices_api.DevicesRefused as e:
+    except (devices_api.DevicesRefused, devices_api.EnsureRefused) as e:
         _say(f"{name} refused: {e} ({e.code})")
         return 1
     finally:

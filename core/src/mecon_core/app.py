@@ -206,12 +206,12 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         discovery = build_discovery(core)
     if broker is None:
         broker = build_broker(core)
-    if enrolments is not None and enrolments.broker_enrolment is None:
+    if enrolments is not None and enrolments.broker_logins is None:
         admin = build_broker_admin(core)
         if admin is not None:
             if device_password is None:
                 raise StartRefused("[broker_admin] with enrolment needs the enrolment path's device password source")
-            enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
+            enrolments.broker_logins = devices_api.BrokerLogins(admin, device_password)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}

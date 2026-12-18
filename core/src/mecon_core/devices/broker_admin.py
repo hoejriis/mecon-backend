@@ -7,8 +7,8 @@ Two parts:
   ``DynsecAdmin``, its Mosquitto implementation. It encodes dynamic-security commands as one JSON document published
   on ``$CONTROL/dynamic-security/v1`` and decodes the answer read from ``$CONTROL/dynamic-security/v1/response``. The
   wire is a ``Transport`` (``PahoTransport`` in service, a fake in the unit tests).
-- ``DeviceEnrolment``, the device lifecycle hook: what the core calls once an enrolment has completed (create the
-  device's login and role) and, when a device is removed or revoked, to delete them.
+- ``DeviceEnrolment``, the device's login name; the lifecycle that creates and removes a device's login is
+  ``broker_logins``.
 
 **What a device may do** is derived from the broker contract (contracts/broker/v1, ``roles.device``): it publishes
 ``mecon/<device_id>/resp``, ``/status``, ``/probe`` and ``/ev/+`` and subscribes ``mecon/<device_id>/req`` and
@@ -31,7 +31,6 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import Callable
 from typing import Protocol
 
 LOG = logging.getLogger("mecon_core.devices.broker_admin")
@@ -303,33 +302,10 @@ class PahoTransport:
 
 
 class DeviceEnrolment:
-    """The device lifecycle hook: a completed enrolment creates the device's broker login and role; a removed or
-    revoked device has them deleted. ``password_for(device_uid, node_key)`` is the enrolment path's supplier of the
-    login's password (``generate_password`` is its usual source); the core stores nothing of it."""
-
-    def __init__(self, admin: BrokerAdmin, password_for: Callable[[str, str], str], log: logging.Logger = LOG) -> None:
-        self.admin, self.password_for, self.log = admin, password_for, log
+    """The device's login name on the broker. What the core does at a device's enrolment and revocation is in
+    ``broker_logins``."""
 
     @staticmethod
     def login_of(node_key: str) -> str:
         """contracts/broker/v1, roles.device: ``mecon-<node8>``, the first 4 bytes of the node key as 8 hex digits."""
         return "mecon-" + node_key[:8]
-
-    def enrolled(self, device_uid: str, node_key: str) -> bool:
-        """Create the device's broker client. Never raises: a refusal is logged by name and returns False (the
-        enrolment is committed already and is not undone by the broker)."""
-        try:
-            self.admin.create_device(device_uid, self.login_of(node_key), self.password_for(device_uid, node_key))
-            return True
-        except BrokerAdminError as e:
-            self.log.error("broker administration for a device: %s", e.code)
-            return False
-
-    def removed(self, device_uid: str, node_key: str) -> bool:
-        """Delete the device's broker client and role (for a removed or revoked device). Same failure rule."""
-        try:
-            self.admin.delete_device(device_uid, self.login_of(node_key))
-            return True
-        except BrokerAdminError as e:
-            self.log.error("broker administration for a device: %s", e.code)
-            return False

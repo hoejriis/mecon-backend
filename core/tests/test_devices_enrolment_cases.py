@@ -92,13 +92,31 @@ def case_nonce(enrolment_id: str) -> str:
 
 @pytest.fixture
 def rig(tmp_path):
+    yield from build_rig(tmp_path, None)
+
+
+@pytest.fixture
+def broker_rig(tmp_path):
+    from test_broker_admin import FakeDynsec
+
+    from mecon_core.devices import broker_admin as BA
+
+    transport = FakeDynsec()
+    logins = devices_api.BrokerLogins(BA.DynsecAdmin(transport, writer=True), lambda *_: "made-up-device-password")
+    for r in build_rig(tmp_path, logins):
+        r.fake = transport
+        yield r
+
+
+def build_rig(tmp_path, broker_logins):
     clock = Clock(WORLD["now"])
     core = Core(make_cfg(tmp_path), clock=clock).open()
     path, token = token_file(tmp_path)
     cfg = IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path,
                          hmac_key_file=key_file(tmp_path))
     ident = identity_api.Identity(core, cfg, mailer=Recorder(), clock=clock, sweep_s=3600)
-    enrolments = devices_api.Enrolments(PEER, deployment_record(WORLD["deployment_id"]), nonce=case_nonce)
+    enrolments = devices_api.Enrolments(PEER, deployment_record(WORLD["deployment_id"]), nonce=case_nonce,
+                                       broker_logins=broker_logins)
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident, enrolments=enrolments)) as client:
         yield Rig(core, ident, client, token, clock, Recorder())
     core.close()
@@ -356,6 +374,22 @@ def test_the_contracts_enrolment_case_against_the_core(rig, case):
         pytest.skip(SKIPPED_CASES[case["id"]])
     bad, ran, _ = replay(rig, case)
     assert bad == [] and ran > 0
+
+
+def test_a_completed_enrolment_gives_the_device_its_broker_client_through_the_shared_step(broker_rig):
+    case = next(c for c in ALL if c["id"] == "enr-38")
+    bad, ran, _ = replay(broker_rig, case)
+    assert bad == [] and ran == 3
+    c = connect(broker_rig.core.path("core"))
+    try:
+        rows = c.execute("SELECT l.client_id, l.state, i.node_key FROM devices_broker_logins l "
+                         "JOIN devices_identities i ON i.device_id = l.device_id").fetchall()
+        assert len(rows) == 1 and rows[0][1] == "present" and rows[0][0] == "mecon-" + rows[0][2][:8]
+        assert list(broker_rig.fake.clients) == [rows[0][0]]
+        assert [r[0] for r in c.execute("SELECT action FROM devices_audit WHERE client_id IS NOT NULL")] == [
+            "broker_client_created"]
+    finally:
+        c.close()
 
 
 def test_every_enrolment_case_is_replayed_or_named():

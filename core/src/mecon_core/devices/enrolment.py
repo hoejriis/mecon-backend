@@ -101,7 +101,7 @@ class Enrolments:
     peer_id: str
     deployment: dict
     nonce: Callable[[str], str] = field(default=draw_nonce)
-    broker_enrolment: object | None = None  # a ``broker_admin.DeviceEnrolment``; None: the core administers no broker
+    broker_logins: object | None = None  # a ``broker_logins.BrokerLogins``; None: the core administers no broker
 
     # ---- who is who, read now, through the module's principals view (enabled accounts only) ----------------------
 
@@ -454,17 +454,17 @@ class Enrolments:
         audit_seq = self._audit(c, now, actor, "enrolment_completed", device_id=device_id, account_id=assignee, **ids)
         return 200, self._answer(c, en["enrolment_id"], audit_seq)
 
-    def broker_target(self, c: sqlite3.Connection, status: int, answer: dict) -> tuple[str, str] | None:
-        """After ``confirm`` has committed: the (id on the topics, node key) of the device it enrolled, when a broker
-        administration hook is set and the enrolment completed; else None. The broker is administered by the caller
-        with ``broker_enrolment.enrolled`` outside any transaction. A refusal there is logged by name and does not
-        undo the enrolment."""
-        if self.broker_enrolment is None or status != 200 or answer.get("state") != "completed" \
+    def broker_target(self, c: sqlite3.Connection, status: int, answer: dict) -> str | None:
+        """After ``confirm`` has committed: the core's id of the device it enrolled, when broker logins are set and
+        the enrolment completed (and the device has its identity on record); else None. The caller gives the device its
+        broker client with ``broker_logins.plan``, ``act`` and ``record`` (the steps of ``ensure``, which ``broker
+        ensure-client`` runs again to repair), outside this transaction. A refusal there is logged by name and does
+        not undo the enrolment."""
+        if self.broker_logins is None or status != 200 or answer.get("state") != "completed" \
                 or answer.get("device_id") is None:
             return None
-        row = c.execute("SELECT device_uid, node_key FROM devices_identities WHERE device_id = ?",
-                        (answer["device_id"],)).fetchone()
-        return None if row is None else (row[0], row[1])
+        row = c.execute("SELECT 1 FROM devices_identities WHERE device_id = ?", (answer["device_id"],)).fetchone()
+        return None if row is None else answer["device_id"]
 
     def _proof(self, en: dict, read_back: str) -> dict | None:
         """The read-back's ``result`` (with the envelope's ``op``, ``usig_boot`` and ``usig_seq``) when it proves the

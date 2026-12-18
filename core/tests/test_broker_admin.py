@@ -304,36 +304,10 @@ def test_an_empty_password_is_refused_before_anything_is_sent():
     assert e.value.code == "bad_password" and t.payloads == []
 
 
-# -- the lifecycle hook ------------------------------------------------------------------------------------------
+# -- the device's login name (the lifecycle is tests/test_broker_logins.py) ------------------------------------------------------------------------------------------
 
 def test_the_login_is_mecon_and_the_first_eight_hex_digits_of_the_node_key():
     assert BA.DeviceEnrolment.login_of(NODE_KEY) == "mecon-0a1b2c3d"
-
-
-def test_an_enrolment_creates_the_device_client_with_the_suppliers_password():
-    a, t = admin()
-    seen = []
-
-    def supply(uid, key):
-        seen.append((uid, key))
-        return PASSWORD
-    assert BA.DeviceEnrolment(a, supply).enrolled(ID_A, NODE_KEY) is True
-    assert seen == [(ID_A, NODE_KEY)] and t.clients[LOGIN]["password"] == PASSWORD
-
-
-def test_a_refused_broker_write_is_logged_by_name_and_does_not_raise(caplog):
-    caplog.set_level(logging.INFO)
-    a, t = admin(writer=False)
-    assert BA.DeviceEnrolment(a, lambda *_: PASSWORD).enrolled(ID_A, NODE_KEY) is False
-    assert "not_admin_writer" in caplog.text and PASSWORD not in caplog.text and t.payloads == []
-    assert BA.DeviceEnrolment(a, lambda *_: PASSWORD).removed(ID_A, NODE_KEY) is False
-
-
-def test_removal_deletes_the_client_and_role():
-    a, t = admin()
-    h = BA.DeviceEnrolment(a, lambda *_: PASSWORD)
-    h.enrolled(ID_A, NODE_KEY)
-    assert h.removed(ID_A, NODE_KEY) is True and t.clients == {} and t.roles == {}
 
 
 # -- the setting -------------------------------------------------------------------------------------------------
@@ -377,8 +351,8 @@ def test_the_enrolment_names_the_broker_target_only_for_a_completed_enrolment_wi
     en = devices_api.Enrolments("peer-test", {})
     done = {"state": "completed", "device_id": "dev_1"}
     assert en.broker_target(conn, 200, done) is None  # no hook: the core administers no broker
-    en.broker_enrolment = SimpleNamespace()
-    assert en.broker_target(conn, 200, done) == (ID_A, NODE_KEY)
+    en.broker_logins = SimpleNamespace()
+    assert en.broker_target(conn, 200, done) == "dev_1"
     assert en.broker_target(conn, 200, {**done, "state": "bound"}) is None
     assert en.broker_target(conn, 409, done) is None
     assert en.broker_target(conn, 200, {**done, "device_id": None}) is None

@@ -24,10 +24,12 @@
   id). An enrolled device's own id, node key and binding proof are stored once, at the confirmation.
 - ``DynsecAdmin``, ``PahoTransport``, ``DeviceEnrolment``, ``AdminWriterRefused``, ``BrokerAdminError`` and
   ``generate_password``: the broker administration port (``broker_admin``; ``[broker_admin]`` in the config). A
-  completed enrolment creates the device's broker login and role when ``Enrolments.broker_enrolment`` is set.
+  completed enrolment creates the device's broker login and role when ``Enrolments.broker_logins`` is set.
 - ``BrokerLogins``: a device's broker login over its lifecycle (``broker_logins``): revoking or reporting lost a
   device removes its broker client in the same operation, a removal the broker did not take stays ``removal_pending``
-  (shown as ``broker_login`` in ``device_facts``) and is retried by every revocation and by ``broker retry-removals``.
+  (shown as ``broker_login`` in ``device_facts``) and is retried by every revocation and by ``broker retry-removals``;
+  ``ensure`` gives an enrolled device its broker client (enrolment's step and the ``broker ensure-client`` repair),
+  ``missing`` counts enrolled devices without one, ``EnsureRefused`` is a refusal of ``ensure``.
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
@@ -42,7 +44,7 @@ from . import commands
 from .broker_admin import (AdminWriterRefused, BrokerAdminError, DeviceEnrolment, DynsecAdmin, PahoTransport,
                            generate_password)
 from .broker_admin import Transport as BrokerAdminTransport
-from .broker_logins import BrokerLogins, Removals
+from .broker_logins import BrokerLogins, EnsureRefused, Removals
 from .enrolment import Enrolments
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
@@ -105,4 +107,4 @@ __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEV
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "AdminWriterRefused",
            "BrokerAdminError", "DeviceEnrolment", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
-           "generate_password", "BrokerLogins", "Removals", "device_identity", "topic_ids", "open_signed_result"]
+           "generate_password", "BrokerLogins", "Removals", "EnsureRefused", "device_identity", "topic_ids", "open_signed_result"]

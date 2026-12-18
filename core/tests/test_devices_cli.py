@@ -215,3 +215,24 @@ def test_device_revoke_from_the_command_line_is_idempotent_and_leaves_a_pending_
     entries = [json.loads(line) for line in run(cfg, capsys, "access", "audit", "--device", dev)[1].splitlines()]
     assert [(e["action"], e["client_id"]) for e in entries][-2:] == [
         ("device_revoked", None), ("broker_client_removal_pending", "mecon-0a1b2c3d")]
+
+
+def test_broker_ensure_client_and_missing_from_the_command_line(cfg, db, capsys):
+    path, ids = db
+    _, dev = fleet_with_device(cfg, capsys, ids)
+    rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)
+    assert rc == 1 and "no enrolment on record" in err and "(not_enrolled)" in err
+    conn = connect(path)
+    conn.execute("INSERT INTO devices_identities (device_id, device_uid, node_key, binding_nonce, binding_sig, "
+                 "enrolment_id, usig_boot, usig_seq, enrolled_at) VALUES (?, ?, ?, ?, ?, 'e-1', 0, 0, 1)",
+                 (dev, "00112233445566778899aabbccddeeff", "0a1b2c3d" + "ab" * 28, "0" * 32, "A" * 86 + "=="))
+    conn.close()
+    rc, out, err = run(cfg, capsys, "broker", "missing")
+    assert rc == 0 and out == "1" and "1 enrolled device(s) without a broker client" in err
+    rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)
+    assert rc == 1 and "(no_port)" in err and "administers no broker" in err
+    assert q(path, "SELECT count(*) FROM devices_broker_logins") == [(0,)]
+    assert run(cfg, capsys, "device", "revoke", dev)[0] == 0
+    rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)
+    assert rc == 1 and "(device_revoked)" in err
+    assert run(cfg, capsys, "broker", "missing")[1] == "0"

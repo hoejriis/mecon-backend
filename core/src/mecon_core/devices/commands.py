@@ -8,7 +8,9 @@ They are not routes and do not go through the capability resolver. ``ACCOUNT`` i
 address; fleets and devices are named by their ids.
 
 ``device revoke`` ends a device's credentials (``--lost``: reports it lost) and removes its broker login in the same
-operation; ``broker retry-removals`` asks the broker again for every removal still pending (``broker_logins``).
+operation; ``broker retry-removals`` asks the broker again for every removal still pending; ``broker ensure-client``
+creates the broker client of an enrolled, active device that has none (the repair after a stop between the enrolment
+and the broker write); ``broker missing`` counts the enrolled devices that have none (``broker_logins``).
 
 ``device add`` makes a record only: the device has no node key, nothing is enrolled, and it cannot be reached. It
 exists until enrolment is built.
@@ -129,3 +131,18 @@ def device_revoke(conn: sqlite3.Connection, logins: BrokerLogins, device_id: str
 def broker_retry_removals(conn: sqlite3.Connection, logins: BrokerLogins, now: int) -> Outcome:
     removals = logins.remove_pending(conn, now)
     return Outcome(_removals_text(removals), str(len(removals.removed)))
+
+
+def broker_ensure_client(conn: sqlite3.Connection, logins: BrokerLogins, device_id: str, now: int) -> Outcome:
+    """Give the enrolled, active device its broker client, or leave it as it is when it has it (a no-op). A refusal
+    (``EnsureRefused``) names the reason and creates nothing."""
+    outcome = logins.ensure(conn, device_id, now)
+    verb = "created" if outcome == "created" else "exists already: nothing changed"
+    return Outcome(f"broker client of {device_id} {verb}", device_id)
+
+
+def broker_missing(conn: sqlite3.Connection, logins: BrokerLogins) -> Outcome:
+    """The count of enrolled, active devices with no broker client (nothing is created)."""
+    n = logins.missing(conn)
+    note = f" ({n['unchecked']} could not be checked against the broker)" if n["unchecked"] else ""
+    return Outcome(f"{n['missing']} enrolled device(s) without a broker client{note}", str(n["missing"]))

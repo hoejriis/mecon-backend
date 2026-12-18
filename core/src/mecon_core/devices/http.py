@@ -13,6 +13,7 @@ A device has no observations yet (they come with enrolment, Issue #16): ``reacha
 """
 from __future__ import annotations
 
+import logging
 import time
 
 from starlette.concurrency import run_in_threadpool
@@ -20,7 +21,10 @@ from starlette.routing import Route
 
 from .. import access
 from . import store
+from .broker_logins import EnsureRefused
 from .enrolment import Refused, error
+
+LOG = logging.getLogger("mecon_core.devices.http")
 
 PATH = "/reader/devices/list"
 LIST = "listDevices"
@@ -144,8 +148,19 @@ def enrolment_routes(identity, enrolments) -> list[Route]:
                                                                      body["request"], now, scope(allowed)))
         target = await identity.read(lambda c: enrolments.broker_target(c, status, answer))
         if target is not None:  # the enrolment is committed; the broker is administered outside its transaction
-            await run_in_threadpool(enrolments.broker_enrolment.enrolled, *target)
+            await ensure_broker_client(target)
         return status, answer
+
+    async def ensure_broker_client(device_id: str) -> None:
+        """The steps of ``BrokerLogins.ensure``, the same ones ``broker ensure-client`` repairs with: a refusal is
+        logged by name and does not undo the enrolment."""
+        logins = enrolments.broker_logins
+        try:
+            plan = await identity.read(lambda c: logins.plan(c, device_id))
+            outcome = await run_in_threadpool(logins.act, plan)
+            await identity.write(lambda c: logins.record(c, plan, outcome, identity.now()))
+        except EnsureRefused as e:
+            LOG.error("broker client for an enrolled device: %s", e.code)
 
     async def cancel(allowed, body):
         return await run(lambda c, now: enrolments.cancel(c, allowed.account_id, body["job_id"], now))

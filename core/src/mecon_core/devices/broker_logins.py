@@ -1,6 +1,15 @@
 """A device's broker login over its lifecycle (Issues #195 and #196): the core records each device's broker client
-(``devices_broker_logins``), removes it when the device is revoked or lost, and retries a removal the broker did not
-take.
+(``devices_broker_logins``), creates it for an enrolled device, removes it when the device is revoked or lost, and
+retries a removal the broker did not take.
+
+**Creation and repair.** ``ensure`` is the one step that gives an enrolled, active device its broker client: enrolment
+runs it when it completes, and ``mecon-core broker ensure-client DEVICE`` runs it again to repair a device whose
+enrolment committed but whose broker write did not happen (a crash between the two). It reads the broker first: a
+client with the device's own id and role is left alone (a no-op that only records it), a missing one is created, and a
+client id that another device holds is refused, naming it, before anything is created. A revoked or lost device and an
+unknown one are refused. Two devices never share a client id: the database holds at most one live row per client id,
+and the broker's own client is checked for another device's role. ``missing`` counts enrolled active devices without a
+broker client and changes nothing. The login's password comes from ``password_for``; the core stores none of it.
 
 **Revocation.** ``revoke`` ends the device's credentials in one transaction (``store.revoke_device``): the lifecycle,
 the audit entry and, for an enrolled device, the broker login marked ``removal_pending`` with an audit entry naming the
@@ -18,11 +27,12 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..db import transaction
 from . import store
-from .broker_admin import BrokerAdmin, BrokerAdminError, DeviceEnrolment
+from .broker_admin import ROLE_PREFIX, BrokerAdmin, BrokerAdminError, DeviceEnrolment, generate_password, role_name
 
 LOG = logging.getLogger("mecon_core.devices.broker_logins")
 
@@ -36,12 +46,144 @@ class Removals:
     skipped: list[str] = field(default_factory=list)
 
 
+class EnsureRefused(Exception):
+    """``ensure`` refused: ``code`` is ``not_found``, ``device_revoked``, ``not_enrolled``, ``client_collision``,
+    ``client_mismatch``, ``no_port`` or ``broker_failed``; the message names the reason. Nothing was created."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What ``ensure`` will do for one device, read before the broker is asked."""
+    device_id: str
+    fleet_id: str
+    device_uid: str
+    node_key: str
+    client_id: str
+    recorded: bool  # the core already records this client as present
+
+
+def _default_password(_uid: str, _key: str) -> str:
+    return generate_password()
+
+
 class BrokerLogins:
     """The core's side of device broker logins. ``admin`` is the broker administration port, or None when the core
-    administers no broker (a pending removal then waits for a core that has one)."""
+    administers no broker (a pending removal then waits for a core that has one, and ``ensure`` is refused).
+    ``password_for(device_uid, node_key)`` supplies a new login's password; by default a random one that nobody is
+    told, so a login made by a repair has a password the device must be given again."""
 
-    def __init__(self, admin: BrokerAdmin | None, log: logging.Logger = LOG) -> None:
-        self.admin, self.log = admin, log
+    def __init__(self, admin: BrokerAdmin | None, password_for: Callable[[str, str], str] | None = None,
+                 log: logging.Logger = LOG) -> None:
+        self.admin, self.password_for, self.log = admin, password_for or _default_password, log
+
+    # -- creation and repair ----------------------------------------------------------------------------------------
+
+    @staticmethod
+    def plan(conn: sqlite3.Connection, device_id: str) -> Plan:
+        """Read the device and decide whether it may have a broker client. Refuses an unknown device, a device that is
+        not active, a device with no enrolment, and a client id another device holds."""
+        row = conn.execute("SELECT d.fleet_id, d.lifecycle, i.device_uid, i.node_key FROM devices_devices d "
+                           "LEFT JOIN devices_identities i ON i.device_id = d.device_id WHERE d.device_id = ?",
+                           (device_id,)).fetchone()
+        if row is None:
+            raise EnsureRefused("not_found", f"no such device: {device_id}")
+        if row[1] != "active":
+            raise EnsureRefused("device_revoked", f"{device_id} is revoked or lost: it gets no broker client")
+        if row[2] is None:
+            raise EnsureRefused("not_enrolled", f"{device_id} has no enrolment on record: it gets no broker client")
+        client_id = DeviceEnrolment.login_of(row[3])
+        other = conn.execute("SELECT device_id FROM devices_broker_logins WHERE client_id = ? AND device_id != ? "
+                             "AND state != 'removed'", (client_id, device_id)).fetchone()
+        if other is not None:
+            raise EnsureRefused("client_collision", f"broker client id {client_id} is held by another device "
+                                                    f"({other[0]}); nothing was created for {device_id}")
+        held = conn.execute("SELECT 1 FROM devices_broker_logins WHERE device_id = ? AND client_id = ? "
+                            "AND state = 'present'", (device_id, client_id)).fetchone()
+        return Plan(device_id, row[0], row[2], row[3], client_id, held is not None)
+
+    def act(self, plan: Plan) -> str:
+        """The broker side: ``exists`` when the broker holds the device's own client already (nothing is written), or
+        ``created`` after creating it. Refuses a client id another device holds and a client of that name that is
+        not this device's."""
+        if self.admin is None:
+            raise EnsureRefused("no_port", "this core administers no broker ([broker_admin] is not configured)")
+        try:
+            found = self.admin.get_device(plan.device_uid, plan.client_id)
+            if found is not None:
+                roles = [r for r in found.get("roles") or [] if isinstance(r, str)]
+                foreign = [r for r in roles if r.startswith(ROLE_PREFIX) and r != role_name(plan.device_uid)]
+                if foreign:
+                    raise EnsureRefused("client_collision", f"broker client id {plan.client_id} is held by another "
+                                                            f"device (role {foreign[0]}); nothing was created for "
+                                                            f"{plan.device_id}")
+                if found.get("client_id") != plan.client_id or role_name(plan.device_uid) not in roles:
+                    raise EnsureRefused("client_mismatch", f"broker client {plan.client_id} exists but is not this "
+                                                           f"device's (id or role differs); nothing was changed")
+                return "exists"
+            self.admin.create_device(plan.device_uid, plan.client_id, self.password_for(plan.device_uid, plan.node_key))
+        except BrokerAdminError as e:
+            raise EnsureRefused("broker_failed", f"the broker did not take it ({e.code}); nothing is recorded") from None
+        return "created"
+
+    @staticmethod
+    def record(conn: sqlite3.Connection, plan: Plan, outcome: str, now: int) -> None:
+        """Record the client as present, in the caller's write transaction, with an audit entry naming it when it was
+        created (``broker_client_created``) or found and newly recorded (``broker_client_recorded``). A client id
+        another device holds is refused by the database (``client_collision``)."""
+        if plan.recorded and outcome == "exists":
+            return
+        try:
+            conn.execute("INSERT INTO devices_broker_logins (device_id, client_id, state, updated_at) "
+                         "VALUES (?, ?, 'present', ?) ON CONFLICT (device_id) DO UPDATE SET client_id = excluded.client_id, "
+                         "state = 'present', attempts = 0, last_error = NULL, updated_at = excluded.updated_at",
+                         (plan.device_id, plan.client_id, now))
+        except sqlite3.IntegrityError:
+            raise EnsureRefused("client_collision", f"broker client id {plan.client_id} is held by another device") \
+                from None
+        store.audit(conn, now, store.LOCAL_OPERATOR,
+                    "broker_client_created" if outcome == "created" else "broker_client_recorded",
+                    fleet_id=plan.fleet_id, device_id=plan.device_id, client_id=plan.client_id)
+
+    def ensure(self, conn: sqlite3.Connection, device_id: str, now: int) -> str:
+        """Give the enrolled, active device its broker client if it has none; ``created`` or ``exists`` (a no-op). The
+        same step enrolment runs. Then asks again for any pending removal. Raises ``EnsureRefused``."""
+        plan = self.plan(conn, device_id)
+        outcome = self.act(plan)
+        try:
+            with transaction(conn):
+                self.record(conn, plan, outcome, now)
+        except sqlite3.DatabaseError:
+            raise EnsureRefused("broker_failed", "the client could not be recorded; run the command again") from None
+        self.remove_pending(conn, now)
+        return outcome
+
+    def missing(self, conn: sqlite3.Connection) -> dict:
+        """Enrolled, active devices the core does not record a broker client for, and, when the port can be read,
+        only those the broker does not hold either. ``missing`` is their count, ``unchecked`` the devices the broker
+        could not be asked about (they are counted in ``missing`` too). Changes nothing."""
+        rows = conn.execute(
+            "SELECT i.device_id, i.device_uid, i.node_key FROM devices_identities i JOIN devices_devices d "
+            "ON d.device_id = i.device_id WHERE d.lifecycle = 'active' AND NOT EXISTS (SELECT 1 FROM "
+            "devices_broker_logins l WHERE l.device_id = i.device_id AND l.state = 'present') ORDER BY i.device_id"
+        ).fetchall()
+        missing = unchecked = 0
+        for _device_id, uid, key in rows:
+            if self.admin is not None:
+                try:
+                    found = self.admin.get_device(uid, DeviceEnrolment.login_of(key))
+                except BrokerAdminError:
+                    unchecked += 1
+                else:
+                    if found is not None and role_name(uid) in (found.get("roles") or []):
+                        continue
+            else:
+                unchecked += 1
+            missing += 1
+        return {"missing": missing, "unchecked": unchecked}
 
     # -- removal --------------------------------------------------------------------------------------------------
 
@@ -118,4 +260,4 @@ class BrokerLogins:
             LOG.error("device %s: a broker login removal could not be recorded", device_id)
 
 
-__all__ = ["BrokerLogins", "Removals", "DeviceEnrolment"]
+__all__ = ["BrokerLogins", "Removals", "EnsureRefused", "Plan"]

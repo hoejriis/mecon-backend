@@ -195,3 +195,171 @@ def test_the_commands_report_a_pending_removal_and_a_retry(tmp_path):
     out = cmds.broker_retry_removals(w.conn, w.logins, T0 + 1)
     assert out.value == "1" and "removed for 1" in out.message
     assert "nothing changed" in cmds.device_revoke(w.conn, w.logins, dev, T0 + 2).message
+
+
+# -- Issue #196 --------------------------------------------------------------------------------------------------
+
+from mecon_core.devices.api import EnsureRefused  # noqa: E402
+
+
+def refused(w, dev, code):
+    with pytest.raises(EnsureRefused) as e:
+        w.logins.ensure(w.conn, dev, T0)
+    assert e.value.code == code
+    return str(e.value)
+
+
+def test_ensure_creates_the_client_of_an_enrolled_device_and_a_second_run_is_a_no_op(w):
+    dev = w.enrolled_device()
+    assert w.logins.ensure(w.conn, dev, T0) == "created"
+    assert list(w.fake.clients) == [LOGIN] and w.facts(dev)["broker_login"] == "present"
+    assert w.fake.clients[LOGIN]["clientid"] == LOGIN and w.fake.clients[LOGIN]["roles"][0]["rolename"] == \
+        BA.role_name(ID_A)
+    audit = w.audit(dev)
+    sent = len(w.fake.payloads)
+    assert w.logins.ensure(w.conn, dev, T0 + 1) == "exists"
+    assert w.audit(dev) == audit and list(w.fake.clients) == [LOGIN]
+    assert all(b"createClient" not in p for p in w.fake.payloads[sent:])  # the second run only read
+    assert ("broker_client_created", LOGIN) in audit
+
+
+def test_repair_after_a_stop_between_the_enrolment_and_the_broker_write(w, monkeypatch):
+    dev = w.enrolled_device()  # the enrolment committed; the broker write never happened
+    assert w.fake.clients == {} and w.logins.missing(w.conn) == {"missing": 1, "unchecked": 0}
+    assert w.logins.ensure(w.conn, dev, T0) == "created"
+    assert w.logins.missing(w.conn) == {"missing": 0, "unchecked": 0}
+    assert w.logins.ensure(w.conn, dev, T0 + 1) == "exists" and len(w.fake.clients) == 1
+
+
+def test_repair_after_a_stop_between_the_broker_write_and_its_record(w, monkeypatch):
+    dev = w.enrolled_device()
+    plan = w.logins.plan(w.conn, dev)
+    assert w.logins.act(plan) == "created"  # the client is made; the process stops before it records it
+    assert w.facts(dev)["broker_login"] is None
+    assert w.logins.missing(w.conn) == {"missing": 0, "unchecked": 0}  # the broker holds it: not missing
+    assert w.logins.ensure(w.conn, dev, T0) == "exists"  # found, recorded, not created twice
+    assert list(w.fake.clients) == [LOGIN] and w.facts(dev)["broker_login"] == "present"
+    assert ("broker_client_recorded", LOGIN) in w.audit(dev)
+    assert w.logins.ensure(w.conn, dev, T0 + 1) == "exists"
+
+
+def test_a_record_that_fails_leaves_a_client_the_repair_adopts(w, monkeypatch):
+    import sqlite3
+
+    dev = w.enrolled_device()
+
+    def boom(*a, **k):
+        raise sqlite3.OperationalError("disk")
+    monkeypatch.setattr(BrokerLogins, "record", staticmethod(boom))
+    refused(w, dev, "broker_failed")
+    monkeypatch.undo()
+    assert list(w.fake.clients) == [LOGIN] and w.facts(dev)["broker_login"] is None
+    assert w.logins.ensure(w.conn, dev, T0) == "exists" and w.facts(dev)["broker_login"] == "present"
+
+
+def test_a_revoked_or_lost_device_is_refused_and_nothing_is_created(w):
+    a = w.enrolled_device()
+    b = w.enrolled_device(uid=ID_B, key="99887766" + "ee" * 28, label="second")
+    w.logins.revoke(w.conn, a, T0)
+    w.logins.revoke(w.conn, b, T0, lifecycle="lost")
+    calls = w.transport.calls
+    assert "revoked or lost" in refused(w, a, "device_revoked")
+    refused(w, b, "device_revoked")
+    assert w.fake.clients == {} and w.transport.calls == calls
+
+
+def test_an_unknown_device_and_a_device_with_no_enrolment_are_refused(w):
+    plain = device(w.conn, w.fleet)
+    refused(w, "dev_nope", "not_found")
+    assert "no enrolment" in refused(w, plain, "not_enrolled")
+    assert w.fake.clients == {} and w.transport.calls == 0
+
+
+def test_a_client_id_another_device_holds_is_refused_naming_it(w):
+    a = w.enrolled_device()
+    b = w.enrolled_device(uid=ID_B, key=NODE_KEY_B, label="second")  # the same first 4 bytes: the same client id
+    assert w.logins.ensure(w.conn, a, T0) == "created"
+    msg = refused(w, b, "client_collision")
+    assert LOGIN in msg and a in msg
+    assert list(w.fake.clients) == [LOGIN] and w.fake.clients[LOGIN]["roles"][0]["rolename"] == BA.role_name(ID_A)
+    assert w.facts(b)["broker_login"] is None and w.facts(a)["broker_login"] == "present"
+
+
+def test_a_client_the_broker_holds_for_another_device_is_refused_before_anything_is_created(w):
+    b = w.enrolled_device(uid=ID_B, key=NODE_KEY_B, label="second")
+    w.admin.create_device(ID_A, LOGIN, PASSWORD)  # another device's client, not in the core's table
+    sent = len(w.fake.payloads)
+    msg = refused(w, b, "client_collision")
+    assert LOGIN in msg and BA.role_name(ID_A) in msg
+    assert w.fake.clients[LOGIN]["roles"][0]["rolename"] == BA.role_name(ID_A) and w.facts(b)["broker_login"] is None
+    assert all(b"createClient" not in p for p in w.fake.payloads[sent:])
+
+
+def test_a_client_of_that_name_with_no_role_of_this_device_is_a_mismatch(w):
+    dev = w.enrolled_device()
+    w.fake.clients[LOGIN] = {"username": LOGIN, "clientid": LOGIN, "roles": [], "groups": []}
+    refused(w, dev, "client_mismatch")
+    assert w.facts(dev)["broker_login"] is None
+
+
+def test_the_database_holds_one_live_row_per_client_id(w):
+    a, b = w.enrolled_device(), w.enrolled_device(uid=ID_B, key=NODE_KEY_B, label="second")
+    w.logins.ensure(w.conn, a, T0)
+    import sqlite3
+    with pytest.raises(sqlite3.IntegrityError):
+        tx(w.conn, lambda c: c.execute("INSERT INTO devices_broker_logins (device_id, client_id, state, updated_at) "
+                                       "VALUES (?, ?, 'present', ?)", (b, LOGIN, T0)))
+    # a removed client frees its id for another device
+    w.logins.revoke(w.conn, a, T0 + 1)
+    assert w.logins.ensure(w.conn, b, T0 + 2) == "created"
+
+
+def test_record_refuses_a_client_id_held_by_another_device_below_the_planning_check(w):
+    a, b = w.enrolled_device(), w.enrolled_device(uid=ID_B, key=NODE_KEY_B, label="second")
+    plan_b = w.logins.plan(w.conn, b)  # planned while nothing holds the id
+    w.logins.ensure(w.conn, a, T0)
+    with pytest.raises(EnsureRefused) as e:
+        tx(w.conn, w.logins.record, plan_b, "created", T0)
+    assert e.value.code == "client_collision" and w.facts(b)["broker_login"] is None
+
+
+def test_an_unreachable_broker_refuses_and_records_nothing(tmp_path):
+    w = World(tmp_path, down=True)
+    dev = w.enrolled_device()
+    refused(w, dev, "broker_failed")
+    assert w.facts(dev)["broker_login"] is None
+
+
+def test_a_core_with_no_port_refuses_to_ensure(w):
+    dev = w.enrolled_device()
+    with pytest.raises(EnsureRefused) as e:
+        BrokerLogins(None).ensure(w.conn, dev, T0)
+    assert e.value.code == "no_port" and w.fake.clients == {}
+
+
+def test_a_non_writer_core_creates_nothing(tmp_path):
+    w = World(tmp_path, writer=False)
+    dev = w.enrolled_device()
+    assert "not_admin_writer" in refused(w, dev, "broker_failed") and w.fake.clients == {}
+
+
+def test_the_sweep_counts_enrolled_active_devices_without_a_client_and_creates_nothing(w):
+    a = w.enrolled_device()
+    w.enrolled_device(uid=ID_B, key="99887766" + "ee" * 28, label="second")
+    device(w.conn, w.fleet, label="never enrolled")
+    gone = w.enrolled_device(uid="ab" * 16, key="11223344" + "cc" * 28, label="gone")
+    w.logins.revoke(w.conn, gone, T0)
+    sent = len(w.fake.payloads)
+    assert w.logins.missing(w.conn) == {"missing": 2, "unchecked": 0}
+    assert all(b"create" not in p for p in w.fake.payloads[sent:]) and w.fake.clients == {}
+    w.logins.ensure(w.conn, a, T0)
+    assert w.logins.missing(w.conn) == {"missing": 1, "unchecked": 0}
+    assert BrokerLogins(None).missing(w.conn) == {"missing": 1, "unchecked": 1}
+
+
+def test_the_commands_report_a_repair_a_no_op_a_refusal_and_the_count(w):
+    dev = w.enrolled_device()
+    assert cmds.broker_missing(w.conn, w.logins).value == "1"
+    assert "created" in cmds.broker_ensure_client(w.conn, w.logins, dev, T0).message
+    assert "nothing changed" in cmds.broker_ensure_client(w.conn, w.logins, dev, T0 + 1).message
+    assert cmds.broker_missing(w.conn, w.logins).value == "0"

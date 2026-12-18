@@ -470,10 +470,20 @@ writer = false                  # the default; true only on the one core that wr
   exists); `get_device` returns the client and its role, or None.
 - **The password** is sent once, inside the `createClient` command. It is never logged (commands are logged redacted),
   never in a refusal, never returned by a read-back (a fixed allowlist of fields) and never stored by the core.
-- **The device lifecycle.** With `[broker_admin]` configured and `Enrolments.broker_enrolment` set (`create_app` sets
+- **The device lifecycle.** With `[broker_admin]` configured and `Enrolments.broker_logins` set (`create_app` sets
   it from the config, given the enrolment path's `device_password(device_uid, node_key)` supplier), a completed
-  enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
-  and does not undo the enrolment.
+  enrolment gives the device its login and role after the enrolment has committed, by the same step
+  (`BrokerLogins.plan`, `act`, `record`; `ensure` runs the three) that repairs a device without one. A refusal there is
+  logged by name and does not undo the enrolment.
+- **Repair.** `broker ensure-client DEVICE` creates the broker client of an enrolled, active device that has none (an
+  enrolment that committed but whose broker write did not happen). The broker is read first: the device's own client
+  is left alone (a no-op that records it), a missing one is created, and nothing is created for a revoked, lost,
+  unknown or not enrolled device or when the client id is held by another device (the table of logins, and the
+  client's role on the broker, are checked; the refusal names the other holder). The database allows one live row per
+  client id. The repair makes the login's password at random and does not keep it, so a device whose enrolment never
+  delivered a password has to be given a new one. `broker missing` counts the enrolled, active devices the core records
+  no client for and the broker does not hold either; it creates nothing. A core without `[broker_admin]` refuses
+  `ensure-client` (`no_port`) and counts every unrecorded device.
 - **Revoking a device removes its login.** `device revoke DEVICE [--lost]` ends the device's credentials (`lost`
   reports it lost, which revokes them too) and, for an enrolled device, removes its broker client and role in the same
   operation (`devices/broker_logins.py`). The revocation, its audit entry and the pending removal (a row of
@@ -619,6 +629,8 @@ mecon-core [--config PATH] fleet remove FLEET ACCOUNT
 mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL   # prints the device id
 mecon-core [--config PATH] device revoke DEVICE [--lost]              # also removes its broker login
 mecon-core [--config PATH] broker retry-removals                      # asks the broker again for pending removals
+mecon-core [--config PATH] broker ensure-client DEVICE                # creates a missing broker client (repair)
+mecon-core [--config PATH] broker missing                             # counts enrolled devices without one
 mecon-core [--config PATH] assign DEVICE ACCOUNT                      # prints the assignment id
 mecon-core [--config PATH] unassign DEVICE
 mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]

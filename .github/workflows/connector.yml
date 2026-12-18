@@ -1,10 +1,15 @@
 name: connector
 on:
   pull_request:
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
   push:
     branches: [main]
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+  # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
+  schedule:
+    - cron: '45 1 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -37,11 +42,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # A hang guard only: the mutation step still runs every connector mutant (about 1.5 h on a loaded runner). It comes
-    # down to the 45-minute cap once that step runs only the mutants on changed lines, as the other components do (Issue #182).
-    timeout-minutes: 150
     needs: scope
     if: ${{ !cancelled() }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: connector
@@ -71,9 +74,6 @@ jobs:
       - name: Guarded mutants list is current
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
-      - name: Mutation check (transport-safety rules)
-        if: needs.scope.outputs.full != 'false'
-        run: python scripts/mutation.py
       - name: Fixtures are in sync with their generator
         run: |
           python scripts/gen_fixtures.py
@@ -86,6 +86,93 @@ jobs:
           name: connector-pytest
           path: connector/pytest.xml
           if-no-files-found: ignore
+
+  # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
+  # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
+  mutation:
+    needs: [scope, test]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: ubuntu-latest
+    # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
+    continue-on-error: ${{ github.event_name == 'schedule' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: connector
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: connector/requirements-dev.lock
+      - name: Install dependencies (hash-pinned)
+        run: pip install --require-hashes --no-deps -r requirements-dev.lock
+      - name: Install mosquitto
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mosquitto
+          sudo systemctl disable --now mosquitto || true
+          sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
+          command -v mosquitto
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
+        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
+        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
+        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        if: needs.scope.outputs.full != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) for the transport and hold lists. A manual run still runs every mutant; pull requests
+        # and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          # Two assignments: in one, a failure of the first substitution would be hidden by the second's exit status.
+          transport=$(python3 scripts/guarded_mutation.py ids connector)
+          hold=$(python3 scripts/guarded_mutation.py ids connector-hold)
+          echo "MUTATION_IDS=$transport $hold" >> "$GITHUB_ENV"
+      - name: Mutation check (transport-safety and hold rules)
+        env:
+          MUTATION_SHARD: ${{ matrix.shard }}/4
+        run: |
+          # shellcheck disable=SC2086
+          python scripts/mutation.py $MUTATION_IDS
 
   image:
     needs: [scope, test]

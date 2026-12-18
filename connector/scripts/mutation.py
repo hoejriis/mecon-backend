@@ -2,7 +2,11 @@
 """Mutation check for the transport-safety rules.
 
 Each mutant breaks one rule in the source; the unit tests must then fail. The file is
-restored afterwards whatever happens. Run from connector/:   python3 scripts/mutation.py
+restored afterwards whatever happens. Run from connector/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
+change to this script, the tests, the contract fixtures or the pytest configuration selects every mutant. With it
+unset every mutant runs. MUTATION_SHARD=i/n then runs only the i-th of n parts of the selected mutants. --count prints
+the number selected (and writes count=<n> to $GITHUB_OUTPUT) without running anything.
 
 Needs the dev requirements (pytest). Integration tests are not run here; they need mosquitto.
 """
@@ -13,6 +17,24 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_connector"
+
+sys.path.insert(0, str(ROOT.parent / "scripts"))
+import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+
+# A change to any path here selects every mutant: this script, the selection, and what the mutants' tests run against
+# (the tests, their helpers and fixtures, the contract fixtures, the pytest configuration).
+ALWAYS = ["connector/scripts/mutation.py",
+          "scripts/mutation_select.py",
+          "connector/tests/",
+          "connector/pyproject.toml",
+          "contracts/connector/",
+          "contracts/connector-hold/"]
+
+
+def spans(item):
+    """The (repository path, text to replace) of each edit of a mutant (an item of the todo list), for the selection."""
+    m = item[0]
+    return [(mutation_select.repo_path(SRC / m[2]), e[0]) for e in m[3]]
 
 MUTANTS = [
     ("a1", "payload modified in transit (upstream, trailing whitespace stripped)", "bridge.py",
@@ -590,15 +612,30 @@ def run_tests(files=None):
 
 
 def main():
+    count_only = "--count" in sys.argv[1:]
+    only = set(a for a in sys.argv[1:] if a != "--count")  # optional: run only these mutant ids, for example `h3 h5`
+    todo = [(m, None) for m in MUTANTS] + [(m, HOLD_TESTS) for m in HOLD_MUTANTS]
+    if only:
+        todo = [(m, f) for m, f in todo if m[0] in only]
+    todo = mutation_select.select(todo, spans, ALWAYS)
+    if count_only:
+        mutation_select.report_count(len(todo))
+        return 0
+    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run the i-th of n parts of the selection (CI splits the run)
+    if shard:
+        todo, err = mutation_select.shard_of(todo, shard)
+        if err:
+            print(f"{err}, not {shard!r}")
+            return 2
+        print(f"shard {shard}: {len(todo)} mutants")
+    if not todo:
+        print("no mutant selected for this run: nothing to try, no baseline run")
+        return 0
     rc, out = run_tests()
     if rc != 0:
         print("baseline fails; fix the tests first\n" + out[-2000:])
         return 2
     survivors = []
-    only = set(sys.argv[1:])  # optional: run only these mutant ids, for example `h3 h5`
-    todo = [(m, None) for m in MUTANTS] + [(m, HOLD_TESTS) for m in HOLD_MUTANTS]
-    if only:
-        todo = [(m, f) for m, f in todo if m[0] in only]
     for (mid, desc, fname, edits), files in todo:
         path = SRC / fname
         original = path.read_text()
@@ -631,7 +668,7 @@ def main():
         # The run after the matrix proves the tree is back; when it fails, say why (a timeout, or the failing test).
         print(out[-2000:])
     total = len(todo)
-    print(f"{total - len(survivors)} of {total} mutants killed ({len(MUTANTS)} transport and packaging, {len(HOLD_MUTANTS)} hold)")
+    print(f"{total - len(survivors)} of {total} mutants killed ({len(MUTANTS)} transport and packaging and {len(HOLD_MUTANTS)} hold in all)")
     return 1 if survivors or rc != 0 else 0
 
 

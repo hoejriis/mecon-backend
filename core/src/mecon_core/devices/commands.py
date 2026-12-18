@@ -118,11 +118,11 @@ def _removals_text(r: Removals) -> str:
 
 
 def device_revoke(conn: sqlite3.Connection, logins: BrokerLogins, device_id: str, now: int, *,
-                  lost: bool = False) -> Outcome:
+                  lost: bool = False, also: Callable[[sqlite3.Connection], object] | None = None) -> Outcome:
     """Revoke the device (or report it lost) and remove its broker login. The revocation does not wait for the broker:
     a removal that cannot be done now is reported as pending and retried. A device that is not active is left alone
     (not an error)."""
-    change, removals = logins.revoke(conn, device_id, now, lifecycle="lost" if lost else "revoked")
+    change, removals = logins.revoke(conn, device_id, now, lifecycle="lost" if lost else "revoked", also=also)
     word = "lost" if lost else "revoked"
     head = (f"{device_id} is {word}" if change["changed"] else f"{device_id} is not active already: nothing changed")
     return Outcome(f"{head}; {_removals_text(removals)}", device_id)

@@ -236,3 +236,18 @@ def test_broker_ensure_client_and_missing_from_the_command_line(cfg, db, capsys)
     rc, _, err = run(cfg, capsys, "broker", "ensure-client", dev)
     assert rc == 1 and "(device_revoked)" in err
     assert run(cfg, capsys, "broker", "missing")[1] == "0"
+
+
+@pytest.mark.parametrize("flag,reason", [([], "enrolment_revoked"), (["--lost"], "device_retired")])
+def test_device_revoke_ends_the_devices_tokens_in_its_transaction(cfg, db, capsys, monkeypatch, flag, reason):
+    from mecon_core.tokens import api as tokens_api
+
+    path, ids = db
+    _, dev = fleet_with_device(cfg, capsys, ids)
+    calls = []
+    monkeypatch.setattr(tokens_api, "end_for_device", lambda c, d, r, actor, now: calls.append((d, r, actor, c.in_transaction)) or [])
+    assert run(cfg, capsys, "device", "revoke", dev, *flag)[0] == 0
+    assert calls == [(dev, reason, "local operator", True)]
+    assert run(cfg, capsys, "device", "revoke", dev, *flag)[0] == 0
+    assert len(calls) == 2  # a second revoke ends them again
+    assert q(path, "SELECT lifecycle FROM devices_devices WHERE device_id = ?", dev) == [("lost" if flag else "revoked",)]

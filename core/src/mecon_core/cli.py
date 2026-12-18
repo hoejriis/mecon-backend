@@ -472,6 +472,15 @@ def _broker_logins(core: Core) -> devices_api.BrokerLogins:
     return devices_api.BrokerLogins(build_broker_admin(core))
 
 
+def _end_device_tokens(device_id: str, lost: bool, now: int):
+    """What a revocation ends beside the device: its access tokens, by the tokens module, in the revocation's own
+    transaction (every module is in one file). Composed here because devices does not import tokens."""
+    from .tokens import api as tokens_api
+
+    reason = "device_retired" if lost else "enrolment_revoked"
+    return lambda conn: tokens_api.end_for_device(conn, device_id, reason, "local operator", now)
+
+
 def _devices(core: Core, args: argparse.Namespace) -> int:
     """A devices command (``fleet``, ``device``, ``assign``, ``unassign``, ``access audit``) on this host's data
     directory, beside a serving process or without one: one transaction with its audit entry."""
@@ -496,7 +505,8 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
         elif name == "device add":
             out = cmds.device_add(conn, args.fleet, args.role, args.label, now)
         elif name == "device revoke":
-            out = cmds.device_revoke(conn, _broker_logins(core), args.device, now, lost=args.lost)
+            out = cmds.device_revoke(conn, _broker_logins(core), args.device, now, lost=args.lost,
+                                    also=_end_device_tokens(args.device, args.lost, now))
         elif name == "broker ensure-client":
             out = cmds.broker_ensure_client(conn, _broker_logins(core), args.device, now)
         elif name == "broker missing":

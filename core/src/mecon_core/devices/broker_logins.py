@@ -188,12 +188,17 @@ class BrokerLogins:
     # -- removal --------------------------------------------------------------------------------------------------
 
     def revoke(self, conn: sqlite3.Connection, device_id: str, now: int, actor: str = store.LOCAL_OPERATOR,
-               lifecycle: str = "revoked") -> tuple[dict, Removals]:
+               lifecycle: str = "revoked",
+               also: Callable[[sqlite3.Connection], object] | None = None) -> tuple[dict, Removals]:
         """Revoke (or, with ``lifecycle="lost"``, report lost) the device and take its broker login away. Returns
-        the lifecycle change (see ``store.revoke_device``) and the removal pass. Never raises for the broker."""
+        the lifecycle change (see ``store.revoke_device``) and the removal pass. Never raises for the broker.
+        ``also(conn)`` runs in the revocation's own transaction, a repeated revocation's included, so what the caller
+        ends beside the device (its access tokens, which another module owns) commits with it or not at all."""
         try:
             with transaction(conn):
                 change = store.revoke_device(conn, device_id, now, actor, lifecycle)
+                if also is not None:
+                    also(conn)
         except sqlite3.IntegrityError as e:
             raise (store.refusal(e) or store.DevicesRefused("unavailable")) from None
         except sqlite3.DatabaseError:

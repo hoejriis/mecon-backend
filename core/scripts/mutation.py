@@ -1433,6 +1433,14 @@ MUTANTS = [
         ("bl20", "the sweep counts a device whose client the broker holds", "devices/broker_logins.py",
          [("                    if found is not None and role_name(uid) in (found.get(\"roles\") or []):\n                        continue", "                    pass")]),
     ]],
+    *[(mid, desc, f, edits, BL_TESTS + ("tests/test_tokens.py", "tests/test_devices_cli.py")) for mid, desc, f, edits in [
+        ("bl23", "a revocation does not run what the caller ends beside the device", "devices/broker_logins.py",
+         [("                if also is not None:\n                    also(conn)", "                if False:\n                    also(conn)")]),
+        ("bl24", "the command line revokes a device without ending its tokens", "cli.py",
+         [("                                    also=_end_device_tokens(args.device, args.lost, now))", "                                    also=None)")]),
+        ("bl25", "a lost device's tokens are ended as a plain revocation's", "cli.py",
+         [('    reason = "device_retired" if lost else "enrolment_revoked"', '    reason = "enrolment_revoked"')]),
+    ]],
     *[(mid, desc, f, edits, ENROL_TESTS) for mid, desc, f, edits in [
         ("bl21", "a completed enrolment does not create the device's broker client", "devices/http.py",
          [("            outcome = await run_in_threadpool(logins.act, plan)", '            outcome = "exists"')]),

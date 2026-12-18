@@ -494,8 +494,10 @@ writer = false                  # the default; true only on the one core that wr
   device's status (`device_facts`, key `broker_login`) shows `removal_pending` until it is gone. Every revocation (a
   repeated one included, which changes nothing else) and `broker retry-removals` ask again for every pending removal;
   run `broker retry-removals` from a timer or cron job for a retry that does not wait for the next revocation. A
-  broker answer `not_found` (the client and role are gone already) counts as done. The core does not yet end a revoked
-  device's access tokens or assignment: that is the tokens module's call, not this one's.
+  broker answer `not_found` (the client and role are gone already) counts as done. The command line also ends the device's
+  access tokens (`end_for_device` of the tokens module, composed in `cli.py`: `enrolment_revoked`, or `device_retired`
+  for `--lost`) in the same transaction as the lifecycle change, and again on a repeated revocation. Ending the
+  device's assignment is not done here (a separate Issue).
 - **Tests.** `tests/test_broker_admin.py` runs the port against a fake transport (encoding, scope against the contract
   file, the guard, the password); `tests/test_broker_admin_mosquitto.py` runs it against a real Mosquitto with the
   plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`; the login lifecycle's tests are `tests/test_broker_logins.py` (mutants `bl1` and on)

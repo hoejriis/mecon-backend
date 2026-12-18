@@ -705,3 +705,46 @@ def test_an_expired_agent_token_goes_on_the_feed_once(w):
     assert asyncio.run(w.rig.identity.write(lambda c: tokens_api.sweep(c, now))) == 1
     assert asyncio.run(w.rig.identity.write(lambda c: tokens_api.sweep(c, now))) == 0
     assert w.feed() == [("tok-3", "revoked"), ("tok-1", "expired")]
+
+
+def test_a_revoked_devices_tokens_no_longer_authenticate_and_a_second_revoke_ends_them_again(w):
+    from test_broker_admin import FakeDynsec
+
+    from mecon_core import cli
+    from mecon_core.devices import broker_admin as BA
+    from mecon_core.devices import commands as dcmds
+    from mecon_core.devices.api import BrokerLogins
+
+    bridge = w.device_token("alice", "bridge", "a")
+    conn = w.device_token("nora", "connector", "a")
+    other = w.device_token("sam", "connector", "c")
+    logins = BrokerLogins(BA.DynsecAdmin(FakeDynsec(), writer=True))
+    with w.rig.core.read() as c:
+        assert tokens_api.verify_device_token(c, bridge["secret"], "hold", w.dev["a"], w.now) is not None
+    out = dcmds.device_revoke(w.c, logins, w.dev["a"], w.now, also=cli._end_device_tokens(w.dev["a"], False, w.now))
+    assert "is revoked" in out.message
+    with w.rig.core.read() as c:
+        for t in (bridge, conn):
+            assert tokens_api.verify_device_token(c, t["secret"], "hold", w.dev["a"], w.now) is None
+        assert tokens_api.verify_device_token(c, other["secret"], "hold", w.dev["c"], w.now) is not None
+    assert w.row(bridge["token"]["id"])[0] is not None
+    # a second revoke changes nothing about the device but runs the token end again (nothing is left to end)
+    calls = []
+    end = cli._end_device_tokens(w.dev["a"], False, w.now)
+    again = dcmds.device_revoke(w.c, logins, w.dev["a"], w.now, also=lambda c: calls.append(end(c)))
+    assert "nothing changed" in again.message and calls == [[]]
+    assert dstore.device_facts(w.c, w.dev["a"], w.now)["lifecycle"] == "revoked"
+
+
+def test_a_failed_token_end_rolls_the_revocation_back(w):
+    from test_broker_admin import FakeDynsec
+
+    from mecon_core.devices import broker_admin as BA
+    from mecon_core.devices import commands as dcmds
+    from mecon_core.devices.api import BrokerLogins
+
+    def boom(c):
+        raise __import__("sqlite3").OperationalError("disk")
+    with pytest.raises(dstore.DevicesRefused):
+        dcmds.device_revoke(w.c, BrokerLogins(BA.DynsecAdmin(FakeDynsec(), writer=True)), w.dev["a"], w.now, also=boom)
+    assert dstore.device_facts(w.c, w.dev["a"], w.now)["lifecycle"] == "active"

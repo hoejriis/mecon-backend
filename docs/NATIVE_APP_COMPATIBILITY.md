@@ -47,6 +47,6 @@ What a native client must keep is unchanged: standalone MeshCore operation with 
 
 ## Delivery and the broker
 
-The broker contract lists a device's `resp` and `ev` publishes at QoS 1; the firmware publishes both at QoS 0 and cannot do otherwise with its present MQTT library. The contract is to be corrected to QoS 0 (tracked in the firmware repository). A broker acknowledgement proves only the first hop, never delivery to a Backend, and no delivery guarantee is stated or implied for a message or a command; answers are matched by a correlation id and a requester retries on a timeout. A native client must not read an acknowledgement as delivery. Source: broker contract and its open item, 2026-12-12.
+From broker contract draft.3, a device publishes `resp` and `ev` at QoS 0, as the firmware does (its MQTT library has no QoS 1 publish; decided 2026-12-17), and a Connector at QoS 1 by default. A broker acknowledgement proves only the first hop, never delivery to a Backend, and no delivery guarantee is stated or implied for a message or a command; answers are matched by a correlation id and a requester retries on a timeout. A native client must not read an acknowledgement as delivery. Source: broker contract draft.3, 2026-12-17.
 
 Generated documentation, links and screenshots are tracked separately and are not covered here.

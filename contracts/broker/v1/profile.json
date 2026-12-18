@@ -1,6 +1,6 @@
 {
   "contract": "mecon-broker",
-  "version": "1.0.0-draft.2",
+  "version": "1.0.0-draft.3",
   "status": "draft",
   "status_note": "Interface only. No broker implementation exists in this repository. The ACL tables restate the topic mapping the USB Connector already uses (connector/v1) for the device role; the Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. Fixtures and cases are synthetic. The device column restates the public firmware's MQTT controller as checked by its owner (v0.3.23); the Connector column is read from this repository's Connector.",
   "wire_compatibility": {
@@ -16,14 +16,16 @@
         "template": "mecon/<device_id>/resp",
         "publisher": "device",
         "subscriber": "backend",
-        "qos": 1,
+        "qos": 0,
+        "qos_connector": "1 by default, configurable 0 or 1 (connector/v1 mapping)",
         "retain": false
       },
       "ev": {
         "template": "mecon/<device_id>/ev/<ev>",
         "publisher": "device",
         "subscriber": "backend",
-        "qos": 1,
+        "qos": 0,
+        "qos_connector": "1 by default, configurable 0 or 1 (connector/v1 mapping)",
         "retain": false,
         "ev_name": "^[A-Za-z0-9_-]{1,32}$",
         "ev_name_enforced_by": "the sender and the receiving Backend, not the broker: an ACL matches levels, and a level pattern cannot express a name rule"

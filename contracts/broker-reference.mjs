@@ -3,7 +3,7 @@
 // harness for replaying broker/v1/cases, not a broker: a future implementation replays the same cases against
 // itself. Everything is in memory, synchronous and deterministic.
 
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.3';
 const SYSTEM_PREFIX = '$';
 
 /** MQTT topic filter match (a `+` matches one level, `#` the rest; a `$` topic is not matched by a leading wildcard). */

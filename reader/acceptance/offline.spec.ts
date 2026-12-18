@@ -68,17 +68,19 @@ test.describe('offline cache with a Backend lease, signed in as test user A', ()
       expect(days, 'lease lifetime in days').toBeLessThanOrEqual(7.01);
       await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText('Offline lease valid.')).toBeVisible();
-      const stored = await page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            const open = indexedDB.open('mecon-reader-offline');
-            open.onerror = () => resolve(-1);
-            open.onsuccess = () => {
-              const r = open.result.transaction('kv', 'readonly').objectStore('kv').count();
-              r.onsuccess = () => resolve(r.result);
-            };
-          }),
-      );
+      const countStored = () =>
+        page.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const open = indexedDB.open('mecon-reader-offline');
+              open.onerror = () => resolve(-1);
+              open.onsuccess = () => {
+                const r = open.result.transaction('kv', 'readonly').objectStore('kv').count();
+                r.onsuccess = () => resolve(r.result);
+              };
+            }),
+        );
+      const stored = await countStored();
       expect(stored, 'records in the offline store').toBeGreaterThan(0);
 
       // Fill the cache read-only: open the first conversation while unlocked.
@@ -89,7 +91,9 @@ test.describe('offline cache with a Backend lease, signed in as test user A', ()
       await first.click();
       // The message list, not the composer: with sending off and no device the Reader shows no composer.
       await expect(page.getByRole('list', { name: 'Messages' })).toBeVisible();
-      await page.waitForTimeout(2000); // the cache write is debounced
+      // The cache write is debounced and encrypts every record: wait for the store to grow past its
+      // size after setup (conversation records are written), instead of a fixed sleep.
+      await expect.poll(countStored, { message: 'records in the offline store after the cache write', timeout: 30_000 }).toBeGreaterThan(stored);
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
       // 4. Offline: reload, unlock with the passkey, cached shell and data render.
@@ -103,6 +107,8 @@ test.describe('offline cache with a Backend lease, signed in as test user A', ()
       await expect(leaseLine).toContainText('Offline lease valid until');
       const shown = await page.evaluate((iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), expiresAt);
       await expect(leaseLine).toContainText(shown);
+      // The list is read from the encrypted store after unlock ("Loading..." first), so wait for it.
+      await expect(page.locator('.conv-list button').first(), 'cached conversations').toBeVisible({ timeout: 15_000 });
       expect(await page.locator('.conv-list button').count(), 'cached conversations').toBeGreaterThan(0);
       await page.locator('.conv-list button').first().click();
       const cachedMsgs = page.getByRole('list', { name: 'Cached messages' }).locator('li');

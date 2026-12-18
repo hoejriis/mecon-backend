@@ -283,3 +283,30 @@ describe('account switch', () => {
     expect(reloaded.leases!.status.state).toBe('valid');
   });
 });
+
+describe('a large snapshot of channel conversations under one identity (Issue 194)', () => {
+  const channelConv = (n: number): Conversation => ({
+    id: `cv_${String(n).padStart(3, '0')}`,
+    identity_id: 'idn_a',
+    target: { kind: 'channel', id: `ch_${n}` },
+    title: `Synthetic channel ${n}`,
+    unread_count: 0,
+    last_activity_at: new Date(Date.parse('2030-01-01T00:00:00Z') + n * 1000).toISOString(),
+  });
+
+  it('keeps conversations after reconcile and enforceCaps, within a bounded time', async () => {
+    const { cache } = await open();
+    const convs = Array.from({ length: 250 }, (_, i) => channelConv(i));
+    const t0 = Date.now();
+    const r = await reconcile(cache, snap({ conversations: convs }));
+    const ms = Date.now() - t0;
+    const held = await cache.listConversations();
+    console.info(`reconcile of ${convs.length} conversations: refreshed ${r.refreshed}, cached ${held.length}, ${ms} ms`);
+    expect(r.refreshed).toBe(250);
+    expect(r.held).toEqual([]);
+    expect(held.length).toBeGreaterThan(0);
+    await cache.enforceCaps();
+    expect((await cache.listConversations()).length).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(2000);
+  });
+});

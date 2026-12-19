@@ -1,10 +1,10 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
   push:
     branches: [main]
-    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -80,8 +80,9 @@ jobs:
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
-        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
-        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
+        # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
+        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
         if: needs.scope.outputs.full != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
@@ -158,8 +159,9 @@ jobs:
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
-        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
-        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
+        # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
+        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
@@ -194,6 +196,7 @@ jobs:
           python3 -m unittest scripts/test_guarded_mutation.py
           python3 -m unittest scripts/test_ci_main_scope.py
           python3 -m unittest core/scripts/test_mutation_cov.py
+          python3 -m unittest scripts/test_mutation_select.py
       - name: Nightly run covers the guarded mutants only
         # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
@@ -246,8 +249,9 @@ jobs:
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
-        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
-        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
+        # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
+        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:

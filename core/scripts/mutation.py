@@ -42,7 +42,8 @@ and must pass, so a failure is never a broken invocation. Each edit must match i
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
-change to this script, the tests or the fixtures selects every mutant. --count prints the number selected (and writes
+changed test file adds the mutants that run it, a changed entry of MUTANTS is run, and a change to a test helper, a
+fixture, conftest.py, the pytest configuration or this script outside MUTANTS selects every mutant. --count prints the number selected (and writes
 count=<n> to $GITHUB_OUTPUT) without running anything; a shard with nothing selected exits 0 at once.
 MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
 with a fifth member runs those test files (and the control run includes them).
@@ -69,12 +70,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mutation_cov  # noqa: E402  (the tests that reach a mutant's line)
 
 # MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
-# unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
-# mutants' tests run against (the tests, their helpers and fixtures, the pytest configuration).
-ALWAYS = ["core/scripts/mutation.py",
-          "core/scripts/mutation_cov.py",
+# unset, every mutant runs. A change to any path here selects every mutant: the coverage helper, the selection, the pytest
+# configuration and the contracts. The tests and this script select by what they change (Issue #201), see NARROW.
+ALWAYS = ["core/scripts/mutation_cov.py",
           "scripts/mutation_select.py",
-          "core/tests/",
           "core/pyproject.toml",
           "contracts/"]
 
@@ -82,6 +81,22 @@ ALWAYS = ["core/scripts/mutation.py",
 def spans(m):
     """The (repository path, text to replace) of each edit of a mutant, for the selection."""
     return [(mutation_select.repo_path(SRC / (e[2] if len(e) > 2 else m[2])), e[0]) for e in m[3]]
+
+def _repo_tests(names):
+    return [mutation_select.repo_path(ROOT / t) for t in names]
+
+
+def _tests_of(m):
+    """The test files a mutant runs on its own (its fifth member), as repository paths; None for the default run."""
+    return _repo_tests(m[4]) if len(m) > 4 and m[4] else None
+
+
+# A changed `test_*.py` selects the mutants that run it: those naming it as their own tests, and those on the default run
+# (MUTATION_TESTS when set, else the whole suite). A changed helper, fixture or conftest.py under core/tests/ selects
+# every mutant. A change to this script selects the MUTANTS entries it added or changed; one outside MUTANTS and the
+# test-file constants it names selects every mutant.
+NARROW = mutation_select.Narrowing("core/scripts/mutation.py", "core/tests/", _tests_of,
+                                   _repo_tests(os.environ.get("MUTATION_TESTS", "").split()) or None)
 
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
@@ -1389,7 +1404,7 @@ def main(argv):
     if unknown:
         print(f"unknown mutant ids: {sorted(unknown)}")
         return 2
-    todo = mutation_select.select([m for m in MUTANTS if not wanted or m[0] in wanted], spans, ALWAYS)
+    todo = mutation_select.select([m for m in MUTANTS if not wanted or m[0] in wanted], spans, ALWAYS, narrow=NARROW)
     if count_only:
         mutation_select.report_count(len(todo))
         return 0

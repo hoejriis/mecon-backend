@@ -1,0 +1,313 @@
+"""Tests of the narrowed selection of scripts/mutation_select.py (Issue #201), standard library only.
+Run from the repository root:   python3 -m unittest scripts/test_mutation_select.py"""
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mutation_select as ms  # noqa: E402
+
+SCRIPT = "core/scripts/mutation.py"
+T_A, T_B, T_C = "core/tests/test_a.py", "core/tests/test_b.py", "core/tests/test_c.py"
+
+SOURCE = '''"""doc"""
+import os
+ROOT = os.getcwd()
+HA_TESTS = ("tests/test_a.py",)
+HB_TESTS = ("tests/test_b.py",)
+UNUSED = 1
+
+
+def helper():
+    return 1
+
+
+MUTANTS = [
+    ("d1", "default one", "f.py", [("x = 1", "x = 2")]),
+    ("d2", "default two", "f.py", [("y = 1", "y = 2")]),
+    ("a1", "owns a", "f.py", [("p = 1", "p = 2")], HA_TESTS),
+    ("b1", "owns b", "f.py", [("q = 1", "q = 2")], HB_TESTS),
+    *[(mid, desc, f, edits, HB_TESTS) for mid, desc, f, edits in [
+        ("b2", "owns b too", "g.py", [("r = 1", "r = 2")]),
+    ]],
+]
+'''
+
+
+def tests_of(m):
+    return [f"core/{t}" for t in m[4]] if len(m) > 4 else None
+
+
+NARROW = ms.Narrowing(SCRIPT, "core/tests/", tests_of)
+MUTANTS = ms.parse_mutants(SOURCE)
+
+
+def ids(selected):
+    return sorted(m[0] for m in selected)
+
+
+def run(changed, new=SOURCE, base=SOURCE, narrow=NARROW, added=(), always=("scripts/mutation_select.py", "contracts/", "core/pyproject.toml")):
+    mutants = ms.parse_mutants(new)
+    spans = lambda m: [("core/src/" + (e[2] if len(e) > 2 else m[2]), e[0]) for e in m[3]]  # noqa: E731
+    sel, reasons = ms.select_narrowed(mutants, changed, spans, lambda p: new if p == SCRIPT else None, always, narrow, base, added)
+    return ids(sel), dict(reasons)
+
+
+class Parsing(unittest.TestCase):
+    def test_entries_and_constants_resolve_statically(self):
+        self.assertEqual([m[0] for m in MUTANTS], ["d1", "d2", "a1", "b1", "b2"])
+        self.assertEqual(MUTANTS[2][4], ("tests/test_a.py",))
+        self.assertEqual(MUTANTS[4][4], ("tests/test_b.py",))  # through the starred comprehension
+
+    def test_the_base_is_never_executed(self):
+        # a module that would raise or exit when run is only parsed
+        ms.parse_mutants("import sys\nsys.exit(3)\nMUTANTS = [('z', 'd', 'f', [])]\n")
+
+
+class TestFiles(unittest.TestCase):
+    def test_a_test_file_selects_only_the_mutants_that_run_it_and_the_default_run(self):
+        sel, why = run({T_A: [(5, 5)]})
+        self.assertEqual(sel, ["a1", "d1", "d2"])
+        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+
+    def test_the_default_run_is_limited_by_a_targeted_run(self):
+        narrow = ms.Narrowing(SCRIPT, "core/tests/", tests_of, default=[T_B])
+        self.assertEqual(run({T_A: "all"}, narrow=narrow)[0], ["a1"])
+        self.assertEqual(run({T_B: "all"}, narrow=narrow)[0], ["b1", "b2", "d1", "d2"])
+
+    def test_a_test_file_no_mutant_runs_selects_only_the_default_run(self):
+        self.assertEqual(run({T_C: "all"})[0], ["d1", "d2"])
+
+    def test_a_nested_test_file_counts_as_a_test_file(self):
+        self.assertEqual(run({"core/tests/sub/test_x.py": "all"})[0], ["d1", "d2"])
+
+    def test_a_helper_selects_every_mutant(self):
+        sel, why = run({"core/tests/helpers.py": [(1, 1)]})
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+        self.assertIn("always path (core/tests/helpers.py is a test helper, fixture or configuration)", why)
+
+    def test_conftest_selects_every_mutant(self):
+        self.assertEqual(len(run({"core/tests/conftest.py": [(1, 1)]})[0]), 5)
+        self.assertEqual(len(run({"core/tests/fixtures/data.json": "all"})[0]), 5)
+
+    def test_a_helper_beside_a_test_file_still_selects_every_mutant(self):
+        self.assertEqual(len(run({T_A: [(1, 1)], "core/tests/conftest.py": [(1, 1)]})[0]), 5)
+
+    def test_pyproject_selector_and_contracts_select_every_mutant(self):
+        for p in ("core/pyproject.toml", "scripts/mutation_select.py", "contracts/x/y.json"):
+            self.assertEqual(len(run({p: [(1, 1)]})[0]), 5, p)
+
+    def test_a_changed_line_wins_the_reason(self):
+        sel, why = run({T_A: "all", "core/src/g.py": "all"})
+        self.assertEqual(why["changed line"], ["b2"])
+        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+
+
+class AddedTestFiles(unittest.TestCase):
+    def test_an_added_test_file_alone_selects_nothing(self):
+        self.assertEqual(run({T_A: "all"}, added={T_A})[0], [])
+
+    def test_an_added_test_file_with_a_new_entry_selects_that_entry_only(self):
+        new = SOURCE.replace('    *[(mid', '    ("n1", "new", "f.py", [("z = 1", "z = 2")], ("tests/test_a.py",)),\n    *[(mid')
+        sel, why = run({T_A: "all", SCRIPT: [(1, 1)]}, new=new, added={T_A})
+        self.assertEqual(sel, ["n1"])
+        self.assertEqual(why["changed test file"], [])
+
+    def test_a_modified_test_file_still_selects(self):
+        self.assertEqual(run({T_A: [(1, 1)]}, added=set())[0], ["a1", "d1", "d2"])
+
+    def test_a_renamed_test_file_selects_like_a_delete(self):
+        # the diff has no renames: the old name is deleted, the new one added
+        self.assertEqual(run({T_A: "all", T_C: "all"}, added={T_C})[0], ["a1", "d1", "d2"])
+
+    def test_an_added_helper_still_selects_every_mutant(self):
+        self.assertEqual(len(run({"core/tests/conftest.py": "all"}, added={"core/tests/conftest.py"})[0]), 5)
+
+    def test_the_diff_reader_finds_added_files_only(self):
+        diff = ("diff --git a/x/test_new.py b/x/test_new.py\nnew file mode 100644\n--- /dev/null\n+++ b/x/test_new.py\n@@ -0,0 +1 @@\n+--- a\n"
+                "diff --git a/x/test_old.py b/x/test_old.py\ndeleted file mode 100644\n--- a/x/test_old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+                "diff --git a/x/test_mod.py b/x/test_mod.py\n--- a/x/test_mod.py\n+++ b/x/test_mod.py\n@@ -1 +1 @@\n-a\n+b\n")
+        self.assertEqual(ms.added_paths(diff), {"x/test_new.py"})
+
+
+class Script(unittest.TestCase):
+    def changed(self, new):
+        return run({SCRIPT: [(1, 1)]}, new=new)
+
+    def test_a_changed_entry_selects_that_entry_alone(self):
+        sel, why = self.changed(SOURCE.replace('"owns b", "f.py"', '"owns b", "g.py"'))
+        self.assertEqual(sel, ["b1"])
+        self.assertEqual(why["changed entry"], ["b1"])
+
+    def test_a_changed_edit_selects_that_entry_alone(self):
+        self.assertEqual(self.changed(SOURCE.replace('("x = 1", "x = 2")', '("x = 1", "x = 3")'))[0], ["d1"])
+
+    def test_a_new_entry_is_selected(self):
+        new = SOURCE.replace('    *[(mid', '    ("n1", "new", "f.py", [("z = 1", "z = 2")]),\n    *[(mid')
+        self.assertEqual(self.changed(new)[0], ["n1"])
+
+    def test_a_removed_entry_selects_nothing(self):
+        self.assertEqual(self.changed(SOURCE.replace('    ("d2", "default two", "f.py", [("y = 1", "y = 2")]),\n', ''))[0], [])
+
+    def test_a_changed_test_tuple_in_an_entry_selects_that_entry(self):
+        self.assertEqual(self.changed(SOURCE.replace('[("p = 1", "p = 2")], HA_TESTS', '[("p = 1", "p = 2")], HB_TESTS'))[0], ["a1"])
+
+    def test_a_changed_test_tuple_constant_selects_the_entries_that_use_it(self):
+        sel, why = self.changed(SOURCE.replace('HB_TESTS = ("tests/test_b.py",)', 'HB_TESTS = ("tests/test_b.py", "tests/test_c.py")'))
+        self.assertEqual(sel, ["b1", "b2"])
+        self.assertEqual(why["changed entry"], ["b1", "b2"])
+
+    def test_a_reordered_entry_is_not_a_change(self):
+        a = '    ("d1", "default one", "f.py", [("x = 1", "x = 2")]),\n'
+        b = '    ("d2", "default two", "f.py", [("y = 1", "y = 2")]),\n'
+        self.assertEqual(self.changed(SOURCE.replace(a + b, b + a))[0], [])
+
+    def test_a_change_outside_mutants_selects_every_mutant(self):
+        for new in (SOURCE.replace("return 1", "return 2"),
+                    SOURCE.replace("UNUSED = 1", "UNUSED = 2"),
+                    SOURCE.replace('"""doc"""', '"""other"""'),
+                    SOURCE.replace("import os", "import os\nimport sys")):
+            sel, why = self.changed(new)
+            self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+            self.assertIn("always path (the script changed outside MUTANTS)", why)
+
+    def test_a_constant_the_code_also_reads_is_part_of_the_code(self):
+        base = SOURCE + "\n\ndef run():\n    return HA_TESTS\n"
+        new = base.replace('HA_TESTS = ("tests/test_a.py",)', 'HA_TESTS = ("tests/test_c.py",)')
+        sel, _ = run({SCRIPT: [(1, 1)]}, new=new, base=base)
+        self.assertEqual(len(sel), 5)
+
+    def test_an_unparsable_base_selects_every_mutant_and_says_so(self):
+        for base in ("MUTANTS = [\n", None, "MUTANTS = [('a', 'b', 'c', [], compute())]\n", "x = 1\n"):
+            sel, why = run({SCRIPT: [(1, 1)]}, base=base)
+            self.assertEqual(len(sel), 5, base)
+            self.assertTrue(any("cannot" in k for k in why), why)
+
+    def test_an_unparsable_script_selects_every_mutant(self):
+        sel, _ = ms.select_narrowed(MUTANTS, {SCRIPT: [(1, 1)]}, lambda m: [], lambda p: "MUTANTS = [\n", (), NARROW, SOURCE)
+        self.assertEqual(len(sel), 5)
+
+    def test_a_deleted_script_selects_every_mutant(self):
+        sel, _ = ms.select_narrowed(MUTANTS, {SCRIPT: "all"}, lambda m: [], lambda p: None, (), NARROW, SOURCE)
+        self.assertEqual(len(sel), 5)
+
+    def test_a_script_change_and_a_test_file_add_up(self):
+        sel, why = run({SCRIPT: [(1, 1)], T_A: "all"}, new=SOURCE.replace('("q = 1", "q = 2")', '("q = 1", "q = 3")'))
+        self.assertEqual(sel, ["a1", "b1", "d1", "d2"])
+
+
+class Git(unittest.TestCase):
+    """select() against a real repository: the base's script is read with `git show`."""
+
+    def git(self, *a):
+        subprocess.run(["git", *a], cwd=self.dir, check=True, capture_output=True)
+
+    def test_the_selection_reads_the_base_script_and_logs_each_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = d
+            root = pathlib.Path(d)
+            (root / "core/scripts").mkdir(parents=True)
+            (root / "core/scripts/mutation.py").write_text(SOURCE)
+            self.git("init", "-q")
+            self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", ".")
+            self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
+            (root / "core/scripts/mutation.py").write_text(SOURCE.replace('"owns b", "f.py"', '"owns b", "g.py"'))
+            self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "change")
+            old = ms.REPO
+            ms.REPO = root
+            try:
+                log = []
+                spans = lambda m: []  # noqa: E731
+                sel = ms.select(MUTANTS, spans, (), env={"MUTATION_BASE": base}, log=log.append, narrow=NARROW)
+            finally:
+                ms.REPO = old
+            self.assertEqual(ids(sel), ["b1"])
+            self.assertTrue(log[0].startswith("mutation selection: 1 of 5 mutants since "))
+            self.assertIn("  changed entry: 1 (b1)", log)
+            self.assertIn("  changed line: 0", log)
+            self.assertIn("  changed test file: 0", log)
+            self.assertIn("  always path: 0", log)
+
+    def test_select_reads_added_files_from_the_diff(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = d
+            root = pathlib.Path(d)
+            (root / "core/scripts").mkdir(parents=True)
+            (root / "core/tests").mkdir()
+            (root / "core/scripts/mutation.py").write_text(SOURCE)
+            (root / "core/tests/test_a.py").write_text("a\n")
+            ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            self.git("init", "-q")
+            self.git(*ident, "add", ".")
+            self.git(*ident, "commit", "-qm", "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
+            (root / "core/tests/test_new.py").write_text("n\n")
+            self.git(*ident, "add", ".")
+            self.git(*ident, "commit", "-qm", "add")
+            old, ms.REPO = ms.REPO, root
+            try:
+                added = ms.select(MUTANTS, lambda m: [], (), env={"MUTATION_BASE": base}, log=lambda x: None, narrow=NARROW)
+                (root / "core/tests/test_a.py").write_text("changed\n")
+                self.git(*ident, "commit", "-qam", "mod")
+                both = ms.select(MUTANTS, lambda m: [], (), env={"MUTATION_BASE": base}, log=lambda x: None, narrow=NARROW)
+            finally:
+                ms.REPO = old
+            self.assertEqual(ids(added), [])
+            self.assertEqual(ids(both), ["a1", "d1", "d2"])
+
+    def test_without_a_base_every_mutant_runs(self):
+        self.assertEqual(len(ms.select(MUTANTS, lambda m: [], (), env={}, narrow=NARROW)), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Importers(unittest.TestCase):
+    """A test file that imports another test file's helpers runs that code too (Issue #201 review)."""
+    SOURCES = {T_A: "from test_b import helper\n", T_B: "x = 1\n", T_C: "import os\n",
+               "core/tests/conftest.py": "import pytest\n"}
+
+    def narrowed(self, changed, sources):
+        spans = lambda m: [("core/src/" + (e[2] if len(e) > 2 else m[2]), e[0]) for e in m[3]]  # noqa: E731
+        sel, reasons = ms.select_narrowed(MUTANTS, changed, spans, lambda p: SOURCE if p == SCRIPT else None, (), NARROW,
+                                          SOURCE, (), sources)
+        return ids(sel), dict(reasons)
+
+    def test_a_changed_test_file_selects_the_mutants_of_its_importers(self):
+        sel, _ = self.narrowed({T_B: [(1, 1)]}, self.SOURCES)
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+
+    def test_without_sources_no_closure_is_made(self):
+        sel, _ = self.narrowed({T_B: [(1, 1)]}, None)
+        self.assertEqual(sel, ["b1", "b2", "d1", "d2"])
+
+    def test_the_closure_is_transitive(self):
+        sources = {T_A: "import test_c\n", T_B: "x = 1\n", T_C: "from test_b import y\n"}
+        closure, why = ms.importers({T_B}, sources)
+        self.assertIsNone(why)
+        self.assertEqual(closure, {T_A, T_B, T_C})
+
+    def test_a_file_that_imports_nothing_changed_is_not_added(self):
+        closure, _ = ms.importers({T_C}, self.SOURCES)
+        self.assertEqual(closure, {T_C})
+
+    def test_a_longer_name_is_not_a_match(self):
+        closure, _ = ms.importers({T_B}, {T_A: "from test_bb import y\n", T_B: ""})
+        self.assertEqual(closure, {T_B})
+
+    def test_a_helper_naming_a_test_file_selects_every_mutant(self):
+        sources = dict(self.SOURCES, **{"core/tests/helpers.py": "from test_c import z\n"})
+        sel, reasons = self.narrowed({T_C: [(1, 1)]}, sources)
+        self.assertEqual(sel, ids(MUTANTS))
+        self.assertTrue(any("helpers.py names test_c" in k for k in reasons))
+
+    def test_the_real_core_tests_close_discovery_over_exchange(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        sources = {f.relative_to(root).as_posix(): f.read_text("utf-8") for f in (root / "core/tests").rglob("*.py")}
+        closure, why = ms.importers({"core/tests/test_federation_discovery.py"}, sources)
+        self.assertIsNone(why)
+        self.assertIn("core/tests/test_endpoint_exchange.py", closure)

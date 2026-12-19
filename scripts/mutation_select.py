@@ -15,6 +15,7 @@ pull request skip a security test. Sharding is applied by the script after this 
 
 No dependencies outside the standard library, so a job that only counts the selection needs no package install.
 """
+import ast
 import os
 import pathlib
 import re
@@ -62,6 +63,23 @@ def parse_diff(text):
     return changed
 
 
+def added_paths(text):
+    """The paths a `git diff --no-renames` adds (status A): a rename shows as a deletion and an addition."""
+    added, in_hunk, status = set(), False, None
+    for line in text.split("\n"):
+        if line.startswith("diff --git "):
+            in_hunk, status = False, None
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk:
+            continue
+        elif line.startswith("new file mode"):
+            status = "new"
+        elif line.startswith("+++ ") and status == "new" and line != "+++ /dev/null":
+            added.add(re.sub(r"^b/", "", line[4:]))
+    return added
+
+
 def lines_of(content, pattern):
     """The first and last line (1-based) of `pattern` in `content`, or None when it does not occur."""
     at = content.find(pattern)
@@ -100,8 +118,228 @@ def select_from(mutants, changed, spans_of, content_of, always=()):
     return [m for m in mutants if wanted(m)], "changed code"
 
 
-def select(mutants, spans_of, always=(), env=None, log=print):
-    """The script's entry point: the mutants to run, and one printed line saying what was selected."""
+# ---- narrowing by test file and by changed entry (Issue #201), for a script that names a `Narrowing` ----
+
+
+class Narrowing:
+    """What a component's mutation script tells the selector so that a changed test file and a changed script select only
+    the mutants they concern.
+      script       repository path of the script that holds MUTANTS
+      test_prefix  repository path prefix of the test directory ("core/tests/")
+      tests_of(m)  the repository paths of the test files mutant m runs, or None when it runs the default run
+      default      the repository paths the default run is limited to (a targeted run), or None for the whole suite
+    A modified or deleted `test_*.py` file under test_prefix selects the mutants that run it or a test file importing it
+    (transitively); an added one selects none by itself (a new test can only add kills; its mutants come in as changed
+    entries); any other file under test_prefix
+    (a helper, a fixture, conftest.py) selects every mutant; a change to the script selects the changed MUTANTS entries."""
+
+    def __init__(self, script, test_prefix, tests_of, default=None):
+        self.script, self.test_prefix, self.tests_of, self.default = script, test_prefix, tests_of, default
+
+    def is_test_file(self, path):
+        return re.fullmatch(re.escape(self.test_prefix) + r"(?:.*/)?test_[^/]+\.py", path) is not None
+
+    def runs(self, m, test_files):
+        """Whether mutant m runs one of the changed test files."""
+        own = self.tests_of(m)
+        names = own if own else self.default
+        return names is None or any(t in test_files for t in names)  # None: the default run is the whole suite
+
+
+class _Unsupported(Exception):
+    pass
+
+
+def _ev(node, env):
+    """A literal evaluator for the shapes MUTANTS is written in: constants, tuples, lists, module-level names, `+`, starred
+    items and list comprehensions over a literal. Nothing is imported or executed."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, (ast.Tuple, ast.List)):
+        out = []
+        for e in node.elts:
+            if isinstance(e, ast.Starred):
+                out.extend(_ev(e.value, env))
+            else:
+                out.append(_ev(e, env))
+        return tuple(out) if isinstance(node, ast.Tuple) else out
+    if isinstance(node, ast.Name):
+        if node.id not in env:
+            raise _Unsupported(f"name {node.id}")
+        return env[node.id]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _ev(node.left, env) + _ev(node.right, env)
+    if isinstance(node, ast.ListComp) and len(node.generators) == 1 and not node.generators[0].ifs:
+        g = node.generators[0]
+        out = []
+        for item in _ev(g.iter, env):
+            local = dict(env)
+            _bind(g.target, item, local)
+            out.append(_ev(node.elt, local))
+        return out
+    raise _Unsupported(type(node).__name__)
+
+
+def _bind(target, value, env):
+    if isinstance(target, ast.Name):
+        env[target.id] = value
+    elif isinstance(target, ast.Tuple) and len(target.elts) == len(value):
+        for t, v in zip(target.elts, value):
+            _bind(t, v, env)
+    else:
+        raise _Unsupported("target")
+
+
+def _assigned(stmt):
+    """The name a module-level `NAME = value` statement binds, else None."""
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+        return stmt.targets[0].id
+    return None
+
+
+def _parse(source):
+    """(MUTANTS evaluated, the module's statements, the names MUTANTS uses). Raises when the source does not parse or
+    MUTANTS is written in a shape not handled."""
+    tree = ast.parse(source)
+    env, nodes = {}, {}
+    for stmt in tree.body:
+        name = _assigned(stmt)
+        if name is None:
+            continue
+        nodes[name] = stmt
+        try:
+            env[name] = _ev(stmt.value, env)
+        except _Unsupported:
+            env.pop(name, None)
+    if "MUTANTS" not in env or not isinstance(env["MUTANTS"], list):
+        raise _Unsupported("MUTANTS")
+    names = {"MUTANTS"}
+    todo = ["MUTANTS"]
+    while todo:  # the module-level constants MUTANTS uses, and those they use
+        for n in ast.walk(nodes[todo.pop()].value):
+            if isinstance(n, ast.Name) and n.id in nodes and n.id not in names:
+                names.add(n.id)
+                todo.append(n.id)
+    return env["MUTANTS"], tree.body, names
+
+
+def parse_mutants(source):
+    """The MUTANTS list of a script, evaluated statically (the script is parsed, never run)."""
+    return _parse(source)[0]
+
+
+def _fingerprint(body, data):
+    """Everything in the script but MUTANTS and the constants in `data`, as a string."""
+    return "\n".join(ast.dump(s) for s in body if _assigned(s) not in data)
+
+
+def _entries(mutants):
+    return {m[0]: m for m in mutants}
+
+
+def changed_entries(base_source, source):
+    """(ids of the entries added or changed against the base, None) or (None, why every mutant must run). The data is
+    MUTANTS and the module-level constants either version's MUTANTS names; a constant the code outside MUTANTS also reads
+    is code, so a change to it selects every mutant."""
+    if base_source is None:
+        return None, "the base script cannot be read"
+    try:
+        old, old_body, old_names = _parse(base_source)
+    except (SyntaxError, ValueError, _Unsupported, RecursionError) as e:
+        return None, f"the base script cannot be parsed ({type(e).__name__})"
+    try:
+        new, new_body, new_names = _parse(source)
+    except (SyntaxError, ValueError, _Unsupported, RecursionError) as e:
+        return None, f"the script cannot be parsed ({type(e).__name__})"
+    data = old_names | new_names
+    for body in (old_body, new_body):
+        read = {n.id for s in body if _assigned(s) not in data for n in ast.walk(s) if isinstance(n, ast.Name)}
+        data -= read - {"MUTANTS"}
+    if _fingerprint(old_body, data) != _fingerprint(new_body, data):
+        return None, "the script changed outside MUTANTS"
+    base = _entries(old)
+    return {i for i, m in _entries(new).items() if base.get(i) != m}, None
+
+
+def importers(test_files, sources):
+    """The closure of test_files over the files in `sources` ({path: text}) that name one of them: a test file that
+    imports another test file's helpers runs that code too. A file names a test file when the file's module name
+    appears in it as a word (an import or anything else, so a miss errs towards running more). Returns (closure, None),
+    or (None, reason) when a non-test file names one (a helper importing a test file reaches every mutant)."""
+    closure, todo = set(test_files), list(test_files)
+    while todo:
+        stem = pathlib.PurePosixPath(todo.pop()).stem
+        word = re.compile(r"\b" + re.escape(stem) + r"\b")
+        for path, text in sorted(sources.items()):
+            if path in closure or pathlib.PurePosixPath(path).stem == stem or not word.search(text):
+                continue
+            if not path.rsplit("/", 1)[-1].startswith("test_"):
+                return None, f"{path} names {stem}"
+            closure.add(path)
+            todo.append(path)
+    return closure, None
+
+
+def select_narrowed(mutants, changed, spans_of, content_of, always, narrow, base_source, added=(), test_sources=None):
+    """The rule with narrowing. Returns (selected, reasons) where reasons is [(label, [ids])] in the order changed line,
+    changed test file, changed entry, always path (a cause that selects every mutant is named in its label).
+    test_sources ({path: text} of the .py files under the test prefix) closes a changed test file over the test files
+    that import it; without it no closure is made (the unit tests' fixtures)."""
+    def everything(why):
+        return list(mutants), [(f"always path ({why})", [m[0] for m in mutants])]
+
+    for a in always:
+        hit = next((p for p in changed if (p.startswith(a) if a.endswith("/") else p == a)), None)
+        if hit:
+            return everything(f"{hit} changed")
+    test_files, entries = set(), set()
+    for p in sorted(changed):
+        if p.startswith(narrow.test_prefix):
+            if not narrow.is_test_file(p):
+                return everything(f"{p} is a test helper, fixture or configuration")
+            if p not in added:  # a new test file only adds kills: its mutants are entries, its sources changed lines
+                test_files.add(p)
+    if test_files and test_sources is not None:
+        test_files, why = importers(test_files, test_sources)
+        if test_files is None:
+            return everything(why)
+    if narrow.script in changed:
+        source = content_of(narrow.script)
+        if source is None or changed[narrow.script] == "all":
+            return everything(f"{narrow.script} is new or deleted")
+        ids, why = changed_entries(base_source() if callable(base_source) else base_source, source)
+        if ids is None:
+            return everything(why)
+        entries = ids
+
+    def line_wanted(m):
+        for path, pattern in spans_of(m):
+            ranges = changed.get(path)
+            if ranges is None:
+                continue
+            if ranges == "all":
+                return True
+            content = content_of(path)
+            span = None if content is None else lines_of(content, pattern)
+            if span is None or _overlaps(ranges, span):
+                return True
+        return False
+
+    got = {"changed line": [], "changed test file": [], "changed entry": []}
+    for m in mutants:
+        if line_wanted(m):
+            got["changed line"].append(m)
+        elif test_files and narrow.runs(m, test_files):
+            got["changed test file"].append(m)
+        elif m[0] in entries:
+            got["changed entry"].append(m)
+    chosen = {id(m) for ms in got.values() for m in ms}
+    return [m for m in mutants if id(m) in chosen], [(k, [m[0] for m in v]) for k, v in got.items()] + [("always path", [])]
+
+
+def select(mutants, spans_of, always=(), env=None, log=print, narrow=None):
+    """The script's entry point: the mutants to run, and the printed lines saying what was selected. With `narrow`, a
+    changed test file and a changed script select only what they concern (see Narrowing)."""
     env = os.environ if env is None else env
     base = (env.get("MUTATION_BASE") or "").strip()
     if not base:
@@ -119,6 +357,20 @@ def select(mutants, spans_of, always=(), env=None, log=print):
         except OSError:
             return None
 
+    if narrow is not None:
+        def base_source():
+            b = subprocess.run(["git", "show", f"{base}:{narrow.script}"], cwd=REPO, capture_output=True, text=True)
+            return b.stdout if b.returncode == 0 else None
+
+        sources = {}
+        for f in sorted((REPO / narrow.test_prefix).rglob("*.py")):
+            sources[f.relative_to(REPO).as_posix()] = f.read_text("utf-8", errors="replace")
+        selected, reasons = select_narrowed(mutants, parse_diff(r.stdout), spans_of, content_of, always, narrow, base_source,
+                                              added_paths(r.stdout), sources)
+        log(f"mutation selection: {len(selected)} of {len(mutants)} mutants since {base[:12]}")
+        for label, ids in reasons:
+            log(f"  {label}: {len(ids)}" + (f" ({' '.join(ids)})" if ids else ""))
+        return selected
     selected, reason = select_from(mutants, parse_diff(r.stdout), spans_of, content_of, always)
     log(f"mutation selection: {len(selected)} of {len(mutants)} mutants, {reason} since {base[:12]}")
     return selected

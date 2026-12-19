@@ -41,7 +41,7 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
     permissions:
@@ -127,8 +127,8 @@ jobs:
 
   image:
     needs: [scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
-    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
+    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

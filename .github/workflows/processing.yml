@@ -41,7 +41,7 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
     permissions:

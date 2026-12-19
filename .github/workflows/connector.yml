@@ -41,7 +41,7 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
     timeout-minutes: 20
@@ -92,7 +92,7 @@ jobs:
   mutation:
     needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
     continue-on-error: ${{ github.event_name == 'schedule' }}
     timeout-minutes: 45
@@ -176,8 +176,8 @@ jobs:
 
   image:
     needs: [scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
-    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
+    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +207,7 @@ jobs:
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
-    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
@@ -244,7 +244,7 @@ jobs:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
-    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
@@ -264,7 +264,7 @@ jobs:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
-    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4
@@ -291,7 +291,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
-    runs-on: ${{ vars.VM_RUNNER == 'on' && matrix.runner || 'ubuntu-latest' }}
+    runs-on: ${{ vars.VM_RUNNER == 'on' && matrix.runner || 'mecon-public' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
       - uses: actions/checkout@v4

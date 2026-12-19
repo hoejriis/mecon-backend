@@ -47,7 +47,7 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   validate:
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     defaults:
       run:
         working-directory: contracts
@@ -240,7 +240,7 @@ jobs:
   mutation-all:
     if: always()
     needs: [scope, validate, plan, mutation, mutation-changed]
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     steps:
       # Exactly one of the two mutation jobs runs; the other is skipped, which counts as fine.
       - run: |

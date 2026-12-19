@@ -47,7 +47,7 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   reader:
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
     defaults:
@@ -173,7 +173,7 @@ jobs:
   reader-mutation:
     if: always()
     needs: [scope, reader, reader-mutation-shard]
-    runs-on: ubuntu-latest
+    runs-on: mecon-public
     steps:
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
@@ -189,8 +189,8 @@ jobs:
 
   docker:
     needs: [scope, reader]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
-    runs-on: [self-hosted, docker]  # image builds need a Docker daemon; on the forge, the docker-labelled runner
+    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     steps:
       - uses: actions/checkout@v4
       - name: Build image

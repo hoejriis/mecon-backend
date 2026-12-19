@@ -56,7 +56,7 @@ test.describe('offline cache with a Backend lease, signed in as test user A', ()
       });
 
       // 2 + 3. Set up in Settings; the Reader asks the Backend for a lease and stores it.
-      await page.goto('/settings');
+      await page.goto('/settings/app'); // Offline access lives in the App section of Settings
       await expect(page.getByRole('heading', { name: 'Offline access' })).toBeVisible();
       const leaseResponse = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `${API}/leases`);
       await page.getByRole('button', { name: 'Set up with a passkey' }).click();

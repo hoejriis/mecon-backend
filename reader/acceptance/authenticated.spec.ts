@@ -5,6 +5,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { API, apiRouted, BASE_URL, COOKIE_NAME, sessionContext, type SessionBody } from './api';
+import { visibleTabs } from '../src/tabs';
 
 const A = process.env.ACCEPTANCE_SESSION_A;
 const B = process.env.ACCEPTANCE_SESSION_B;
@@ -40,7 +41,10 @@ test.describe('signed-in test users', () => {
     const page = await context.newPage();
     await page.goto('/settings');
     await expect(page.getByText('Signed in as')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Chats', 'Map', 'Settings']);
+    // The tabs follow the session's roles: a fleet owner or admin also gets Fleet (src/tabs.ts).
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(
+      visibleTabs(session.capabilities).map((t) => t.label),
+    );
     await expect(page.locator('.settings strong')).toHaveText(session.user.display_name);
     for (const [name, state] of Object.entries(session.capabilities)) {
       await expect(page.locator('.cap-list li').filter({ hasText: name }).first()).toContainText(state);

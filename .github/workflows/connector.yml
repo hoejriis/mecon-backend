@@ -1,10 +1,10 @@
 name: connector
 on:
   pull_request:
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
   push:
     branches: [main]
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -77,6 +77,8 @@ jobs:
       - name: Guarded mutants list is current
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
+      - name: Mutation narrowing helpers
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_mutation_narrow.py
       - name: Fixtures are in sync with their generator
         run: |
           python scripts/gen_fixtures.py
@@ -140,7 +142,7 @@ jobs:
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
-        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        # helper ('scripts/mutation_select.py'), the coverage helper ('core/scripts/mutation_cov.py'), the tests, their fixtures or the pytest configuration.
         if: needs.scope.outputs.full != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:

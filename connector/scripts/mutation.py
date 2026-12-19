@@ -8,22 +8,34 @@ change to this script, the tests, the contract fixtures or the pytest configurat
 unset every mutant runs. MUTATION_SHARD=i/n then runs only the i-th of n parts of the selected mutants. --count prints
 the number selected (and writes count=<n> to $GITHUB_OUTPUT) without running anything.
 
-Needs the dev requirements (pytest). Integration tests are not run here; they need mosquitto.
+A mutant runs only the tests that reach the lines it edits: the baseline run records, per test, the source lines it runs
+(core/scripts/mutation_cov.py), and a mutant is tried with those node ids. An edit no test is recorded to reach falls back
+to the old selection (the whole suite, or the hold tests for a hold mutant) and prints "fallback: no coverage for
+<file>:<lines>". A mutant that survives its narrowed tests is run again on the old selection before it counts as a survivor.
+Every result line names the tests run (their count and the first few). --all-tests (or MUTATION_ALL_TESTS=1) runs the old
+selection for every mutant instead.
+
+Needs the dev requirements (pytest, coverage). Integration tests are not run here; they need mosquitto.
 """
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_connector"
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+sys.path.insert(0, str(ROOT.parent / "core" / "scripts"))
+import mutation_cov  # noqa: E402  (the tests that reach a mutant's line; shared with the core's mutation run)
 
 # A change to any path here selects every mutant: this script, the selection, and what the mutants' tests run against
 # (the tests, their helpers and fixtures, the contract fixtures, the pytest configuration).
 ALWAYS = ["connector/scripts/mutation.py",
+          "core/scripts/mutation_cov.py",
           "scripts/mutation_select.py",
           "connector/tests/",
           "connector/pyproject.toml",
@@ -598,11 +610,13 @@ HOLD_MUTANTS = [
 
 
 TIMEOUT_S = 900  # a mutant that hangs the tests is not a kill
+SUITE = ["--deselect", "tests/test_integration_mosquitto.py"]  # the whole suite, as the baseline runs it
 
 
-def run_tests(files=None):
+def run_tests(files=None, tests=None):
+    """Run pytest on ``tests`` (node ids from the coverage map), else on ``files``, else on the whole suite."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    args = list(files) if files else ["--deselect", "tests/test_integration_mosquitto.py"]
+    args = list(tests) if tests else list(files) if files else list(SUITE)
     try:
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *args],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=TIMEOUT_S)
@@ -611,9 +625,46 @@ def run_tests(files=None):
     return p.returncode, p.stdout + p.stderr
 
 
+def judge(narrowed, rc, out, rerun):
+    """The verdict on one mutant: ("killed" | "survived" | "noverdict", output, note). ``rc`` and ``out`` are the result
+    on the selection it ran; ``narrowed`` says that selection was the coverage map's. A mutant that survives a narrowed
+    selection is run once more, by ``rerun()`` (the old selection, returning (rc, out)), before it counts as a survivor: a
+    line only a fixture, a subprocess or a thread reaches can hide a kill from the selected tests (note "on re-run").
+    A failure with no named failing test (collection error, crash, timeout) is no verdict and is never re-run."""
+    note = ""
+    if rc == 0 and narrowed:
+        rc, out = rerun()
+        note = "on re-run"
+    if rc == 0:
+        return "survived", out, ""
+    if not any(ln.startswith("FAILED") for ln in out.splitlines()):
+        return "noverdict", out, ""
+    return "killed", out, note
+
+
+def mutant_tests(m, cmap, files):
+    """(node ids to run, None) for a mutant from the coverage map, or (None, why it keeps its old selection).
+    A hold mutant (``files`` given) keeps to its own test files: the mapped tests inside them."""
+    mid, desc, fname, edits = m
+    text = (SRC / fname).read_text("utf-8")
+    locations = []
+    for old, _new in edits:
+        if text.count(old) != 1:
+            return None, f"fallback: the text to replace is not found once in {fname}"
+        first, last = mutation_cov.locate(text, old)
+        locations.append((mutation_cov.rel_key(fname), first, last))
+    tests, note = mutation_cov.select_tests(cmap, locations)
+    if tests is not None and files:
+        tests = [t for t in tests if t.split("::")[0] in files]
+        if not tests:
+            return None, "fallback: no mapped test is in the mutant's own test files"
+    return tests, note
+
+
 def main():
-    count_only = "--count" in sys.argv[1:]
-    only = set(a for a in sys.argv[1:] if a != "--count")  # optional: run only these mutant ids, for example `h3 h5`
+    argv, all_tests = mutation_cov.all_tests_wanted(sys.argv[1:])
+    count_only = "--count" in argv
+    only = set(a for a in argv if a != "--count")  # optional: run only these mutant ids, for example `h3 h5`
     todo = [(m, None) for m in MUTANTS] + [(m, HOLD_TESTS) for m in HOLD_MUTANTS]
     if only:
         todo = [(m, f) for m, f in todo if m[0] in only]
@@ -631,37 +682,58 @@ def main():
     if not todo:
         print("no mutant selected for this run: nothing to try, no baseline run")
         return 0
-    rc, out = run_tests()
-    if rc != 0:
-        print("baseline fails; fix the tests first\n" + out[-2000:])
-        return 2
     survivors = []
-    for (mid, desc, fname, edits), files in todo:
-        path = SRC / fname
-        original = path.read_text()
-        try:
-            text = original
-            for old, new in edits:
-                if text.count(old) != 1:
-                    print(f"{mid}: pattern not found exactly once ({text.count(old)}): {old[:60]!r}")
-                    survivors.append(mid)
-                    break
-                text = text.replace(old, new)
-            else:
-                path.write_text(text)
-                rc, out = run_tests(files)
-                failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
-                if rc == 0:
-                    survivors.append(mid)
-                    print(f"{mid}: SURVIVED  {desc}")
-                elif not failed:
-                    # A collection error, a crash of pytest or a timeout proves nothing about the rule.
-                    survivors.append(mid)
-                    print(f"{mid}: NO VERDICT (no named test failed: {'timeout' if rc == -1 else 'collection error or crash'})  {desc}")
+    with tempfile.TemporaryDirectory() as tmp:
+        cmap = None
+        if all_tests:
+            rc, out = run_tests()
+        else:  # the baseline is the same suite run, under the plugin that records which tests reach which lines
+            rc, out, cmap, why = mutation_cov.control_run(ROOT, SRC, SUITE, TIMEOUT_S, tmp)
+            if cmap is None and rc == 0:
+                print(f"fallback: every mutant keeps its old test selection ({why})")
+        if rc != 0:
+            print("baseline fails; fix the tests first\n" + out[-2000:])
+            return 2
+        print("baseline passes" + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
+        for m, files in todo:
+            mid, desc, fname, edits = m
+            path = SRC / fname
+            original = path.read_text()
+            tests, note = (None, None) if all_tests else mutant_tests(m, cmap, files)  # read before any edit is made
+            if note:
+                print(f"{mid}: {note}")
+            try:
+                text = original
+                for old, new in edits:
+                    if text.count(old) != 1:
+                        print(f"{mid}: pattern not found exactly once ({text.count(old)}): {old[:60]!r}")
+                        survivors.append(mid)
+                        break
+                    text = text.replace(old, new)
                 else:
-                    print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")
-        finally:
-            path.write_text(original)
+                    path.write_text(text)
+                    t0 = time.monotonic()
+                    rc, out = run_tests(files, tests)
+                    state, out, how = judge(tests is not None, rc, out, lambda: run_tests(files))
+                    took = time.monotonic() - t0
+                    ran = f"[{mutation_cov.describe(tests)}; {took:.1f}s]"
+                    if state == "survived":
+                        survivors.append(mid)
+                        print(f"{mid}: SURVIVED  {desc} {ran}")
+                    elif state == "noverdict":
+                        # A collection error, a crash of pytest or a timeout proves nothing about the rule.
+                        survivors.append(mid)
+                        print(f"{mid}: NO VERDICT (no named test failed: {'timeout' if out == 'timeout' else 'collection error or crash'})  {desc} {ran}")
+                    else:
+                        failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
+                        by = failed[0].split(' - ')[0]
+                        if how:
+                            print(f"{mid}: killed    {desc} (on re-run: {len(tests)} tests did not reach it) {ran}\n        by {by}")
+                            print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
+                        else:
+                            print(f"{mid}: killed    {desc} {ran}\n        by {by}")
+            finally:
+                path.write_text(original)
     rc, out = run_tests()
     print("restored; baseline " + ("passes" if rc == 0 else "FAILS"))
     if rc != 0:

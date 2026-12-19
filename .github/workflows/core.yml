@@ -1,10 +1,10 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', '.github/workflows/core.yml']
   push:
     branches: [main]
-    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', '.github/workflows/core.yml']
+    paths: ['core/**', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', '.github/workflows/core.yml']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -207,6 +207,7 @@ jobs:
           python3 -m unittest scripts/test_ci_main_scope.py
           python3 -m unittest core/scripts/test_mutation_cov.py
           python3 -m unittest scripts/test_mutation_select.py
+          python3 -m unittest scripts/test_release_next.py
       - name: Nightly run covers the guarded mutants only
         # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.

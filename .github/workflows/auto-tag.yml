@@ -1,0 +1,54 @@
+name: auto-tag
+# Tags the next release from a green main: every 30 minutes the job checks
+# main's `gate` status, whether anything is unreleased, and the 2-hour
+# throttle since the last tag (scripts/release_next.py). When all hold it
+# pushes an annotated tag vX.Y.Z, and release.yml publishes on that tag.
+#
+# The tag is pushed with the repository's release deploy key (secret
+# RELEASE_TAG_KEY, write access to this repository only): a push made with the
+# job's own token starts no workflow on this forge, so release.yml would never
+# run. The forge's SSH URL and pinned host key are the repository variables
+# RELEASE_TAG_SSH_URL and RELEASE_TAG_KNOWN_HOSTS. With no key configured the
+# job only reports its decision.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: auto-tag
+  cancel-in-progress: false
+jobs:
+  tag:
+    runs-on: short
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Tag a green main
+        env:
+          FORGE_API: ${{ github.server_url }}/api/v1
+          FORGE_REPO: ${{ github.repository }}
+          FORGE_TOKEN: ${{ github.token }}
+          RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }}
+          RELEASE_TAG_SSH_URL: ${{ vars.RELEASE_TAG_SSH_URL }}
+          RELEASE_TAG_KNOWN_HOSTS: ${{ vars.RELEASE_TAG_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/release-tag-key"
+          known_hosts="$RUNNER_TEMP/release-tag-known-hosts"
+          # EXIT removes the files; a cancelled or timed-out step gets INT or TERM, which exit and so run it too.
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          git config user.name "release bot"
+          git config user.email "release-bot@noreply.invalid"
+          if [ -n "$RELEASE_TAG_KEY" ]; then
+            printf '%s\n' "$RELEASE_TAG_KEY" > "$key"
+            printf '%s\n' "$RELEASE_TAG_KNOWN_HOSTS" > "$known_hosts"
+            export RELEASE_TAG_KEY_FILE="$key" RELEASE_TAG_KNOWN_HOSTS_FILE="$known_hosts"
+          fi
+          env -u RELEASE_TAG_KEY python3 scripts/release_next.py tag --sha "$(git rev-parse HEAD)"

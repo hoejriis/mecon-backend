@@ -1121,6 +1121,7 @@ python -m pytest -q          # unit tests, migrations, backup, the module bounda
 python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
+python scripts/mutation.py --all-tests c1   # every mutant runs the whole selection (default: only the tests that reach its lines; MUTATION_ALL_TESTS=1 too)
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
 MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg25
 python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests

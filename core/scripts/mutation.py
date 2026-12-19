@@ -46,6 +46,10 @@ change to this script, the tests or the fixtures selects every mutant. --count p
 count=<n> to $GITHUB_OUTPUT) without running anything; a shard with nothing selected exits 0 at once.
 MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
 with a fifth member runs those test files (and the control run includes them).
+A mutant runs only the tests that reach the lines it edits: the control run records, per test, the source lines it runs
+(scripts/mutation_cov.py), and a mutant is tried with those node ids. An edit no test is recorded to reach falls back to
+the selection above and prints "fallback: no coverage for <file>:<lines>". Every result line names the tests run (their
+count and the first few). --all-tests (or MUTATION_ALL_TESTS=1) runs the whole selection for every mutant instead.
 """
 import filecmp
 import os
@@ -54,17 +58,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mutation_cov  # noqa: E402  (the tests that reach a mutant's line)
 
 # MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
 # unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
 # mutants' tests run against (the tests, their helpers and fixtures, the pytest configuration).
 ALWAYS = ["core/scripts/mutation.py",
+          "core/scripts/mutation_cov.py",
           "scripts/mutation_select.py",
           "core/tests/",
           "core/pyproject.toml",
@@ -1337,12 +1345,16 @@ MUTANTS = [
 RUN_TIMEOUT_S = max(300, int(os.environ.get("MUTATION_TIMEOUT_S") or 0))
 
 
-def run_tests(own=None):
+def base_targets(own=None):
+    """The test selection a mutant has without the coverage map: MUTATION_TESTS (test files to run instead of the whole
+    suite, space-separated, for a targeted run); a mutant's own test files (its fifth member) win over it."""
+    return list(own) if own else os.environ.get("MUTATION_TESTS", "").split()
+
+
+def run_tests(own=None, tests=None):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        # MUTATION_TESTS: test files to run instead of the whole suite (space-separated), for a targeted run; a
-        # mutant's own test files (its fifth member) win over both
-        targets = list(own) if own else os.environ.get("MUTATION_TESTS", "").split()
+        targets = list(tests) if tests else base_targets(own)
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *targets],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -1350,7 +1362,27 @@ def run_tests(own=None):
     return p.returncode, p.stdout + p.stderr
 
 
+def mutant_tests(m, cmap, own):
+    """(node ids to run, None) for a mutant from the coverage map, or (None, why it keeps its old selection)."""
+    default_file = m[2]
+    locations = []
+    for e in m[3]:
+        f = e[2] if len(e) > 2 else default_file
+        text = (SRC / f).read_text("utf-8")
+        if text.count(e[0]) != 1:
+            return None, f"fallback: the text to replace is not found once in {f}"
+        first, last = mutation_cov.locate(text, e[0])
+        locations.append((mutation_cov.rel_key(f), first, last))
+    tests, note = mutation_cov.select_tests(cmap, locations)
+    if tests is not None and own:  # a mutant with its own test files keeps to them: the mapped tests inside them
+        tests = [t for t in tests if t.split("::")[0] in own]
+        if not tests:
+            return None, "fallback: no mapped test is in the mutant's own test files"
+    return tests, note
+
+
 def main(argv):
+    argv, all_tests = mutation_cov.all_tests_wanted(argv)
     count_only = "--count" in argv
     wanted = set(a for a in argv if a != "--count")
     unknown = wanted - {m[0] for m in MUTANTS}
@@ -1371,18 +1403,27 @@ def main(argv):
     if not todo:
         print("no mutant selected for this run: nothing to try, no control run")
         return 0
-    rc, out = run_tests()
-    if rc != 0:
-        print("control run FAILED; no mutant was tried\n" + out[-3000:])
-        return 1
-    print("control run passed")
     survived = []
     with tempfile.TemporaryDirectory() as tmp:
+        cmap = None
+        if all_tests:
+            rc, out = run_tests()
+        else:  # the control run is the same suite run, under the plugin that records which tests reach which lines
+            rc, out, cmap, why = mutation_cov.control_run(ROOT, SRC, base_targets(), RUN_TIMEOUT_S, tmp)
+            if cmap is None and rc == 0:
+                print(f"fallback: every mutant keeps its old test selection ({why})")
+        if rc != 0:
+            print("control run FAILED; no mutant was tried\n" + out[-3000:])
+            return 1
+        print("control run passed" + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
         for m in todo:
             mid, desc, default_file, edits = m[:4]
             own = m[4] if len(m) > 4 else None
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
+            tests, note = (None, None) if all_tests else mutant_tests(m, cmap, own)  # read before any edit is made
+            if note:
+                print(f"{mid}: {note}")
             try:
                 for f in files:
                     b = pathlib.Path(tmp) / f"{mid}-{f.replace('/', '_')}"  # a module's file: identity/store.py
@@ -1399,17 +1440,23 @@ def main(argv):
                 for f in files:
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
-                rc, out = run_tests(own)
+                t0 = time.monotonic()
+                rc, out = run_tests(own, tests)
+                killed, how, rc = mutation_cov.settle(tests is not None, rc, lambda: run_tests(own)[0])
+                took = time.monotonic() - t0
             finally:
                 for f, b in backups.items():
                     shutil.copy2(b, SRC / f)
                     if not filecmp.cmp(SRC / f, b, shallow=False):
                         raise SystemExit(f"{mid}: {f} was not restored")
-            if rc == 0:
+            if not killed:
                 survived.append(mid)
-                print(f"SURVIVED {mid}: {desc}")
+                print(f"SURVIVED {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")
+            elif how:
+                print(f"killed   {mid}: {desc} (on re-run: {len(tests)} tests did not reach it) [{took:.1f}s]")
+                print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
             else:
-                print(f"killed   {mid}: {desc}")
+                print(f"killed   {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")
     if survived:
         print(f"{len(survived)} mutant(s) survived: {' '.join(survived)}")
         return 1

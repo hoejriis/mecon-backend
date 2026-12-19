@@ -193,6 +193,7 @@ jobs:
           python3 scripts/guarded_mutation.py check core-mutation core-jobs
           python3 -m unittest scripts/test_guarded_mutation.py
           python3 -m unittest scripts/test_ci_main_scope.py
+          python3 -m unittest core/scripts/test_mutation_cov.py
       - name: Nightly run covers the guarded mutants only
         # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.

@@ -47,6 +47,9 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   reader:
+    permissions:
+      contents: read
+      statuses: write
     runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
@@ -66,7 +69,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+      - run: |
+          set -o pipefail
+          npm test 2>&1 | tee vitest.log
         env:
           # Same as the release build, so tests see a stamped bundle commit too.
           RENDER_GIT_COMMIT: ${{ github.sha }}
@@ -88,6 +93,15 @@ jobs:
           name: reader-e2e-screenshots
           path: reader/e2e-artifacts/*.png
           if-no-files-found: warn
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component reader --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log reader/vitest.log
 
   # Node only, and the longest job most pull requests run.
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
@@ -171,10 +185,17 @@ jobs:
 
   # One stable check name that passes only when every mutation shard passed.
   reader-mutation:
+    permissions:
+      contents: read
+      statuses: write
     if: always()
     needs: [scope, reader, reader-mutation-shard]
     runs-on: mecon-public
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
@@ -186,6 +207,14 @@ jobs:
           # A shard skipped because the reader job failed is not a pass.
           test "${{ needs.reader.result }}" = "success"
           test "${{ needs.reader-mutation-shard.result }}" = "success"
+      - name: Re-evaluate the gate (the last job to finish sets its final state)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component reader --job reader-mutation --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
   docker:
     needs: [scope, reader]

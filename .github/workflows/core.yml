@@ -45,6 +45,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() }}
     permissions:
+      statuses: write
       contents: read
       pull-requests: read
     # Shared runners are loaded: the pytest run, then one more suite run per jobs mutant, take several times as long.
@@ -134,6 +135,15 @@ jobs:
           name: core-pytest
           path: core/pytest.xml
           if-no-files-found: ignore
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml
 
   # Counts the mutants this change selects (standard library only, no tests), so the shards start only when there is
   # something to run. A manual run, or a change to the script, the selection helper, the tests, their fixtures or the
@@ -298,10 +308,17 @@ jobs:
   # One stable check name that passes only when every mutation job passed. With nothing selected the shards are skipped,
   # and only then does a skipped result count as a pass.
   mutation-all:
+    permissions:
+      contents: read
+      statuses: write
     if: always()
     needs: [scope, test, select, mutation]
     runs-on: mecon-public
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
           test "${{ needs.select.result }}" = "success"
@@ -317,6 +334,14 @@ jobs:
           else
             test "${{ needs.mutation.result }}" = "success"
           fi
+      - name: Re-evaluate the gate (the last job to finish sets its final state)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component core --job mutation-all --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
   image:
     needs: [scope, test]

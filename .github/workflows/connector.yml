@@ -41,6 +41,9 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   test:
+    permissions:
+      contents: read
+      statuses: write
     runs-on: mecon-public
     needs: scope
     if: ${{ !cancelled() }}
@@ -86,6 +89,15 @@ jobs:
           name: connector-pytest
           path: connector/pytest.xml
           if-no-files-found: ignore
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component connector --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml
 
   # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.

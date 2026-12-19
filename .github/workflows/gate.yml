@@ -1,0 +1,70 @@
+# Design note (Issue #209). One required check, the commit status `gate`, on every pull request and push to main.
+# Branch protection must require the API-posted context `gate`, not the native job status `gate / gate (pull_request)`
+# that this workflow's own job also produces (that one only says the planning step ran).
+#
+# Why this shape. The component workflows (CI, reader-backend, core, connector, contracts, capture, coverage,
+# processing) are path-filtered, so a docs-only change starts none of them, and a required check that never reports
+# blocks the merge. A job cannot `needs` a job in another workflow, and the outputs of a calling workflow do not reach
+# a called one on this forge, so the component jobs are not moved into a reusable workflow. Nothing polls either: a
+# runner slot is too scarce to sit waiting.
+#
+# Event driven. This job is short. It works out from the diff which components the change touched (scripts/ci_gate.py
+# reads the same `paths:` filter each workflow has in its own file, so the two cannot drift), posts that plan as the
+# status `gate/plan`, and posts a first `gate`: success when no component changed (a docs-only change), otherwise
+# pending. Every component's test job then ends by posting `verdict/<component>` with `tests=N` and re-evaluating; the
+# `if: always()` mutation aggregates end with a re-evaluation too. An evaluation reads all statuses of the commit,
+# applies one pure decision function and posts `gate` as success, failure or pending, so the last job to finish sets
+# the final state (a stale post is corrected by the read-again after every post).
+#
+# What counts. A skipped job reports "success", so no native status proves a test ran. A changed component passes only
+# on `verdict/<component>` = success with N > 0 and its aggregate mutation job finished green. A failed verdict, zero
+# tests, a failed job, an unreadable or empty path filter and a plan that omits a component a changed file belongs to
+# are red. A changed component whose test job never runs leaves `gate` pending, which blocks the merge. Advisory
+# jobs (images, connector mutation and VM jobs, nightly and manual sets, release) never gate. A pull request from a
+# fork cannot post statuses, so its `gate` stays pending.
+#
+# Assumptions that need the first CI run to confirm are listed in the pull request.
+name: gate
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  statuses: write
+# One run per pull request head; on main every push keeps its own run so every merge gets its verdict.
+concurrency:
+  group: gate-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  gate:
+    runs-on: short
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: The gate's own tests
+        run: python3 -m unittest scripts/test_ci_gate.py
+      - name: Plan and first gate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          base=""
+          if [ "$EVENT" = pull_request ]; then
+            base="$PR_BASE"
+          elif [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$' \
+               && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
+          else
+            base="$(git rev-parse "$HEAD_SHA^" 2>/dev/null || true)"
+          fi
+          # No usable base: pass an unresolvable one and the script treats every component as changed.
+          python3 scripts/ci_gate.py plan --base "${base:-NOBASE}" --head "$HEAD_SHA" \
+            --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" --sha "$HEAD_SHA"

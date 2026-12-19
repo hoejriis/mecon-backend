@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""The one required check `gate` (Issue #209): which components a change touched, and did each really get tested.
+
+Event driven, no polling. The check that is required is the commit status `gate` that this script posts through the
+API (not the native `gate / gate (pull_request)` job status).
+
+Subcommands (standard library only):
+  components   print the changed components, from `git diff` and each workflow's own `paths:` filter
+  plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
+  verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
+  evaluate     a gating job's last step: re-evaluate the gate, counting this job as finished with --state
+
+Every evaluation reads all statuses of the commit, applies the pure function `decide`, and posts `gate` as success,
+failure or pending (pending also while a changed component's jobs have not reported: that blocks the merge). The last
+finisher therefore sets the final state; after posting, an evaluation reads again and corrects a stale post.
+"""
+import argparse
+import glob as _glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+
+# component -> (workflow name as the forge shows it in status contexts, workflow file, verdict job, extra gating jobs).
+# The verdict job must post `verdict/<component>` with tests>0. Extra jobs (the `if: always()` mutation aggregates,
+# which always run and each end with an `evaluate` step) gate by their own status: red, pending or not yet reported
+# holds the gate. Advisory jobs are not listed: images, connector mutation and VM jobs, nightly and manual sets, release.
+COMPONENTS = {
+    "reader": ("CI", "ci.yml", "reader", ["reader-mutation"]),
+    "reader-backend": ("reader-backend", "reader-backend.yml", "test", ["mutation-all"]),
+    "core": ("core", "core.yml", "test", ["mutation-all"]),
+    "connector": ("connector", "connector.yml", "test", []),
+    "contracts": ("contracts", "contracts.yml", "validate", ["mutation-all"]),
+    "capture": ("capture", "capture.yml", "test", []),
+    "coverage": ("coverage", "coverage.yml", "test", []),
+    "processing": ("processing", "processing.yml", "test", []),
+}
+BAD = {"failure", "error", "warning"}
+
+
+class PlanError(Exception):
+    """The plan cannot be trusted (unreadable or empty path filter): the gate is red."""
+
+
+# ---------------------------------------------------------------- plan
+
+def parse_paths(text):
+    """The `pull_request:` path list of a workflow file, read the way the forge reads it (a flow list on one line)."""
+    m = re.search(r"^  pull_request:\s*\n\s+paths:\s*\[(.*?)\]\s*$", text, re.M)
+    if not m:
+        return []
+    return [p.strip().strip("'\"") for p in m.group(1).split(",") if p.strip()]
+
+
+def load_paths(workflows_dir):
+    out = {}
+    for name, (_wf, fname, _job, _also) in COMPONENTS.items():
+        try:
+            with open(os.path.join(workflows_dir, fname), encoding="utf-8") as f:
+                paths = parse_paths(f.read())
+        except OSError as e:
+            raise PlanError(f"{name}: cannot read {fname}: {e}")
+        if not paths:
+            raise PlanError(f"{name}: {fname} has no readable pull_request paths filter")
+        out[name] = paths
+    return out
+
+
+def glob_re(pattern):
+    """GitHub path glob: `**` crosses directories, `*` and `?` do not."""
+    i, out = 0, ""
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif c == "*":
+            out += "[^/]*"
+            i += 1
+        elif c == "?":
+            out += "[^/]"
+            i += 1
+        else:
+            out += re.escape(c)
+            i += 1
+    return re.compile(out + r"\Z")
+
+
+def components_for(files, paths):
+    """Components whose path filter matches at least one file."""
+    hit = set()
+    for name, pats in paths.items():
+        rx = [glob_re(p) for p in pats]
+        if any(r.match(f) for f in files for r in rx):
+            hit.add(name)
+    return hit
+
+
+def verify_plan(files, plan, paths):
+    """A plan that omits a component a file belongs to is wrong (planted or stale): red."""
+    expected = components_for(files, paths)
+    missing = sorted(expected - set(plan))
+    if missing:
+        raise PlanError(f"plan omits changed components: {', '.join(missing)}")
+    unknown = sorted(set(plan) - set(COMPONENTS))
+    if unknown:
+        raise PlanError(f"plan names unknown components: {', '.join(unknown)}")
+
+
+# ---------------------------------------------------------------- decision
+
+def find_native(statuses, workflow, job):
+    """State of a job's own status. Contexts read `<workflow> / <job> (<event>)`. None when it has not reported."""
+    prefix = f"{workflow} / {job}"
+    for ctx, (state, _d) in statuses.items():
+        if ctx == prefix or ctx.startswith(prefix + " ("):
+            return state
+    return None
+
+
+def tests_of(description):
+    m = re.search(r"\btests=(\d+)\b", description or "")
+    return int(m.group(1)) if m else None
+
+
+def decide(changed, statuses):
+    """-> (verdict, reasons) with verdict 'pass', 'fail' or 'wait'.
+
+    changed: component names. statuses: context -> (state, description), the newest per context.
+    A skipped job reports success natively, so a component passes only on its own `verdict/<name>` status with
+    state success and tests > 0; native success without a verdict is a skipped or broken run: fail."""
+    fails, waits, oks = [], [], []
+    for name in sorted(changed):
+        if name not in COMPONENTS:
+            fails.append(f"{name}: unknown component")
+            continue
+        wf, _f, job, also = COMPONENTS[name]
+        v = statuses.get(f"verdict/{name}")
+        native = find_native(statuses, wf, job)
+        extras = {j: find_native(statuses, wf, j) for j in also}
+        bad_extra = [j for j, s in extras.items() if s in BAD]
+        if bad_extra:
+            fails.append(f"{name}: {', '.join(bad_extra)} {extras[bad_extra[0]]}")
+            continue
+        if native in BAD:
+            fails.append(f"{name}: {job} {native}")
+            continue
+        if v is not None:
+            state, desc = v
+            if state != "success":
+                fails.append(f"{name}: verdict {state} ({desc})")
+                continue
+            n = tests_of(desc)
+            if n is None or n <= 0:
+                fails.append(f"{name}: verdict reports no tests ({desc!r})")
+                continue
+            open_ = [j for j, s in extras.items() if s in (None, "pending")]
+            if open_:
+                waits.append(f"{name}: {', '.join(open_)} not finished")
+                continue
+            oks.append(f"{name}: {n} tests")
+        elif native is None:
+            waits.append(f"{name}: {job} has not reported")
+        elif native == "pending":
+            waits.append(f"{name}: {job} running")
+        else:
+            fails.append(f"{name}: {job} reported {native} but posted no verdict (skipped or no tests counted)")
+    if fails:
+        return "fail", fails
+    if waits:
+        return "wait", waits
+    return "pass", oks or ["no component changed"]
+
+
+# ---------------------------------------------------------------- plumbing
+
+def count_tests(junit_files=(), logs=()):
+    """Tests that ran and did not skip: junit `tests - skipped` summed, else the runner's own summary line in a log."""
+    total = 0
+    for p in junit_files:
+        root = ET.parse(p).getroot()
+        suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+        if root.tag == "testsuites" and root.get("tests") is not None:
+            suites = [root]
+        for s in suites:
+            total += int(s.get("tests", 0)) - int(s.get("skipped", 0))
+    for p in logs:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = re.sub(r"\x1b\[[0-9;]*m", "", f.read())
+        for rx in (r"^\s*Tests\s+(?:\d+ failed \| )?(\d+) passed", r"^(?:#|ℹ)\s*pass\s+(\d+)\s*$"):
+            total += sum(int(x) for x in re.findall(rx, text, re.M))
+    return total
+
+
+def latest_statuses(api, repo, sha, pages=10, per=50):
+    latest = {}
+    for page in range(1, pages + 1):
+        rows = api("GET", f"/repos/{repo}/commits/{sha}/statuses?page={page}&limit={per}&per_page={per}")
+        if not isinstance(rows, list):
+            raise PlanError("statuses answer is not a list")
+        for r in rows:
+            ctx, st = r.get("context"), r.get("status") or r.get("state")
+            if not ctx or not st:
+                continue
+            rid = r.get("id") or 0
+            if ctx not in latest or rid > latest[ctx][0]:
+                latest[ctx] = (rid, st, r.get("description") or "")
+        if len(rows) < per:
+            break
+    return {c: (s, d) for c, (_i, s, d) in latest.items()}
+
+
+def make_api(base, token):
+    def api(method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(base.rstrip("/") + path, data=data, method=method, headers={
+            "Authorization": f"token {token}", "Accept": "application/json", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+        return json.loads(raw) if raw else None
+    return api
+
+
+def changed_files(base, head):
+    out = subprocess.run(["git", "diff", "--name-only", f"{base}...{head}"], check=True, capture_output=True,
+                         text=True, timeout=120).stdout
+    return [l for l in out.splitlines() if l]
+
+
+def cmd_components(a):
+    paths = load_paths(a.workflows)
+    files = changed_files(a.base, a.head)
+    print(json.dumps({"files": len(files), "components": sorted(components_for(files, paths))}))
+
+
+GATE, PLAN = "gate", "gate/plan"
+STATE_OF = {"pass": "success", "fail": "failure", "wait": "pending"}
+
+
+def post_status(api, repo, sha, context, state, description):
+    api("POST", f"/repos/{repo}/statuses/{sha}", {"state": state, "context": context, "description": description[:140]})
+
+
+def parse_plan(description):
+    d = (description or "").strip()
+    return [] if d in ("", "none") else [c.strip() for c in d.split(",") if c.strip()]
+
+
+def override_native(statuses, component, job, state):
+    """This job is finishing but its own native status is not posted yet: count it as finished with `state`."""
+    wf = COMPONENTS[component][0]
+    prefix = f"{wf} / {job}"
+    out = {c: v for c, v in statuses.items() if not (c == prefix or c.startswith(prefix + " ("))}
+    out[f"{prefix} (self)"] = (state, "")
+    return out
+
+
+def evaluate_and_post(api, repo, sha, override=None, rounds=3):
+    """Evaluate the whole commit and post `gate`. Returns the final (verdict, reasons), or None when no plan exists yet
+    (the gate job posts the plan and evaluates itself). After a post it reads again: an evaluation that read before
+    another finisher posted would otherwise leave a stale state as the newest row."""
+    result = None
+    for _ in range(rounds):
+        st = latest_statuses(api, repo, sha)
+        if PLAN not in st:
+            return result
+        if override:
+            st = override_native(st, *override)
+        verdict, why = decide(parse_plan(st[PLAN][1]), st)
+        want = STATE_OF[verdict]
+        result = (verdict, why)
+        if st.get(GATE, (None,))[0] == want:
+            return result
+        post_status(api, repo, sha, GATE, want, "; ".join(why))
+    return result
+
+
+def _job_state(s):
+    return "success" if s == "success" else "failure" if s == "failure" else "error"
+
+
+def cmd_verdict(a):
+    state = {"success": "success", "failure": "failure"}.get(a.state, "error")
+    n = count_tests(a.junit, a.log) if state == "success" else 0
+    if state == "success" and n <= 0:
+        state = "failure"
+    api = make_api(a.api, os.environ["GH_TOKEN"])
+    post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, f"tests={n}")
+    print(f"verdict/{a.component}: {state} tests={n}")
+    print("gate:", evaluate_and_post(api, a.repo, a.sha))
+
+
+def cmd_evaluate(a):
+    api = make_api(a.api, os.environ["GH_TOKEN"])
+    print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, a.job, _job_state(a.state))))
+
+
+def cmd_plan(a):
+    api = make_api(a.api, os.environ["GH_TOKEN"])
+    try:
+        paths = load_paths(a.workflows)
+        try:
+            files = changed_files(a.base, a.head)
+        except Exception as e:  # cannot tell what changed: every component must be tested
+            print(f"cannot diff ({e}): treating every component as changed")
+            files = None
+        plan = sorted(COMPONENTS) if files is None else sorted(components_for(files, paths))
+        if files is not None:
+            verify_plan(files, plan, paths)
+            loose = [f for f in files if not any(glob_re(p).match(f) for ps in paths.values() for p in ps)]
+            print(f"{len(files)} files changed; {len(loose)} belong to no component (docs and shared files)")
+    except PlanError as e:
+        post_status(api, a.repo, a.sha, GATE, "failure", f"plan error: {e}")
+        print(f"gate: failure ({e})")
+        return 1
+    print(f"components to gate: {', '.join(plan) or 'none'}")
+    post_status(api, a.repo, a.sha, PLAN, "success", ",".join(plan) or "none")
+    print("gate:", evaluate_and_post(api, a.repo, a.sha))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("components")
+    plan = sub.add_parser("plan")
+    for s_ in (c, plan):
+        s_.add_argument("--base", required=True)
+        s_.add_argument("--head", required=True)
+        s_.add_argument("--workflows", default=".github/workflows")
+    ev = sub.add_parser("evaluate")
+    v = sub.add_parser("verdict")
+    for s_ in (plan, ev, v):
+        for k in ("--api", "--repo", "--sha"):
+            s_.add_argument(k, required=True)
+    for k in ("--component", "--state"):
+        v.add_argument(k, required=True)
+        ev.add_argument(k, required=True)
+    ev.add_argument("--job", required=True)
+    v.add_argument("--junit", action="append", default=[])
+    v.add_argument("--log", action="append", default=[])
+    a = p.parse_args(argv)
+    try:
+        return {"components": lambda x: cmd_components(x) or 0, "verdict": lambda x: cmd_verdict(x) or 0,
+                "evaluate": lambda x: cmd_evaluate(x) or 0, "plan": cmd_plan}[a.cmd](a)
+    except PlanError as e:
+        print(f"gate: fail ({e})")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

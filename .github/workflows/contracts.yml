@@ -47,6 +47,9 @@ jobs:
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
   validate:
+    permissions:
+      contents: read
+      statuses: write
     runs-on: mecon-public
     defaults:
       run:
@@ -59,7 +62,9 @@ jobs:
           cache: npm
           cache-dependency-path: contracts/package-lock.json
       - run: npm ci --ignore-scripts
-      - run: npm test
+      - run: |
+          set -o pipefail
+          npm test 2>&1 | tee npm-test.log
       # The single mutation-changed job loops over scripts/mutation-*.mjs, so it needs no list; this check covers the full-run matrix.
       - name: Every mutation script is in the matrix
         run: |
@@ -69,6 +74,15 @@ jobs:
             grep -q "script: $s }" ../.github/workflows/contracts.yml || { echo "not in the mutation matrix: $s"; missing=1; }
           done
           exit $missing
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log
 
   # Decides whether this run is a full one. Runs on the short lane; the runner has node and python.
   # full=true: nightly (guarded scripts only), manual, a pull request labelled full-ci, or no usable base commit (every mutant runs, sharded).
@@ -238,10 +252,17 @@ jobs:
 
   # One stable check name that passes only when the mutation jobs that ran passed.
   mutation-all:
+    permissions:
+      contents: read
+      statuses: write
     if: always()
     needs: [scope, validate, plan, mutation, mutation-changed]
     runs-on: mecon-public
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # Exactly one of the two mutation jobs runs; the other is skipped, which counts as fine.
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
@@ -258,3 +279,11 @@ jobs:
             case "$r" in success|skipped) ;; *) echo "mutation job result: $r"; exit 1 ;; esac
           done
           test "${{ needs.mutation.result }}" = success || test "${{ needs.mutation-changed.result }}" = success
+      - name: Re-evaluate the gate (the last job to finish sets its final state)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component contracts --job mutation-all --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"

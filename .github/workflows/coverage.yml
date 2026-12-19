@@ -45,6 +45,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() }}
     permissions:
+      statuses: write
       contents: read
       pull-requests: read
     # Shared runners are loaded: the pytest run, then one more suite run per mutant, take several times as long as on a VM.
@@ -124,6 +125,15 @@ jobs:
           name: coverage-pytest
           path: coverage/pytest.xml
           if-no-files-found: ignore
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component coverage --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit coverage/pytest.xml
 
   image:
     needs: [scope, test]

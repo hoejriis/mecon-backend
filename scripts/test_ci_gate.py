@@ -1,0 +1,327 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import ci_gate as g  # noqa: E402
+
+WF = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
+
+
+def ok(name, n=5):
+    return {f"verdict/{name}": ("success", f"tests={n}")}
+
+
+class Decide(unittest.TestCase):
+    def test_docs_only_green_without_component_jobs(self):
+        paths = g.load_paths(WF)
+        files = ["docs/DEVELOPMENT.md", "README.md"]
+        plan = g.components_for(files, paths)
+        self.assertEqual(plan, set())
+        self.assertEqual(g.decide(plan, {})[0], "pass")
+
+    def test_core_changed_and_ran(self):
+        st = {**ok("core", 120), "core / test (pull_request)": ("success", "Successful"),
+              "core / mutation-all (pull_request)": ("success", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "pass")
+
+    def test_core_changed_test_skipped(self):
+        st = {"core / test (pull_request)": ("success", "Has been skipped")}  # skipped reports success
+        v, why = g.decide({"core"}, st)
+        self.assertEqual(v, "fail")
+        self.assertIn("no verdict", why[0])
+
+    def test_core_changed_no_verdict_ever(self):
+        self.assertEqual(g.decide({"core"}, {})[0], "wait")
+        v, why = g.decide({"core"}, {})  # never reported: pending forever, which blocks the merge
+        self.assertEqual(v, "wait")
+        self.assertIn("has not reported", why[0])
+
+    def test_zero_tests_red(self):
+        self.assertEqual(g.decide({"core"}, ok("core", 0))[0], "fail")
+        self.assertEqual(g.decide({"core"}, {"verdict/core": ("success", "")})[0], "fail")
+
+    def test_failed_verdict_and_failed_native(self):
+        self.assertEqual(g.decide({"core"}, {"verdict/core": ("failure", "tests=0")})[0], "fail")
+        st = {**ok("core"), "core / test (push)": ("failure", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "fail")
+
+    def test_running_waits_then_passes(self):
+        st = {"core / test (pull_request)": ("pending", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+        st = {**ok("core"), "core / mutation-all (pull_request)": ("pending", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+        self.assertEqual(g.decide({"core"}, ok("core"))[0], "wait")  # aggregate not reported yet
+
+    def test_extra_job_red_is_red(self):
+        st = {**ok("core"), "core / mutation-all (pull_request)": ("failure", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "fail")
+
+    def test_advisory_red_stays_green(self):
+        st = {**ok("connector"), "connector / measure (pull_request)": ("failure", ""),
+              "connector / install-test (pull_request)": ("error", ""),
+              "images / publish (push)": ("failure", ""), "release / release (push)": ("failure", "")}
+        self.assertEqual(g.decide({"connector"}, st)[0], "pass")
+
+    def test_other_component_red_does_not_gate_unchanged(self):
+        st = {**ok("core"), "core / mutation-all (pull_request)": ("success", ""),
+              "capture / test (pull_request)": ("failure", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "pass")
+
+    def test_one_bad_among_many_fails(self):
+        self.assertEqual(g.decide({"core", "capture"}, ok("core"))[0], "wait")
+        v, why = g.decide({"core", "capture"}, {**ok("core"), "capture / test (push)": ("success", "skipped")})
+        self.assertEqual(v, "fail")
+
+    def test_prefix_does_not_confuse_jobs(self):
+        # "reader-backend / test" must not satisfy the Reader's context lookup, nor "core / image" match "core / i"
+        self.assertIsNone(g.find_native({"reader-backend / test (push)": ("success", "")}, "CI", "reader"))
+        self.assertIsNone(g.find_native({"core / image-x (push)": ("failure", "")}, "core", "image"))
+
+    def test_failed_verdict_with_tests_is_red(self):
+        self.assertEqual(g.decide({"core"}, {"verdict/core": ("failure", "tests=50")})[0], "fail")
+
+    def test_red_beats_waiting(self):
+        st = {"verdict/core": ("failure", "tests=5")}
+        self.assertEqual(g.decide({"core", "capture"}, st)[0], "fail")
+
+    def test_unknown_component_red(self):
+        self.assertEqual(g.decide({"nope"}, {})[0], "fail")
+
+
+class Plan(unittest.TestCase):
+    def test_every_workflow_paths_readable_and_pr_equals_push(self):
+        paths = g.load_paths(WF)
+        self.assertEqual(set(paths), set(g.COMPONENTS))
+        import re
+        for name, (_w, fname, _j, _a) in g.COMPONENTS.items():
+            text = open(os.path.join(WF, fname), encoding="utf-8").read()
+            lists = re.findall(r"^    paths:\s*\[(.*?)\]\s*$", text, re.M)
+            self.assertEqual(len(lists), 2, fname)
+            self.assertEqual(lists[0], lists[1], fname)
+
+    def test_core_and_shared_paths(self):
+        paths = g.load_paths(WF)
+        self.assertEqual(g.components_for(["core/src/x.py"], paths) & {"core"}, {"core"})
+        self.assertIn("reader-backend", g.components_for(["core/src/mecon_core/a.py"], paths))
+        self.assertEqual(g.components_for(["core/README.md"], paths) & {"capture"}, set())
+        self.assertEqual(g.components_for(["docs/X.md", ".github/workflows/gate.yml", "scripts/ci_gate.py"], paths), set())
+
+    def test_planted_empty_plan_is_red(self):
+        paths = g.load_paths(WF)
+        with self.assertRaises(g.PlanError):
+            g.verify_plan(["core/src/a.py"], [], paths)
+        g.verify_plan(["core/src/a.py"], sorted(g.components_for(["core/src/a.py"], paths)), paths)
+        with self.assertRaises(g.PlanError):
+            g.verify_plan([], ["bogus"], paths)
+
+    def test_empty_or_unreadable_filter_is_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(g.PlanError):
+                g.load_paths(d)
+            for _n, (_w, fname, _j, _a) in g.COMPONENTS.items():
+                open(os.path.join(d, fname), "w").write("on:\n  pull_request:\n    branches: [main]\n")
+            with self.assertRaises(g.PlanError):
+                g.load_paths(d)
+
+    def test_glob(self):
+        rx = g.glob_re("core/**")
+        self.assertTrue(rx.match("core/a/b.py"))
+        self.assertFalse(rx.match("core2/a.py"))
+        self.assertTrue(g.glob_re("deploy/Caddyfile").match("deploy/Caddyfile"))
+        self.assertFalse(g.glob_re("deploy/Caddyfile").match("deploy/Caddyfile.bak"))
+        self.assertFalse(g.glob_re("a/*.py").match("a/b/c.py"))
+        self.assertTrue(g.glob_re("a/*.py").match("a/b.py"))
+        self.assertFalse(g.glob_re("a.b").match("axb"))
+
+
+class Counting(unittest.TestCase):
+    def _w(self, d, name, text):
+        p = os.path.join(d, name)
+        open(p, "w", encoding="utf-8").write(text)
+        return p
+
+    def test_junit_counts_ran_not_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self._w(d, "a.xml", '<testsuites><testsuite tests="10" skipped="3" failures="0"/></testsuites>')
+            self.assertEqual(g.count_tests([p]), 7)
+            q = self._w(d, "b.xml", '<testsuite tests="4" skipped="4"/>')
+            self.assertEqual(g.count_tests([q]), 0)
+
+    def test_logs(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = self._w(d, "v.log", " Test Files  3 passed (3)\n      Tests  42 passed (42)\n")
+            n = self._w(d, "n.log", "# tests 9\n# pass 9\n# fail 0\n")
+            s = self._w(d, "s.log", "ℹ tests 9\nℹ pass 8\nℹ fail 1\n")
+            self.assertEqual(g.count_tests(logs=[v]), 42)
+            self.assertEqual(g.count_tests(logs=[n]), 9)
+            self.assertEqual(g.count_tests(logs=[s]), 8)
+            self.assertEqual(g.count_tests(logs=[self._w(d, "e.log", "no summary\n")]), 0)
+
+
+class Statuses(unittest.TestCase):
+    def test_newest_per_context_and_paging(self):
+        rows = [{"id": i, "context": "c", "status": "pending" if i < 60 else "success", "description": "d"}
+                for i in range(1, 61)]
+        calls = []
+
+        def api(method, path):
+            calls.append(path)
+            page = int(path.split("page=")[1].split("&")[0])
+            return rows[(page - 1) * 50: page * 50]
+        self.assertEqual(g.latest_statuses(api, "o/r", "s"), {"c": ("success", "d")})
+        self.assertEqual(len(calls), 2)
+
+
+class FakeForge:
+    """In-memory commit statuses: POST appends a row with the next id, GET lists newest first (paged)."""
+    def __init__(self):
+        self.rows, self.posts = [], []
+
+    def __call__(self, method, path, body=None):
+        if method == "POST":
+            self.rows.append({"id": len(self.rows) + 1, "context": body["context"], "status": body["state"],
+                              "description": body["description"]})
+            self.posts.append((body["context"], body["state"]))
+            return {}
+        page = int(path.split("page=")[1].split("&")[0])
+        rows = list(reversed(self.rows))
+        return rows[(page - 1) * 50: page * 50]
+
+    def gate(self):
+        return [r for r in self.rows if r["context"] == "gate"][-1]["status"]
+
+    def put(self, ctx, state, desc=""):
+        self.rows.append({"id": len(self.rows) + 1, "context": ctx, "status": state, "description": desc})
+
+
+def forge_with_plan(plan="core"):
+    f = FakeForge()
+    f.put("gate/plan", "success", plan)
+    return f
+
+
+class Evaluate(unittest.TestCase):
+    def test_no_plan_yet_posts_nothing(self):
+        f = FakeForge()
+        f.put("verdict/core", "success", "tests=3")
+        self.assertIsNone(g.evaluate_and_post(f, "o/r", "s"))
+        self.assertEqual(f.posts, [])
+
+    def test_docs_only_plan_is_success(self):
+        f = forge_with_plan("none")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_pending_until_everything_reported(self):
+        f = forge_with_plan("core")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "pending")
+        f.put("verdict/core", "success", "tests=9")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "pending")  # aggregate not finished
+        g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success"))
+        self.assertEqual(f.gate(), "success")
+
+    def test_two_finishers_either_order_same_final_state(self):
+        finals = []
+        for order in ("test-first", "agg-first"):
+            f = forge_with_plan("core")
+            g.evaluate_and_post(f, "o/r", "s")
+            steps = [lambda: (f.put("verdict/core", "success", "tests=9"), g.evaluate_and_post(f, "o/r", "s")),
+                     lambda: (g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success")),
+                              f.put("core / mutation-all (pull_request)", "success"))]  # native row lands after the step
+            for step in (steps if order == "test-first" else reversed(steps)):
+                step()
+            finals.append(f.gate())
+        self.assertEqual(finals, ["success", "success"])
+
+    def test_stale_pending_post_is_corrected(self):
+        # An evaluation read before the verdict landed and posts pending after the other finisher's success.
+        f = forge_with_plan("core")
+        f.put("verdict/core", "success", "tests=9")
+        f.put("core / mutation-all (pull_request)", "success")
+        f.put("gate", "pending", "stale")  # newest gate row is stale
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_red_cases_post_failure(self):
+        for rows in ([("verdict/core", "failure", "tests=0")], [("verdict/core", "success", "tests=0")],
+                     [("verdict/core", "success", "tests=4"), ("core / mutation-all (push)", "failure", "")]):
+            f = forge_with_plan("core")
+            for r in rows:
+                f.put(*r)
+            g.evaluate_and_post(f, "o/r", "s")
+            self.assertEqual(f.gate(), "failure", rows)
+
+    def test_test_job_never_runs_stays_pending(self):
+        f = forge_with_plan("core")
+        g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success"))
+        self.assertEqual(f.gate(), "pending")
+
+    def test_override_replaces_the_pending_native_row(self):
+        st = {"core / mutation-all (push)": ("pending", "")}
+        out = g.override_native(st, "core", "mutation-all", "failure")
+        self.assertEqual(g.find_native(out, "core", "mutation-all"), "failure")
+
+    def test_idempotent_no_repost(self):
+        f = forge_with_plan("none")
+        g.evaluate_and_post(f, "o/r", "s")
+        n = len(f.posts)
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(len(f.posts), n)
+
+    def test_read_again_corrects_a_race(self):
+        # Another finisher's verdict lands after this evaluation read but before it posts.
+        f = forge_with_plan("core")
+        f.put("core / mutation-all (pull_request)", "success")
+        reads = []
+        inner = f.__call__
+
+        def racy(method, path, body=None):
+            out = inner(method, path, body)
+            if method == "GET" and not reads:
+                reads.append(1)
+                f.put("verdict/core", "success", "tests=9")
+            return out
+        g.evaluate_and_post(racy, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_job_state_mapping(self):
+        self.assertEqual(g._job_state("success"), "success")
+        self.assertEqual(g._job_state("failure"), "failure")
+        self.assertEqual(g._job_state("cancelled"), "error")
+
+    def _plan(self, files):
+        f = FakeForge()
+        old = (g.changed_files, g.make_api)
+        g.changed_files, g.make_api = (lambda b, h: files), (lambda base, tok: f)
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            rc = g.main(["plan", "--base", "b", "--head", "h", "--workflows", WF, "--api", "u", "--repo", "o/r", "--sha", "s"])
+        finally:
+            g.changed_files, g.make_api = old
+        return rc, f
+
+    def test_plan_command_docs_only(self):
+        rc, f = self._plan(["docs/A.md"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(f.gate(), "success")
+        plan = [r for r in f.rows if r["context"] == "gate/plan"][-1]
+        self.assertEqual((plan["status"], plan["description"]), ("success", "none"))
+
+    def test_plan_command_core_pending(self):
+        rc, f = self._plan(["core/src/a.py"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(f.gate(), "pending")
+        plan = [r for r in f.rows if r["context"] == "gate/plan"][-1]
+        self.assertIn("core", plan["description"].split(","))
+
+    def test_parse_plan(self):
+        self.assertEqual(g.parse_plan("none"), [])
+        self.assertEqual(g.parse_plan("core,capture"), ["core", "capture"])
+
+
+if __name__ == "__main__":
+    unittest.main()

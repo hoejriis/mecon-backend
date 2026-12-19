@@ -45,6 +45,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() }}
     permissions:
+      statuses: write
       contents: read
       pull-requests: read
     defaults:
@@ -135,3 +136,12 @@ jobs:
           name: capture-pytest
           path: capture/pytest.xml
           if-no-files-found: ignore
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component capture --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit capture/pytest.xml

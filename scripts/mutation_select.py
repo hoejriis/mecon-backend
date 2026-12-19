@@ -228,8 +228,15 @@ def parse_mutants(source):
     return _parse(source)[0]
 
 
+def _is_docstring(stmt):
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
 def _fingerprint(body, data):
-    """Everything in the script but MUTANTS and the constants in `data`, as a string."""
+    """Everything in the script but MUTANTS, the constants in `data` and the module docstring when the script never
+    reads `__doc__` (then a changed description selects no mutant), as a string."""
+    reads_doc = any(isinstance(n, ast.Name) and n.id == "__doc__" for s in body for n in ast.walk(s))
+    body = body[1:] if body and _is_docstring(body[0]) and not reads_doc else body
     return "\n".join(ast.dump(s) for s in body if _assigned(s) not in data)
 
 

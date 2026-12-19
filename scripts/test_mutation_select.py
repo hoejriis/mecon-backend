@@ -167,11 +167,38 @@ class Script(unittest.TestCase):
     def test_a_change_outside_mutants_selects_every_mutant(self):
         for new in (SOURCE.replace("return 1", "return 2"),
                     SOURCE.replace("UNUSED = 1", "UNUSED = 2"),
-                    SOURCE.replace('"""doc"""', '"""other"""'),
+                    SOURCE.replace("    return 1", '    """a function docstring is code"""\n    return 1'),
                     SOURCE.replace("import os", "import os\nimport sys")):
             sel, why = self.changed(new)
             self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
             self.assertIn("always path (the script changed outside MUTANTS)", why)
+
+    def test_a_changed_module_docstring_selects_no_mutant(self):
+        sel, why = self.changed(SOURCE.replace('"""doc"""', '"""other text"""'))
+        self.assertEqual(sel, [])
+        self.assertNotIn("always path (the script changed outside MUTANTS)", why)
+
+    def test_an_added_statement_before_the_docstring_still_counts(self):
+        sel, _ = self.changed(SOURCE.replace('"""doc"""', 'X = 1\n"""doc"""'))
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+
+    def test_a_leading_expression_that_is_not_a_string_is_code(self):
+        sel, _ = run({SCRIPT: [(1, 1)]}, new=SOURCE.replace('"""doc"""', "1"), base=SOURCE.replace('"""doc"""', "0"))
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+
+    def test_a_docstring_the_script_reads_is_code(self):
+        reads = SOURCE.replace("UNUSED = 1", "UNUSED = __doc__")
+        sel, _ = run({SCRIPT: [(1, 1)]}, new=reads.replace('"""doc"""', '"""other text"""'), base=reads)
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+
+    def test_a_leading_string_assignment_is_code(self):
+        sel, _ = run({SCRIPT: [(1, 1)]}, new=SOURCE.replace('"""doc"""', 'NAME = "y"'),
+                     base=SOURCE.replace('"""doc"""', 'NAME = "x"'))
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+
+    def test_the_statement_after_the_docstring_is_code(self):
+        sel, _ = self.changed(SOURCE.replace("import os\n", "import os.path\n"))
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
 
     def test_a_constant_the_code_also_reads_is_part_of_the_code(self):
         base = SOURCE + "\n\ndef run():\n    return HA_TESTS\n"

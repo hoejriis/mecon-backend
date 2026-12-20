@@ -1,0 +1,106 @@
+# Continuous integration
+
+How the checks on a pull request and on `main` work. The workflows are in `.github/workflows/`.
+
+## The required check: `gate`
+
+`gate` is the one commit status a pull request must have green to merge. It is posted by
+`.github/workflows/gate.yml`, which runs on every pull request and on every push to `main`.
+
+- `gate/plan` is a status the first job posts. It lists which components the change touched. The plan reads the same
+  `paths:` filter that each component workflow has in its own file (`scripts/ci_gate.py`), so the two cannot drift.
+- The components are the path-filtered workflows: `CI` (the Reader), `reader-backend`, `core`, `connector`,
+  `contracts`, `capture`, `coverage` and `processing`.
+- A change that touches only `docs/` or `.md` files outside `contracts/` matches no component, so none of them
+  starts. (The `contracts` filter has no Markdown exclusion, so a README under `contracts/` selects it.) `gate` is then
+  posted as success at once. This file is such a change.
+- Otherwise `gate` starts pending. Each component's test job ends by posting a `verdict/<component>` status, and the
+  mutation aggregate jobs re-evaluate too. The last job to finish sets the final state.
+- A changed component passes only when its verdict is success with more than zero tests. For `CI` (the Reader),
+  `reader-backend`, `core` and `contracts`, its mutation aggregate must also finish green; `connector`, `capture`,
+  `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
+  component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
+  blocks the merge.
+- Advisory jobs never gate: image builds, the mutation jobs of `connector`, `capture`, `coverage` and `processing`,
+  connector VM jobs, nightly and manual sets, release.
+- A pull request from a fork cannot post statuses, so its `gate` stays pending.
+
+## Pull requests
+
+- Mutation testing runs only the mutants whose edit overlaps a line the pull request changed. A change to a mutation
+  script's tests, helpers, fixtures or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
+  script it affects. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
+  If nothing is selected, no mutation shards start.
+- Cheap jobs run first: lint, typecheck, unit tests and build. The mutation shards and end-to-end tests need them
+  to be green.
+- One run per pull request head. Every workflow's concurrency group is keyed on the pull request ref with
+  cancel-in-progress, so a newer push cancels the older run.
+
+## Pushes to main
+
+- A run on `main` is never cancelled while it runs, and each push to `main` gets its own `gate` run. The
+  `concurrency:` block of each workflow says how its runs are grouped.
+- `scripts/ci_main_scope.py` decides whether a push needs the full set. The gate subset (lint, unit tests, build) runs
+  alone only when all of this holds:
+  - the commit has one parent and its title ends in `(#N)` (a squash merge);
+  - the forge reports pull request N as merged, with this commit as its merge commit and the commit's parent as its
+    merge base, so `main` did not move under the pull request;
+  - the pull request's head commit has exactly the same tree as the pushed commit;
+  - the statuses of that head commit for the workflow are all success or skipped (when the workflow posted none
+    there, the head commit's combined state must be success).
+- Anything else, including any missing field or error, runs the full set: the heavy jobs (mutation, end-to-end,
+  image builds) as well.
+
+## Nightly runs
+
+- The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
+  `processing`) have a schedule.
+- A nightly run executes only the guarded mutants. They are listed in `.github/ci/guarded-mutation.yml`: security
+  and authentication, authority, destructive or irreversible logic, and regression tests of fixed bugs. Mutants in
+  the `unsure` and `not_guarded` groups do not run nightly. For the contracts, whole guarded scripts run.
+- Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
+- A manual run (`workflow_dispatch`) runs every mutant.
+- Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
+  `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
+  the component workflow's guarded-mutation check step fails. Check before you push:
+
+  ```
+  python3 scripts/guarded_mutation.py check
+  ```
+
+  It must report 0 problems. `python3 scripts/guarded_mutation.py summary` shows the counts per script.
+
+## Releases
+
+`.github/workflows/auto-tag.yml` runs every 30 minutes (and on demand) and calls `scripts/release_next.py tag`. It
+creates a tag only when all of these hold:
+
+- the newest `gate` status of `main`'s head is success;
+- there are commits since the last tag;
+- the last tag is at least two hours old.
+
+The version is the last tag with its third number raised by one. A commit trailer `Release-As: X.Y.Z` with the last
+tag's X.Y and a higher third number sets it instead. The annotated tag `vX.Y.Z` is pushed with a release deploy key,
+because a push made with a workflow's own token starts no workflow on this forge. With no key configured the job only
+reports its decision. `.github/workflows/release.yml` publishes on the tag.
+
+## Running the targeted tests locally
+
+From the repository root, the checks for the scripts in `scripts/`:
+
+```
+python3 scripts/guarded_mutation.py check
+python3 -m unittest scripts/test_guarded_mutation.py
+python3 -m unittest scripts/test_ci_main_scope.py
+python3 -m unittest scripts/test_mutation_select.py
+python3 -m unittest scripts/test_release_next.py
+python3 -m unittest scripts/test_ci_gate.py
+```
+
+The contract tests (Node 22):
+
+```
+cd contracts && npm ci --ignore-scripts && npm test
+```
+
+Full test suites and mutation runs belong to CI.

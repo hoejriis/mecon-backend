@@ -32,9 +32,9 @@ on:
 permissions:
   contents: read
   statuses: write
-# One run per pull request head; on main every push keeps its own run so every merge gets its verdict.
+# One run per pull request head; every other run is grouped by event and commit, so every merge gets its own verdict.
 concurrency:
-  group: gate-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: gate-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   gate:

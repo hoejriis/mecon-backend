@@ -101,6 +101,32 @@ class Plan(unittest.TestCase):
             self.assertEqual(len(lists), 2, fname)
             self.assertEqual(lists[0], lists[1], fname)
 
+    def test_main_runs_group_by_commit(self):
+        # A per-ref group on main makes each merge's run wait for every
+        # older main run of that workflow; main runs group by commit, and
+        # by event, so a schedule or dispatch run of the same commit
+        # neither waits for nor replaces its push run.
+        import re
+        per_commit = ("${{ github.event_name }}-"
+                      "${{ github.event_name == 'pull_request' && github.ref || github.sha }}")
+        pr_only = "${{ github.event_name == 'pull_request' }}"
+        checked = 0
+        for fname in sorted(os.listdir(WF)):
+            if not fname.endswith((".yml", ".yaml")) or fname == "auto-tag.yml":
+                continue
+            text = open(os.path.join(WF, fname), encoding="utf-8").read()
+            block = re.search(r"^concurrency:\n((?:  .*\n)+)", text, re.M)
+            if not block:
+                continue
+            checked += 1
+            group = re.search(r"^  group:\s*(.+?)\s*$", block.group(1), re.M)
+            cancel = re.search(r"^  cancel-in-progress:\s*(.+?)\s*$", block.group(1), re.M)
+            self.assertIsNotNone(group, fname)
+            self.assertTrue(group.group(1).endswith("-" + per_commit), (fname, group.group(1)))
+            self.assertIsNotNone(cancel, fname)
+            self.assertEqual(cancel.group(1), pr_only, fname)
+        self.assertGreaterEqual(checked, len(g.COMPONENTS))
+
     def test_core_and_shared_paths(self):
         paths = g.load_paths(WF)
         self.assertEqual(g.components_for(["core/src/x.py"], paths) & {"core"}, {"core"})

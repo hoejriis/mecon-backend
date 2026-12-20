@@ -13,13 +13,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# One group per ref. A new push to a pull request cancels that pull request's
-# older run, so the mutation matrix does not spend runners on a superseded head.
-# On main a running run is never cancelled; a newer push replaces only a run
-# that is still waiting, so at most one runs and one waits, and the waiting one
-# is always the newest commit, which covers every merge before it.
+# A pull request has one group per ref: a new push cancels its older run, so
+# the mutation matrix does not spend runners on a superseded head. Every other
+# run is grouped by event and commit: it is never cancelled and never waits
+# for, or is replaced by, another merge's run or another event's run.
 concurrency:
-  group: contracts-${{ github.ref }}
+  group: contracts-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
@@ -145,9 +144,10 @@ jobs:
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     runs-on: [mecon-be-ci]
-    # A full set's slowest shard takes about an hour on a hosted runner and up to two on the forge's shared ones; a shard
-    # still running at four hours is stuck, and without a limit it would hold main's concurrency group (and a slot) for six.
-    timeout-minutes: 240
+    # The CI capacity rules cap a job at 45 minutes. The device management shards ran 2 to 3 hours each on the shared pool
+    # (nightly 2026-12-19, holding 7 of 8 slots), so until Issue #235 sizes them by measured time and runs each mutant only
+    # against the tests that reach it, a full shard stops at 45 minutes (shown as cancelled; the nightly is advisory).
+    timeout-minutes: 45
     # The nightly run is advisory: a survivor does not fail the workflow. Pull requests and manual runs stay blocking.
     continue-on-error: ${{ github.event_name == 'schedule' }}
     strategy:

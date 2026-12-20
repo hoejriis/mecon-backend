@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { mockMessagingBackend } from './messagingBackend';
 import { buildReader, startSwapServer, type SwapServer } from './swapServer';
+import { newestWorkerReaches } from './swWait';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -41,6 +42,8 @@ const deployNew = async (page: Page) => {
     const reg = await navigator.serviceWorker.getRegistration();
     await reg!.update();
   });
+  // update() can resolve while the new worker is still installing; wait for the worker itself to be installed.
+  expect(await newestWorkerReaches(page, ['installed'])).toBe('installed');
 };
 async function openChat(page: Page) {
   await mockMessagingBackend(page);
@@ -143,8 +146,11 @@ test('with a draft, activation needs an explicit confirmation that says what is 
   expect(await cacheNames(page)).toContain(SHELL(A));
   // confirming activates and reloads once
   await page.getByRole('button', { name: 'Update now' }).click();
+  // The reload is the page's answer to the new worker taking control: wait for that load event, not a polled marker.
+  const reloaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Update anyway' }).click();
-  await page.waitForFunction(() => (window as unknown as { __marker?: number }).__marker === undefined);
+  await reloaded;
+  expect(await page.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBeUndefined();
   await controlled(page);
   expect(await buildStamp(page)).toBe(`Build: ${B.slice(0, 12)}`);
   expect(srv.requests.filter((p) => p.startsWith('/api/'))).toEqual([]); // nothing was sent by the page itself either

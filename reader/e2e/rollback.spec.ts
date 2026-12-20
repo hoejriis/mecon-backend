@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { mockBackend } from './backend';
 import { mockMessagingBackend } from './messagingBackend';
 import { buildReader, startSwapServer, type SwapServer } from './swapServer';
+import { newestWorkerReaches } from './swWait';
 
 /*
  * Rollback below the first service-worker release. The host rolls back by
@@ -148,6 +149,10 @@ test('kill-switch /sw.js on the rollback target: the worker and caches go, open 
   srv.deploy(DIR_OLD_KILL);
   // what the browser does on a navigation or its periodic check
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+  // Wait on the kill-switch worker itself: 'activated' is reached only after its activate handler has deleted the
+  // caches and unregistered. How long the browser takes to fetch and install it depends on the runner's load.
+  // 'none': on an idle runner it may already have finished and unregistered; the poll below asserts the end state.
+  expect(['activated', 'none']).toContain(await newestWorkerReaches(page, ['activated']));
   await expect.poll(() => workerState(page), { timeout: RECOVERY_MS }).toEqual({ registrations: 0, caches: [] });
 
   // the worker cannot see the draft, so it must not have reloaded the tab

@@ -93,12 +93,29 @@ def glob_re(pattern):
     return re.compile(out + r"\Z")
 
 
+def compile_paths(pats):
+    """[(negated, regex)] in the list's order. A leading `!` excludes (the forge reads `paths:` with the runner's
+    workflowpattern package: act/workflowpattern, `Skip`)."""
+    return [(p.startswith("!"), glob_re(p[1:] if p.startswith("!") else p)) for p in pats]
+
+
+def path_matches(path, compiled):
+    """Whether a filter list selects the path: patterns are applied in order, the last one that matches decides, and a
+    `!` pattern excludes. A path no pattern matches is not selected."""
+    selected = False
+    for negated, rx in compiled:
+        if rx.match(path):
+            selected = not negated
+    return selected
+
+
 def components_for(files, paths):
-    """Components whose path filter matches at least one file."""
+    """Components whose path filter selects at least one file (a docs-only change selects none where the filter ends
+    with `!` patterns for documentation)."""
     hit = set()
     for name, pats in paths.items():
-        rx = [glob_re(p) for p in pats]
-        if any(r.match(f) for f in files for r in rx):
+        compiled = compile_paths(pats)
+        if any(path_matches(f, compiled) for f in files):
             hit.add(name)
     return hit
 
@@ -314,7 +331,8 @@ def cmd_plan(a):
         plan = sorted(COMPONENTS) if files is None else sorted(components_for(files, paths))
         if files is not None:
             verify_plan(files, plan, paths)
-            loose = [f for f in files if not any(glob_re(p).match(f) for ps in paths.values() for p in ps)]
+            compiled = [compile_paths(ps) for ps in paths.values()]
+            loose = [f for f in files if not any(path_matches(f, c) for c in compiled)]
             print(f"{len(files)} files changed; {len(loose)} belong to no component (docs and shared files)")
     except PlanError as e:
         post_status(api, a.repo, a.sha, GATE, "failure", f"plan error: {e}")

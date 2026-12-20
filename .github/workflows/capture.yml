@@ -1,10 +1,10 @@
 name: capture
 on:
   pull_request:
-    paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/capture.yml']
+    paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/capture.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/capture.yml']
+    paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/capture.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:

@@ -225,6 +225,47 @@ class Script(unittest.TestCase):
         self.assertEqual(sel, ["a1", "b1", "d1", "d2"])
 
 
+class Docs(unittest.TestCase):
+    """A Markdown file selects nothing through a prefix entry of `always`; only an entry naming it exactly selects."""
+
+    def test_a_markdown_change_under_an_always_prefix_selects_nothing(self):
+        for p in ("contracts/access-tokens/v1/README.md", "core/tests/fixtures/README.md"):
+            sel, why = run({p: [(1, 1)]})
+            self.assertEqual(sel, [], p)
+            self.assertEqual(why["always path"], [], p)
+
+    def test_a_new_markdown_file_under_an_always_prefix_selects_nothing(self):
+        self.assertEqual(run({"contracts/x/README.md": "all"}, added={"contracts/x/README.md"})[0], [])
+
+    def test_markdown_with_a_code_change_selects_what_the_code_change_selects(self):
+        code = {"core/src/f.py": "all"}
+        alone = run(code)[0]
+        self.assertNotEqual(alone, [])
+        self.assertLess(len(alone), 5)
+        self.assertEqual(run({**code, "contracts/a/README.md": "all", "core/tests/fixtures/README.md": [(1, 1)]})[0], alone)
+
+    def test_markdown_beside_a_changed_test_file_selects_what_the_test_file_selects(self):
+        self.assertEqual(run({T_A: [(1, 1)], "contracts/a/README.md": "all"})[0], run({T_A: [(1, 1)]})[0])
+
+    def test_an_exactly_named_markdown_file_still_selects_every_mutant(self):
+        sel, why = run({"core/NOTES.md": [(1, 1)]}, always=("core/NOTES.md",))
+        self.assertEqual(len(sel), 5)
+        self.assertIn("always path (core/NOTES.md changed)", why)
+
+    def test_a_trailing_slash_entry_does_not_name_a_markdown_file(self):
+        self.assertEqual(run({"core/docs/a.md": "all"}, always=("core/docs/",))[0], [])
+        self.assertEqual(len(run({"core/docs/a.py": "all"}, always=("core/docs/",))[0]), 5)
+
+    def test_select_from_applies_the_same_rule(self):
+        ms_ = [("m1", "one", "f.py", [("x", "y")])]
+        spans = lambda m: [("core/src/f.py", "x")]  # noqa: E731
+        got = lambda changed, always: ms.select_from(ms_, changed, spans, lambda p: "x\n", always)[0]  # noqa: E731
+        self.assertEqual(got({"contracts/a/README.md": "all"}, ["contracts/"]), [])
+        self.assertEqual(got({"contracts/a/README.md": "all", "core/src/f.py": "all"}, ["contracts/"]), ms_)
+        self.assertEqual(got({"contracts/a/README.md": "all"}, ["contracts/a/README.md"]), ms_)
+        self.assertEqual(got({"contracts/a/x.json": "all"}, ["contracts/"]), ms_)
+
+
 class Git(unittest.TestCase):
     """select() against a real repository: the base's script is read with `git show`."""
 

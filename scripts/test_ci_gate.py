@@ -108,6 +108,36 @@ class Plan(unittest.TestCase):
         self.assertEqual(g.components_for(["core/README.md"], paths) & {"capture"}, set())
         self.assertEqual(g.components_for(["docs/X.md", ".github/workflows/gate.yml", "scripts/ci_gate.py"], paths), set())
 
+    def test_documentation_starts_no_component_except_contracts(self):
+        paths = g.load_paths(WF)
+        docs = ["core/README.md", "reader/src/ble/README.md", "capture/docs/NOTES.md", "docs/X.md", "README.md"]
+        self.assertEqual(g.components_for(docs, paths), set())
+        # the contracts checks read each contract's README, so a change to one still runs them
+        self.assertEqual(g.components_for(["contracts/federation/v1/README.md"], paths), {"contracts"})
+        # a code change beside documentation still selects its component
+        self.assertEqual(g.components_for(["core/README.md", "core/src/x.py"], paths) & {"core"}, {"core"})
+
+    def test_negated_patterns_are_ordered_and_the_last_match_decides(self):
+        c = g.compile_paths(["core/**", "!**/*.md", "!docs/**"])
+        self.assertTrue(g.path_matches("core/src/a.py", c))
+        self.assertFalse(g.path_matches("core/README.md", c))
+        self.assertFalse(g.path_matches("README.md", c))
+        self.assertFalse(g.path_matches("other/a.py", c))
+        # a later positive pattern re-includes what an earlier `!` excluded
+        c = g.compile_paths(["core/**", "!**/*.md", "core/NOTES.md"])
+        self.assertTrue(g.path_matches("core/NOTES.md", c))
+        self.assertFalse(g.path_matches("core/README.md", c))
+        # a list with no `!` behaves as before
+        self.assertTrue(g.path_matches("core/README.md", g.compile_paths(["core/**"])))
+
+    def test_every_component_workflow_but_contracts_ends_its_filter_with_the_documentation_exclusions(self):
+        paths = g.load_paths(WF)
+        for name, pats in paths.items():
+            if name == "contracts":
+                self.assertFalse(any(p.startswith("!") for p in pats))
+            else:
+                self.assertEqual(pats[-2:], ["!**/*.md", "!docs/**"], name)
+
     def test_planted_empty_plan_is_red(self):
         paths = g.load_paths(WF)
         with self.assertRaises(g.PlanError):

@@ -8,8 +8,10 @@ mutant is selected when:
   - one of its edit patterns (the text it replaces), located in the file as it is now, overlaps a changed line, or
   - one of its patterns is not found (the script then reports it, so it must not be skipped), or
   - anything the script names as `always` changed: the script itself, this file, and the tests, test helpers, fixtures
-    and configuration its mutants run against (a path ending in "/" stands for everything under it). A change that only
-    weakens a test is what mutation testing exists to catch.
+    and configuration its mutants run against (a path ending in "/" stands for everything under it, except Markdown:
+    a `.md` file is documentation and matches only an entry that names it exactly, without a trailing "/"; a `.md`
+    file under a test directory is no test helper either). A change that only weakens a test is what mutation
+    testing exists to catch.
 If the diff cannot be read, every mutant is selected. Selecting too much costs time; selecting too little would let a
 pull request skip a security test. Sharding is applied by the script after this selection, to the selected list.
 
@@ -94,13 +96,27 @@ def _overlaps(ranges, span):
     return any(a <= d and c <= b for c, d in ranges)
 
 
+def is_doc(path):
+    """A Markdown file: documentation, which no mutant runs against unless an `always` entry names it exactly."""
+    return path.endswith(".md")
+
+
+def always_hit(changed, always):
+    """The first changed path an `always` entry covers, else None. An entry ending in "/" covers everything under it
+    except a `.md` file; an entry without it covers exactly that path, a `.md` file included."""
+    for a in always:
+        hit = next((p for p in changed if (p.startswith(a) and not is_doc(p) if a.endswith("/") else p == a)), None)
+        if hit:
+            return hit
+    return None
+
+
 def select_from(mutants, changed, spans_of, content_of, always=()):
     """The pure rule. `spans_of(m)` gives (repository path, pattern) for each edit of mutant m; `content_of(path)` the
     file's text now (None when it is gone). Returns (selected, reason)."""
-    for a in always:
-        hit = next((p for p in changed if (p.startswith(a) if a.endswith("/") else p == a)), None)
-        if hit:
-            return list(mutants), f"{hit} changed, so every mutant runs"
+    hit = always_hit(changed, always)
+    if hit:
+        return list(mutants), f"{hit} changed, so every mutant runs"
 
     def wanted(m):
         for path, pattern in spans_of(m):
@@ -295,15 +311,16 @@ def select_narrowed(mutants, changed, spans_of, content_of, always, narrow, base
     def everything(why):
         return list(mutants), [(f"always path ({why})", [m[0] for m in mutants])]
 
-    for a in always:
-        hit = next((p for p in changed if (p.startswith(a) if a.endswith("/") else p == a)), None)
-        if hit:
-            return everything(f"{hit} changed")
+    hit = always_hit(changed, always)
+    if hit:
+        return everything(f"{hit} changed")
     test_files, entries = set(), set()
     for p in sorted(changed):
         if p.startswith(narrow.test_prefix):
-            if not narrow.is_test_file(p):
+            if not narrow.is_test_file(p) and not is_doc(p):
                 return everything(f"{p} is a test helper, fixture or configuration")
+            if is_doc(p):
+                continue
             if p not in added:  # a new test file only adds kills: its mutants are entries, its sources changed lines
                 test_files.add(p)
     if test_files and test_sources is not None:

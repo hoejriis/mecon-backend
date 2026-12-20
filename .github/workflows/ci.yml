@@ -2,12 +2,13 @@ name: CI
 
 on:
   # Only a change the Reader or its image can see runs this workflow: the Reader, the contracts it imports, the files
-  # its Docker build copies besides those, and this file. The nightly run covers everything else.
+  # its Docker build copies besides those, and this file. The nightly run covers everything else. The trailing `!`
+  # patterns drop Markdown and docs/ (the last pattern that matches a file decides; a change of nothing else starts nothing).
   pull_request:
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
   # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
@@ -103,12 +104,76 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log reader/vitest.log
 
+  # Counts the mutants the run selects (the same selection the shards make), so that none start when it is empty: a pull
+  # request that changes no mutated line, test or helper (documentation, say) would otherwise start eight shards
+  # that each install the packages, find nothing and end. Needs Node and git only: the selection reads no package.
+  reader-mutation-select:
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      count: ${{ steps.count.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
+        # (add the label, then re-run the jobs). A push to main runs only the mutants on the lines that push changed
+        # (since the commit main was at before it). The nightly run and a manual run select every mutant.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids reader --sep ,)
+          echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
+      - name: Count the selected mutants
+        id: count
+        working-directory: reader
+        run: node scripts/mutation.mjs --count
+
   # Node only, and the longest job most pull requests run.
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
   # when every shard did. Every shard runs on the mecon-be-ci label (no keys, no Docker), see below.
+  # None start when nothing is selected (reader-mutation-select counts).
   reader-mutation-shard:
-    needs: [scope, reader]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    needs: [scope, reader, reader-mutation-select]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' }}
     permissions:
       contents: read
       pull-requests: read
@@ -189,7 +254,7 @@ jobs:
       contents: read
       statuses: write
     if: always()
-    needs: [scope, reader, reader-mutation-shard]
+    needs: [scope, reader, reader-mutation-select, reader-mutation-shard]
     runs-on: mecon-public
     steps:
       - uses: actions/checkout@v4
@@ -204,8 +269,14 @@ jobs:
             test "${{ needs.reader-mutation-shard.result }}" = "skipped"
             echo "mutation shards skipped: the pull request ran them on this content"; exit 0
           fi
+          test "${{ needs.reader-mutation-select.result }}" = "success"
           # A shard skipped because the reader job failed is not a pass.
           test "${{ needs.reader.result }}" = "success"
+          if [ "${{ needs.reader-mutation-select.outputs.count }}" = 0 ]; then
+            # Nothing was selected (the change touches no mutated line, test or helper): the shards are skipped on purpose.
+            test "${{ needs.reader-mutation-shard.result }}" = "skipped"
+            echo "no mutants selected: the shards were not started"; exit 0
+          fi
           test "${{ needs.reader-mutation-shard.result }}" = "success"
       - name: Re-evaluate the gate (the last job to finish sets its final state)
         if: always()

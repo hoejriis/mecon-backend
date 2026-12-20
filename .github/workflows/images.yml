@@ -5,10 +5,10 @@ name: images
 # deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml', '!**/*.md', '!docs/**']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 permissions:
   contents: read

@@ -15,11 +15,14 @@
  * MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts of the selected mutants (index modulo n, after the
  * changed-only selection), so a job matrix can run the parts side by side. Every part runs its own control.
  *
+ * --count prints how many mutants are selected (before sharding) and writes `count=<n>` to $GITHUB_OUTPUT, then exits;
+ * it needs no installed package.
+ *
  * MUTATION_ONLY=fws,flt3 runs only some mutants: a token of letters only is a prefix (fws runs every
  * fws mutant), any other token is one exact id. The control still runs the whole suite.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1630,6 +1633,13 @@ const ALL_CHANGED = selectChanged(SELECTED, {
   patternsOf: (m) => m.edits.map(([from]) => from),
   always: [...alwaysFiles].filter((f) => !mutatedFiles.has(f)),
 });
+if (process.argv.includes('--count')) {
+  // For the job that decides whether the shards start: how many mutants the selection leaves (before sharding).
+  console.log(ALL_CHANGED.length);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `count=${ALL_CHANGED.length}\n`);
+  rmSync(tmp, { recursive: true, force: true });
+  process.exit(0);
+}
 const CHANGED = ALL_CHANGED.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
 console.log(`shard ${shard[1]}/${shard[2]}: ${CHANGED.length} of ${ALL_CHANGED.length} selected mutants`);
 if (CHANGED.length === 0) {

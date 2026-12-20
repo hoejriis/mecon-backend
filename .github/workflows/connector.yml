@@ -1,10 +1,10 @@
 name: connector
 on:
   pull_request:
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/mutation_select.py', 'core/scripts/mutation_cov.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:

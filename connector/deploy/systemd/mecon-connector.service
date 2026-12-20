@@ -8,7 +8,7 @@
 # In config.toml point password_file at /run/credentials/mecon-connector.service/broker-password.
 [Unit]
 Description=MECON USB Connector (serial to MQTT)
-Documentation=https://github.com/hoejriis/mecon-backend/blob/main/connector/README.md
+Documentation=https://git.deimos.dk/hoejriis/mecon-backend/src/branch/main/connector/README.md
 After=network-online.target
 Wants=network-online.target
 # A missing config is a setup error, not a crash loop.

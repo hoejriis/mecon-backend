@@ -2,11 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please report security problems privately. Do not open a public issue or pull request for them.
+There is no public reporting channel for now. The project's forge (git.deimos.dk) is closed to outside accounts, so there is no private report form, advisory feature or public issue tracker a reporter can use, and no mailbox is published here. Please do not open a public issue or pull request for a security problem, and do not publish one before the maintainers can act. A channel will be named in this file when one exists; until then no acknowledgement, fix time or credit is promised.
 
-Use GitHub's private reporting: open the repository's **Security** tab and choose **Report a vulnerability**. Include what is affected (component, version or commit), how to reproduce it, and what an attacker could gain. A proof of concept helps, but please do not test against systems you do not own.
-
-You will get an acknowledgement on the report. The fix is discussed there, and once it is released the advisory is published. Reporters are credited unless they ask not to be.
+A report should say what is affected (component, version or commit), how to reproduce it, and what an attacker could gain. A proof of concept helps, but please do not test against systems you do not own.
 
 ## Scope
 

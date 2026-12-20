@@ -47,7 +47,7 @@ Tools is removed without a replacement. Server-side authorization stays authorit
 
 ## What the Reader source implements (release v0.9.20)
 
-As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restricted Reader serves). "Implemented" means code and automated tests, not a live or hardware check; the evidence status of each row is in the [acceptance matrix](MVP1_ACCEPTANCE.md) (UX-20 to UX-30).
+As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restricted Reader served on 2026-12-08). "Implemented" means code and automated tests, not a live or hardware check; the evidence status of each row is in the [acceptance matrix](MVP1_ACCEPTANCE.md) (UX-20 to UX-30).
 
 | Target | In the source |
 |---|---|
@@ -60,7 +60,7 @@ As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restric
 | Fleet workspace | Implemented against the draft device management and Admin API contracts and a mock Backend (see [Fleet Owner](FLEET_OWNER_EXPERIENCE.md) and [Admin](ADMIN_EXPERIENCE.md)); not run against a real Backend. |
 | Map | Real observer locations only, no inferred transmitter position or route. |
 
-Not released or not verified: the Device Settings list marks the device connected over USB or Bluetooth (merged after release v0.9.20, not yet released); a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to look or behave identically.
+Added after release v0.9.20, in the source and released by v0.9.43 (2026-12-19 read of the git history, not re-verified screen by screen): the Device Settings list marks the device connected over USB or Bluetooth (v0.9.21); a direct message can be started from Contacts and a contact's conversation is titled like the contact (v0.9.41 and v0.9.43); when the Reader holds a verified endpoint catalogue that lists its own origin it mounts the endpoint choice and a handoff notice for moving between endpoint origins, and mounts nothing otherwise (v0.9.43). Not released or not verified: a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://git.deimos.dk/hoejriis/mecon-app) and is not claimed to look or behave identically.
 
 ## Moving between Backends
 

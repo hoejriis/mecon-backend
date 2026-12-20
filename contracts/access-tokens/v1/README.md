@@ -2,7 +2,7 @@
 
 How the three kinds of token a Deployment hands out are minted, listed, revoked and checked: an **agent** token, with which a tool uses the API as the Instance Admin who minted it, and the **bridge** and **connector** tokens that open one device's hold socket ([`connector-hold/v1`](../../connector-hold/v1/README.md)). It also states how an agent token reaches the core: through the session lookup, as a second kind of credential ([`session-lookup/v1`](../../session-lookup/v1/openapi.yaml) 1.0.0-draft.11).
 
-**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the token tables, never a real Backend, socket or database. Version `1.0.0-draft.1`. The ids and the secrets in the cases are made up: a secret here is a counter written as 64 hexadecimal digits, never anything drawn at random.
+**Draft, implemented in part, not deployed.** The public core in `core/` implements `mintToken`, `listTokens` and `revokeToken` and the checks of bridge and connector tokens (`core/README.md`, "Access tokens"); no deployment is recorded, and no other Backend implements it. The cases here are synthetic and run against a reference model of the token tables, never a real Backend, socket or database. Version `1.0.0-draft.1`. The ids and the secrets in the cases are made up: a secret here is a counter written as 64 hexadecimal digits, never anything drawn at random.
 
 | File | What it is |
 | --- | --- |

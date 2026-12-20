@@ -10,11 +10,11 @@ The current target screens are described in words in the [Reader interaction spe
 
 ## Design constraints
 
-- **Brand authority:** [MeshContinuum brand specification](https://github.com/hoejriis/MeshContinuum/blob/main/docs/BRAND.md). Use the original SVGs from [MeshContinuum/brand](https://github.com/hoejriis/MeshContinuum/tree/main/brand), unmodified; the Reader's copies are in `reader/public/brand/`. Never approximate or redraw the mark.
+- **Brand authority:** [MeshContinuum brand specification](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/BRAND.md). Use the original SVGs from [MeshContinuum/brand](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/brand), unmodified; the Reader's copies are in `reader/public/brand/`. Never approximate or redraw the mark.
 - Colours: navy `#0D1736`, turquoise `#25D6C9`, violet `#8B7CFF`, light `#F5F7FB`; dark surfaces `#0A1230` and `#131D45`. Respect documented contrast requirements.
 - **All viewports:** persistent bottom **Chats / Map / Fleet / Settings** (an ordinary Device User has no Fleet tab; Fleet Owners and Instance Admins see a scoped Fleet), under a connectivity top bar, with Channels within Chats, dense split panes whose list and detail scroll independently, and a composer that shows the sender and send path. Mockups made before 29 November 2026 showed an earlier five-tab navigation (Chats / Nodes / Map / Tools / Settings); that is [superseded](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026) and is history only.
 - **Map starts with live packet observations** at real observer locations and truthful RF metadata. Never infer a transmitter location or draw a packet route from hearing alone. Show empty and unavailable states.
-- The native app's GUI lives in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to be identical to, or approved as the same as, the web Reader's.
+- The native app's GUI lives in [mecon-app](https://git.deimos.dk/hoejriis/mecon-app) and is not claimed to be identical to, or approved as the same as, the web Reader's.
 - Web Reader stays React/TypeScript under Apache-2.0; do not copy GPLv3 MeshCore One app source or protected assets. [MeshCore One](https://github.com/Avi0n/MeshCoreOne) is a design inspiration only.
 
 ## Related

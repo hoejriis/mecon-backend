@@ -34,7 +34,7 @@ Docker image, built from the repository root:
 
 ## Layout
 
-- `reader/src/tabs.ts`: the bottom bar's tabs (Chats, Map, Settings; Fleet is withheld until the session carries a role signal) and their placeholder copy. `/nodes` redirects to Settings, where the account's devices are, and `/tools` to Chats.
+- `reader/src/tabs.ts`: the bottom bar's tabs (Chats, Map, Settings; Fleet shows only when the session's `fleet` or `admin` capability is `available`, via `visibleTabs(session.capabilities)`) and their placeholder copy. `/nodes` redirects to Settings, where the account's devices are, and `/tools` to Chats.
 - `reader/src/api/`: typed API client and the generated schema types.
 - `reader/src/auth/`: auth state, login polling and pending-login storage.
 - `reader/src/staleShell.ts`: stale-shell repair.
@@ -66,7 +66,7 @@ first 12 characters, and stale-shell repair compares the whole string.
 | `capture.yml`, `processing.yml`, `reader-backend.yml` | One `test` job each: a hash-pinned install, the component's tests including every published contract fixture or case it replays, and its mutation check; each uploads a pytest report. |
 | `gate.yml` | A short job that posts the commit status `gate`. Branch protection requires that API-posted `gate` context, not the native job status `gate / gate (pull_request)`. The job reads which components the change touched from each workflow's own path filter, posts the plan as the status `gate/plan`, and sets `gate` to success when no component changed (a docs-only change) and to pending otherwise. Each component's test job ends by posting `verdict/<component>` (with `tests=N`) and re-evaluating; the mutation aggregate jobs re-evaluate too, so the last job to finish sets the final state. `gate` is success only when every changed component has a verdict with N above zero and its mutation aggregate is green; a failed verdict, zero tests or a failed job makes it failure; a changed component whose test job never runs leaves it pending, which blocks the merge. A pull request from a fork cannot post statuses, so its `gate` stays pending. `scripts/ci_gate.py` holds the logic. |
 | `core.yml` | `test`: a hash-pinned install, the core's tests (unit, migrations, backup, the module boundary, and the real process started, stopped, restarted and killed) and its mutation check, with a pytest report. `image`: builds `core/Dockerfile`, checks it runs unprivileged and refuses to start without a config, then starts it on a fresh volume with a read-only root, restarts it with the same instance id, and runs `check`, `backup` and `restore-check` inside it. Runs for changes under `core/`. |
-| `release.yml` | On a tag `vX.Y.Z`: typecheck, tests and build of the Reader with the commit stamped in, a check that the stamp is in the bundle, then `mecon-reader-dist-<tag>.tar.gz` and its `.sha256` attached to the GitHub release. |
+| `release.yml` | On a tag `vX.Y.Z`: typecheck, tests and build of the Reader with the commit stamped in, a check that the stamp is in the bundle, then `mecon-reader-dist-<tag>.tar.gz` and its `.sha256` attached to the release on the forge. |
 
 **Which mutants a pull request runs.** On a pull request, the Reader's mutation job and the contracts `mutation-changed` job run only the mutants with an edit on a line the pull request changed. A change to a mutation script itself, or to a test file its mutants run against, runs all of that script's mutants. A script with nothing selected says so and passes. Every mutant runs nightly and on a manual run of the workflow. To get a full run of the contracts on a pull request, add the `full-ci` label and re-run the workflow (the `plan` job reads the label). The selector is `contracts/scripts/lib/select-changed.mjs`; locally, `MUTATION_BASE=<commit>` gives the same selection, and with it unset every mutant runs.
 
@@ -177,7 +177,7 @@ drafts or uncertain attempts.
   Reader talks to the Backend through the versioned `/api/reader/v1` contract,
   and a Reader build must work with the Backend versions its contract covers.
 - **Host rollback.** The static host keeps previous release directories (the
-  release tarball per tag is also kept on GitHub); rolling back is pointing the
+  release tarball per tag is also kept on the forge's release page); rolling back is pointing the
   host at an earlier directory. The host-side tooling is outside this
   repository. Installed clients treat that as a newer-commit-differs case: the
   worker of the older build is a different `sw.js`, so it installs, waits and

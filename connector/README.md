@@ -205,7 +205,7 @@ Reconnect uses exponential backoff with jitter (1 s doubling to 60 s), a long co
 For Raspberry Pi OS (Bookworm, 64-bit Lite is enough) and Debian 12 or newer: a systemd service in a virtualenv, running as its own unprivileged user. Needs `python3` 3.11+ and `python3-venv` (`sudo apt-get install -y python3 python3-venv git`).
 
 ```sh
-git clone https://github.com/hoejriis/mecon-backend.git && cd mecon-backend     # check out the release you want
+git clone https://git.deimos.dk/hoejriis/mecon-backend.git && cd mecon-backend     # check out the release you want
 sudo connector/deploy/install.sh
 ```
 
@@ -290,7 +290,7 @@ One sitting, about 20 minutes, no radio and no broker account needed (the checks
 ```sh
 sudo apt-get update && sudo apt-get install -y --no-install-recommends git python3 python3-venv mosquitto mosquitto-clients
 sudo systemctl disable --now mosquitto
-git clone https://github.com/hoejriis/mecon-backend.git && cd mecon-backend
+git clone https://git.deimos.dk/hoejriis/mecon-backend.git && cd mecon-backend
 git checkout <the commit or tag named on the Issue>      # git rev-parse HEAD must match it
 # 1. memory, CPU, reconnect and latency on the Pi (10 minutes)
 python3 -m venv /tmp/m && /tmp/m/bin/pip install --require-hashes --no-deps -r connector/requirements.lock

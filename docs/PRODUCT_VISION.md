@@ -1,6 +1,6 @@
 # MECON Reader — product vision
 
-This document describes the intended Reader experience. See [availability](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) for current implementation and hardware support.
+This document describes the intended Reader experience. See [availability](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/CAPABILITIES.md) for current implementation and hardware support.
 
 ## The proposition
 

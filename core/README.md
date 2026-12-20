@@ -661,7 +661,7 @@ of token, each minted by a person at a browser session, never by a token.
   [The capability resolver](#the-capability-resolver)).
 - **Bridge and connector tokens** are verified by `tokens.api.verify_device_token(secret, purpose, device_id)`:
   `hold` takes a bridge or connector token of that device, `dfu` a connector token of the job's device. The hold
-  socket and the DFU package fetch that call it are not built yet.
+  socket (`/gateway/ws`, served with `[broker]`; see [Jobs](#jobs)) calls it; the DFU package fetch is not built yet.
 - **Rate and last use.** An agent token has a limit of 120 calls a minute unless its mint names one (at most 600),
   counted by clock minute on each core operation it calls; over it is 429 `rate_limited` with the seconds to the next
   minute. `last_used_at` moves at most once a minute.
@@ -744,8 +744,10 @@ records for the account's own list (the coverage service deletes the uploaded ob
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
 device run one typed command, from its committed acceptance to its outcome. It also holds the device dispatcher of
 `contracts/device-dispatch/v1`: over which route each delivery of a signed request goes, and what the transports, the
-gateways and the device report back. Neither has an HTTP route yet, and only the `direct` route has a transport (see
-[The broker transport](#the-broker-transport)): `jobs.api.JobStore` and `jobs.api.Dispatcher` run over one SQLite
+gateways and the device report back. Neither has an HTTP route yet. Of the transports, the `direct` route has the broker
+transport (see [The broker transport](#the-broker-transport)), and, with `[broker]`, the core serves the connector-hold
+socket `/gateway/ws` of `contracts/connector-hold/v1` (`jobs.holdsocket`, behind a bridge or connector token; without
+`[broker]` the path is 404): `jobs.api.JobStore` and `jobs.api.Dispatcher` run over one SQLite
 connection, and the rest of the Backend reaches them through four ports,
 `Clock` (UNIX seconds), `Authority` (the caller's right on the device, the device's fleet and its blocked flag, and the
 device's role), `Signer` (the signed bytes of one request, opaque to the store) and `Reach` (the world a route needs:
@@ -928,7 +930,8 @@ authority_revision = 1                          # the authority-set revision thi
 
 A single core peer can be its Deployment's authority, as the join-recovery contract (draft.2) has it: its root key is
 the firmware's Deployment authority key (DAK), and it signs the authority set the devices follow. The multi-peer
-parts (a join, retiring a peer, rotating the root across peers, a cold recovery) are not built here.
+parts (a join, retiring a peer, a cold recovery, and the import of a sealed root on a new peer, which hands the root
+over) are not built here.
 
 ```toml
 [deployment]                  # optional; needs [signer]
@@ -960,7 +963,18 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   and lists this peer's manager key under the instance id the signer derives, admitted at revision 1. The firmware's
   public vectors `authority_set_rev1` and `authority_set_rev2` are reproduced byte for byte in the tests. A signed set
   is stored once, as the exact bytes signed, and never changes: a device refuses a different text at a revision it
-  holds. A new revision (another member, a revocation) comes with the multi-peer work.
+  holds. A new revision is signed by `deployment revoke-manager` and `deployment rotate-root` (see the next point).
+- **Revocation and rotation** (`federation/rotation.py`). `mecon-core deployment revoke-manager MANAGER_ID` puts a
+  manager in the revocation register and signs the next set (revision + 1) without it; a revoked key is never admitted
+  again, and the set carries the newest 16 revoked. `mecon-core deployment rotate-root` draws a new root key: the OLD
+  root signs a rotation statement (`MECON-DAKROT-v1`, 0x00, then the compact JSON of the firmware's section 3.2), the
+  new root is stored at the next epoch (a chain holds at most 16 links) and signs the next set, all in one transaction.
+  The new seed is written beside the root key file first and replaces it only after the commit; a stop in between
+  makes the start refuse with `root_not_held`, and `deployment finish-rotation` moves the waiting file into place.
+  `statements_from` gives the statements a device at an epoch needs, at most 8; a device further behind needs the cable.
+  Tested in `tests/test_federation_rotation.py`; not run against a real device or in any deployment. What is not merged
+  is the other half of a root handover: importing the sealed root from a backup into a new peer and signing the devices
+  over to it (`deployment open-sealed-root` only checks that a seal opens).
 - **Devices.** `federation.api.provisioning_record` builds the Deployment record of `devices.api.Enrolments` (the
   firmware id, `dak`, `authority_epoch`, `authority_set`, `authority_set_sig` as held, and the broker part) for a
   first provisioning by cable. `federation.api.authority_update_request` builds the plain
@@ -1204,6 +1218,9 @@ mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see 
 mecon-core [--config PATH] deployment show
 mecon-core deployment new-root ROOT_KEY_FILE                               # see The Deployment authority
 mecon-core [--config PATH] deployment import-handover BUNDLE --expect-sha256 HEX [--member KEY ...]
+mecon-core [--config PATH] deployment revoke-manager MANAGER_ID   # see The Deployment authority
+mecon-core [--config PATH] deployment rotate-root
+mecon-core [--config PATH] deployment finish-rotation
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
 ```
 

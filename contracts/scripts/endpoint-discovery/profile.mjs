@@ -205,7 +205,7 @@ const profile = {
     { id: 'dc-invite-qr', by: 'the contract\'s author', decision: 'The QR payload is the invitation URL as text, with no scheme of its own, and the app parses the fragment of any https URL it scans, so that a code does not depend on the link domain. A typed https URL with no d field is not an invitation but a single self-hosted endpoint, and a typed http URL is refused.', rules: ['inv-qr', 'inv-typed'] },
   ],
   not_established: [
-    'No implementation of any part exists; the cases run against a fake client and fake Backends only.',
+    'The cases run against a fake client and fake Backends only; the parts implemented in the public core, the facade and the web Reader are checked by their own tests, and no deployment runs them together.',
     'The cases run against a stand-in signature with the interface of Ed25519; fixtures/wire.json carries the real Ed25519 and SPKI-pin vectors, verified with node:crypto, but no client or Backend has been tested against them. Canonical form is RFC 8785 as in the coverage contract; the reference\'s sorted-key JSON agrees with it only for documents of objects, arrays, strings and integers, which these are.',
     'The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.',
     'Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.',

@@ -37,7 +37,7 @@ No row below changed status after its recorded evidence date. A row that says No
 
 The status table of 2026-11-27 above is history. No evidence row changed status because of this update: a row that says Not run or Simulated is still that.
 
-- **Served build.** The restricted Reader serves release v0.9.20 (published 2026-12-08), checked against the deployment's pin status on 2026-12-08; the matrix's live runs were against older builds (2026-11-19 and 2026-11-23). Dated availability of every component is in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
+- **Served build.** The restricted Reader served release v0.9.35 on 2026-12-12 (see [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability); a later pin is not verified), and release v0.9.20 on 2026-12-08; the matrix's live runs were against older builds (2026-11-19 and 2026-11-23). Dated availability of every component is in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
 - **Revised shell.** v0.9.20 contains the Chats / Map / Fleet / Settings navigation, the connectivity top bar, the role-aware Settings, the Chats split pane and compact rows, and the Fleet workspace. Rows UX-20 to UX-30 cover them and stay Simulated or Not run: they have not been run against the real target, and rows UX-01, UX-02, UX-07, UX-10 and UX-12 describe the earlier five-tab shell and are not run against the new one.
 - **Not accepted:** BLE and USB on real hardware, Bluefy on iPhone/iPad, a real passkey on a phone, and the live checks listed under the gates below.
 
@@ -75,7 +75,7 @@ Rows UX-01 to UX-12 record the M1 shell as built and deployed, with five tabs. T
 
 | ID | Criterion | Method | Where automated, or manual steps | Evidence status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| UX-01 | Bottom tabs Chats, Nodes, Map, Tools, Settings at phone, tablet and desktop | Auto | `e2e/tabs.spec.ts` "five tabs at WxH" (3 viewports); `src/components/TabBar.test.tsx` "is a labelled nav landmark with exactly five tabs in order" | Simulated | Mock Backend, signed in. |
+| UX-01 | Superseded by UX-20 (29 November 2026): the five-tab bar Chats, Nodes, Map, Tools, Settings no longer exists, and the tests this row named were replaced | Not applicable | Not applicable; see UX-20 and UX-22 | Not applicable | History only. |
 | UX-02 | Signed out, only the login form shows (no tab navigation); signed in, the five tabs show | Auto | live: "signed out shows only the login form" (signed out); "Settings shows the signed-in name and every capability" (signed in, also checks the five tabs) | Passed on 2026-11-19 | Both halves pass live: signed out shows the login form only; signed in shows exactly the five tabs. Signed-out half passed on 2026-11-19; signed-in half skipped: no test sessions. Access is restricted to signed-in users by design, so the login screen shows no tabs. |
 | UX-03 | Login screen has no serious or critical axe violations (live) | Auto | live: "signed-out screen renders, passes axe, and raises no CSP violation" | Passed on 2026-11-19 | Re-run on the real login form after the API route went live: 0 serious or critical. |
 | UX-04 | Signed-in screens, light and dark, three viewports, 0 serious or critical axe violations | Auto | `e2e/a11y.spec.ts` "axe + screenshots: SCHEME VIEWPORT"; `e2e/a11y.spec.ts` "axe on the signed-out login screen, both schemes" | Simulated | |

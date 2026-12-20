@@ -25,7 +25,7 @@ M1 shell should expose truthful loading/empty/unavailable states for each tab; M
 
 ## Brand and visual system
 
-Use actual `hoejriis/MeshContinuum/brand/` SVG assets (`lockup-dark.svg`, `lockup-light.svg`, `mark.svg`, `mark-small.svg`), never hand-drawn replacement logos or MeshCore marks. Canonical palette: navy `#0D1736`, violet `#8B7CFF`, turquoise `#25D6C9`, light `#F5F7FB`; dark surfaces `#0A1230`/`#131D45`. Observe contrast and responsive/accessibility rules in [BRAND](https://github.com/hoejriis/MeshContinuum/blob/main/docs/BRAND.md). Illustrative mockups ([visual examples](READER_VISUAL_EXAMPLES.md)) are **not** pixel-perfect requirements or authoritative logos.
+Use actual `hoejriis/MeshContinuum/brand/` SVG assets (`lockup-dark.svg`, `lockup-light.svg`, `mark.svg`, `mark-small.svg`), never hand-drawn replacement logos or MeshCore marks. Canonical palette: navy `#0D1736`, violet `#8B7CFF`, turquoise `#25D6C9`, light `#F5F7FB`; dark surfaces `#0A1230`/`#131D45`. Observe contrast and responsive/accessibility rules in [BRAND](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/BRAND.md). Illustrative mockups ([visual examples](READER_VISUAL_EXAMPLES.md)) are **not** pixel-perfect requirements or authoritative logos.
 
 ## Authentication, API and isolation
 

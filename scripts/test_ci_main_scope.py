@@ -130,6 +130,42 @@ class Scope(unittest.TestCase):
     def test_head_not_the_pushed_commit_is_full(self):
         self.assertTrue(Env().run(sha="f" * 40)[0])
 
+    def test_more_than_six_pages_of_statuses_still_decide(self):
+        def api(path):
+            page = int(path.split("page=")[1].split("&")[0])
+            if page == 8:
+                return [{"id": 1000, "context": "late", "status": "success"}]
+            if page > 8:
+                return []
+            # contexts repeat across pages; the highest id (the last full page) is the latest
+            return [{"id": (page - 1) * s.PAGE + i + 1, "context": f"c{i}", "status": "failure" if page < 7 else "success"} for i in range(s.PAGE)]
+        rows = s._latest_states(api, "o/r", HEAD)
+        self.assertEqual(len(rows), s.PAGE + 1)
+        self.assertTrue(all(rows[f"c{i}"] == "success" for i in range(s.PAGE)))
+        self.assertEqual(rows["late"], "success")
+
+    def test_newest_first_listing_keeps_the_highest_id(self):
+        # The forge lists newest first: the success on page 1 has the highest id and must beat the
+        # failures on later pages, past the old six-page cap.
+        def api(path):
+            page = int(path.split("page=")[1].split("&")[0])
+            if page > 8:
+                return []
+            if page == 8:
+                return [{"id": 1, "context": "c0", "status": "failure"}]
+            return [{"id": 10000 - (page - 1) * s.PAGE - i, "context": f"c{i}",
+                     "status": "success" if page == 1 else "failure"} for i in range(s.PAGE)]
+        rows = s._latest_states(api, "o/r", HEAD)
+        self.assertEqual(len(rows), s.PAGE)
+        self.assertTrue(all(rows[f"c{i}"] == "success" for i in range(s.PAGE)))
+
+    def test_more_than_the_page_cap_raises_doubt(self):
+        def api(path):
+            page = int(path.split("page=")[1].split("&")[0])
+            return [{"id": (page - 1) * s.PAGE + i + 1, "context": f"c{page}-{i}", "status": "success"} for i in range(s.PAGE)]
+        with self.assertRaises(s.Doubt):
+            s._latest_states(api, "o/r", HEAD)
+
 
 if __name__ == "__main__":
     unittest.main()

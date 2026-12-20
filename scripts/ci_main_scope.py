@@ -29,7 +29,7 @@ TITLE_PR = re.compile(r"\(#(\d+)\)\s*$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 OK_STATES = {"success", "skipped"}
 PAGE = 50
-MAX_PAGES = 6
+MAX_PAGES = 40
 
 
 class Doubt(Exception):

@@ -40,7 +40,7 @@ from .discovery import (EXCHANGED_MAX_S, GRANT_SKEW_S, GRANT_TTL_S, INSTANCE_TEX
                         GrantRefused, grant_shape)
 from .discovery import load as load_discovery
 from .discovery_http import routes as discovery_routes
-from .handover import MAX_BUNDLE_BYTES, import_handover, new_root_file, parse_bundle
+from .handover import MAX_BUNDLE_BYTES, bundle_sha256, import_handover, new_root_file, parse_bundle
 from .migrations import STEPS
 from .rotation import (MAX_CHAIN_EPOCH, finish_rotation, next_set, pending_root, pending_root_hint,
                        register as revocation_register, revoke_manager, rotate_root,
@@ -142,5 +142,5 @@ __all__ = ["MODULE", "SEALED_ROOT_FILE", "EXCHANGED_MAX_S", "GRANT_SKEW_S", "GRA
            "montgomery_u", "open_sealed_root", "provisioning_record", "record_deployment", "sealed_root", "set_text",
            "verify_set", "x25519_scalar", "MAX_CHAIN_EPOCH", "finish_rotation", "next_set", "pending_root",
            "pending_root_hint", "revocation_register", "revoke_manager",
-           "rotate_root", "rotation_text", "statements_from", "verify_rotation", "import_handover", "new_root_file", "MAX_BUNDLE_BYTES",
+           "rotate_root", "rotation_text", "statements_from", "verify_rotation", "import_handover", "bundle_sha256", "new_root_file", "MAX_BUNDLE_BYTES",
            "parse_bundle"]

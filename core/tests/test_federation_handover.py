@@ -127,8 +127,28 @@ def db(tmp_path) -> sqlite3.Connection:
     return fresh_db(tmp_path)
 
 
+def raw(bundle) -> bytes:
+    return bundle if isinstance(bundle, bytes) else json.dumps(bundle).encode()
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def do_import(c, bundle, **kw):
-    return F.import_handover(c, bundle, kw.pop("root", CORE_ROOT), kw.pop("now", NOW), **kw)
+    """The import of ``bundle`` (a dict, serialised here, or the bytes) with the digest of those bytes, unless the test
+    names ``expect_sha256`` (``None`` for none)."""
+    data = raw(bundle)
+    kw.setdefault("expect_sha256", digest(data))
+    return F.import_handover(c, data, kw.pop("root", CORE_ROOT), kw.pop("now", NOW), **kw)
+
+
+def cli_import(config: str, path, *extra: str, sha: str | None = "") -> int:
+    """``deployment import-handover`` with the file's digest (``sha=None`` for no ``--expect-sha256``)."""
+    args = ["--config", config, "deployment", "import-handover", str(path)]
+    if sha is not None:
+        args += ["--expect-sha256", sha or (digest(Path(path).read_bytes()) if Path(path).exists() else "0" * 64)]
+    return cli.main(args + list(extra))
 
 
 def refused(c, bundle, code: str, **kw) -> None:
@@ -617,8 +637,7 @@ def test_import_handover_stores_the_takeover_prints_public_values_and_the_core_s
     bundle = make_bundle(3, "mixed", core_key=public)
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path),
-                     "--member", manager.public_key]) == 0
+    assert cli_import(config(), path, "--member", manager.public_key) == 0
     out = capsys.readouterr()
     shown = json.loads(out.out)
     assert shown["authority_epoch"] == 4 and shown["authority_revision"] == 5 and shown["dak"] == public
@@ -635,7 +654,7 @@ def test_import_handover_stores_the_takeover_prints_public_values_and_the_core_s
     finally:
         core.close()
     # a second run is refused and stores nothing more
-    assert cli.main(["--config", config(5), "deployment", "import-handover", str(path)]) == 1
+    assert cli_import(config(5), str(path)) == 1
     assert "already_imported" in capsys.readouterr().err
 
 
@@ -647,21 +666,21 @@ def test_import_handover_keeps_the_old_members_without_member_and_refuses_the_re
     fed = lambda: connect(Core(load(config())).path(F.MODULE.file), busy_timeout_ms=1000)  # noqa: E731
     # no [deployment] section
     bare = write_toml(tmp_path / "bare.toml", str(tmp_path / "data"))
-    assert cli.main(["--config", bare, "deployment", "import-handover", str(path)]) == 1
+    assert cli_import(bare, str(path)) == 1
     assert "no [deployment] section" in capsys.readouterr().err
     # a bundle that cannot be read, or is not a bundle
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(tmp_path / "missing.json")]) == 1
+    assert cli_import(config(), str(tmp_path / "missing.json")) == 1
     assert "cannot be read" in capsys.readouterr().err
     junk = tmp_path / "junk.json"
     junk.write_text("{}")
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(junk)]) == 1
+    assert cli_import(config(), str(junk)) == 1
     assert "bad_bundle" in capsys.readouterr().err
     # a bundle whose handover is to another key
     other = tmp_path / "other.json"
     other.write_text(json.dumps(make_bundle(3, core_key=pub(0xEE))))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(other)]) == 1
+    assert cli_import(config(), str(other)) == 1
     assert "not_our_root" in capsys.readouterr().err
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path)]) == 0
+    assert cli_import(config(), str(path)) == 0
     capsys.readouterr()
     c = fed()
     try:
@@ -676,7 +695,7 @@ def test_import_handover_refuses_a_deployment_that_is_not_the_configured_one_and
     public, manager, config, root_file = cli_world(tmp_path, capsys, deployment_id="dep_" + "ab" * 16)
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(make_bundle(3, core_key=public)))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path)]) == 1
+    assert cli_import(config(), str(path)) == 1
     assert "deployment_mismatch" in capsys.readouterr().err
     c = connect(Core(load(config())).path(F.MODULE.file), busy_timeout_ms=1000)
     try:
@@ -856,8 +875,7 @@ def test_the_app_builds_discovery_for_an_imported_deployment_and_a_backup_has_no
     bundle = make_bundle(3, core_key=public)
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path),
-                     "--member", manager.public_key]) == 0
+    assert cli_import(config(), path, "--member", manager.public_key) == 0
     capsys.readouterr()
     assert cli.main(["--config", config(), "deployment", "show"]) == 0
     shown = json.loads(capsys.readouterr().out)
@@ -988,7 +1006,7 @@ def test_revoke_manager_refuses_this_cores_own_manager_by_the_id_the_set_lists_f
     bundle = make_bundle(3, core_key=public, member_keys=[manager.public_key] + others)
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path)]) == 0
+    assert cli_import(config(), str(path)) == 0
     capsys.readouterr()
     assert gid(manager.public_key) != manager.instance_id  # the set lists this core's own key under a random id
     assert cli.main(["--config", config(5), "deployment", "revoke-manager", gid(manager.public_key)]) == 1
@@ -1016,7 +1034,109 @@ def test_revoke_manager_refuses_this_cores_own_manager_by_its_derived_id_when_th
     public, manager, config, root_file = cli_world(tmp_path, capsys)
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(make_bundle(3, core_key=public)))
-    assert cli.main(["--config", config(), "deployment", "import-handover", str(path)]) == 0
+    assert cli_import(config(), str(path)) == 0
     capsys.readouterr()
     assert cli.main(["--config", config(5), "deployment", "revoke-manager", manager.instance_id]) == 1
     assert "own_manager" in capsys.readouterr().err
+
+
+# ---- 6. the bundle is bound by its digest (the revoked register is unsigned) -------------------------------------------
+
+def test_a_wrong_expected_digest_is_refused_and_stores_nothing(db):
+    data = raw(make_bundle(3))
+    refused_empty(db, data, "digest_mismatch", expect_sha256=digest(data + b" "))
+    refused_empty(db, data, "digest_mismatch", expect_sha256="0" * 64)
+    # one digit off, at the end (a prefix-only comparison would pass this one only if the prefix were short)
+    last = digest(data)[:-1] + ("0" if digest(data)[-1] != "0" else "1")
+    refused_empty(db, data, "digest_mismatch", expect_sha256=last)
+    first = ("0" if digest(data)[0] != "0" else "1") + digest(data)[1:]
+    refused_empty(db, data, "digest_mismatch", expect_sha256=first)
+
+
+def test_a_missing_expected_digest_is_refused_and_stores_nothing(db):
+    refused_empty(db, make_bundle(3), "digest_required", expect_sha256=None)
+    with pytest.raises(F.AuthorityRefused) as e:
+        F.import_handover(db, raw(make_bundle(3)), CORE_ROOT, NOW)  # the keyword is not defaulted to a pass
+    assert e.value.code == "digest_required"
+    assert counts(db) == dict.fromkeys(TABLES, 0)
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "A" * 64, "g" * 64, "0" * 63, "0" * 65, " " + "0" * 63, "0" * 64 + "\n", 5, b"0" * 64])
+def test_a_malformed_expected_digest_is_refused_and_stores_nothing(db, bad):
+    data = raw(make_bundle(3))
+    refused_empty(db, data, "bad_digest", expect_sha256=bad)
+    assert digest(data).upper() != digest(data)  # the upper-case form of the right digest is malformed too
+    refused_empty(db, data, "bad_digest", expect_sha256=digest(data).upper())
+
+
+def test_the_digest_is_checked_before_the_bundle_is_read(db):
+    # bytes that are not a bundle at all: the digest decides first, so a wrong one is named, not bad_bundle
+    refused_empty(db, b"not json", "digest_mismatch", expect_sha256="0" * 64)
+    refused_empty(db, b"x" * (HO.MAX_BUNDLE_BYTES + 1), "digest_mismatch", expect_sha256="0" * 64)
+    refused_empty(db, b"not json", "bad_digest", expect_sha256="zz")
+    # the right digest of a non-bundle gets past it, to the bundle's own refusal
+    refused_empty(db, b"not json", "bad_bundle")
+
+
+def test_the_correct_digest_is_accepted(db):
+    data = raw(make_bundle(3))
+    held = do_import(db, data, expect_sha256=digest(data))
+    assert held.authority_epoch == 4
+    assert counts(db)["federation_root_chain"] == 3
+    assert F.bundle_sha256(data) == digest(data)
+
+
+def test_a_bundle_altered_after_its_digest_was_taken_is_refused(db):
+    bundle = make_bundle(3, revoked_keys=REVOKED_KEYS)
+    original = raw(bundle)
+    taken = digest(original)
+    # drop one revoked key from the unsigned register, and the same id from nothing else: the set check alone would
+    # refuse this too, so also try the edit the set check cannot see (the revoked_at of an entry)
+    dropped = json.loads(original)
+    dropped["revoked"] = dropped["revoked"][:-1]
+    refused_empty(db, dropped, "digest_mismatch", expect_sha256=taken)
+    retimed = json.loads(original)
+    retimed["revoked"][0]["revoked_at"] += 1
+    refused_empty(db, retimed, "digest_mismatch", expect_sha256=taken)
+    # a re-serialisation with the same content is other bytes, so another digest
+    refused_empty(db, json.dumps(json.loads(original), indent=1).encode(), "digest_mismatch", expect_sha256=taken)
+    do_import(db, original, expect_sha256=taken)  # the unaltered bytes still import
+
+
+def test_import_handover_needs_the_digest_and_prints_the_bundles_digest_only(tmp_path, capsys):
+    public, manager, config, root_file = cli_world(tmp_path, capsys)
+    bundle = make_bundle(3, core_key=public, revoked_keys=REVOKED_KEYS)
+    path = tmp_path / "bundle.json"
+    path.write_bytes(raw(bundle))
+    good = digest(path.read_bytes())
+    c = lambda: connect(Core(load(config())).path(F.MODULE.file), busy_timeout_ms=1000)  # noqa: E731
+
+    def stored() -> dict:
+        conn = c()
+        try:
+            return counts(conn)
+        finally:
+            conn.close()
+
+    for sha, code in ((None, "digest_required"), ("abc", "bad_digest"), ("0" * 64, "digest_mismatch")):
+        assert cli_import(config(), path, sha=sha) == 1
+        err = capsys.readouterr().err
+        assert code in err and "nothing was stored" in err
+        assert good in err  # the operator sees the digest to compare
+        for field in (bundle["authority_set_sig"], bundle["handover"]["rotation_sig"], REVOKED_KEYS[0]):
+            assert field not in err
+        assert stored() == dict.fromkeys(TABLES, 0)
+    assert cli_import(config(), path) == 0
+    out = capsys.readouterr()
+    assert good in out.err and good not in out.out
+    assert stored()["federation_root_chain"] == 3
+
+
+def test_a_wrong_digest_is_named_before_any_database_state_is_read(db):
+    data = raw(make_bundle(3))
+    do_import(db, data)
+    before = counts(db)
+    # the Deployment is already held, but the digest is what is refused, and nothing changes
+    refused(db, data, "digest_mismatch", expect_sha256="0" * 64)
+    refused(db, data, "already_imported")
+    assert counts(db) == before

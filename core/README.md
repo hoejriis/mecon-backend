@@ -940,8 +940,11 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
      create, no link followed, synced; an existing file is refused) and prints only its public key, 64 lowercase hex
      digits. It reads no config and touches no database. The old peer signs a rotation of its newest root to that
      key.
-  2. `mecon-core deployment import-handover BUNDLE [--member KEY ...]` takes the bundle, with `[deployment]` naming
-     the new root key file and the old peer's Deployment id. It verifies everything first and then stores in one
+  2. `mecon-core deployment import-handover BUNDLE --expect-sha256 HEX [--member KEY ...]` takes the bundle, with `[deployment]` naming
+     the new root key file and the old peer's Deployment id. `--expect-sha256` is the bundle's SHA-256 (64 lowercase hex digits) as the old peer gives it over a
+     channel of its own: the revoked-keys register is not signed, so the digest is what binds it. The command prints
+     the SHA-256 of the file it read (and nothing else of its contents), and the import compares it with the given one
+     before it parses the bundle. It verifies everything first and then stores in one
      transaction; it prints the Deployment id, the root and the held set (public values only). Set `[signer]
      authority_revision` to the printed revision, make sure the held set lists this peer's manager (`--member` gives
      the next set's members; without it the old set's are kept) and restart the serving process.
@@ -978,6 +981,8 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   For a Deployment made here the two ids are the same, so nothing changes there. The chain's epochs are 1, 2, 3 and so on without a gap; each later row holds the
   statement its previous row's key signed to rotate to this row's key, and epoch 1 has none. `handover` rotates the
   newest chain key to the key `new-root` printed. The import refuses, storing nothing, with a named reason:
+  `digest_required` (no `--expect-sha256`), `bad_digest` (not 64 lowercase hex digits), `digest_mismatch` (not the
+  SHA-256 of the bytes read; checked before the bundle is parsed),
   `bad_bundle` (not this shape), `deployment_mismatch` (the configured Deployment is another one, or this data
   directory holds another), `chain_full` (more than 16 epochs with the
   handover), `broken_chain` (a genesis key that is not the epoch 1 root, a skipped epoch, a statement on epoch 1 or missing later, a repeated key, a statement that
@@ -1157,7 +1162,7 @@ mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see 
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
 mecon-core deployment new-root ROOT_KEY_FILE                               # see The Deployment authority
-mecon-core [--config PATH] deployment import-handover BUNDLE [--member KEY ...]
+mecon-core [--config PATH] deployment import-handover BUNDLE --expect-sha256 HEX [--member KEY ...]
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
 ```
 

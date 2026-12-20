@@ -59,12 +59,14 @@
     mecon-core deployment new-root ROOT_KEY_FILE           a new root key in the new file ROOT_KEY_FILE (mode 600,
                                                            never replaced) for a handover; prints only its public
                                                            key (64 lowercase hex digits); needs no config or database
-    mecon-core [--config PATH] deployment import-handover BUNDLE [--member KEY ...]
+    mecon-core [--config PATH] deployment import-handover BUNDLE --expect-sha256 HEX [--member KEY ...]
                                                            takes over the Deployment the old peer's bundle (JSON, see
                                                            core/README.md) describes: verified as received, then the
                                                            chain, the handover and the next set signed by
                                                            [deployment]'s root key file (made by new-root) are
-                                                           stored in one transaction; prints only public values.
+                                                           stored in one transaction once the bundle's SHA-256
+                                                           is HEX (the old peer's digest, 64 lowercase hex
+                                                           digits); prints the bundle's SHA-256 and public values.
                                                            Restart the serving process
     mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
                                                            checks that a backup's sealed root opens with the
@@ -184,6 +186,9 @@ def _parser() -> argparse.ArgumentParser:
     dn.add_argument("root_key_file", help="the root key file to create (mode 600); an existing file is never replaced")
     di = dp.add_parser("import-handover", help="take over a running Deployment from the old peer's bundle")
     di.add_argument("bundle", help="the bundle's JSON file (core/README.md, The Deployment authority)")
+    di.add_argument("--expect-sha256", default=None, metavar="HEX",
+                    help="the bundle's SHA-256 (64 lowercase hex digits) as the old peer gives it; required, and "
+                         "compared before the bundle is parsed")
     di.add_argument("--member", action="append", default=None, metavar="KEY",
                     help="a manager public key (64 hex digits) of the next set; without any, the old set's members")
     do = dp.add_parser("open-sealed-root", help="check that a backup's sealed root opens with the recovery key")
@@ -338,10 +343,10 @@ def _import_handover(core: Core, conn: sqlite3.Connection, args: argparse.Namesp
     except (ConfigError, OSError) as e:
         _say(f"{name} refused: " + (str(e) if isinstance(e, ConfigError) else "the bundle cannot be read"))
         return 1
+    _say(f"{name}: bundle sha256 {federation_api.bundle_sha256(data)}")
     try:
-        bundle = federation_api.parse_bundle(data)
-        held = federation_api.import_handover(conn, bundle, root, int(core.clock()), members=args.member,
-                                              expected_deployment_id=dep_cfg.deployment_id)
+        held = federation_api.import_handover(conn, data, root, int(core.clock()), expect_sha256=args.expect_sha256,
+                                              members=args.member, expected_deployment_id=dep_cfg.deployment_id)
     except federation_api.AuthorityRefused as e:
         _say(f"{name} refused: {e}; nothing was stored")
         return 1

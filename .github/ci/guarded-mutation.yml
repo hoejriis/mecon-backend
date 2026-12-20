@@ -110,7 +110,7 @@ scripts:
         ids: [c1-c3, n1-n3, i1-i5]
         reason: "destructive: a newer or changed schema and a failed integrity check are refused, so the database is never run or altered on the wrong schema"
       - group: root-handover
-        ids: [ho1-ho24, ho26-ho55, ho57, ho58, ho60-ho65, ho69-ho80]
+        ids: [ho1-ho24, ho26-ho55, ho57, ho58, ho60-ho65, ho69-ho87]
         reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
     unsure:
       - group: data-dir-modes

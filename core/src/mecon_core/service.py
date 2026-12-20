@@ -308,7 +308,11 @@ class Core:
         try:
             with self.read(federation.MODULE.file) as c:
                 return federation.sealed_root(c, root)
-        except (federation.AuthorityRefused, sqlite3.DatabaseError) as e:
+        except federation.AuthorityRefused as e:
+            if e.code == "genesis_not_held":
+                return None  # an imported Deployment: no recovery key is held here, so the backup carries no seal
+            raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
+        except sqlite3.DatabaseError as e:
             raise B.BackupFailed(f"the root cannot be sealed: {e}") from None
 
 

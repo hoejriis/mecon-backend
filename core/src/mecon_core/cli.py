@@ -56,6 +56,16 @@
     mecon-core [--config PATH] deployment revoke-manager MANAGER_ID
                                                            revokes a member of the held set and issues the next set
                                                            without it; prints only public values
+    mecon-core deployment new-root ROOT_KEY_FILE           a new root key in the new file ROOT_KEY_FILE (mode 600,
+                                                           never replaced) for a handover; prints only its public
+                                                           key (64 lowercase hex digits); needs no config or database
+    mecon-core [--config PATH] deployment import-handover BUNDLE [--member KEY ...]
+                                                           takes over the Deployment the old peer's bundle (JSON, see
+                                                           core/README.md) describes: verified as received, then the
+                                                           chain, the handover and the next set signed by
+                                                           [deployment]'s root key file (made by new-root) are
+                                                           stored in one transaction; prints only public values.
+                                                           Restart the serving process
     mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
                                                            checks that a backup's sealed root opens with the
                                                            recovery key (passphrase asked at the terminal) and is
@@ -170,6 +180,12 @@ def _parser() -> argparse.ArgumentParser:
                                          "between the commit and the replace); prints public values only")
     dr = dp.add_parser("revoke-manager", help="revoke a manager of the held set and issue the next set without it")
     dr.add_argument("manager_id", help="the manager's instance id, 32 lowercase hex digits")
+    dn = dp.add_parser("new-root", help="a new root key file for a handover; prints only its public key")
+    dn.add_argument("root_key_file", help="the root key file to create (mode 600); an existing file is never replaced")
+    di = dp.add_parser("import-handover", help="take over a running Deployment from the old peer's bundle")
+    di.add_argument("bundle", help="the bundle's JSON file (core/README.md, The Deployment authority)")
+    di.add_argument("--member", action="append", default=None, metavar="KEY",
+                    help="a manager public key (64 hex digits) of the next set; without any, the old set's members")
     do = dp.add_parser("open-sealed-root", help="check that a backup's sealed root opens with the recovery key")
     do.add_argument("backup", help="a backup directory, or its root-seal.json")
     do.add_argument("recovery_file")
@@ -189,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "deployment" and args.action == "open-sealed-root":
         return _open_sealed_root(args)
+    if args.command == "deployment" and args.action == "new-root":
+        return _new_root(args)
     if args.command == "restore-check":
         try:
             report = B.restore_check(args.file, MODULES)
@@ -290,6 +308,52 @@ def _open_sealed_root(args: argparse.Namespace) -> int:
     return 0
 
 
+def _new_root(args: argparse.Namespace) -> int:
+    """``deployment new-root``: needs no config and no database; prints the new root's public key only."""
+    try:
+        public_key = federation_api.new_root_file(args.root_key_file)
+    except FileExistsError:
+        _say("deployment new-root refused: a file exists where the new one would go; an existing file is never "
+             "replaced")
+        return 1
+    except OSError as e:
+        _say(f"deployment new-root failed: the file cannot be created ({type(e).__name__})")
+        return 1
+    print(public_key, flush=True)
+    return 0
+
+
+def _import_handover(core: Core, conn: sqlite3.Connection, args: argparse.Namespace, name: str) -> int:
+    """``deployment import-handover``: the new root is ``[deployment]``'s key file (made by ``new-root``), the
+    Deployment ``[deployment]`` names must be the bundle's; one transaction (``federation.handover``); public values
+    only are printed."""
+    dep_cfg = core.cfg.deployment
+    if dep_cfg is None:
+        _say(f"{name} refused: the config has no [deployment] section (its root_key_file is the new root)")
+        return 1
+    try:
+        root = federation_api.load_root_key(dep_cfg.root_key_file)
+        with open(args.bundle, "rb") as f:
+            data = f.read(federation_api.MAX_BUNDLE_BYTES + 1)
+    except (ConfigError, OSError) as e:
+        _say(f"{name} refused: " + (str(e) if isinstance(e, ConfigError) else "the bundle cannot be read"))
+        return 1
+    try:
+        bundle = federation_api.parse_bundle(data)
+        held = federation_api.import_handover(conn, bundle, root, int(core.clock()), members=args.member,
+                                              expected_deployment_id=dep_cfg.deployment_id)
+    except federation_api.AuthorityRefused as e:
+        _say(f"{name} refused: {e}; nothing was stored")
+        return 1
+    out = {"deployment_id": held.deployment_id, "dak": held.dak, "authority_epoch": held.authority_epoch,
+           "authority_revision": held.authority_revision, "authority_set": held.authority_set,
+           "authority_set_sig": held.authority_set_sig}
+    _say(f"{name}: done; set [signer] authority_revision = {held.authority_revision}, make sure the held set lists "
+         f"this peer's manager, and restart the serving process")
+    print(json.dumps(out, sort_keys=True), flush=True)
+    return 0
+
+
 def _deployment(core: Core, args: argparse.Namespace) -> int:
     """``deployment create`` and ``deployment show`` on this host's data directory."""
     name = f"deployment {args.action}"
@@ -305,6 +369,8 @@ def _deployment(core: Core, args: argparse.Namespace) -> int:
                 _say(f"{name}: this data directory has no Deployment")
                 return 1
             out = {"deployment_id": dep["deployment_id"], "genesis_public_key": dep["genesis_public_key"]}
+            if dep["id_given"]:
+                out["id_given"] = True  # imported: the id was given by the old peer, not derived from the genesis key
             if held is None:
                 _say(f"{name}: no authority set is held yet; the core signs the first at its first start with "
                      f"[deployment]")
@@ -316,6 +382,8 @@ def _deployment(core: Core, args: argparse.Namespace) -> int:
             return 0
         if args.action in ("rotate-root", "revoke-manager"):
             return _authority_change(core, conn, args, name)
+        if args.action == "import-handover":
+            return _import_handover(core, conn, args, name)
         if args.action == "finish-rotation":
             return _finish_rotation(core, conn, name)
         if federation_api.deployment_row(conn) is not None:
@@ -401,7 +469,11 @@ def _authority_change(core: Core, conn: sqlite3.Connection, args: argparse.Names
             if core.cfg.signer is not None:
                 from .jobs import api as jobs_api
                 own = jobs_api.load_manager_key(core.cfg.signer.manager_key_file)
-                if own.instance_id == args.manager_id:
+                held_now = federation_api.held_set(conn)
+                listed = {} if held_now is None else {m["public_key"]: m["instance_id"]
+                                                      for m in json.loads(held_now.authority_set)["members"]}
+                # the id the held set lists for this key (an admitting peer may have given a random one), else derived
+                if listed.get(own.public_key, own.instance_id) == args.manager_id:
                     _say(f"{name} refused: that is this peer's own manager (own_manager)")
                     return 1
             held = federation_api.revoke_manager(conn, root, args.manager_id, now)

@@ -934,6 +934,65 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   The key is HKDF-SHA256 with salt = the ephemeral then the recipient public key, and info = `MECON-JR-ROOTSEAL-v1`,
   0x00, the 16-byte Deployment id and the 4-byte big-endian epoch. The root's 32-byte seed is sealed with
   ChaCha20-Poly1305 under a zero nonce, with the info and the root public key as associated data.
+- **Taking over a running Deployment** (a Backend that already runs one, the old peer, hands its root to this core by
+  rotation; no private key moves). Two steps:
+  1. `mecon-core deployment new-root ROOT_KEY_FILE` draws a new root seed into the new file (mode 600, exclusive
+     create, no link followed, synced; an existing file is refused) and prints only its public key, 64 lowercase hex
+     digits. It reads no config and touches no database. The old peer signs a rotation of its newest root to that
+     key.
+  2. `mecon-core deployment import-handover BUNDLE [--member KEY ...]` takes the bundle, with `[deployment]` naming
+     the new root key file and the old peer's Deployment id. It verifies everything first and then stores in one
+     transaction; it prints the Deployment id, the root and the held set (public values only). Set `[signer]
+     authority_revision` to the printed revision, make sure the held set lists this peer's manager (`--member` gives
+     the next set's members; without it the old set's are kept) and restart the serving process.
+
+  The bundle is one JSON object of at most 256 KiB, all public:
+
+  ```json
+  {"deployment_id": "<32 lowercase hex>",
+   "genesis_public_key": "<64 lowercase hex>",
+   "chain": [{"epoch": 1, "public_key_hex": "<64 hex>", "rotation_text": null, "rotation_sig": null},
+             {"epoch": 2, "public_key_hex": "<64 hex>", "rotation_text": "<text>", "rotation_sig": "<base64>"}],
+   "authority_set": "<the old peer's current set text>", "authority_set_sig": "<base64>",
+   "revoked": [{"manager_id": "<32 hex>", "public_key": "<64 hex>", "revoked_at": 1790000000}],
+   "handover": {"rotation_text": "<text>", "rotation_sig": "<base64>"}}
+  ```
+
+  `genesis_public_key` is the Deployment's genesis key, which for a running Deployment is its epoch 1 root (the first
+  chain row's key); it is refused (`broken_chain`) when it is not. The Deployment id is **given**, not derived: the old
+  peer's is random, every device pinned it at its first provisioning and it never changes, so the import never
+  requires it to be the genesis key's hash. The store marks the Deployment as imported (`deployment show` prints
+  `"id_given": true`); every check that holds a Deployment made here to the hash rule uses the stored id and genesis key
+  for an imported one instead (the start, the endpoint catalogue, the backup's root seal), and what needs a genesis
+  seed or a recovery file is refused by name: an imported Deployment's backup carries no `root-seal.json`, and sealing
+  its root is refused `genesis_not_held`. `revoked` is the old peer's revocation register as the set carries it: exactly
+  the set's `revoked` ids, in the same order (`revoked_at` in seconds). The set text has only the ids, so each
+  id and key pair is taken from the bundle, as the genesis key is; keys are unique and none is also a member's. It is
+  stored whole in the order given, at the old set's revision, and the next set carries the same ids (a later
+  revocation here keeps the newest 16). **Instance ids are given, not derived**: the old peer's manager ids are random,
+  the devices accept them as they are, and each member's `(instance_id, public_key)` pair is as the set's signature
+  binds it. The import never derives an id from a key for them, and every set this core issues afterwards keeps a
+  member's listed id (the collision and revocation checks use these ids); only a key new to the set, such as this
+  core's own manager, gets the id derived from its key. `deployment revoke-manager` takes the id the held set lists
+  and refuses this core's own manager by the id the set lists for its key (the derived id when the key is not listed).
+  For a Deployment made here the two ids are the same, so nothing changes there. The chain's epochs are 1, 2, 3 and so on without a gap; each later row holds the
+  statement its previous row's key signed to rotate to this row's key, and epoch 1 has none. `handover` rotates the
+  newest chain key to the key `new-root` printed. The import refuses, storing nothing, with a named reason:
+  `bad_bundle` (not this shape), `deployment_mismatch` (the configured Deployment is another one, or this data
+  directory holds another), `chain_full` (more than 16 epochs with the
+  handover), `broken_chain` (a genesis key that is not the epoch 1 root, a skipped epoch, a statement on epoch 1 or missing later, a repeated key, a statement that
+  does not step from the previous epoch or rotates to another key than its row's), `bad_statement` (a signature that
+  does not verify under the previous key over `MECON-DAKROT-v1`, 0x00 and the text, or a text that is not the six
+  fields with `v` 1, an integer `issued_at` and at most 1,024 bytes), `foreign_deployment` (a statement of another
+  Deployment), `not_our_root` (the handover is to a key the root key file does not hold), `bad_authority_set` (the
+  set does not verify under the newest chain key, is of another Deployment or epoch, breaks the firmware's limits, or
+  its `revoked` ids are not the bundle's register one to one, a revoked key is listed twice or is a member's) and
+  `already_imported`.
+  **A statement is verified and stored as the bytes received, never re-serialised**: peers write the same fields in
+  different key orders (one signs compact JSON with sorted keys, this core puts `v` first), a signature holds only
+  for the bytes it was made over, and the same JSON in the other order is refused. `statements_from` then returns the
+  imported statements exactly as received, so a device up to 8 epochs behind gets them. The old peer's set is held at
+  its epoch and the next set (revision one higher) is signed by the new root at the new epoch.
 - **Commands.** `deployment show` prints the Deployment and the held set (public values only).
   `deployment open-sealed-root BACKUP RECOVERY_FILE` asks for the passphrase at the terminal and opens the seal. It
   checks that the seed is the root the seal names, and prints the Deployment id, the epoch and the root public key.
@@ -1097,6 +1156,8 @@ mecon-core [--config PATH] fleet | device | assign | unassign | access audit ...
 mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see The device-request signer
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
+mecon-core deployment new-root ROOT_KEY_FILE                               # see The Deployment authority
+mecon-core [--config PATH] deployment import-handover BUNDLE [--member KEY ...]
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
 ```
 

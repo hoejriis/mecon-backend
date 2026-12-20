@@ -597,13 +597,14 @@ def test_the_start_names_a_waiting_rotation_and_finish_rotation_completes_it(wor
     assert "no_rotation_pending" in capsys.readouterr().err
 
 
-def test_the_migration_step_is_numbered_2_and_its_down_script_runs(tmp_path):
-    assert F.MODULE.head == 2
+def test_the_rotation_step_is_numbered_2_and_its_down_script_runs(tmp_path):
+    assert F.MODULE.head == 3
     c = sqlite3.connect(str(tmp_path / "x.db"), isolation_level=None)
     for step in F.MODULE.steps:
         for stmt in statements(step.up):
             c.execute(stmt)
-    for stmt in statements(F.MODULE.steps[1].down):
-        c.execute(stmt)
+    for step in (F.MODULE.steps[2], F.MODULE.steps[1]):  # the import's marker (step 3) goes first
+        for stmt in statements(step.down):
+            c.execute(stmt)
     names = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}
     assert "federation_revoked" not in names and "federation_root_chain" not in names

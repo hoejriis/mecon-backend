@@ -7,7 +7,11 @@ instances), the newest 16 of the revocation register as ``revoked``, signed by t
 ``MECON-AUTHSET-v1`` and stored as the held set. A key whose manager id is in the register is never admitted again
 (``key_in_use``); a member whose id shares its first 6 bytes with another member's, or a revoked one's, is refused
 ``manager_id_collision`` (a device refuses such a set and a job names its issuer by those bytes). A member that was
-one already keeps its ``admitted_revision``. Nothing is stored when anything is refused.
+one already keeps its ``admitted_revision`` **and its instance id as the held set lists it**: a Deployment taken over
+from another peer (``handover``) has ids that are not the hash of the key, and the devices accept them as they are. The id
+derived from the key (``authority.instance_id_of``) is used only for a key that is new to the set, such as this core's own
+manager; the collision and revocation checks use these effective ids. For a Deployment made here the two are the same.
+Nothing is stored when anything is refused.
 
 **Revoking** (``revoke_manager``): the manager's id and key join the register, whole and in order, and the next set
 without it is issued in the same transaction.
@@ -79,19 +83,28 @@ def _require_held(c: sqlite3.Connection, signer: RootKey) -> tuple[HeldSet, int]
     return held, root[0]
 
 
-def _check_members(keys: list[str], reg: list[dict]) -> None:
+def _effective_ids(held: HeldSet | None, keys: list[str]) -> dict[str, str]:
+    """The instance id of each key in ``keys``: the one the held set lists for a member (given by the peer that
+    admitted it, and not necessarily derived), else the one derived from the key (a key new to the set)."""
+    listed = {m.public_key: m.instance_id for m in _members_of(held)} if held is not None else {}
+    return {k: listed.get(k) or instance_id_of(k) for k in keys if isinstance(k, str) and HEX64.fullmatch(k)}
+
+
+def _check_members(keys: list[str], reg: list[dict], ids: dict[str, str] | None = None) -> None:
+    """``ids`` maps each key to its effective id (``_effective_ids``); a key without one has its derived id."""
     for key in keys:
         if not isinstance(key, str) or not HEX64.fullmatch(key):
             raise AuthorityRefused("bad_authority_set", "a member key is 64 lowercase hex digits")
+    ids = {k: (ids or {}).get(k) or instance_id_of(k) for k in keys}
     revoked_keys = {r["public_key"] for r in reg}
     revoked_ids = {r["manager_id"] for r in reg}
     for key in keys:
-        if key in revoked_keys or instance_id_of(key) in revoked_ids:
+        if key in revoked_keys or ids[key] in revoked_ids:
             raise AuthorityRefused("key_in_use", "a revoked manager key is never admitted again")
     prefixes = {r["manager_id"][:ID_PREFIX_HEX] for r in reg}
     for key in keys:
-        prefix = instance_id_of(key)[:ID_PREFIX_HEX]
-        others = {instance_id_of(k)[:ID_PREFIX_HEX] for j, k in enumerate(keys) if k != key}
+        prefix = ids[key][:ID_PREFIX_HEX]
+        others = {ids[k][:ID_PREFIX_HEX] for k in keys if k != key}
         if prefix in prefixes or prefix in others:
             raise AuthorityRefused("manager_id_collision", "a manager id shares its first 6 bytes with another's")
 
@@ -103,9 +116,10 @@ def _issue(c: sqlite3.Connection, signer: RootKey, epoch: int, keys: list[str], 
     assert held is not None
     revision = held.authority_revision + 1
     reg = register(c)
-    _check_members(keys, reg)
+    ids = _effective_ids(held, keys)
+    _check_members(keys, reg, ids)
     admitted = {m.public_key: m.admitted_revision for m in _members_of(held)}
-    members = [Member(instance_id_of(k), k, admitted.get(k, revision)) for k in keys]
+    members = [Member(ids[k], k, admitted.get(k, revision)) for k in keys]
     revoked = [r["manager_id"] for r in reg][-MAX_REVOKED:]
     text = set_text(firmware_id(held.deployment_id), epoch, revision, issued_at, members, revoked)
     c.execute("INSERT INTO federation_authority_sets (epoch, revision, set_text, set_sig, signed_at) "

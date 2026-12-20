@@ -19,6 +19,13 @@ Step 2: revocation and rotation (join-recovery draft.2: ``jr-authset-revoked-lim
   public keys (the statement text does not carry the old one), the exact statement text and the old root's signature.
   A row is never changed or removed.
 
+Step 3: a Deployment taken over from another peer (Issue #17), all public:
+
+- ``federation_deployment_given``: at most one row, written in the transaction that imports a Deployment, saying that
+  its id was given by the old peer (a random 16 bytes, pinned by every device at its first provisioning) and is not
+  the hash of the genesis public key, which here is the epoch 1 root. A Deployment this core created has no such row
+  and keeps the hash rule. A row is never changed or removed.
+
 No private key is stored here: the root's seed is in its key file, and the genesis seed only in the recovery file.
 """
 from __future__ import annotations
@@ -114,6 +121,24 @@ DROP TABLE federation_root_chain;
 DROP TRIGGER federation_revoked_kept;
 DROP TRIGGER federation_revoked_fixed;
 DROP TABLE federation_revoked;
+""",
+    ),
+    Step(
+        3,
+        up="""
+CREATE TABLE federation_deployment_given (
+    singleton   INTEGER PRIMARY KEY CHECK (singleton = 1),
+    imported_at INTEGER NOT NULL
+);
+CREATE TRIGGER federation_deployment_given_fixed BEFORE UPDATE ON federation_deployment_given
+BEGIN SELECT RAISE(ABORT, 'the marker of an imported Deployment never changes'); END;
+CREATE TRIGGER federation_deployment_given_kept BEFORE DELETE ON federation_deployment_given
+BEGIN SELECT RAISE(ABORT, 'the marker of an imported Deployment is never removed'); END;
+""",
+        down="""
+DROP TRIGGER federation_deployment_given_kept;
+DROP TRIGGER federation_deployment_given_fixed;
+DROP TABLE federation_deployment_given;
 """,
     ),
 )

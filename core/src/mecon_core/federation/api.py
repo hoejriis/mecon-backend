@@ -17,6 +17,9 @@
   ``rotation_text`` and ``verify_rotation``; after a stop between a rotation's commit and its file replace,
   ``pending_root`` and ``pending_root_hint`` (what the waiting ``.new`` file holds, for the start's refusal) and
   ``finish_rotation`` (moves it into place only when it is the stored current root).
+- Taking over a running Deployment (Issue #17; ``handover``): ``new_root_file`` (a new root key file, its public key
+  only), ``parse_bundle`` and ``import_handover`` (the old peer's chain, authority set and handover statement, verified
+  as received and stored in one transaction).
 - The backup's sealed root (``rootseal``) and the recovery file (``recovery``): ``sealed_root`` for a backup and
   ``open_sealed_root`` for the operator's check of one.
 """
@@ -37,6 +40,7 @@ from .discovery import (EXCHANGED_MAX_S, GRANT_SKEW_S, GRANT_TTL_S, INSTANCE_TEX
                         GrantRefused, grant_shape)
 from .discovery import load as load_discovery
 from .discovery_http import routes as discovery_routes
+from .handover import MAX_BUNDLE_BYTES, import_handover, new_root_file, parse_bundle
 from .migrations import STEPS
 from .rotation import (MAX_CHAIN_EPOCH, finish_rotation, next_set, pending_root, pending_root_hint,
                        register as revocation_register, revoke_manager, rotate_root,
@@ -89,11 +93,16 @@ def create_deployment(root_key_file: str, recovery_file: str, passphrase: str, r
 def sealed_root(c: sqlite3.Connection, root: RootKey) -> bytes:
     """The backup's sealed root (``jr-backup-root-seal``): this peer's root sealed to the X25519 form of the
     Deployment's genesis key, as JSON bytes. ``AuthorityRefused`` (``root_not_held``) unless ``root`` is the
-    Deployment's current root; ``no_deployment`` without a Deployment."""
+    Deployment's current root; ``no_deployment`` without a Deployment; ``genesis_not_held`` for a Deployment taken
+    over from another peer (its id is given, not the genesis key's hash, and nothing here can recover it)."""
     dep = deployment_row(c)
     if dep is None:
         raise AuthorityRefused("no_deployment")
     genesis = bytes.fromhex(dep["genesis_public_key"])
+    if dep["id_given"]:
+        raise AuthorityRefused("genesis_not_held", "this Deployment was imported: its genesis key is the old peer's "
+                                                   "epoch 1 root and no recovery key is held here, so no root is "
+                                                   "sealed")
     if deployment_id_of(genesis) != dep["deployment_id"]:
         raise AuthorityRefused("deployment_mismatch")
     r = current_root(c)
@@ -133,4 +142,5 @@ __all__ = ["MODULE", "SEALED_ROOT_FILE", "EXCHANGED_MAX_S", "GRANT_SKEW_S", "GRA
            "montgomery_u", "open_sealed_root", "provisioning_record", "record_deployment", "sealed_root", "set_text",
            "verify_set", "x25519_scalar", "MAX_CHAIN_EPOCH", "finish_rotation", "next_set", "pending_root",
            "pending_root_hint", "revocation_register", "revoke_manager",
-           "rotate_root", "rotation_text", "statements_from", "verify_rotation"]
+           "rotate_root", "rotation_text", "statements_from", "verify_rotation", "import_handover", "new_root_file", "MAX_BUNDLE_BYTES",
+           "parse_bundle"]

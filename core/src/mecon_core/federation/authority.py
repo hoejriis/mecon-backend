@@ -217,8 +217,12 @@ class HeldSet:
 
 
 def deployment_row(c: sqlite3.Connection) -> dict | None:
-    r = c.execute("SELECT deployment_id, genesis_public_key, created_at FROM federation_deployment").fetchone()
-    return None if r is None else {"deployment_id": r[0], "genesis_public_key": r[1], "created_at": r[2]}
+    """The Deployment record, or None. ``id_given`` is True for a Deployment taken over from another peer (Issue #17):
+    its id was given, not derived from the genesis key, which is its epoch 1 root."""
+    r = c.execute("SELECT deployment_id, genesis_public_key, created_at, "
+                  "EXISTS (SELECT 1 FROM federation_deployment_given) FROM federation_deployment").fetchone()
+    return None if r is None else {"deployment_id": r[0], "genesis_public_key": r[1], "created_at": r[2],
+                                   "id_given": bool(r[3])}
 
 
 def current_root(c: sqlite3.Connection) -> tuple[int, str] | None:

@@ -109,6 +109,9 @@ scripts:
       - group: migration-guard-and-integrity
         ids: [c1-c3, n1-n3, i1-i5]
         reason: "destructive: a newer or changed schema and a failed integrity check are refused, so the database is never run or altered on the wrong schema"
+      - group: root-handover
+        ids: [ho1-ho24, ho26-ho55, ho57, ho58, ho60-ho65, ho69-ho80]
+        reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]
@@ -131,6 +134,10 @@ scripts:
       - group: exchange-staleness
         ids: [xg15-xg18]
         reason: "a stale instance stops issuing and accepting grants; availability policy"
+    not_guarded:
+      - group: deployment-show-text
+        ids: [ho66]
+        reason: "display only: deployment show's line saying the id was given"
 
   core-jobs:
     component: core

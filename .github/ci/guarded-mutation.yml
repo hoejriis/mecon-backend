@@ -112,6 +112,9 @@ scripts:
       - group: root-handover
         ids: [ho1-ho24, ho26-ho55, ho57, ho58, ho60-ho65, ho69-ho87]
         reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
+      - group: broker-admin
+        ids: [ba1-ba20]
+        reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]

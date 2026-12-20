@@ -64,10 +64,10 @@ jobs:
           cache-dependency-path: core/requirements-dev.lock
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
-      - name: Install mosquitto (the jobs broker transport's integration test)
+      - name: Install mosquitto (the jobs broker transport's and the broker administration port's integration tests)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mosquitto
+          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients
           # The default broker service is not wanted; the test starts its own on a free port.
           sudo systemctl disable --now mosquitto || true
           # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
@@ -75,6 +75,14 @@ jobs:
           sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
           command -v mosquitto
+          # the broker administration test needs mosquitto_ctrl and the dynamic-security plugin library
+          command -v mosquitto_ctrl
+          # The test skips without them; here their absence fails the job, so CI never passes on a skipped test.
+          # find, not `ls a b | grep`: under pipefail ls's non-zero exit for the path that is absent fails the check
+          # even when the other path holds the plugin.
+          plugin=$(find /usr/lib /usr/lib64 /usr/local/lib -name mosquitto_dynamic_security.so -print -quit 2>/dev/null || true)
+          [ -n "$plugin" ] || { echo "no mosquitto dynamic-security plugin: the broker administration test would skip"; exit 1; }
+          echo "dynamic-security plugin: $plugin"
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
         run: python -m pytest -q -ra --junitxml=pytest.xml

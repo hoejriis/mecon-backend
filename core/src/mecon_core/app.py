@@ -125,6 +125,19 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         raise StartRefused(str(e)) from None
 
 
+def build_broker_admin(core: Core,
+                       transport: "devices_api.BrokerAdminTransport | None" = None) -> "devices_api.DynsecAdmin | None":
+    """The broker administration port when ``[broker_admin]`` is configured, else None (the core administers no
+    broker). It writes only when ``writer = true`` is set there: one Backend writes at a time. ``transport`` defaults
+    to the paho one for the configured broker; only a test replaces it."""
+    cfg = core.cfg.broker_admin
+    if cfg is None:
+        return None
+    if transport is None:
+        transport = devices_api.PahoTransport(cfg.url, cfg.login, cfg.credential_file, cfg.ca_file)
+    return devices_api.DynsecAdmin(transport, writer=cfg.writer)
+
+
 def build_authority(core: Core) -> "federation_api.HeldSet | None":
     """The held authority set when ``[deployment]`` is configured, checked and, at the first start, signed; None
     without it. Refuses the start (``StartRefused``) on a root key file that fails its custody checks, a manager key
@@ -178,13 +191,16 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                identity: "identity_api.Identity | None" = None,
                broker: "jobs_api.BrokerService | None" = None,
                enrolments: "devices_api.Enrolments | None" = None,
+               device_password: "Callable[[str, str], str] | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; nothing configures one yet, so a core started from its config serves no enrolment. ``discovery`` defaults
-    to the one ``[endpoints]`` configures (none without it). ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
+    to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
+    has its broker login and role created through the broker administration port (``device_password(device_uid,
+    node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:
         identity = build_identity(core)
@@ -193,6 +209,12 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         discovery = build_discovery(core)
     if broker is None:
         broker = build_broker(core)
+    if enrolments is not None and enrolments.broker_enrolment is None:
+        admin = build_broker_admin(core)
+        if admin is not None:
+            if device_password is None:
+                raise StartRefused("[broker_admin] with enrolment needs the enrolment path's device password source")
+            enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}

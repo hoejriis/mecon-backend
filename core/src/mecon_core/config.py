@@ -20,6 +20,12 @@
     token_file = "/run/secrets/core_service_token"     # the facade's service token (mode 600, at least 32 bytes)
     hmac_key_file = "/run/secrets/core_identity_key"   # the key of the CSRF and code HMACs (mode 600, 32+ bytes)
 
+    [broker_admin]                # optional; without it the core administers no broker
+    url = "mqtts://broker-a.example.org:8883"          # the broker whose dynamic-security channel it writes
+    login = "core-admin"          # the administrator login (never the Backend's own) and its password file
+    credential_file = "/run/secrets/broker_admin_credential"
+    writer = false                # optional, default false: true only on the one core that writes broker administration
+
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
@@ -95,6 +101,13 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "keepalive_s": (int, False, (5, 600)),
         "poll_s": (int, False, (1, 60)),
     },
+    "broker_admin": {
+        "url": (str, True, None),
+        "login": (str, True, None),
+        "credential_file": (str, True, None),
+        "ca_file": (str, False, None),
+        "writer": (bool, False, None),
+    },
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
@@ -122,7 +135,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "coverage_sources", "signer", "deployment", "endpoints")
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "endpoints")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -180,6 +193,18 @@ class BrokerConfig:
 
 
 @dataclass(frozen=True)
+class BrokerAdminConfig:
+    """The broker administration port (Issue #19): the broker's dynamic-security control channel, the administrator's
+    login and its password file, and ``writer``, whether this core holds the admin-writer setting. Only one Backend
+    may write broker administration at a time; ``writer`` is false unless set."""
+    url: BrokerUrl
+    login: str
+    credential_file: str
+    ca_file: str | None = None
+    writer: bool = False
+
+
+@dataclass(frozen=True)
 class SignerConfig:
     """The manager key that signs device requests (the firmware's authority contract): where its file is, and the
     Deployment and authority-set revision it signs under (its instance id is derived from the key). The key itself
@@ -219,6 +244,7 @@ class Config:
     config_version: int = CONFIG_VERSION
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
+    broker_admin: BrokerAdminConfig | None = None
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
     signer: SignerConfig | None = None
     deployment: DeploymentConfig | None = None
@@ -341,6 +367,18 @@ def _broker(values: dict[str, dict[str, object]]) -> BrokerConfig | None:
                         poll_s=int(b.get("poll_s", 1)))  # type: ignore
 
 
+def _broker_admin(values: dict[str, dict[str, object]]) -> BrokerAdminConfig | None:
+    b = values.get("broker_admin")
+    if b is None:
+        return None
+    login = str(b["login"])
+    if not LOGIN.fullmatch(login):
+        raise ConfigError("broker_admin.login is not 1 to 64 letters, digits, '.', '_' or '-'")
+    return BrokerAdminConfig(url=_broker_url("broker_admin.url", str(b["url"])), login=login,
+                             credential_file=str(b["credential_file"]), ca_file=b.get("ca_file"),  # type: ignore
+                             writer=bool(b.get("writer", False)))
+
+
 def _signer(values: dict[str, dict[str, object]]) -> SignerConfig | None:
     s = values.get("signer")
     if s is None:
@@ -420,13 +458,14 @@ def parse(data: dict) -> Config:
             values.update(got)
     identity = _identity(tables)
     broker = _broker(tables)
+    broker_admin = _broker_admin(tables)
     signer = _signer(tables)
     deployment = _deployment(tables, signer)
     endpoints = _endpoints(tables, deployment, identity)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     coverage = tables.get("coverage_sources")
-    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, signer=signer,
+    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]

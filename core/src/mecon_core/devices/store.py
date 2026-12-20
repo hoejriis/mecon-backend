@@ -336,3 +336,81 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
     return {"fleet": row[0], "role": row[1], "lifecycle": row[2], "online": online_now(conn, device_id, now),
             "owners": owners, "assigned": None if held is None else held[0]}
 
+
+
+# -- the Backend import ------------------------------------------------------------------------------------------
+
+IMPORT_ACTOR = "backend import"
+IMPORT_DEVICE_ROLES = ("companion", "repeater", "room_server", "unknown")
+
+
+def clean_name(value: str) -> str | None:
+    """A fleet name or device label as the core keeps it (trimmed, 1 to ``NAME_MAX`` characters), or None."""
+    v = value.strip()
+    return v if 1 <= len(v) <= NAME_MAX else None
+
+
+def import_fleet(conn: sqlite3.Connection, name: str, owner_account_id: str, created_at: int, now: int) -> str:
+    """A fleet with its first owner, kept with the time the source created it; its audit entry is at ``now``."""
+    fleet_id = create_fleet(conn, name, owner_account_id, now, actor=IMPORT_ACTOR)
+    conn.execute("UPDATE devices_fleets SET created_at = ?, updated_at = ? WHERE fleet_id = ?",
+                 (created_at, created_at, fleet_id))
+    conn.execute("UPDATE devices_fleet_roles SET granted_at = ? WHERE fleet_id = ? AND account_id = ?",
+                 (created_at, fleet_id, owner_account_id))
+    return fleet_id
+
+
+def import_role(conn: sqlite3.Connection, fleet_id: str, account_id: str, role: str, since: int, now: int) -> bool:
+    """The account's role in the fleet. A role held already (whichever it is) is kept: False. True when granted."""
+    if role_of(conn, fleet_id, account_id) is not None:
+        return False
+    grant_role(conn, fleet_id, account_id, role, now, actor=IMPORT_ACTOR)
+    conn.execute("UPDATE devices_fleet_roles SET granted_at = ? WHERE fleet_id = ? AND account_id = ?",
+                 (since, fleet_id, account_id))
+    return True
+
+
+def import_device(conn: sqlite3.Connection, fleet_id: str, role: str, label: str, created_at: int, now: int) -> str:
+    """A device record (``active``; the caller revokes it after its assignments are replayed), no node key."""
+    if role not in IMPORT_DEVICE_ROLES:
+        raise ValueError(f"role must be one of {IMPORT_DEVICE_ROLES}")
+    if not fleet_exists(conn, fleet_id):
+        raise DevicesRefused("fleet_not_found")
+    device_id = new_id("dev")
+    conn.execute("INSERT INTO devices_devices (device_id, fleet_id, role, label, created_at, updated_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?)", (device_id, fleet_id, role, _name(label), created_at, created_at))
+    audit(conn, now, IMPORT_ACTOR, "device_registered", fleet_id=fleet_id, device_id=device_id)
+    return device_id
+
+
+def import_revoke(conn: sqlite3.Connection, device_id: str) -> None:
+    """Mark an imported device ``revoked``. Its assignments stay as they are."""
+    conn.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (device_id,))
+
+
+def assignment_skip(conn: sqlite3.Connection, device_id: str, account_id: str) -> str | None:
+    """Why an imported assignment cannot be replayed (the trigger's own reasons), or None when it can."""
+    row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    if row is None:
+        return "not_found"
+    if row[2] != "active":
+        return "device_revoked"
+    if row[1] != "companion":
+        return "unsupported"
+    if role_of(conn, row[0], account_id) is None:
+        return "user_not_in_fleet"
+    return None
+
+
+def import_assignment(conn: sqlite3.Connection, device_id: str, account_id: str, started_at: int, started_by: str,
+                      ended_at: int | None, ended_by: str | None) -> str:
+    """An assignment as the source had it: started, and ended at once when the source's was revoked, in the lowest
+    free slot. The database's own rules refuse it (``DevicesRefused``), the five-device limit included."""
+    assignment_id = new_id("asg")
+    with refusals():
+        conn.execute(_ASSIGN, (assignment_id, device_id, account_id, account_id, started_at, started_by))
+        if ended_at is not None:
+            conn.execute("UPDATE devices_assignments SET ended_at = ?, ended_by = ?, end_reason = 'unassigned' "
+                         "WHERE assignment_id = ?", (ended_at, ended_by or IMPORT_ACTOR, assignment_id))
+    return assignment_id

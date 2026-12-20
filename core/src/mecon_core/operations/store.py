@@ -21,3 +21,15 @@ def ensure(conn: sqlite3.Connection, now: int) -> dict:
     rec = read(conn)
     assert rec is not None
     return rec
+
+
+def import_lookup(conn: sqlite3.Connection, source_key: str) -> tuple[str, str] | None:
+    """The (kind, core id) a source key was imported as, or None."""
+    row = conn.execute("SELECT kind, core_id FROM operations_import_map WHERE source_key = ?", (source_key,)).fetchone()
+    return None if row is None else (row[0], row[1])
+
+
+def import_record(conn: sqlite3.Connection, source_key: str, kind: str, core_id: str, now: int) -> None:
+    """Record that ``source_key`` was imported as ``core_id`` (in the caller's write transaction)."""
+    conn.execute("INSERT INTO operations_import_map (source_key, kind, core_id, imported_at) VALUES (?, ?, ?, ?)",
+                 (source_key, kind, core_id, now))

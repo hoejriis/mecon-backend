@@ -115,6 +115,9 @@ scripts:
       - group: broker-admin
         ids: [ba1-ba20]
         reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
+      - group: backend-import
+        ids: [bi1-bi31]
+        reason: "destructive and irreversible: the one-time import of the live Backend's accounts, fleets, roles and devices (whole-file refusal, digests and counts, idempotence, skips, no address in a refusal)"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]

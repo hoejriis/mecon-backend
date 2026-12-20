@@ -531,3 +531,24 @@ def disable(conn: sqlite3.Connection, ref: str, now: int, actor: str = "local op
                  "WHERE account_id = ?", (now, now, now + RETAIN_DISABLED_S, acct.account_id))
     audit(conn, now, "disable", acct.account_id, f"{mask(acct.address)}, {ended} session(s) ended", actor)
     return account_by_id(conn, acct.account_id), ended  # type: ignore[return-value]
+
+
+# -- the Backend import ------------------------------------------------------------------------------------------
+
+IMPORT_ACTOR = "backend import"
+
+
+def import_account(conn: sqlite3.Connection, address: str, admin: bool, created_at: int, now: int,
+                   source_key: str) -> tuple[str, bool]:
+    """An account for an imported user: ``active``, so it signs in by a magic link to its address; no invitation, no
+    mail. An account with that address already is taken as it is (its flag and name are not changed). Returns the
+    account id and whether it was created. Its audit entry names the source key, never the address."""
+    existing = account_by_address(conn, address)
+    if existing is not None:
+        return existing.account_id, False
+    acct = Account(tokens.new_id("acc"), address, address[:NAME_MAX], admin, "active")
+    conn.execute("INSERT INTO identity_accounts (account_id, address, display_name, instance_admin, state, "
+                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (acct.account_id, acct.address, acct.display_name, int(admin), "active", created_at, created_at))
+    audit(conn, now, "account_imported", acct.account_id, f"source_key={source_key}", actor=IMPORT_ACTOR)
+    return acct.account_id, True

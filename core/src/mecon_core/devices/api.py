@@ -25,6 +25,9 @@
 - ``DynsecAdmin``, ``PahoTransport``, ``DeviceEnrolment``, ``AdminWriterRefused``, ``BrokerAdminError`` and
   ``generate_password``: the broker administration port (``broker_admin``; ``[broker_admin]`` in the config). A
   completed enrolment creates the device's broker login and role when ``Enrolments.broker_enrolment`` is set.
+- ``import_fleet``, ``import_role``, ``import_device``, ``import_assignment``, ``import_revoke``, ``assignment_skip`` and
+  ``clean_name``: what ``mecon-core import-backend`` writes and asks (actor ``backend import``), in the caller's write
+  transaction; the schema's own rules refuse what they refuse.
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
@@ -43,8 +46,10 @@ from .enrolment import Enrolments
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
 from .migrations import STEPS
-from .store import (DEVICE_ROLES, FLEET_ROLES, PRESENCE_STALE_S, DevicesRefused, device_exists, device_facts,
-                    fleets_without_owner, live_holder, presence, record_presence)
+from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
+                    assignment_skip, clean_name, device_exists, device_facts, fleets_without_owner, import_assignment,
+                    import_device, import_fleet, import_revoke, import_role, live_holder, presence, record_presence)
+from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
 
 
@@ -101,4 +106,6 @@ __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEV
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "AdminWriterRefused",
            "BrokerAdminError", "DeviceEnrolment", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
-           "generate_password", "device_identity", "topic_ids", "open_signed_result"]
+           "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
+           "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
+           "import_device", "import_revoke", "import_assignment"]

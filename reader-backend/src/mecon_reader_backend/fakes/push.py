@@ -91,7 +91,7 @@ def renew_session(w: World, credential: str) -> Session:
 
 
 def receive_message(w: World, identity: str, text: str, *, peer: str | None = None, channel: str | None = None,
-                    sender_label: str | None = None, direction: str = "inbound") -> None:
+                    sender_label: str | None = None, direction: str = "inbound", packet_hash: str | None = None) -> None:
     """A new message arrives at the Backend, as it would from a Companion, and goes into the conversation. An inbound
     one is pushed to the user's live subscriptions as the preferences allow; the user's own message never is."""
     u = next(x for x in w.users.values() if identity in x.identities)
@@ -99,10 +99,12 @@ def receive_message(w: World, identity: str, text: str, *, peer: str | None = No
     if key not in w.conversations:
         w.conversations[key] = Conversation(key, now())
         w.emit({u.name}, "conversation", key)
+    if packet_hash is not None and any(m.conv_key == key and m.packet_hash == packet_hash for m in w.messages):
+        return  # the same packet heard again (Reader API draft 26): one packet is one message
     inbound = direction == "inbound"
     label = sender_label if channel is not None else None
     w.messages.append(Message("msg_" + secrets.token_hex(8), next(w._seq), identity, key, direction, text, label,
-                              now(), not inbound))
+                              now(), not inbound, packet_hash=packet_hash))
     w.emit({u.name}, "message", key)
     if inbound and w.push_on:
         _push_message(w, u, key, w.contacts[peer]["display_name"] if peer is not None else (sender_label or ""), text)

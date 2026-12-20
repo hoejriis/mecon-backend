@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.25`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.26`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -664,13 +664,43 @@ Each follows the Issue's request and settles what it left open, and each can be 
 - **A limit on the sources one account may create.** A Backend may refuse a creation with 429 `throttled`; no case pins one.
 - **Not run against an app.** The cases pass a reference model; nothing here was run against a Backend or the MECON iOS app.
 
+## Packet hash of an inbound message (draft 26)
+
+**Draft, additive.** Version `1.0.0-draft.26`. `Message.packet_hash`, which a [chat send extension](#a-transmitted-send-is-in-the-history) Backend already gave an outbound message it transmitted or observed, is now also given on an **inbound** message, and its computation is defined here with golden vectors, so that every Backend, and any other source of packets, names one packet by one hash.
+
+### Compatible with every older client and server
+
+The member is the one that already exists, optional and `null` or absent where there is none: a client that does not know it ignores it, and a Backend that does not compute it omits it. No operation, status, refusal or request changes. A Reader that reads `packet_hash` on an outbound message reads it the same way on an inbound one.
+
+### Rules
+
+- **What is hashed.** SHA-256 over: the payload type as one byte (the packet header's payload-type field, 0 to 15); then, **only when the payload type is TRACE (9)**, the path length as one byte; then the packet's payload bytes. The payload only: not the header, the transport codes or the path. The first 8 bytes of the digest are written as 16 **uppercase** hex digits, the pattern `^[0-9A-F]{16}$` that the member already had. This is the MeshCore firmware's own packet identity.
+- **One packet, one hash, one message.** The route, the transport, the path taken and the signal do not enter, so the same packet heard by several observers or over several routes has the same hash. A Backend that receives the same packet again does not add a message: it is the message that hash already names. Two packets with different hashes are different messages, also when their words are the same.
+- **Computed once.** A Backend computes the hash once per received packet, from those bytes, and stores it uppercase. A hash a route reports in lowercase is normalised to uppercase first (the merge-key rule of the chat send extensions).
+- **No hash, no merge.** A message the Backend holds no packet for has no `packet_hash` (`null` or absent), and is never merged by its text.
+
+### The golden vectors
+
+[`contracts/reader-api/v1/packet-hash-vectors.json`](../contracts/reader-api/v1/packet-hash-vectors.json) holds five made-up packets (no real key, node or message), each as the payload type, for a TRACE packet the path length, the payload as hex, and the expected hash. They show that a TRACE packet's path length enters the hash (`ph-03`, `ph-04`: the same payload, 3 and 5) and that the payload type does (`ph-02`, `ph-05`: the same payload, types 2 and 5). The reference in `contracts/` (`packetHash` in `reader-chat-send-reference.mjs`) computes each from its bytes, and its check fails if one differs; a Backend's own test is expected to reproduce the same five.
+
+### The cases
+
+`packethash-01` to `packethash-03` (`cases/packethash.json`, the action `receive-channel-hash`): an inbound message carries the hash it was given for its packet; the same packet heard twice is one message with one hash; two packets that differ only in their payload type carry different hashes. They are checked statically against the schema and replayed against the public facade's fake world; the reference does not execute them, because the computation is what the vectors pin.
+
+### Not established
+
+- **Not computed by the public core.** The core has no message store, so no public Backend computes the hash at ingestion yet; this section defines what it must compute when one does.
+- **Other sources.** A hash from another source (an observer's report, an export, a firmware log) merges with a Backend's hash only if its source used this same computation; a hash computed otherwise is a different name and must not be written into `packet_hash`.
+- **Collisions.** 8 bytes of SHA-256 are not collision-free; the firmware's own identity has the same width, and a Backend that merges by hash alone accepts that risk. Nothing here makes a merge safe against a deliberate collision.
+- **Not run against hardware.** The vectors are computed from the written rule; they have not been compared with hashes logged by a device.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.25`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.26`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

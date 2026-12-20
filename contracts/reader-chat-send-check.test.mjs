@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { ChatBackend, textBytes, budgetFor, scopesFor, REFUSALS, SEND_AUTHORIZATIONS, CONTRACT_VERSION } from './reader-chat-send-reference.mjs';
+import { createHash } from 'node:crypto';
+import { ChatBackend, packetHash, PAYLOAD_TYPE_TRACE, textBytes, budgetFor, scopesFor, REFUSALS, SEND_AUTHORIZATIONS, CONTRACT_VERSION } from './reader-chat-send-reference.mjs';
 import { validateReaderChatSend, replayCase, GROUPS, MIN_CASES } from './validate-reader-chat-send.mjs';
 import { validateReaderCases } from './validate-reader-cases.mjs';
 import { validateReaderCore } from './validate-reader-core.mjs';
@@ -81,7 +82,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread', 'packethash'].sort());
 });
 
 // ---- bytes, budget, scopes
@@ -165,6 +166,36 @@ test('the options for an identity that may not send state why and offer nothing'
   assert.equal(ok.backend.state, 'available');
   assert.equal(ok.direct.state, 'permitted');
   assert.ok(ok.direct.device_id);
+});
+
+// ---- the packet hash of a received packet (draft 26)
+const VECTORS = JSON.parse(readFileSync(`${DIR}/packet-hash-vectors.json`, 'utf8'));
+const hexBytes = (h) => Buffer.from(h, 'hex');
+/** The computation written out a second way, from one hex string of the hashed bytes. */
+const viaHex = (hex) => createHash('sha256').update(Buffer.from(hex, 'hex')).digest('hex').slice(0, 16).toUpperCase();
+
+test('every golden vector is reproduced from its bytes, written out independently', () => {
+  assert.equal(VECTORS.contract, CONTRACT_VERSION);
+  assert.ok(VECTORS.vectors.length >= 3);
+  for (const v of VECTORS.vectors) {
+    const hashed = v.payload_type.toString(16).padStart(2, '0') + (v.payload_type === 9 ? v.path_len.toString(16).padStart(2, '0') : '') + v.payload_hex;
+    assert.equal(packetHash(v.payload_type, hexBytes(v.payload_hex), v.path_len), v.packet_hash, v.id);
+    assert.equal(viaHex(hashed), v.packet_hash, v.id);
+    assert.match(v.packet_hash, /^[0-9A-F]{16}$/);
+  }
+  assert.equal(new Set(VECTORS.vectors.map((v) => v.packet_hash)).size, VECTORS.vectors.length);
+});
+
+test('the payload type enters the hash and the path length only for a TRACE packet', () => {
+  const payload = hexBytes('0102030405060708090a0b0c0d0e0f10');
+  assert.notEqual(packetHash(2, payload), packetHash(5, payload));
+  assert.equal(packetHash(5, payload), packetHash(5, payload, 7), 'a path length given for a type other than TRACE is ignored');
+  assert.equal(PAYLOAD_TYPE_TRACE, 9);
+  assert.notEqual(packetHash(9, payload, 3), packetHash(9, payload, 4));
+  assert.notEqual(packetHash(9, payload, 3), packetHash(9, hexBytes('0102'), 3));
+  assert.throws(() => packetHash(9, payload), RangeError, 'a TRACE packet needs its path length');
+  assert.throws(() => packetHash(16, payload), RangeError);
+  assert.throws(() => packetHash(5, '0102'), TypeError);
 });
 
 // ---- the refusals
@@ -865,6 +896,19 @@ test('the validator passes the untouched copy', () => {
   assert.equal(r.failures, 0, r.messages.join('\n'));
 });
 
+test('the validator fails a vector the reference does not reproduce, a missing TRACE vector and a case naming a hash no vector has', () => {
+  const wrong = withCopy((rd, wr) => { const f = rd('packet-hash-vectors.json'); f.vectors[0].packet_hash = '0000000000000000'; wr('packet-hash-vectors.json', f); });
+  assert.ok(wrong.messages.some((m) => m.includes('ph-01') && m.includes('the reference computes')), wrong.messages.slice(0, 3).join('|'));
+  const lower = withCopy((rd, wr) => { const f = rd('packet-hash-vectors.json'); f.vectors[0].packet_hash = f.vectors[0].packet_hash.toLowerCase(); wr('packet-hash-vectors.json', f); });
+  assert.ok(lower.messages.some((m) => m.includes('16 uppercase hex digits')), lower.messages.slice(0, 3).join('|'));
+  const noTrace = withCopy((rd, wr) => { const f = rd('packet-hash-vectors.json'); f.vectors = f.vectors.filter((v) => v.payload_type !== 9); wr('packet-hash-vectors.json', f); });
+  assert.ok(noTrace.messages.some((m) => m.includes('no packet hash vector is a TRACE packet')), noTrace.messages.slice(0, 3).join('|'));
+  const stray = withCopy((rd, wr) => { const f = rd('cases/packethash.json'); f.cases[0].steps.find((s) => s.action === 'receive-channel-hash').args.packet_hash = 'ABCDEF0123456789'; wr('cases/packethash.json', f); });
+  assert.ok(stray.messages.some((m) => m.includes('is not the hash of a packet hash vector')), stray.messages.slice(0, 3).join('|'));
+  const noPath = withCopy((rd, wr) => { const f = rd('packet-hash-vectors.json'); delete f.vectors.find((v) => v.payload_type === 9).path_len; wr('packet-hash-vectors.json', f); });
+  assert.ok(noPath.messages.length > 0);
+});
+
 test('the validator fails when no case asserts a refusal code the extension adds', () => {
   for (const code of Object.keys(REFUSALS)) {
     const r = withCopy((rd, wr) => {
@@ -897,7 +941,7 @@ test('the validator fails when an operation, a new member or the world loses its
 test('the validator fails a request that expects no status, a wrong version and a tampered expectation', () => {
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/budget.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/budget.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.25', 'version: 1.0.0-draft.26')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.26', 'version: 1.0.0-draft.27')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 88; wr('cases/scope.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('used_bytes')), tampered.messages.slice(0, 3).join('|'));

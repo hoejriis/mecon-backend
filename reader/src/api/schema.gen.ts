@@ -2002,16 +2002,34 @@ export interface components {
             };
             attempt_id?: string | null;
             /**
-             * @description Chat extensions. For an outbound message the Backend transmitted,
-             *     observed or was told of by a report that carried one:
-             *     the 16 hex digits that identify the native packet. It is the merge
+             * @description The 16 hex digits that identify the native packet. It is the merge
              *     key: an observed packet with the same hash IS this message, never
              *     another one, and a message is never merged by its text. It is
              *     exactly 16 uppercase hex digits. A Backend stores it uppercase
              *     and normalises a lowercase hash it receives from a route to
              *     uppercase before it uses it as the merge key, so an echo reported
-             *     in lowercase merges into the same message. `null` or
-             *     absent on any other message and on a Backend without the extensions.
+             *     in lowercase merges into the same message.
+             *
+             *     Outbound (chat extensions): present for a message the Backend
+             *     transmitted, observed or was told of by a report that carried one.
+             *
+             *     Inbound (draft 26): present on a message the Backend received as a
+             *     packet, whatever its route, with the hash computed from the
+             *     packet's own bytes: SHA-256 over the payload type as one byte
+             *     (the packet header's payload-type field, 0 to 15), then, only when
+             *     the payload type is TRACE (9), the path length as one byte, then
+             *     the payload bytes (the payload only: not the header, the
+             *     transport codes or the path); the first 8 bytes of the digest as
+             *     16 uppercase hex digits. The route, the path and the signal do
+             *     not enter, so one packet heard by several routes has one hash and
+             *     is one message. A Backend computes it once per received packet
+             *     from those bytes; the golden vectors are in
+             *     `contracts/reader-api/v1/packet-hash-vectors.json`. A hash from another source merges with
+             *     this one only if that source used this same computation.
+             *
+             *     `null` or absent on a message the Backend holds no packet for,
+             *     and on a Backend that does not compute it (an outbound message
+             *     without the extensions has none either).
              */
             packet_hash?: string | null;
             /**

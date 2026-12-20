@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.25",
+  "contract": "mecon-reader-api/1.0.0-draft.26",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1369,7 +1369,7 @@
       ]
     },
     "unread-initial-mark": {
-      "description": "The initial read mark (draft 25). One account, Nina, with one Companion and one identity, and no read mark on any conversation. The public channel is visible to her and holds four rows that were there before she first signed in: they carry no `read` flag, which in this world means they predate her first sign-in, so the initial read mark covers them and none is unread. A row that arrives after her first sign-in (the `receive-channel` action) is unread. No case in this world sets a read mark. Push is not used; `push_hosts` is declared only so the runner can map `receive-channel`. Every name, key prefix and address is made up.",
+      "description": "The initial read mark (draft 25). One account, Nina, with one Companion and one identity, and no read mark on any conversation. The public channel is visible to her and holds four rows that were there before she first signed in: they carry no `read` flag, which in this world means they predate her first sign-in, so the initial read mark covers them and none is unread. A row that arrives after her first sign-in (the `receive-channel` action) is unread. No case in this world sets a read mark. Push is not used; `push_hosts` is declared only so the runner can map `receive-channel` and `receive-channel-hash` (the cases of `packethash.json`, draft 26, also use this world). Every name, key prefix and address is made up.",
       "fleets": [
         "north"
       ],
@@ -1602,6 +1602,16 @@
         "text"
       ],
       "description": "A new message on `channel`, sent by someone else under `sender_label`, arrives at the Backend through `identity`'s Companion, at 2030-01-01T00:00:00Z. It appears in the caller's channel conversation as one inbound message."
+    },
+    "receive-channel-hash": {
+      "args": [
+        "identity",
+        "channel",
+        "sender_label",
+        "text",
+        "packet_hash"
+      ],
+      "description": "As `receive-channel`, for a packet whose hash is `packet_hash` (draft 26; the hash of a packet-hash vector). The Backend computed it from the packet's bytes when it received the packet. A second arrival with the same `packet_hash` on the same channel is the same packet heard again: it adds no message."
     },
     "push-service-gone": {
       "args": [

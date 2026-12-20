@@ -10,7 +10,7 @@
 // on the capability still works against either.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.25';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.26';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {
@@ -29,6 +29,27 @@ export const RELAY_REASONS = ['own_companion_available', 'no_eligible_relay', 'd
 
 /** The packet hash as the Backend keeps it: exactly 16 uppercase hex digits, whatever case a route reports it in. */
 export const normaliseHash = (h) => h.toUpperCase();
+
+/** The payload type of a TRACE packet, the one type whose hash also takes the path length (draft 26). */
+export const PAYLOAD_TYPE_TRACE = 0x09;
+
+/**
+ * The packet hash of a received packet (draft 26): SHA-256 over the payload type as one byte, then, only for a TRACE
+ * packet, the one-byte path length, then the payload bytes (not the header, the transport codes or the path); the first
+ * 8 bytes of the digest as 16 uppercase hex digits. The route, the path and the signal do not enter, so one packet
+ * heard by several routes has one hash.
+ */
+export function packetHash(payloadType, payload, pathLen) {
+  if (!Number.isInteger(payloadType) || payloadType < 0 || payloadType > 0x0f) throw new RangeError('payload type is 0 to 15');
+  if (!(payload instanceof Uint8Array)) throw new TypeError('payload is bytes');
+  const parts = [Uint8Array.of(payloadType)];
+  if (payloadType === PAYLOAD_TYPE_TRACE) {
+    if (!Number.isInteger(pathLen) || pathLen < 0 || pathLen > 0xff) throw new RangeError('a TRACE packet has a path length of 0 to 255');
+    parts.push(Uint8Array.of(pathLen));
+  }
+  parts.push(payload);
+  return createHash('sha256').update(Buffer.concat(parts)).digest('hex').slice(0, 16).toUpperCase();
+}
 
 /** The bytes a text takes as the native packet counts it: UTF-8. A character is 1 to 4 bytes. */
 export const textBytes = (s) => new TextEncoder().encode(s).length;

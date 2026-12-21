@@ -115,11 +115,11 @@ def _reader_world(desc: dict):
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
-                   "contacts", "channels", "push", "offers", "native", "unread"), PREFIX,
+                   "contacts", "channels", "push", "offers", "native", "unread", "packethash"), PREFIX,
                   ("sign-in", "agent-token", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
-                   "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
+                   "receive-direct", "receive-channel", "receive-channel-hash", "observe-outbound", "renew-session", "push-service-gone",
                    "rotate-push-key", "native-upload", "delete-account"),
                   lambda desc: _reader_world(desc))
 OBSERVATIONS = Contract("mecon-observations", REPO / "contracts" / "observations" / "v1", ("observations",),
@@ -276,7 +276,7 @@ class Replay:
             set_switch(w, args["switch"], args["value"])
         elif name in ("set-reachability", "read-inventory", "expire-device-writes", "expire-invites"):
             apply_write_action(self.core, w, name, args)
-        elif name in ("receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
+        elif name in ("receive-direct", "receive-channel", "receive-channel-hash", "observe-outbound", "renew-session", "push-service-gone",
                       "rotate-push-key"):
             self.push_action(name, args)
         elif name in ("native-upload", "delete-account"):
@@ -327,6 +327,9 @@ class Replay:
             receive_message(w, args["identity"], args["text"], peer=args["peer"])
         elif name == "receive-channel":
             receive_message(w, args["identity"], args["text"], channel=args["channel"], sender_label=args["sender_label"])
+        elif name == "receive-channel-hash":
+            receive_message(w, args["identity"], args["text"], channel=args["channel"], sender_label=args["sender_label"],
+                            packet_hash=args["packet_hash"])
         elif name == "observe-outbound":
             receive_message(w, args["identity"], args["text"], peer=args["peer"], direction="outbound")
         elif name == "push-service-gone":

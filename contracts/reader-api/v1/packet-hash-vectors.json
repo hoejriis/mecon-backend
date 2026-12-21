@@ -1,0 +1,12 @@
+{
+  "contract": "mecon-reader-api/1.0.0-draft.26",
+  "synthetic": true,
+  "description": "Golden vectors for the packet hash of a received packet (Message.packet_hash). Each packet is made up: no real key, node or message. The hash is SHA-256 over the payload type as one byte, then, only when the payload type is 9 (TRACE), the path length as one byte, then the payload bytes; the first 8 bytes of the digest as 16 uppercase hex digits. payload_type is the packet header's payload-type field (0 to 15). payload_hex is the payload only: not the header, the transport codes or the path. path_len is present exactly for a TRACE packet.",
+  "vectors": [
+    { "id": "ph-01", "note": "A group text packet (type 5).", "payload_type": 5, "payload_hex": "11aabbccddeeff00112233445566778899", "packet_hash": "7513DB074D65C222" },
+    { "id": "ph-02", "note": "A direct text packet (type 2).", "payload_type": 2, "payload_hex": "0102030405060708090a0b0c0d0e0f10", "packet_hash": "5353B646009147A1" },
+    { "id": "ph-03", "note": "A TRACE packet (type 9) with a path length of 3.", "payload_type": 9, "path_len": 3, "payload_hex": "a1b2c3d4000000000a0b0c0d", "packet_hash": "8B56C13DD92B74BC" },
+    { "id": "ph-04", "note": "The same TRACE payload with a path length of 5: the path length enters the hash of a TRACE packet.", "payload_type": 9, "path_len": 5, "payload_hex": "a1b2c3d4000000000a0b0c0d", "packet_hash": "05D3508B950B8325" },
+    { "id": "ph-05", "note": "The payload of ph-02 under type 5: the payload type enters the hash.", "payload_type": 5, "payload_hex": "0102030405060708090a0b0c0d0e0f10", "packet_hash": "E4F81705ED15618E" }
+  ]
+}

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { ChatBackend, REFUSALS, CONTRACT_VERSION, SEND_AUTHORIZATIONS, RELAY_REASONS } from './reader-chat-send-reference.mjs';
+import { ChatBackend, packetHash, REFUSALS, CONTRACT_VERSION, SEND_AUTHORIZATIONS, RELAY_REASONS } from './reader-chat-send-reference.mjs';
 
 export const GROUPS = ['identities', 'budget', 'scope', 'paths', 'history', 'compat', 'relay'];
 export const MIN_CASES = 15;
@@ -166,5 +166,30 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
   for (const a of ['set-reachability', 'set-duty-cycle', 'set-owner', 'expire-held', 'set-already-heard']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   for (const code of ['relay_lost', 'relay_no_longer_eligible', 'duty_cycle_hold']) if (![...values].some((v) => v.startsWith(`${code}:`))) fail(`no case asserts the failure detail ${code}`);
   if (!ops.has('listMessages')) fail('no case reads the history');
+
+  // The packet hash of a received packet (draft 26): the golden vectors, reproduced from their bytes by the reference.
+  const vec = JSON.parse(readFileSync(join(dir, 'packet-hash-vectors.json'), 'utf8'));
+  if (vec.contract !== CONTRACT_VERSION) fail(`packet-hash-vectors.json names ${vec.contract}, the reference models ${CONTRACT_VERSION}`);
+  const seen = new Set();
+  for (const v of vec.vectors) {
+    let got;
+    try { got = packetHash(v.payload_type, Buffer.from(v.payload_hex, 'hex'), v.path_len); } catch (e) { fail(`${v.id}: ${e.message}`); continue; }
+    if (!/^([0-9a-f]{2})*$/.test(v.payload_hex)) fail(`${v.id}: payload_hex is not whole bytes of lowercase hex`);
+    if ((v.payload_type === 9) !== ('path_len' in v)) fail(`${v.id}: path_len is present exactly for a TRACE packet`);
+    if (!/^[0-9A-F]{16}$/.test(v.packet_hash)) fail(`${v.id}: ${v.packet_hash} is not 16 uppercase hex digits`);
+    else if (got !== v.packet_hash) fail(`${v.id}: the reference computes ${got}, the vector says ${v.packet_hash}`);
+    else ok(`${dir}/packet-hash-vectors.json ${v.id}`);
+    if (seen.has(v.packet_hash)) fail(`${v.id}: two vectors share the hash ${v.packet_hash}`);
+    seen.add(v.packet_hash);
+  }
+  if (vec.vectors.length < 3) fail(`${vec.vectors.length} packet hash vectors, at least 3 are required`);
+  if (!vec.vectors.some((v) => v.payload_type === 9)) fail('no packet hash vector is a TRACE packet');
+  // A case that names a packet hash names one of the vectors.
+  for (const c of read('packethash.json').cases) {
+    for (const st of c.steps) {
+      const h = st.action === 'receive-channel-hash' ? st.args.packet_hash : undefined;
+      if (h !== undefined && !seen.has(h)) fail(`${c.id}: ${h} is not the hash of a packet hash vector`);
+    }
+  }
   return { checked, failures };
 }

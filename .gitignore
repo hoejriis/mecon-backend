@@ -1,0 +1,5 @@
+.venv/
+.venv-ruff/
+node_modules/
+reader/vitest.log
+contracts/npm-test.log

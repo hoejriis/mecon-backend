@@ -54,6 +54,14 @@ environment variable at build time and is `null` when unset. The full value
 is exposed as `BUILD_COMMIT` in `reader/src/buildInfo.ts`; Settings shows the
 first 12 characters, and stale-shell repair compares the whole string.
 
+## Running the checks locally
+
+From the repository root, `make check` runs, for every component, the lint and unit-test commands its gating CI job runs (not end-to-end, mutation, image or deploy jobs), keeps going after a failure, lists the failed components at the end and exits non-zero if any failed. `make check-<component>` runs one: `core`, `capture`, `coverage`, `processing`, `connector`, `reader-backend`, `reader` or `contracts`. `make help` prints the setup. Each component's gating CI job runs the same target, so the two cannot drift.
+
+- Python components: Python 3.12 (`PYTHON=python3.12`, the default). The first run creates `<component>/.venv` from the component's hash-pinned `requirements-dev.lock`, and `.venv-ruff` with Ruff. Ruff reads the single `ruff.toml` at the root; `check` runs `ruff check` (syntax and undefined-name rules). `make format-check` runs `ruff format --check` on its own; it is not part of `check` yet.
+- `reader` and `contracts`: Node.js 22; the first run does `npm ci`.
+- `capture` and `connector` tests start a real `mosquitto`; install it first.
+
 ## Continuous integration
 
 `ci.yml` runs on every pull request, every push to `main`, nightly and on demand. The component workflows run on pull requests and pushes only when their own paths change; `contracts.yml` also runs nightly and on demand. `release.yml` runs on a version tag.

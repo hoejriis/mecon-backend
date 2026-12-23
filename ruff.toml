@@ -1,0 +1,14 @@
+# One Ruff configuration for every Python component: `make check` and any CI lint step read this file.
+target-version = "py312"
+line-length = 120
+extend-exclude = [".venv", "node_modules"]
+
+[lint]
+# Baseline: syntax errors, undefined names and invalid statements. Stricter rules (unused imports, fixture
+# redefinitions) report existing findings and can be added when those are cleaned up.
+select = ["E9", "F63", "F7", "F82"]
+
+[format]
+# The mutation scripts replace exact source text in */src (every pattern must occur exactly once), so source files
+# keep their layout (as does core/tests/walker.py, which one mutant edits); other tests and scripts are formatted.
+exclude = ["*/src/**", "core/tests/walker.py"]

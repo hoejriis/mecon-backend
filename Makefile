@@ -1,0 +1,120 @@
+# `make check` runs, per component, what that component's gating lint and unit-test job runs in .github/workflows/
+# (end-to-end, mutation, image and deploy jobs are left to CI). `make check-<component>` runs one component.
+#
+# Setup (nothing is installed globally; everything lives in untracked directories inside the repo):
+#   - Python components (core capture coverage processing connector reader-backend): a virtualenv per component is
+#     created at <component>/.venv on first use from its hash-pinned requirements-dev.lock, with Python 3.12
+#     (override with PYTHON=python3.12). Ruff is installed once in .venv-ruff (hash-pinned in requirements-ruff.lock).
+#   - reader, contracts: `npm ci` runs on first use (node_modules is untracked). Node 22 is what CI uses.
+#   - capture and connector tests start a real mosquitto broker: install the `mosquitto` package for those to pass.
+#
+#   make check                 all components; keeps going, lists the failures at the end, exits non-zero if any failed
+#   make check-<component>     one component: core capture coverage processing connector reader-backend reader contracts
+#   make format-check          ruff format --check on the Python components (not part of check)
+#   make help                  this text
+
+PYTHON ?= python3.12
+PYTEST_ARGS ?=
+RUFF := $(CURDIR)/.venv-ruff/bin/ruff
+
+PY_COMPONENTS := core capture coverage processing connector reader-backend
+COMPONENTS := $(PY_COMPONENTS) reader contracts
+
+.PHONY: help check format-check $(addprefix check-,$(COMPONENTS)) ruff-setup
+
+help:
+	@awk 'NR==1,/^PYTHON/ { if ($$0 !~ /^PYTHON/) { sub(/^# ?/, ""); print } }' Makefile
+
+# Run every component, continue after a failure, report at the end.
+check:
+	@failed=""; \
+	for c in $(COMPONENTS); do \
+	  echo "=== check-$$c ==="; \
+	  $(MAKE) --no-print-directory check-$$c || failed="$$failed $$c"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "FAILED components:$$failed"; exit 1; fi; \
+	echo "all components passed"
+
+ruff-setup: .venv-ruff/.ok
+.venv-ruff/.ok:
+	$(PYTHON) -m venv .venv-ruff
+	.venv-ruff/bin/pip install --quiet --require-hashes --no-deps -r requirements-ruff.lock
+	touch $@
+
+# Shared by every Python component: ruff check with the root ruff.toml.
+define ruff_check
+	$(RUFF) check --config $(CURDIR)/ruff.toml $(1)
+endef
+
+# Not part of `check` yet: formatting of tests and scripts (source under */src is excluded in ruff.toml).
+format-check: ruff-setup
+	$(RUFF) format --check --config $(CURDIR)/ruff.toml $(PY_COMPONENTS)
+
+# pip install --require-hashes --no-deps -r requirements-dev.lock, as CI does, into <component>/.venv.
+define py_venv
+$(1)/.venv/.ok: $(1)/requirements-dev.lock
+	$(PYTHON) -m venv $(1)/.venv
+	cd $(1) && .venv/bin/pip install --quiet --require-hashes --no-deps -r requirements-dev.lock
+	touch $$@
+endef
+$(foreach c,$(PY_COMPONENTS),$(eval $(call py_venv,$(c))))
+
+# core: pytest, then the checks core.yml's select job runs on the mutation lists and helpers.
+check-core: ruff-setup core/.venv/.ok
+	$(call ruff_check,core)
+	cd core && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	python3 scripts/guarded_mutation.py check core-mutation core-jobs
+	python3 -m unittest scripts/test_guarded_mutation.py
+	python3 -m unittest scripts/test_ci_main_scope.py
+	python3 -m unittest core/scripts/test_mutation_cov.py
+	python3 -m unittest scripts/test_mutation_select.py
+
+check-capture: ruff-setup capture/.venv/.ok
+	$(call ruff_check,capture)
+	cd capture && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	python3 scripts/guarded_mutation.py check capture
+
+check-coverage: ruff-setup coverage/.venv/.ok
+	$(call ruff_check,coverage)
+	cd coverage && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	python3 scripts/guarded_mutation.py check coverage
+
+check-processing: ruff-setup processing/.venv/.ok
+	$(call ruff_check,processing)
+	cd processing && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	python3 scripts/guarded_mutation.py check processing
+
+check-reader-backend: ruff-setup reader-backend/.venv/.ok
+	$(call ruff_check,reader-backend)
+	cd reader-backend && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS) -m "not interop"
+	cd reader-backend && .venv/bin/python -m pytest -q -ra -m interop
+	python3 scripts/guarded_mutation.py check reader-backend
+
+check-connector: ruff-setup connector/.venv/.ok
+	$(call ruff_check,connector)
+	cd connector && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	cd connector && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest scripts/test_mutation_narrow.py
+	python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
+	cd connector && .venv/bin/python scripts/gen_fixtures.py
+	git diff --exit-code -- contracts/connector/v1/fixtures
+	cd connector && .venv/bin/python scripts/gen_hold_fixtures.py --check
+
+# reader: ci.yml's `reader` job without the end-to-end steps (build and bench-string check included).
+check-reader: reader/node_modules/.package-lock.json
+	python3 scripts/guarded_mutation.py check reader
+	cd reader && npm run typecheck
+	cd reader && npm run lint
+	cd reader && { RENDER_GIT_COMMIT=$$(git rev-parse HEAD) npm test >vitest.log 2>&1; status=$$?; cat vitest.log; exit $$status; }
+	cd reader && npm test
+	cd reader && npm run build
+	@if grep -rIl -e '__bench' reader/dist; then echo "reader/dist contains a __bench string: bench code reached the production build" >&2; exit 1; fi
+
+reader/node_modules/.package-lock.json: reader/package-lock.json
+	cd reader && npm ci
+
+# contracts: contracts.yml's `validate` job (lint, validation and unit tests via `npm test`).
+check-contracts: contracts/node_modules/.package-lock.json
+	cd contracts && { npm test >npm-test.log 2>&1; status=$$?; cat npm-test.log; exit $$status; }
+
+contracts/node_modules/.package-lock.json: contracts/package-lock.json
+	cd contracts && npm ci --ignore-scripts

@@ -5,10 +5,10 @@ on:
   # its Docker build copies besides those, and this file. The nightly run covers everything else. The trailing `!`
   # patterns drop Markdown and docs/ (the last pattern that matches a file decides; a change of nothing else starts nothing).
   pull_request:
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
   # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
@@ -67,23 +67,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: reader/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: |
-          set -o pipefail
-          npm test 2>&1 | tee vitest.log
-        env:
-          # Same as the release build, so tests see a stamped bundle commit too.
-          RENDER_GIT_COMMIT: ${{ github.sha }}
-      - run: npm test
-      - run: npm run build
-      - name: The production build holds no bench code
-        run: |
-          if grep -rIl -e '__bench' dist; then
-            echo "dist/ contains a __bench string: bench code reached the production build" >&2
-            exit 1
-          fi
+      - name: Guarded list, typecheck, lint, unit tests, build and the bench-code check
+        working-directory: .
+        run: make check-reader
       - run: npx playwright install --with-deps chromium
         if: needs.scope.outputs.full != 'false'
       - run: npm run e2e

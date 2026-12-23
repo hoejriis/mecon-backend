@@ -1,10 +1,10 @@
 name: contracts
 on:
   pull_request:
-    paths: ['contracts/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', '.github/workflows/contracts.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock']
   push:
     branches: [main]
-    paths: ['contracts/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', '.github/workflows/contracts.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock']
   # Nightly: only the guarded scripts (Issue #124; the matrix entries with `nightly: true`, listed in
   # .github/ci/guarded-mutation.yml), each whole, because these scripts take no id list. Advisory. Every mutant runs on demand
   # and on a pull request labelled full-ci; other pull requests and pushes run the changed-line mutants.
@@ -60,10 +60,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: contracts/package-lock.json
-      - run: npm ci --ignore-scripts
-      - run: |
-          set -o pipefail
-          npm test 2>&1 | tee npm-test.log
+      - name: Install, lint, validate and unit tests
+        working-directory: .
+        run: make check-contracts
       # The single mutation-changed job loops over scripts/mutation-*.mjs, so it needs no list; this check covers the full-run matrix.
       - name: Every mutation script is in the matrix
         run: |

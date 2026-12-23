@@ -13,8 +13,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: core-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
+  # one group per commit and are never cancelled.
+  group: core-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
   # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
@@ -241,7 +243,9 @@ jobs:
     # split the selected mutants; none start when nothing is selected.
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
-    runs-on: [mecon-be-ci]
+    # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
+    # the image label stays first, because the runner takes its image from the first label it knows.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-be-ci", "nightly"]') || fromJSON('["mecon-be-ci"]') }}
     # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
     continue-on-error: ${{ github.event_name == 'schedule' }}
     permissions:

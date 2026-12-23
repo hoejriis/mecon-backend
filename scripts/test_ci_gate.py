@@ -110,6 +110,11 @@ class Plan(unittest.TestCase):
         per_commit = ("${{ github.event_name }}-"
                       "${{ github.event_name == 'pull_request' && github.ref || github.sha }}")
         pr_only = "${{ github.event_name == 'pull_request' }}"
+        # A workflow with a schedule groups its scheduled runs in one 'nightly' group that cancels the older run, so held
+        # nightlies cannot pile up; its push runs still group by commit and are never cancelled.
+        nightly = ("${{ github.event_name }}-"
+                   "${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}")
+        pr_or_nightly = "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}"
         checked = 0
         for fname in sorted(os.listdir(WF)):
             if not fname.endswith((".yml", ".yaml")) or fname == "auto-tag.yml":
@@ -122,9 +127,10 @@ class Plan(unittest.TestCase):
             group = re.search(r"^  group:\s*(.+?)\s*$", block.group(1), re.M)
             cancel = re.search(r"^  cancel-in-progress:\s*(.+?)\s*$", block.group(1), re.M)
             self.assertIsNotNone(group, fname)
-            self.assertTrue(group.group(1).endswith("-" + per_commit), (fname, group.group(1)))
+            scheduled = re.search(r"^  schedule:", text, re.M) is not None
+            self.assertTrue(group.group(1).endswith("-" + (nightly if scheduled else per_commit)), (fname, group.group(1)))
             self.assertIsNotNone(cancel, fname)
-            self.assertEqual(cancel.group(1), pr_only, fname)
+            self.assertEqual(cancel.group(1), pr_or_nightly if scheduled else pr_only, fname)
         self.assertGreaterEqual(checked, len(g.COMPONENTS))
 
     def test_core_and_shared_paths(self):

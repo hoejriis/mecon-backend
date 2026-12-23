@@ -59,6 +59,9 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   and authentication, authority, destructive or irreversible logic, and regression tests of fixed bugs. Mutants in
   the `unsure` and `not_guarded` groups do not run nightly. For the contracts, whole guarded scripts run.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
+- Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
+  so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
+  waiting or running.
 - A manual run (`workflow_dispatch`) runs every mutant.
 - Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or

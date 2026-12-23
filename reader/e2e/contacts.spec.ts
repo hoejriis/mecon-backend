@@ -127,11 +127,21 @@ test.describe('contacts', () => {
     expect(be.writeCalls).toEqual([]);
   });
 
-  test('past the page cap: the notice shows, favourites sort first, and an added contact is listed and usable', async ({ page }) => {
-    // 2,000 rendered rows, re-rendered after each of four writes, each step filtering all rows by text: on a loaded
-    // shared runner this outlived even three times the 30 s default. A prompt run still ends in seconds.
+  async function addPal(page: Page) {
+    const key = 'ab'.repeat(32);
+    await page.getByRole('radio', { name: 'Public key' }).check();
+    await page.getByLabel('Public key (64 hex digits)').fill(key);
+    await page.getByLabel('Name', { exact: true }).fill('Added Pal');
+    await page.getByRole('button', { name: 'Add contact' }).click();
+  }
+
+  // The 2,000-row checks only: the list, the notice, and an added contact past the cap. The write flow after the add is
+  // the next test, on a small list, so neither carries the other's re-renders of 2,000 rows.
+  test('past the page cap: the notice shows, favourites sort first, and an added contact is listed', async ({ page }) => {
+    // 2,000 rendered rows, each step filtering all rows by text: on a loaded shared runner the unsplit test outlived
+    // even three times the 30 s default. A prompt run still ends in seconds.
     test.setTimeout(240_000);
-    const be = await mockContacts(page, 'available', 2100);
+    await mockContacts(page, 'available', 2100);
     await page.goto('/chats/contacts');
     const rows = page.getByTestId('contact');
     await expect(rows).toHaveCount(2000);
@@ -141,11 +151,7 @@ test.describe('contacts', () => {
     // The favourite loaded sixth comes ahead of the demo peer and the others.
     await expect(rows.first()).toContainText('Bulk 5');
 
-    const key = 'ab'.repeat(32);
-    await page.getByRole('radio', { name: 'Public key' }).check();
-    await page.getByLabel('Public key (64 hex digits)').fill(key);
-    await page.getByLabel('Name', { exact: true }).fill('Added Pal');
-    await page.getByRole('button', { name: 'Add contact' }).click();
+    await addPal(page);
 
     const added = rows.filter({ hasText: 'Added Pal' });
     await expect(added).toHaveCount(1);
@@ -153,12 +159,34 @@ test.describe('contacts', () => {
     await expect(rows).toHaveCount(2001);
     await expect(page.getByTestId('contacts-truncated')).toBeVisible();
 
+    // Past the cap no page carries the added contact, so it is listed ahead of the loaded ones: favourited, it leads
+    // the favourites, ahead of the loaded one (one write on the 2,000 rows; the rest of the flow is the next test).
+    await added.getByRole('button', { name: 'Favourite Added Pal' }).click();
+    await expect(page.getByRole('button', { name: 'Favourite Added Pal' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.nth(0)).toContainText('Added Pal');
+    await expect(rows.nth(1)).toContainText('Bulk 5');
+  });
+
+  test('an added contact can be favourited, labelled and removed', async ({ page }) => {
+    // A small list (the demo peer, ten others, the sixth of them a favourite): the write flow does not need 2,000 rows.
+    const be = await mockContacts(page, 'available', 10);
+    await page.goto('/chats/contacts');
+    const rows = page.getByTestId('contact');
+    await expect(rows).toHaveCount(11);
+    await expect(rows.first()).toContainText('Bulk 5');
+
+    await addPal(page);
+
+    const added = rows.filter({ hasText: 'Added Pal' });
+    await expect(added).toHaveCount(1);
+    await expect(rows).toHaveCount(12);
+
     await added.getByRole('button', { name: 'Favourite Added Pal' }).click();
     await expect(page.getByRole('button', { name: 'Favourite Added Pal' })).toHaveAttribute('aria-pressed', 'true');
     expect(be.patches[0]).toEqual({ id: 'contact_added_1', csrf: CSRF, body: { favourite: true, expected_revision: 0 } });
-    // Favourites first: the added favourite leads the favourites, ahead of the loaded one.
-    await expect(rows.nth(0)).toContainText('Added Pal');
-    await expect(rows.nth(1)).toContainText('Bulk 5');
+    // Under the cap the page carries the added contact, so the favourites keep the Backend's order.
+    await expect(rows.nth(0)).toContainText('Bulk 5');
+    await expect(rows.nth(1)).toContainText('Added Pal');
 
     await rows.filter({ hasText: 'Added Pal' }).getByRole('button', { name: 'Rename' }).click();
     await page.getByLabel('Your label for Added Pal').fill('Pal');

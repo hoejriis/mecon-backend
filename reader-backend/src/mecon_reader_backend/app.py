@@ -292,6 +292,20 @@ def _page(p: Page) -> dict[str, Any]:
     return {"items": p.items, "next_cursor": p.next_cursor, "as_of": iso(p.as_of)}
 
 
+def _scalar_values_only(parsed: Any) -> Any:
+    """The parsed body, if every string in it (keys too) is valid Unicode; otherwise ValueError.
+
+    JSON allows a lone UTF-16 surrogate escape such as "\\ud800", and json.loads accepts it, but it is no Unicode
+    scalar value: the body could not be encoded again to forward it to the core (httpx raises UnicodeEncodeError,
+    which would read as a retryable core outage). A body holding one is the caller's fault, refused as unparseable.
+    """
+    try:
+        json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError):
+        raise ValueError("a string is not valid Unicode") from None
+    return parsed
+
+
 def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | None = None, *,
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
@@ -352,7 +366,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     async def json_body(request: Request) -> Any:
         raw = await request.body()
         try:
-            return json.loads(raw)
+            return _scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError):
             raise v.Invalid("body") from None
 
@@ -848,7 +862,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     async def lenient_body(request: Request) -> Any:
         raw = await request.body()
         try:
-            return json.loads(raw)
+            return _scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
             return None
 

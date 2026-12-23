@@ -344,6 +344,9 @@ scripts:
       - group: lookup-adapter-auth-detail
         ids: [hl1-hl3, hl7, hl12, hl20]
         reason: "auth: a 503 or 401 never becomes a caller or a session denial, a 403 is final, the token file is re-read, CSRF only on writes and well formed, a refused service token is reported and not leaked"
+      - group: lone-surrogate-body
+        ids: [ub1-ub3]
+        reason: "regression of Issue #262: a body holding a lone surrogate escape is refused as 422, never forwarded to fail as a retryable 503"
     unsure:
       - group: outage-statuses
         ids: [s2, s3, s10, s11]

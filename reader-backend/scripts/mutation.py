@@ -1040,6 +1040,16 @@ MUTANTS = [
      "../../tests/facade_interop.py",
      [('_IDS = re.compile(r"\\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{6,}")',
        '_IDS = re.compile(r"\\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")')]),
+    # ---- a body holding a lone surrogate escape is the caller's fault (Issue #262; tests/test_body_unicode.py) ----
+    ("ub1", "a JSON body with a lone surrogate is forwarded, and the core call fails as a retryable outage", "app.py",
+     [("            return _scalar_values_only(json.loads(raw))\n        except (ValueError, UnicodeDecodeError):\n",
+       "            return json.loads(raw)\n        except (ValueError, UnicodeDecodeError):\n")]),
+    ("ub2", "a coverage body with a lone surrogate is forwarded parsed, not as None", "app.py",
+     [("            return _scalar_values_only(json.loads(raw))\n        except (ValueError, UnicodeDecodeError, RecursionError):\n",
+       "            return json.loads(raw)\n        except (ValueError, UnicodeDecodeError, RecursionError):\n")]),
+    ("ub3", "the check encodes with escapes, so no lone surrogate is ever found", "app.py",
+     [('        json.dumps(parsed, ensure_ascii=False).encode("utf-8")\n',
+       '        json.dumps(parsed, ensure_ascii=True).encode("utf-8")\n')]),
     # ---- isolation through the facade against the public core (tests/test_core_isolation.py, over HTTP and SSE) ----
     ("is1", "a cached Caller is answered for any credential, so one user's list is served with another's session",
      "sessions.py",

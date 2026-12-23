@@ -97,6 +97,13 @@ test('a schema that defines a property federation would refuse as a secret is re
   fails(r2, /schema custody: the property kekSecret is a secret's name/);
 });
 
+test('a seal of a 63-byte plaintext is a schema-valid export that reaches key_mismatch (Issue #200)', () => {
+  assert.deepEqual(run().errors, []);
+  // the old pin to exactly 80 bytes: exp-16's export no longer fits the schema, and the replay says so
+  const r = run({ patchSchemas: (docs) => { docs.export.$defs.sealed.properties.ciphertext.pattern = '^[A-Za-z0-9_-]{107}$'; } });
+  fails(r, /case exp-16 .*the export fails the export schema yet is expected to reach key_mismatch/);
+});
+
 // ---- part two: the profile and the cases ----
 
 const PROFILE = JSON.parse(readFileSync(`${DIR}profile.json`, 'utf8'));

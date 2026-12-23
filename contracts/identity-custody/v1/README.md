@@ -188,7 +188,7 @@ A use of a copy is refused, with nothing decrypted and nothing sent, as follows:
 - KDF: HKDF-SHA256;
 - AEAD: ChaCha20-Poly1305;
 - recipient key: the X25519 key derived from the recipient's Ed25519 instance key, as RFC 7748 and libsodium's conversion define it;
-- info: the string `mecon-identity-custody/1` followed by the Deployment id, the identity's public key and the recipient's instance id, so a sealed key cannot be replayed to another identity, peer or Deployment.
+- info: the string `mecon-identity-custody/1`, the Deployment id, the identity's public key and the recipient's instance id, in that order, each separated from the next by one `|` (U+007C); no part may contain `|`. This binds the seal so a sealed key cannot be replayed to another identity, peer or Deployment.
 
 The sealed value is the encapsulated key and the ciphertext, each base64url without padding. Opening the seal gives exactly 64 bytes, and only this layout (`ic-plaintext`):
 
@@ -197,7 +197,7 @@ The sealed value is the encapsulated key and the ciphertext, each base64url with
 | 0 to 31 | The clamped Ed25519 secret scalar, little-endian: bits 0, 1 and 2 of byte 0 are clear, bit 7 of byte 31 is clear, and bit 6 of byte 31 is set. |
 | 32 to 63 | The prefix: the second half of the SHA-512 of the seed, used for deterministic signing nonces. |
 
-This is the expanded form MeshCore keeps, not a 32-byte seed. The seed is not carried, and is not needed to decrypt or to sign. The ciphertext is therefore 80 bytes: 64 of plaintext and a 16-byte tag.
+This is the expanded form MeshCore keeps, not a 32-byte seed. The seed is not carried, and is not needed to decrypt or to sign. The ciphertext of a well-formed seal is therefore 80 bytes: 64 of plaintext and a 16-byte tag. The export schema accepts a ciphertext of 16 to 128 bytes (22 to 171 base64url characters), so that a seal of a plaintext of another length is still a well-formed export: the recipient opens it and refuses it `key_mismatch`, as below, rather than `malformed` before the key check.
 
 `ic-key-matches` derives the public key as the scalar times the Ed25519 base point, encoded as RFC 8032 encodes a point. It does not hash a seed. A plaintext of another length, or a scalar that is not clamped as above, is `key_mismatch`.
 

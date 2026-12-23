@@ -304,7 +304,7 @@
     },
     {
       "schema": "export",
-      "why": "a sealed 32-byte seed rather than the 64-byte expanded key",
+      "why": "a sealed value of 15 bytes, shorter than the 16-byte tag alone",
       "doc": {
         "contract": "mecon-identity-custody/1.0.0-draft.1",
         "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
@@ -322,7 +322,7 @@
         "sealed_key": {
           "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
           "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
-          "ciphertext": "VPQ_t-3xr5JFzRX809IxVl35du6biefrZXMTZRdTXBfMKlgEiyen3X3Z3VWzg0-T"
+          "ciphertext": "8pzMSmRbKCzPoEkng-Cc"
         },
         "nonce": "BqufoNGWKIdPHhDHa_vCXw",
         "created_at": 1700000000,
@@ -331,7 +331,7 @@
     },
     {
       "schema": "export",
-      "why": "a sealed key longer than the expanded key",
+      "why": "a sealed value of 129 bytes, one over the longest the schema allows",
       "doc": {
         "contract": "mecon-identity-custody/1.0.0-draft.1",
         "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
@@ -349,7 +349,7 @@
         "sealed_key": {
           "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
           "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
-          "ciphertext": "fS4xUy_7vLECiC9Uy5ZCAJQl0ZtDO2yq_nhyQEBmGXKwY13Ab8ytCBw7vKdeKKm5H-su0KlmhOuKTMa8MtsDm1N-GJBAeqKasvEEgJ-XER6DHefghlssUPlkxCSGuwtp"
+          "ciphertext": "fS4xUy_7vLECiC9Uy5ZCAJQl0ZtDO2yq_nhyQEBmGXKwY13Ab8ytCBw7vKdeKKm5H-su0KlmhOuKTMa8MtsDm1N-GJBAeqKasvEEgJ-XER6DHefghlssUPlkxCSGuwtpd135yRhsbymANP0jVVfWDu31pgLD-k3lZ2-yJgIbUjOC"
         },
         "nonce": "BqufoNGWKIdPHhDHa_vCXw",
         "created_at": 1700000000,

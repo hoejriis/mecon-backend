@@ -330,7 +330,7 @@ export class CustodyWorld {
   sealTargets() { return this.livePeers().filter((p) => !p.retiring).map((p) => p.id).sort(); }
   seal(priv, recipientKey, info) {
     const label = `${recipientKey}|${info}|${this.seals.size}`;
-    const sealed = { suite: SUITE, enc: b64(`enc:${label}`, 32), ciphertext: b64(`ct:${label}`, 80) };
+    const sealed = { suite: SUITE, enc: b64(`enc:${label}`, 32), ciphertext: b64(`ct:${label}`, priv.length + 16) }; // the plaintext's length and the 16-byte tag, as AEAD makes it
     this.seals.set(sealed.ciphertext, { recipientKey, info, priv });
     return sealed;
   }

@@ -80,6 +80,8 @@ const MUTANTS = [
   v('c7', 'the replay finds nothing', 'for (const e of replayCase(c, ctx)) errors.push', 'for (const e of []) errors.push'),
   v('c8', 'the case files are read in an unstable order', ".filter((f) => f.endsWith('.json') && f !== 'cases.schema.json')", ".filter((f) => f.endsWith('.json'))"),
   // the replay
+  { id: 'x20', description: 'the export schema pins the ciphertext to exactly 80 bytes again, so a seal of a 63-byte plaintext is malformed (Issue #200)', file: 'identity-custody/v1/schemas/export.schema.json', edits: [['{22,171}', '{107}']] },
+  v('x21', 'a delivered export that fails the export schema is replayed anyway', "if (st.expect?.refused !== 'malformed' && !check.export(x))", 'if (false)'),
   v('x1', 'a step that fails an expect is accepted', 'if (!subset(want, got)) errors.push', 'if (false) errors.push'),
   v('x2', 'an expect needs only the first member to match', 'Object.entries(want).every(([k, v]) => subset(v, have[k]))', 'Object.entries(want).some(([k, v]) => subset(v, have[k]))'),
   v('x3', 'an expected list may be shorter than the answer\'s', 'Array.isArray(have) && want.length === have.length &&', 'Array.isArray(have) &&'),

@@ -134,7 +134,7 @@ export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(
 
   // ---- part two: the cases, replayed against the reference model ----
   const statusCheck = ajv.compile({ $ref: `${docs.custody.$id}#/$defs/status_view` });
-  const ctx = { model, check: { audit: check.audit, status: statusCheck }, seen: newSeen() };
+  const ctx = { model, check: { audit: check.audit, status: statusCheck, export: check.export }, seen: newSeen() };
   const citedByCases = new Set();
   const ids = new Set();
   if (!cases.length) errors.push('identity-custody: no case file');
@@ -236,6 +236,8 @@ export function replayCase(c, { model, check, seen }) {
             x = JSON.parse(out);
             seen.carriers.add(st.via);
           }
+          // a refusal other than malformed is one the recipient reaches after the shape: the export must be one a strict reader's schema accepts (ic-export-accept)
+          if (st.expect?.refused !== 'malformed' && !check.export(x)) errors.push(`${where}: the export fails the export schema yet is expected to reach ${st.expect?.refused ?? 'acceptance'}: ${check.export.errors.map((e) => `${e.instancePath} ${e.message}`).join('; ')}`);
           const opened = peer.opened;
           got = peer.acceptExport(x);
           const at = model.EXPORT_REFUSALS.indexOf(got.refused);

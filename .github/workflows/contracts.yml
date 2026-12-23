@@ -57,6 +57,14 @@ jobs:
         working-directory: contracts
     steps:
       - uses: actions/checkout@v4
+      - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component contracts --job validate --state pending
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

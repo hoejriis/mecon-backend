@@ -59,6 +59,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
+      - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component coverage --job test --state pending
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

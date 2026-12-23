@@ -133,13 +133,32 @@ def verify_plan(files, plan, paths):
 
 # ---------------------------------------------------------------- decision
 
-def find_native(statuses, workflow, job):
-    """State of a job's own status. Contexts read `<workflow> / <job> (<event>)`. None when it has not reported."""
+class Statuses(dict):
+    """context -> (state, description), the newest row per context; `ids` holds that row's status id per context, so
+    two contexts can be ordered in time (a plain dict orders nothing: every id reads as 0)."""
+    def __init__(self, *args, ids=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ids = dict(ids or {})
+
+
+def newer(statuses, ctx_a, ctx_b):
+    """Whether ctx_a's newest row was posted after ctx_b's."""
+    ids = getattr(statuses, "ids", {})
+    return ids.get(ctx_a, 0) > ids.get(ctx_b, 0)
+
+
+def find_native_ctx(statuses, workflow, job):
+    """(context, state) of a job's own status. Contexts read `<workflow> / <job> (<event>)`. (None, None) when it has
+    not reported."""
     prefix = f"{workflow} / {job}"
     for ctx, (state, _d) in statuses.items():
         if ctx == prefix or ctx.startswith(prefix + " ("):
-            return state
-    return None
+            return ctx, state
+    return None, None
+
+
+def find_native(statuses, workflow, job):
+    return find_native_ctx(statuses, workflow, job)[1]
 
 
 def tests_of(description):
@@ -159,8 +178,9 @@ def decide(changed, statuses):
             fails.append(f"{name}: unknown component")
             continue
         wf, _f, job, also = COMPONENTS[name]
-        v = statuses.get(f"verdict/{name}")
-        native = find_native(statuses, wf, job)
+        vctx = f"verdict/{name}"
+        v = statuses.get(vctx)
+        nctx, native = find_native_ctx(statuses, wf, job)
         extras = {j: find_native(statuses, wf, j) for j in also}
         bad_extra = [j for j, s in extras.items() if s in BAD]
         if bad_extra:
@@ -169,8 +189,17 @@ def decide(changed, statuses):
         if native in BAD:
             fails.append(f"{name}: {job} {native}")
             continue
+        if native == "pending" and (v is None or newer(statuses, nctx, vctx)):
+            # The job is running, or running again, and has posted no verdict since: an older verdict of the same job
+            # no longer counts (Issue #226). A job that posted its verdict and is still natively pending while its
+            # last steps end is not blocked by that older pending row.
+            waits.append(f"{name}: {job} running")
+            continue
         if v is not None:
             state, desc = v
+            if state == "pending":
+                waits.append(f"{name}: verdict pending")
+                continue
             if state != "success":
                 fails.append(f"{name}: verdict {state} ({desc})")
                 continue
@@ -185,8 +214,6 @@ def decide(changed, statuses):
             oks.append(f"{name}: {n} tests")
         elif native is None:
             waits.append(f"{name}: {job} has not reported")
-        elif native == "pending":
-            waits.append(f"{name}: {job} running")
         else:
             fails.append(f"{name}: {job} reported {native} but posted no verdict (skipped or no tests counted)")
     if fails:
@@ -231,7 +258,7 @@ def latest_statuses(api, repo, sha, pages=10, per=50):
                 latest[ctx] = (rid, st, r.get("description") or "")
         if len(rows) < per:
             break
-    return {c: (s, d) for c, (_i, s, d) in latest.items()}
+    return Statuses({c: (s, d) for c, (_i, s, d) in latest.items()}, ids={c: i for c, (i, _s, _d) in latest.items()})
 
 
 def make_api(base, token):
@@ -259,10 +286,20 @@ def cmd_components(a):
 
 GATE, PLAN = "gate", "gate/plan"
 STATE_OF = {"pass": "success", "fail": "failure", "wait": "pending"}
+# A status description is stored cut to this length. The plan travels in one, so a plan longer than the cap would lose
+# its last component silently and the gate would pass without that verdict: the plan job refuses it instead (Issue #226).
+DESCRIPTION_CAP = 140
+
+
+def encode_plan(plan):
+    text = ",".join(plan) or "none"
+    if len(text) > DESCRIPTION_CAP:
+        raise PlanError(f"plan of {len(plan)} components is {len(text)} characters, over the {DESCRIPTION_CAP} the status holds")
+    return text
 
 
 def post_status(api, repo, sha, context, state, description):
-    api("POST", f"/repos/{repo}/statuses/{sha}", {"state": state, "context": context, "description": description[:140]})
+    api("POST", f"/repos/{repo}/statuses/{sha}", {"state": state, "context": context, "description": description[:DESCRIPTION_CAP]})
 
 
 def parse_plan(description):
@@ -274,8 +311,11 @@ def override_native(statuses, component, job, state):
     """This job is finishing but its own native status is not posted yet: count it as finished with `state`."""
     wf = COMPONENTS[component][0]
     prefix = f"{wf} / {job}"
-    out = {c: v for c, v in statuses.items() if not (c == prefix or c.startswith(prefix + " ("))}
+    ids = getattr(statuses, "ids", {})
+    out = Statuses({c: v for c, v in statuses.items() if not (c == prefix or c.startswith(prefix + " ("))},
+                   ids={c: i for c, i in ids.items() if not (c == prefix or c.startswith(prefix + " ("))})
     out[f"{prefix} (self)"] = (state, "")
+    out.ids[f"{prefix} (self)"] = max(ids.values(), default=0) + 1  # this job's state is the newest fact
     return out
 
 
@@ -300,7 +340,9 @@ def evaluate_and_post(api, repo, sha, override=None, rounds=3):
 
 
 def _job_state(s):
-    return "success" if s == "success" else "failure" if s == "failure" else "error"
+    """A job's status word as a status state. `pending` is the start-of-job evaluation (Issue #226): a verdict job that
+    runs again overrides its own status to pending so an older verdict stops counting until the new run posts."""
+    return "success" if s == "success" else "failure" if s == "failure" else "pending" if s == "pending" else "error"
 
 
 def cmd_verdict(a):
@@ -311,7 +353,9 @@ def cmd_verdict(a):
     api = make_api(a.api, os.environ["GH_TOKEN"])
     post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, f"tests={n}")
     print(f"verdict/{a.component}: {state} tests={n}")
-    print("gate:", evaluate_and_post(api, a.repo, a.sha))
+    # This job's own native status is still pending while this step runs: count the job as finished with this state,
+    # else a component with no aggregate job would leave the gate pending for good.
+    print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, COMPONENTS[a.component][2], state)))
 
 
 def cmd_evaluate(a):
@@ -334,12 +378,13 @@ def cmd_plan(a):
             compiled = [compile_paths(ps) for ps in paths.values()]
             loose = [f for f in files if not any(path_matches(f, c) for c in compiled)]
             print(f"{len(files)} files changed; {len(loose)} belong to no component (docs and shared files)")
+        encoded = encode_plan(plan)
     except PlanError as e:
         post_status(api, a.repo, a.sha, GATE, "failure", f"plan error: {e}")
         print(f"gate: failure ({e})")
         return 1
     print(f"components to gate: {', '.join(plan) or 'none'}")
-    post_status(api, a.repo, a.sha, PLAN, "success", ",".join(plan) or "none")
+    post_status(api, a.repo, a.sha, PLAN, "success", encoded)
     print("gate:", evaluate_and_post(api, a.repo, a.sha))
     return 0
 

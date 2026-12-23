@@ -19,7 +19,9 @@
 # What counts. A skipped job reports "success", so no native status proves a test ran. A changed component passes only
 # on `verdict/<component>` = success with N > 0 and its aggregate mutation job finished green. A failed verdict, zero
 # tests, a failed job, an unreadable or empty path filter and a plan that omits a component a changed file belongs to
-# are red. A changed component whose test job never runs leaves `gate` pending, which blocks the merge. Advisory
+# are red. A changed component whose test job never runs leaves `gate` pending, which blocks the merge. A verdict job
+# that is run again is pending again natively, so its old verdict does not count until the new run posts; a plan that
+# would not fit the 140-character status description fails the gate rather than drop a component (Issue #226). Advisory
 # jobs (images, connector mutation and VM jobs, nightly and manual sets, release) never gate. A pull request from a
 # fork cannot post statuses, so its `gate` stays pending.
 #

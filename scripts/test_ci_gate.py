@@ -89,6 +89,32 @@ class Decide(unittest.TestCase):
     def test_unknown_component_red(self):
         self.assertEqual(g.decide({"nope"}, {})[0], "fail")
 
+    def test_rerun_of_a_green_verdict_job_waits_until_it_ends(self):
+        # Issue #226: the old verdict says success, the re-run job's own status is pending again, posted after the
+        # verdict: not a pass.
+        st = g.Statuses({**ok("core", 9), "core / test (pull_request)": ("pending", ""),
+                         "core / mutation-all (pull_request)": ("success", "")},
+                        ids={"verdict/core": 5, "core / test (pull_request)": 9, "core / mutation-all (pull_request)": 6})
+        v, why = g.decide({"core"}, st)
+        self.assertEqual(v, "wait")
+        self.assertIn("running", why[0])
+        st["core / test (pull_request)"] = ("success", "")
+        self.assertEqual(g.decide({"core"}, st)[0], "pass")
+
+    def test_a_pending_native_row_older_than_the_verdict_does_not_block(self):
+        # The job posted its verdict and is still natively pending while its last steps end: that pending row is
+        # older than the verdict, so the verdict stands (else another component's evaluation in that window would
+        # leave the gate pending for good).
+        st = g.Statuses({**ok("capture", 4), "capture / test (pull_request)": ("pending", "")},
+                        ids={"capture / test (pull_request)": 3, "verdict/capture": 7})
+        self.assertEqual(g.decide({"capture"}, st)[0], "pass")
+        # a native pending row with no verdict at all always waits
+        self.assertEqual(g.decide({"capture"}, {"capture / test (pull_request)": ("pending", "")})[0], "wait")
+
+    def test_pending_verdict_waits(self):
+        st = {"verdict/core": ("pending", ""), "core / test (pull_request)": ("success", "")}
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+
 
 class Plan(unittest.TestCase):
     def test_every_workflow_paths_readable_and_pr_equals_push(self):
@@ -186,6 +212,16 @@ class Plan(unittest.TestCase):
                 open(os.path.join(d, fname), "w").write("on:\n  pull_request:\n    branches: [main]\n")
             with self.assertRaises(g.PlanError):
                 g.load_paths(d)
+
+    def test_plan_longer_than_the_status_description_is_refused(self):
+        self.assertEqual(g.encode_plan([]), "none")
+        self.assertEqual(g.encode_plan(["core", "capture"]), "core,capture")
+        # every component at once fits today
+        self.assertLessEqual(len(g.encode_plan(sorted(g.COMPONENTS))), g.DESCRIPTION_CAP)
+        with self.assertRaises(g.PlanError):
+            g.encode_plan(["a" * (g.DESCRIPTION_CAP + 1)])
+        with self.assertRaises(g.PlanError):
+            g.encode_plan(["x" * 70, "y" * 70])  # 141 with the comma
 
     def test_glob(self):
         rx = g.glob_re("core/**")
@@ -326,6 +362,43 @@ class Evaluate(unittest.TestCase):
         st = {"core / mutation-all (push)": ("pending", "")}
         out = g.override_native(st, "core", "mutation-all", "failure")
         self.assertEqual(g.find_native(out, "core", "mutation-all"), "failure")
+        # the override is the newest fact, newer than any row read
+        st = g.Statuses({"core / test (push)": ("pending", ""), "verdict/core": ("success", "tests=3")},
+                        ids={"core / test (push)": 40, "verdict/core": 12})
+        out = g.override_native(st, "core", "test", "pending")
+        self.assertTrue(g.newer(out, "core / test (self)", "verdict/core"))
+        self.assertNotIn("core / test (push)", out.ids)
+
+    def test_another_components_evaluation_in_the_post_step_window_does_not_stick_the_gate(self):
+        # Plan capture,processing, neither with an aggregate job. capture's verdict step posted success while its job
+        # is still natively pending (its last steps run); processing's verdict step then evaluates. Nothing evaluates
+        # after that, so the gate must be final now.
+        f = forge_with_plan("capture,processing")
+        f.put("capture / test (pull_request)", "pending")
+        f.put("processing / test (pull_request)", "pending")
+        f.put("verdict/capture", "success", "tests=4")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        f.put("verdict/processing", "success", "tests=6")
+        g.evaluate_and_post(f, "o/r", "s", ("processing", "test", "success"))
+        self.assertEqual(f.gate(), "success")
+
+    def test_rerun_flow_on_the_forge(self):
+        # green, then the job is re-run: its first step turns the gate pending; the forge's own pending row keeps it
+        # pending; the re-run's verdict step ends it with that run's result.
+        f = forge_with_plan("capture")
+        f.put("capture / test (pull_request)", "pending")
+        f.put("verdict/capture", "success", "tests=4")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        f.put("capture / test (pull_request)", "success")
+        self.assertEqual(f.gate(), "success")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "pending"))  # start step of the re-run
+        self.assertEqual(f.gate(), "pending")
+        f.put("capture / test (pull_request)", "pending")  # the forge's row for the re-run
+        g.evaluate_and_post(f, "o/r", "s")  # anyone evaluating in between
+        self.assertEqual(f.gate(), "pending")
+        f.put("verdict/capture", "failure", "tests=0")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "failure"))
+        self.assertEqual(f.gate(), "failure")
 
     def test_idempotent_no_repost(self):
         f = forge_with_plan("none")
@@ -354,6 +427,32 @@ class Evaluate(unittest.TestCase):
         self.assertEqual(g._job_state("success"), "success")
         self.assertEqual(g._job_state("failure"), "failure")
         self.assertEqual(g._job_state("cancelled"), "error")
+        self.assertEqual(g._job_state("pending"), "pending")
+
+    def test_start_of_job_evaluation_turns_a_green_gate_pending(self):
+        # Issue #226: a green verdict job is re-run; its first step evaluates with itself pending, so the old verdict
+        # stops counting at once, before the forge's own pending row is read by anyone.
+        f = forge_with_plan("connector")
+        f.put("verdict/connector", "success", "tests=9")
+        f.put("connector / test (pull_request)", "success")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "pending"))
+        self.assertEqual(f.gate(), "pending")
+        # the re-run ends: its verdict step counts itself finished and the gate follows that run's result
+        f.put("verdict/connector", "failure", "tests=0")
+        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "failure"))
+        self.assertEqual(f.gate(), "failure")
+
+    def test_every_verdict_job_starts_with_the_pending_evaluation(self):
+        import re
+        for comp, (_w, fname, job, _a) in g.COMPONENTS.items():
+            text = open(os.path.join(WF, fname), encoding="utf-8").read()
+            body = text.split(f"\n  {job}:\n", 1)[1]
+            body = re.split(r"\n  [A-Za-z0-9_-]+:\n", body, 1)[0]  # up to the next job header
+            self.assertRegex(body, rf"evaluate --component {re.escape(comp)} --job {re.escape(job)} --state pending", fname)
+            # it precedes the job's own verdict post
+            self.assertLess(body.index("--state pending"), body.index(f"verdict --component {comp}"), fname)
 
     def _plan(self, files):
         f = FakeForge()
@@ -379,6 +478,44 @@ class Evaluate(unittest.TestCase):
         self.assertEqual(f.gate(), "pending")
         plan = [r for r in f.rows if r["context"] == "gate/plan"][-1]
         self.assertIn("core", plan["description"].split(","))
+
+    def test_plan_command_over_the_cap_posts_a_red_gate_and_no_plan(self):
+        old_cap = g.DESCRIPTION_CAP
+        g.DESCRIPTION_CAP = 30  # four components plus reader-backend (core/src is in its filter) encode to 46
+        try:
+            rc, f = self._plan(["core/src/a.py", "capture/src/x.py", "coverage/src/y.py", "processing/src/z.py"])
+        finally:
+            g.DESCRIPTION_CAP = old_cap
+        self.assertEqual(rc, 1)
+        self.assertEqual(f.gate(), "failure")
+        self.assertIn("plan error", [r for r in f.rows if r["context"] == "gate"][-1]["description"])
+        self.assertEqual([r for r in f.rows if r["context"] == "gate/plan"], [])
+
+    def test_verdict_command_counts_its_own_running_job_as_finished(self):
+        # The verdict step runs inside the job, whose native status is still pending; a component with no aggregate
+        # job would otherwise never get a final gate.
+        f = forge_with_plan("connector")
+        f.put("connector / test (pull_request)", "pending")
+        old = g.make_api
+        g.make_api = lambda base, tok: f
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                xml = os.path.join(d, "r.xml")
+                open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
+                rc = g.main(["verdict", "--component", "connector", "--state", "success", "--api", "u", "--repo", "o/r",
+                             "--sha", "s", "--junit", xml])
+                self.assertEqual(rc, 0)
+                self.assertEqual(f.gate(), "success")
+                # a failed job's verdict step posts a red gate the same way
+                f2 = forge_with_plan("connector")
+                f2.put("connector / test (pull_request)", "pending")
+                g.make_api = lambda base, tok: f2
+                g.main(["verdict", "--component", "connector", "--state", "failure", "--api", "u", "--repo", "o/r",
+                        "--sha", "s", "--junit", xml])
+                self.assertEqual(f2.gate(), "failure")
+        finally:
+            g.make_api = old
 
     def test_parse_plan(self):
         self.assertEqual(g.parse_plan("none"), [])

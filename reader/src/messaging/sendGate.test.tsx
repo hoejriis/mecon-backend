@@ -124,8 +124,7 @@ describe('MessagingContext Backend send gate (the client would accept the reques
       r2 = live.sendAgain(first, backend);
     });
     expect(r2).toEqual(ALREADY);
-    await act(async () => new Promise((res) => setTimeout(res, 50)));
-    expect(createSendAttempt).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(createSendAttempt).toHaveBeenCalledTimes(2));
     expect(live.attemptsFor(TARGET)).toHaveLength(2);
   });
 });

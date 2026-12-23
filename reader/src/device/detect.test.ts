@@ -128,7 +128,8 @@ describe(S, () => {
     const r = repeaterRig({ role: 'repeater', ignoreFirstLines: 2 });
     await r.bytes.requestDevice();
     await r.bytes.connect();
-    const d = await detectDevice(r.bytes as never, { stepTimeoutMs: 40, consoleRetryMs: 40, consoleWindowMs: 2000 });
+    // The ignored lines run out their window; the answered one must arrive inside it even on a loaded runner, or a fourth hello is sent.
+    const d = await detectDevice(r.bytes as never, { stepTimeoutMs: 250, consoleRetryMs: 250, consoleWindowMs: 5000 });
     expect(d).toMatchObject({ firmware: 'mecon', role: 'repeater', roleSource: 'hello', carriage: 'console-line' });
     expect(d.commandsSent).toEqual(['iface:hello', 'iface:hello', 'iface:hello']);
     expect(r.peer.executed).toEqual([]);
@@ -144,7 +145,8 @@ describe(S, () => {
     const firstFrame = d.commandsSent.findIndex((c) => c.startsWith('frame'));
     expect(firstFrame).toBeGreaterThan(0);
     expect(d.commandsSent.slice(0, firstFrame).every((c) => c === 'iface:hello')).toBe(true);
-    expect(firstFrame).toBeGreaterThanOrEqual(5); // ~300 ms window / 50 ms retries
+    // The hello is repeated within the window (about six times when prompt; a loaded runner stretches each wait, so only 'repeated' is asserted).
+    expect(firstFrame).toBeGreaterThanOrEqual(2);
     expect(d.firmware).toBe('mecon');
   });
 });

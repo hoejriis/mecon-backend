@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WebSerialTransport, detectSerialSupport } from './webSerialTransport';
 import { installFakeSerial } from './sim/fakeSerial';
 import { CompanionSerialPeer, MockRepeater } from './sim/serialPeers';
@@ -48,9 +48,8 @@ describe(S, () => {
     expect(t.isOpen()).toBe(true);
     await t.writeBytes(text('ver\r'));
     expect(h.hostWrites).toHaveLength(1);
-    await wait(10);
-    expect(new TextDecoder().decode(Uint8Array.from(got))).toContain('ver');
-    expect((peer as MockRepeater).lines).toEqual(['ver']);
+    await vi.waitFor(() => expect((peer as MockRepeater).lines).toEqual(['ver']));
+    await vi.waitFor(() => expect(new TextDecoder().decode(Uint8Array.from(got))).toContain('ver'));
   });
 
   it('a busy port (already open) is port_busy; a failed open is connect_failed', async () => {
@@ -87,8 +86,7 @@ describe(S, () => {
     await t.requestDevice();
     await t.connect();
     h.unplug();
-    await wait(20);
-    expect(reasons).toEqual(['port_lost']);
+    await vi.waitFor(() => expect(reasons).toEqual(['port_lost']));
     expect(t.isOpen()).toBe(false);
     await expect(t.writeBytes(text('ver\r'))).rejects.toMatchObject({ code: 'not_connected' });
   });
@@ -100,8 +98,7 @@ describe(S, () => {
     await t.requestDevice();
     await t.connect();
     h.revoke();
-    await wait(20);
-    expect(reasons).toEqual(['port_lost']);
+    await vi.waitFor(() => expect(reasons).toEqual(['port_lost']));
   });
 
   it('never reopens by itself: after an unplug and a replug (browser connect event) open is not called again', async () => {
@@ -110,7 +107,7 @@ describe(S, () => {
     await t.connect();
     expect(h.openCalls()).toBe(1);
     h.unplug();
-    await wait(20);
+    await vi.waitFor(() => expect(t.isOpen()).toBe(false));
     h.replug();
     await wait(50);
     expect(h.openCalls()).toBe(1);
@@ -128,8 +125,7 @@ describe(S, () => {
     await t.requestDevice();
     await t.connect();
     await t.disconnect();
-    await wait(20);
-    expect(reasons).toEqual(['closed']);
+    await vi.waitFor(() => expect(reasons).toEqual(['closed']));
     expect(h.closeCalls()).toBe(1);
   });
 
@@ -141,9 +137,10 @@ describe(S, () => {
     await t.connect();
     h.faults.recoverableReadErrorNext = true;
     await t.writeBytes(text('ver\r'));
-    await wait(30);
+    await vi.waitFor(() => expect(t.recoveredReadErrors).toBe(1));
     await t.writeBytes(text('board\r'));
-    await wait(30);
+    await vi.waitFor(() => expect((peer as MockRepeater).lines).toEqual(['ver', 'board']));
+    await vi.waitFor(() => expect(new TextDecoder().decode(Uint8Array.from(got))).toContain('Synthetic Board'));
     expect(t.isOpen()).toBe(true);
     expect(t.recoveredReadErrors).toBe(1);
     expect(new TextDecoder().decode(Uint8Array.from(got))).toContain('Synthetic Board');

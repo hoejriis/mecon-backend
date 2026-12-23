@@ -74,6 +74,8 @@ const SIM_DEVICE_ID_SIG = 'hN4eFwJ7cydkeovXkHWB9wo9nu7bYNbDAd67ugTgz9HqoBUDqTQaN
 
 export class EnrolPeer implements SerialPeer {
   linked = false;
+  /** Counts the cable's connections, so a restart's delayed drop only ever ends the connection it belongs to. */
+  private link = 0;
   readonly received: Envelope[] = [];
   /** Every byte the host wrote, in order. */
   readonly writes: Uint8Array[] = [];
@@ -106,6 +108,7 @@ export class EnrolPeer implements SerialPeer {
 
   linkUp(): void {
     this.linked = true;
+    this.link += 1;
   }
   dropLink(reason = 'unplug'): void {
     if (!this.linked) return;
@@ -287,7 +290,10 @@ export class EnrolPeer implements SerialPeer {
         // The firmware saves and restarts: the answer may not get out, and the cable goes away.
         if (this.o.connectivity?.restartAnswer !== false) send('ok', { result: { applied: Object.keys(set).length } });
         this.restarts += 1;
-        setTimeout(() => this.dropLink('restart'), 5);
+        const link = this.link;
+        setTimeout(() => {
+          if (link === this.link) this.dropLink('restart');
+        }, 5);
         return;
       }
       return send('ok', { result: { applied: Object.keys(set).length } });

@@ -6,7 +6,6 @@ import { WebBluetoothTransport, detectSupport, mapRequestError } from './webBlue
 import { SYNTHETIC_KEYS } from './fixtures/frames';
 
 const S = 'SIMULATED — not Android hardware verified: WebBluetoothTransport';
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function nav(active = true) {
   const n: Record<string, unknown> = { userActivation: { isActive: active } };
@@ -58,9 +57,8 @@ describe(S, () => {
     expect(await t.requestDevice()).toEqual({ id: 'synthetic-device-1', name: 'MeshCore-Synthetic' });
     await t.connect();
     await t.write(encodeAppStart());
-    await wait(5);
+    await vi.waitFor(() => expect(frames.map((f) => f[0])).toEqual([5])); // SELF_INFO
     expect(mock.writes).toHaveLength(1);
-    expect(frames.map((f) => f[0])).toEqual([5]); // SELF_INFO
     frames[0]![0] = 99;
     await t.write(new Uint8Array(MAX_FRAME_SIZE).fill(0x16));
     expect(mock.writes).toHaveLength(2);
@@ -98,9 +96,8 @@ describe(S, () => {
     await vi.waitFor(() => expect(adapter.getSnapshot().contactsState).toBe('loaded'));
     expect(adapter.getSnapshot().contacts).toHaveLength(2);
     const a = await adapter.sendDirect({ clientDraftId: 'd', clientAttemptId: 'a', contactKey: SYNTHETIC_KEYS.bob, text: 'hi' });
-    await wait(10);
     expect(a.deviceAccepted).toBe(true);
-    expect(adapter.getSnapshot().attempts[0]).toMatchObject({ dmAck: true, rfTransmitted: false });
+    await vi.waitFor(() => expect(adapter.getSnapshot().attempts[0]).toMatchObject({ dmAck: true, rfTransmitted: false }));
     handle.simulateBackground();
     expect(document.visibilityState).toBe('hidden');
     expect(adapter.getSnapshot().bleConnection).toBe('disconnected');

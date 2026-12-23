@@ -157,8 +157,7 @@ describe('deviceView from a real session', () => {
     expect(mapped.destination).toMatchObject({ ok: true, destination: { kind: 'direct', contactKey: 'a1'.repeat(32) } });
     expect(availablePaths({ ...base, devices: [mapped] })).toEqual(['backend', 'usb']);
     r.h.unplug();
-    await new Promise((res) => setTimeout(res, 30));
-    expect(deviceView(r.session).connected).toBe(false);
+    await vi.waitFor(() => expect(deviceView(r.session).connected).toBe(false));
     expect(availablePaths({ ...base, devices: [deviceView(r.session)] })).toEqual(['backend']);
     r.session.dispose();
   });

@@ -12,6 +12,7 @@ import enrolmentOpen from '../../../contracts/device-management/v1/fixtures/enro
 import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
 import enrolmentCompleted from '../../../contracts/device-management/v1/fixtures/enrolment-completed.json';
 import { createBackend, json, sessionWith, type Backend } from './backend';
+import { waitUntil } from './timing';
 
 /*
  * Add Device with the real USB enrolment driver over a SIMULATED serial line and device (synthetic ids
@@ -69,15 +70,14 @@ const settle = async (ms = 0) => {
     await new Promise((r) => setTimeout(r, ms));
   });
 };
-/** Waits, in short steps, until `done` holds or `maxMs` passes: a prompt run ends in milliseconds, a loaded runner gets time. */
-const until = async (done: () => boolean, maxMs = 10_000) => {
-  const end = Date.now() + maxMs;
-  while (!done() && Date.now() < end) await settle(20);
-};
 const sec = () => within(screen.getByRole('region', { name: 'Add device' }));
-const click = async (name: string | RegExp, wait = 0) => {
+const hasText = (re: RegExp) => sec().queryByText(re) !== null;
+const hasButton = (name: string) => sec().queryByRole('button', { name }) !== null;
+const added = () => hasText(/^Added: the Backend confirmed/);
+const wifiForm = () => sec().queryByRole('group', { name: 'Wi-Fi for this device' });
+const click = async (name: string | RegExp) => {
   fireEvent.click(sec().getByRole('button', { name }));
-  await settle(wait);
+  await settle();
 };
 
 function rig(o: EnrolPeerOptions = {}) {
@@ -109,7 +109,7 @@ describe('add device with the USB driver', () => {
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
     await click('Connect over USB cable');
-    await until(() => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0 && sec().queryByText(/^Added: the Backend confirmed/) !== null);
+    await waitUntil('the Backend confirmed and the device shown as added', () => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0 && added());
     const bind = JSON.parse(calls(b, 'POST', '/enrolments/enr-1/bind')[0]!.body!);
     expect(bind).toMatchObject({ fleet_id: 'fl-a', binding_nonce: NONCE, connection: { transport: 'usb' }, device: { device_uid: SIM_DEVICE_ID, node_key: SIM_NODE_KEY, deployment_state: 'none', role: 'companion' } });
     const confirm = JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!);
@@ -142,7 +142,8 @@ describe('add device with the USB driver', () => {
     const b = backend();
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 600);
+    await click('Connect over USB cable');
+    await waitUntil('the no-answer text', () => hasText(/The device did not answer/));
     expect(sec().getByText(/The device did not answer/)).toBeInTheDocument();
     expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(0);
     expect(sec().queryByText(/Added:/)).toBeNull();
@@ -156,7 +157,7 @@ describe('add device with the USB driver', () => {
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
     await click('Connect over USB cable');
-    await until(() => sec().queryByText(/did not answer the provisioning/) !== null);
+    await waitUntil('the provisioning no-answer text', () => hasText(/did not answer the provisioning/));
     expect(sec().getByText(/did not answer the provisioning/)).toBeInTheDocument();
     expect(calls(b, 'POST', '/enrolments/enr-1/confirm')).toHaveLength(0);
     expect(onAdded).not.toHaveBeenCalled();
@@ -168,8 +169,8 @@ describe('add device with the USB driver', () => {
     const b = backend(boundForSim(true));
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 100);
-    await settle(100);
+    await click('Connect over USB cable');
+    await waitUntil('the confirmation sent', () => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0);
     expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', ...PLAIN_READS, 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
     const confirm = calls(b, 'POST', '/enrolments/enr-1/confirm');
     expect(confirm).toHaveLength(1);
@@ -182,8 +183,8 @@ describe('add device with the USB driver', () => {
     route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_key', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 100);
-    await settle(100);
+    await click('Connect over USB cable');
+    await waitUntil('the confirmation sent', () => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0);
     expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', ...PLAIN_READS, 'config.apply']);
     expect(JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!)).toEqual({ outcome: 'refused', code: 'bad_key' });
     expect(sec().queryByText(/Added:/)).toBeNull();
@@ -195,9 +196,10 @@ describe('add device with the USB driver', () => {
     route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_broker_roles', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 100);
-    await settle(100);
+    await click('Connect over USB cable');
+    await waitUntil('the confirmation sent', () => calls(b, 'POST', '/enrolments/enr-1/confirm').length > 0);
     expect(JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!)).toEqual({ outcome: 'refused', code: 'bad_broker_roles' });
+    await waitUntil('the refusal text', () => hasText(/refused the provisioning \(bad_broker_roles\)/));
     expect(sec().getByText(/refused the provisioning \(bad_broker_roles\)/)).toBeInTheDocument();
     expect(sec().queryByText(/Added:/)).toBeNull();
   });
@@ -206,10 +208,11 @@ describe('add device with the USB driver', () => {
     const { r, driver } = rig({ provision: 'silent' });
     const { unmount } = mount(backend(), driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 600);
+    await click('Connect over USB cable');
+    await waitUntil('the provisioning no-answer text', () => hasText(/did not answer the provisioning/));
     expect(r.h.closeCalls()).toBe(0);
     unmount();
-    await settle(20);
+    await waitUntil('the cable closed', () => r.h.closeCalls() === 1);
     expect(r.h.closeCalls()).toBe(1);
   });
 });
@@ -217,7 +220,6 @@ describe('add device with the USB driver', () => {
 describe("add device: the person's Wi-Fi, for a board that has it", () => {
   const PWD = 'synthetic-wifi-secret-7f3a';
   const storageDump = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
-  const wifiForm = () => sec().queryByRole('group', { name: 'Wi-Fi for this device' });
   const type = (label: string, value: string) => fireEvent.change(sec().getByLabelText(label), { target: { value } });
   const nonReads = (peer: EnrolPeer) => peer.received.filter((e) => e.op !== 'config.schema');
   const consoleSpies = () => (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
@@ -227,8 +229,8 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     const b = backend(bound);
     const m = mount(b, t.driver, box);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 100);
-    await settle(100);
+    await click('Connect over USB cable');
+    await waitUntil('the Wi-Fi form or the device added', () => wifiForm() !== null || added());
     return { ...t, b, ...m };
   }
 
@@ -242,8 +244,8 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     type('Network name', 'synthetic-net');
     type('Password', PWD);
     type('Priority (optional)', '4');
-    await click('Continue with this Wi-Fi', 100);
-    await settle(100);
+    await click('Continue with this Wi-Fi');
+    await waitUntil('the device added', added);
     expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
     expect(nonReads(peer)[2]?.args).toEqual({ set: { 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': PWD, 'wifi.profile.0.priority': 4 } });
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
@@ -270,7 +272,7 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     expect(field.getAttribute('value')).toBeNull();
     fireEvent.click(sec().getByRole('button', { name: 'Continue with this Wi-Fi' }));
     expect(field.value).toBe('');
-    await settle(200);
+    await waitUntil('the bind called and the device added', () => fieldsAtBind !== null && added());
     expect(fieldsAtBind).not.toBeNull();
     expect(fieldsAtBind!).not.toContain(PWD);
     expect(document.body.innerHTML).not.toContain(PWD);
@@ -281,8 +283,8 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     const { container } = await toWifi({ schema: 'wifi-companion', setup: 'silent' });
     type('Network name', 'synthetic-net');
     type('Password', PWD);
-    await click('Continue with this Wi-Fi', 300);
-    await settle(300);
+    await click('Continue with this Wi-Fi');
+    await waitUntil('the device step failure text', () => hasText(/The device step failed/));
     expect(sec().getByText(/The device step failed: The device did not answer Wi-Fi profile 0/)).toBeInTheDocument();
     expect(container.innerHTML).not.toContain(PWD);
     for (const sp of spies) expect(JSON.stringify(sp.mock.calls)).not.toContain(PWD);
@@ -310,8 +312,8 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
   it('"Continue without Wi-Fi" writes no Wi-Fi', async () => {
     const { peer } = await toWifi({ schema: 'wifi-companion' });
     type('Network name', 'synthetic-net');
-    await click('Continue without Wi-Fi', 100);
-    await settle(100);
+    await click('Continue without Wi-Fi');
+    await waitUntil('the device added', added);
     expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
     expect([...peer.settings.keys()].some((k) => k.startsWith('wifi.'))).toBe(false);
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
@@ -342,20 +344,20 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_broker_roles', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
     type('Network name', 'synthetic-net');
     type('Password', PWD);
-    await click('Continue with this Wi-Fi', 100);
-    await settle(100);
+    await click('Continue with this Wi-Fi');
+    await waitUntil('the refusal text', () => hasText(/refused the provisioning \(bad_broker_roles\)/));
     expect(sec().getByText(/refused the provisioning \(bad_broker_roles\)/)).toBeInTheDocument();
     // Held only until the write: nothing of the Wi-Fi stays in the box once provision has returned.
     expect(box.wifi).toBeNull();
-    await click('Write again', 100);
-    await settle(100);
+    await click('Write again');
+    await waitUntil('the Wi-Fi form asked for again', () => wifiForm() !== null && !hasText(/refused the provisioning/));
     // The board has Wi-Fi, so the form is shown again and nothing is written until the person continues.
     expect(nonReads(peer).filter((e) => e.op === 'config.apply')).toHaveLength(1);
     expect((sec().getByLabelText('Password') as HTMLInputElement).value).toBe('');
     type('Network name', 'synthetic-net');
     type('Password', PWD);
-    await click('Continue with this Wi-Fi', 100);
-    await settle(100);
+    await click('Continue with this Wi-Fi');
+    await waitUntil('the second write ended', () => nonReads(peer).filter((e) => e.op === 'config.apply').length === 2 && hasText(/refused the provisioning/));
     expect(box.wifi).toBeNull();
     // Already bound: the second write is not a second bind.
     expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(1);
@@ -380,13 +382,14 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     const { onAdded } = mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Bluetooth-mode choice', () => hasText(/This device is set to Bluetooth/));
     expect(sec().getByText(/This device is set to Bluetooth, so it will not reach the broker/)).toBeInTheDocument();
     expect(bindCalls(b)).toHaveLength(0);
     fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
     fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
-    await click('Switch to Wi-Fi and restart', 300);
+    await click('Switch to Wi-Fi and restart');
+    await waitUntil('the restart text', () => hasText(/is restarting/));
     expect(applies(peer)).toHaveLength(1);
     expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true, 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': SECRET } });
     expect(peer.restarts).toBe(1);
@@ -395,11 +398,11 @@ describe('add device: how the device reaches the broker, checked before the bind
     expect(document.body.textContent).not.toContain(SECRET);
     expect(bindCalls(b)).toHaveLength(0);
     expect(calls(b, 'POST', '/fleets/fl-a/enrolments')).toHaveLength(1);
-    await click('Connect again', 150);
-    await settle(150);
+    await click('Connect again');
+    await waitUntil('the second connection read the connectivity and showed the form', () => peer.received.filter((e) => e.op === 'config.get').length === 2 && wifiForm() !== null);
     // the device now says Wi-Fi with a network: it goes straight on, with no new enrolment
-    await click('Continue without Wi-Fi', 150);
-    await settle(150);
+    await click('Continue without Wi-Fi');
+    await waitUntil('the device added', added);
     expect(calls(b, 'POST', '/fleets/fl-a/enrolments')).toHaveLength(1);
     expect(bindCalls(b)).toHaveLength(1);
     expect(JSON.parse(bindCalls(b)[0]!.body!)).toMatchObject({ binding_nonce: NONCE, fleet_id: 'fl-a' });
@@ -413,9 +416,10 @@ describe('add device: how the device reaches the broker, checked before the bind
     const { peer, driver } = wifiRig({ mode: 'ble', wifiProfileSet: false });
     mount(backend(), driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
-    await click('Switch to Wi-Fi and restart', 300);
+    await click('Connect over USB cable');
+    await waitUntil('the Bluetooth-mode choice', () => hasButton('Switch to Wi-Fi and restart'));
+    await click('Switch to Wi-Fi and restart');
+    await waitUntil('the switch written', () => applies(peer).length === 1);
     expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true } });
   });
 
@@ -424,10 +428,10 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
-    await click('Go on with Bluetooth', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Bluetooth-mode choice', () => hasButton('Go on with Bluetooth'));
+    await click('Go on with Bluetooth');
+    await waitUntil('the device added', added);
     expect(bindCalls(b)).toHaveLength(1);
     expect(applies(peer)).toHaveLength(0);
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
@@ -439,8 +443,8 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Continue button', () => hasButton('Continue without Wi-Fi'));
     await click('Continue without Wi-Fi');
     expect(sec().getByText(/No Wi-Fi network is set on this device, and none is entered/)).toBeInTheDocument();
     expect(bindCalls(b)).toHaveLength(0);
@@ -448,8 +452,8 @@ describe('add device: how the device reaches the broker, checked before the bind
     expect(sec().queryByText(/No Wi-Fi network is set/)).toBeNull();
     expect(bindCalls(b)).toHaveLength(0);
     await click('Continue without Wi-Fi');
-    await click('Go on anyway', 150);
-    await settle(150);
+    await click('Go on anyway');
+    await waitUntil('the device added', added);
     expect(bindCalls(b)).toHaveLength(1);
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
   });
@@ -459,12 +463,12 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the network fields', () => sec().queryByLabelText('Network name') !== null);
     fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
     fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
-    await click('Continue with this Wi-Fi', 150);
-    await settle(150);
+    await click('Continue with this Wi-Fi');
+    await waitUntil('the device added', added);
     expect(bindCalls(b)).toHaveLength(1);
     expect(peer.settings.get('wifi.profile.0.ssid')).toBe('synthetic-net');
     expect(document.body.textContent).not.toContain(SECRET);
@@ -476,10 +480,10 @@ describe('add device: how the device reaches the broker, checked before the bind
       const b = backend();
       const { unmount } = mount(b, driver);
       await click('Open an enrolment');
-      await click('Connect over USB cable', 150);
-      await settle(150);
-      await click('Continue without Wi-Fi', 150);
-      await settle(150);
+      await click('Connect over USB cable');
+      await waitUntil('the Continue button', () => hasButton('Continue without Wi-Fi'));
+      await click('Continue without Wi-Fi');
+      await waitUntil('the device added', added);
       expect(sec().queryByText(/No Wi-Fi network is set/)).toBeNull();
       expect(bindCalls(b)).toHaveLength(1);
       expect(applies(peer)).toHaveLength(0);
@@ -493,11 +497,12 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Bluetooth-mode choice', () => hasButton('Switch to Wi-Fi and restart'));
     fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
     fireEvent.change(sec().getByLabelText('Password'), { target: { value: SECRET } });
-    await click('Switch to Wi-Fi and restart', 300);
+    await click('Switch to Wi-Fi and restart');
+    await waitUntil('the switch failure text', () => hasText(/The switch failed/));
     expect(sec().getByText(/The switch failed/)).toBeInTheDocument();
     expect((sec().getByLabelText('Password') as HTMLInputElement).value).toBe('');
     expect((sec().getByLabelText('Network name') as HTMLInputElement).value).toBe('');
@@ -510,11 +515,12 @@ describe('add device: how the device reaches the broker, checked before the bind
     const { peer, driver } = wifiRig({ mode: 'ble', wifiProfileSet: false }, { schema: 'plain' });
     mount(backend(), driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Bluetooth-mode choice', () => hasText(/This device is set to Bluetooth/));
     expect(sec().getByText(/This device is set to Bluetooth/)).toBeInTheDocument();
     expect(sec().queryByLabelText('Network name')).toBeNull();
-    await click('Switch to Wi-Fi and restart', 300);
+    await click('Switch to Wi-Fi and restart');
+    await waitUntil('the switch written', () => applies(peer).length === 1);
     expect(applies(peer)[0]!.args).toEqual({ set: { 'connectivity.mode': 'wifi', 'wifi.enabled': true } });
   });
 
@@ -523,12 +529,12 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the no-read note', () => hasText(/did not say how it connects/));
     expect(sec().getByText(/did not say how it connects/)).toBeInTheDocument();
     expect(sec().queryByRole('button', { name: 'Go on with Bluetooth' })).toBeNull();
-    await click('Continue without Wi-Fi', 150);
-    await settle(150);
+    await click('Continue without Wi-Fi');
+    await waitUntil('the device added', added);
     expect(bindCalls(b)).toHaveLength(1);
   });
 
@@ -537,8 +543,8 @@ describe('add device: how the device reaches the broker, checked before the bind
     const b = backend();
     mount(b, driver);
     await click('Open an enrolment');
-    await click('Connect over USB cable', 150);
-    await settle(150);
+    await click('Connect over USB cable');
+    await waitUntil('the Wi-Fi form or the device added', () => wifiForm() !== null || added());
     expect(peer.received.some((e) => e.op === 'config.get')).toBe(false);
     expect(sec().queryByText(/set to Bluetooth/)).toBeNull();
   });

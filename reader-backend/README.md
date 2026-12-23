@@ -246,6 +246,7 @@ cd reader-backend
 pip install --require-hashes --no-deps -r requirements-dev.lock
 python -m pytest -q                 # Reader API, observation, session lookup, reader-core and public map cases, facade, adapter and feed rules, SQLite store, guards
 python scripts/mutation.py          # mutants on the facade's own rules (the agent token's bearer path and the token routes included), the observation scope filters, the HTTP lookup, core and token adapters, the fake core's scoping and idempotency and the public map feed (its eligibility file, its fleet membership from the core and its off switch too); every one must be killed
+python scripts/mutation.py --all-tests c1   # every mutant runs its whole old selection (default: only the tests that reach its lines, then the old selection if it survives; MUTATION_ALL_TESTS=1 too)
 PYTHONPATH=src python -m mecon_reader_backend --world ../contracts/reader-api/v1/cases/worlds.json --port 8787 --origin http://127.0.0.1:8787
 python scripts/reader_core_schemas.py  # after a change to contracts/reader-core/v1/openapi.yaml: the adapter's copy of its schemas
 ```

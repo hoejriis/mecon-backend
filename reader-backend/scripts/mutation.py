@@ -19,6 +19,13 @@ MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit 
 change to this script, the tests or the contract fixtures selects every mutant. The shard is taken from the selected
 mutants. --count prints the number selected (and writes count=<n> to $GITHUB_OUTPUT) without running anything; a shard
 with nothing selected exits 0 at once, with no control run.
+A mutant runs only the tests that reach the lines it edits, inside the selection it had before: the control run
+records, per test, the source lines it runs (core/scripts/mutation_cov.py), and a mutant is tried with those node ids
+(scripts/mutation_narrow.py). An edit no test is recorded to reach, or none inside the old selection, falls back to the
+old selection and prints "fallback: ...". A mutant that survives its narrowed tests is run once more on the old
+selection before it counts as a survivor. Every result line names the tests run (their count and the first few); the
+isolation mutants (is*) need the interop run and are never narrowed. --all-tests (or MUTATION_ALL_TESTS=1) runs the old
+selection for every mutant instead.
 """
 import filecmp
 import os
@@ -28,17 +35,22 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_reader_backend"
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mutation_narrow  # noqa: E402  (the tests that reach a mutant's line)
+mutation_cov = mutation_narrow.mutation_cov
 
 # MUTATION_BASE (a commit) restricts the run to the mutants whose edit lies on a line changed since it (a pull request);
 # unset, every mutant runs. A change to any path here selects every mutant: this script, the selection, and what the
 # mutants' tests run against (the tests, the contracts' fixtures, the core's test helpers the interop tests import).
-ALWAYS = ["reader-backend/scripts/mutation.py", "scripts/mutation_select.py", "reader-backend/tests/",
+ALWAYS = ["reader-backend/scripts/mutation.py", "reader-backend/scripts/mutation_narrow.py",
+          "core/scripts/mutation_cov.py", "scripts/mutation_select.py", "reader-backend/tests/",
           "reader-backend/pyproject.toml", "contracts/", "core/tests/interop_driver.py",
           "core/tests/identity_helpers.py", "core/tests/helpers.py"]
 
@@ -1246,6 +1258,18 @@ def run_tests(paths=(), marker="not interop"):
     return p.returncode, p.stdout + p.stderr
 
 
+def old_selection(mid):
+    """(pytest arguments, marker, entries it selects, entries of the suite it leaves out, narrowable) of a mutant
+    before the coverage map: its group's test files, or the whole suite without the app test endpoint's tests."""
+    for prefix, tests in (("pm", PUBLIC_MAP_TESTS), ("at", APP_TEST_TESTS), ("ed", ENDPOINT_DISCOVERY_TESTS),
+                          ("xg", EXCHANGE_TESTS)):
+        if mid.startswith(prefix):
+            return list(tests), "not interop", tests, (), True
+    if mid.startswith("is"):
+        return list(CORE_ISOLATION_TESTS), "interop", CORE_ISOLATION_TESTS, (), False
+    return ["--ignore=" + t for t in APP_TEST_TESTS], "not interop", (), APP_TEST_TESTS, True
+
+
 def check_patterns():
     bad = 0
     for mid, _desc, fname, edits in MUTANTS:
@@ -1268,7 +1292,8 @@ def main():
     if not m or not 1 <= int(m[1]) <= int(m[2]):
         print("MUTATION_SHARD must be i/n with 1 <= i <= n")
         return 2
-    only = set(a for a in sys.argv[1:] if a != "--count")
+    args, all_tests = mutation_cov.all_tests_wanted([a for a in sys.argv[1:]])
+    only = set(a for a in args if a != "--count")
     todo = mutation_select.select([x for x in MUTANTS if not only or x[0] in only], spans, ALWAYS)
     if "--count" in sys.argv[1:]:
         mutation_select.report_count(len(todo))
@@ -1278,14 +1303,28 @@ def main():
     if not todo:
         print("no mutant selected for this shard: nothing to try, no control run")
         return 0
-    rc, out = run_tests()
-    if rc != 0:
-        print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
-        return 2
-    print("control run: unmutated tree passes")
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
+        cmap = None
+        if all_tests:
+            rc, out = run_tests()
+        else:  # the control run is the same suite run, under the plugin that records which tests reach which lines
+            rc, out, cmap, why = mutation_cov.control_run(ROOT, SRC, ["-m", "not interop"], RUN_TIMEOUT_S, tmp)
+            if cmap is None and rc == 0:
+                print(f"fallback: every mutant keeps its old test selection ({why})")
+        if rc != 0:
+            print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
+            return 2
+        print("control run: unmutated tree passes" + ("" if all_tests else f"; coverage map of {len(cmap or {})} source files"))
         for mid, desc, fname, edits in todo:
+            paths, marker, selection, ignored, narrowable = old_selection(mid)
+            tests, note = None, None
+            if narrowable and not all_tests:  # read before any edit is made
+                locs, note = mutation_narrow.locations_of(SRC, fname, edits)
+                if locs is not None:
+                    tests, note = mutation_narrow.narrow(cmap, locs, selection, ignored)
+                if note:
+                    print(f"{mid}: {note}")
             path = SRC / fname
             backup = pathlib.Path(tmp) / f"{mid}-{fname.replace('/', '_')}"
             shutil.copy2(path, backup)
@@ -1303,20 +1342,30 @@ def main():
                         print(f"{mid}: the edit did not change the file")
                         survivors.append(mid)
                         continue
-                    rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else
-                                        APP_TEST_TESTS if mid.startswith("at") else
-                                        ENDPOINT_DISCOVERY_TESTS if mid.startswith("ed") else
-                                        EXCHANGE_TESTS if mid.startswith("xg") else
-                                        CORE_ISOLATION_TESTS if mid.startswith("is") else
-                                        ["--ignore=" + t for t in APP_TEST_TESTS],
-                                        marker="interop" if mid.startswith("is") else "not interop")
-                    failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
-                    if rc != 0 and failed:
-                        print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")
+                    last = {}
+
+                    def attempt(args):
+                        # a kill is a named failing test; a crash, a timeout or a collection error is not one
+                        rc, out = run_tests(args, marker=marker)
+                        last["rc"] = rc
+                        last["failed"] = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
+                        return rc if rc != 0 and last["failed"] else 0
+
+                    t0 = time.monotonic()
+                    killed, how, _ = mutation_cov.settle(tests is not None, attempt(tests if tests is not None else paths),
+                                                         lambda: attempt(paths))
+                    took = f"{time.monotonic() - t0:.1f}s"
+                    ran = mutation_cov.describe(tests)
+                    if killed:
+                        print(f"{mid}: killed    {desc}\n        by {last['failed'][0].split(' - ')[0]}"
+                              f"{' (on re-run: the narrowed tests did not reach it)' if how else ''} [{ran}; {took}]")
+                        if how:
+                            print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
                     else:
                         survivors.append(mid)
-                        why = "SURVIVED" if rc == 0 else f"NO NAMED FAILURE (rc {rc})"
-                        print(f"{mid}: {why}  {desc}")
+                        why = "SURVIVED" if last["rc"] == 0 else f"NO NAMED FAILURE (rc {last['rc']})"
+                        print(f"{mid}: {why}  {desc} [tests run: {ran}; then the old selection: "
+                              f"{'yes' if tests is not None else 'was the only run'}; {took}]")
             finally:
                 shutil.copy2(backup, path)
                 if not filecmp.cmp(path, backup, shallow=False):

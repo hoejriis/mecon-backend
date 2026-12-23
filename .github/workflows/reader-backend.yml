@@ -189,7 +189,7 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
             || labels=full-ci
@@ -278,7 +278,7 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
             || labels=full-ci

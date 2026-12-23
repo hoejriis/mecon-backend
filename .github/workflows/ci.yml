@@ -209,7 +209,7 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
             || labels=full-ci
@@ -229,7 +229,7 @@ jobs:
           ids=$(python3 scripts/guarded_mutation.py ids reader --sep ,)
           echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
-        # A shared or self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
+        # A shared runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
           MUTATION_TIMEOUT_MINUTES: '30'

@@ -1,0 +1,85 @@
+name: dependency-audit
+# Weekly audit of the locked Python and npm dependencies. A finding fails the run and files (or updates)
+# one Issue on this repository through the forge API.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  # One scheduled run at a time: a newer weekly run cancels an older one still held; a manual run groups by commit.
+  group: dependency-audit-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+jobs:
+  audit:
+    runs-on: mecon-public
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pip-audit
+        run: python3 -m pip install --quiet pip-audit
+      - name: pip-audit
+        id: pip
+        run: |
+          bad=0
+          for f in capture/requirements.lock capture/requirements-dev.lock \
+                   connector/requirements.lock connector/requirements-dev.lock connector/deploy/build-requirements.lock \
+                   core/requirements.lock core/requirements-dev.lock \
+                   coverage/requirements.lock coverage/requirements-dev.lock \
+                   processing/requirements.lock processing/requirements-dev.lock \
+                   reader-backend/requirements.lock reader-backend/requirements-dev.lock; do
+            echo "::group::pip-audit $f"
+            pip-audit --disable-pip --no-deps -r "$f" || bad=1
+            echo "::endgroup::"
+          done
+          exit $bad
+      - name: npm audit
+        id: npm
+        # Runs after a pip-audit finding too, so one run reports both.
+        if: ${{ !cancelled() && steps.pip.outcome != 'skipped' }}
+        run: |
+          bad=0
+          for d in contracts reader; do
+            echo "::group::npm audit $d"
+            (cd "$d" && npm audit --omit=dev --audit-level=high) || bad=1
+            echo "::endgroup::"
+          done
+          exit $bad
+      - name: File an Issue
+        # Only an audit finding files: a checkout, setup or install failure fails the run
+        # without an Issue that would name no package.
+        if: ${{ !cancelled() && (steps.pip.outcome == 'failure' || steps.npm.outcome == 'failure') }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          api, run_url = os.environ["API"], os.environ["RUN_URL"]
+          title = "Dependency audit: vulnerable packages"
+          hdr = {"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"}
+          def call(method, url, body=None):
+              req = urllib.request.Request(url, method=method, headers=hdr,
+                                           data=None if body is None else json.dumps(body).encode())
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+          text = "The weekly dependency audit found vulnerable packages. Run: " + run_url
+          found = call("GET", api + "/issues?state=open&type=issues&q=" + urllib.parse.quote("Dependency audit"))
+          same = [i for i in found if i.get("title") == title]
+          if same:
+              n = same[0]["number"]
+              call("POST", f"{api}/issues/{n}/comments", {"body": text})
+              print("commented on Issue", n)
+          else:
+              made = call("POST", api + "/issues", {"title": title, "body": text})
+              print("filed Issue", made["number"])
+          PY

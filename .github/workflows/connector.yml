@@ -66,7 +66,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mosquitto
           # The default broker service is not wanted; the tests start their own on free ports.
           sudo systemctl disable --now mosquitto || true
-          # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
+          # On the runner image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
           # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
           sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
@@ -158,7 +158,7 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
             || labels=full-ci
@@ -217,7 +217,7 @@ jobs:
 
   # Packaging. Shell scripts, the systemd unit, the udev template.
   deploy-static:
-    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     if: vars.VM_RUNNER == 'on'
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
@@ -255,7 +255,7 @@ jobs:
   systemd-run:
     needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
-    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
@@ -275,7 +275,7 @@ jobs:
   install-test:
     needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
-    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
@@ -299,7 +299,7 @@ jobs:
   measure:
     needs: [scope, test, deploy-static]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
-    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1, or the hosted VM labels), which the forge's
+    # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     strategy:
       fail-fast: false

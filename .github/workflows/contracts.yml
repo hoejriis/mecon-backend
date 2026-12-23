@@ -120,7 +120,7 @@ jobs:
             base="$BEFORE"
             [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] && full "no previous commit: every mutant runs"
           else
-            # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+            # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
             labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
               | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
               || labels=full-ci
@@ -165,8 +165,8 @@ jobs:
       matrix:
         include:
           # The device management set is the largest; it runs in ten shards so the slowest shard stays well under an hour and each
-          # mutant's run stays clear of the runner's 300 s limit (six shards of four workers on a hosted runner ran mutants into it). Its shards
-          # come first: GitHub starts matrix jobs in order, so under the hosted concurrent-job limit the long ones never wait.
+          # mutant's run stays clear of the runner's 300 s limit (six shards of four workers ran mutants into it). Its shards
+          # come first: matrix jobs start in order, so under a concurrent-job limit the long ones never wait.
           - { name: Device management 1/10, shard: 1/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 2/10, shard: 2/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 3/10, shard: 3/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
@@ -232,7 +232,7 @@ jobs:
           # Only a script that reads it (device management) splits its set; the others run whole.
           MUTATION_SHARD: ${{ matrix.shard || '1/1' }}
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
-          # as on a hosted runner: 20 minutes per run by default, the device management shards 30.
+          # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.
           MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
         run: node scripts/${{ matrix.script }}
 

@@ -68,7 +68,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mosquitto
           # The default broker service is not wanted; the tests start their own on free ports.
           sudo systemctl disable --now mosquitto || true
-          # On the hosted image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
+          # On the runner image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
           # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
           sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
@@ -102,7 +102,7 @@ jobs:
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
           fi
-          # GitHub and the forge both serve this path and set GITHUB_API_URL; no gh CLI on the forge's runners.
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
             || labels=full-ci

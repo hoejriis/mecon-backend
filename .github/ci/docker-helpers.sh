@@ -1,7 +1,7 @@
 # Docker helpers for CI steps that may themselves run inside a container (the forge's docker runner talks to a
 # daemon outside the job container): that daemon cannot see the job's workspace, so a bind mount of "$PWD/..."
 # fails, and a port published with -p lands on the daemon's host, not on the job's 127.0.0.1. These helpers work
-# the same on a hosted VM runner. Source this file; it defines functions only.
+# the same on a VM runner. Source this file; it defines functions only.
 
 CURL_IMAGE=curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
 

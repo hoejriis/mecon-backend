@@ -274,7 +274,8 @@ tls = "starttls"                                  # starttls (default), implicit
 - The lookup judges the session first (unknown, ended, account not active (an invited or disabled account reads
   `revoked`), expired), then a write's Origin, then its CSRF token, and answers the caller's fields. Its
   `capabilities` come from the capability resolver (see [Devices and access](#devices-and-access)); today `devices` and
-  `events` read `available` for every live caller and every other area, `fleet` and `admin` included, `unavailable`.
+  `events` read `available` for every live caller, `fleet` reads `available` for an account that owns a fleet (an
+  empty one included), `admin` for an Instance Admin, and every other area `unavailable`.
   `break_glass` is always `false`: nothing sets it.
 - A lookup with `credential_kind: agent_token` (session lookup draft 9) judges an agent token instead of a session:
   see [Access tokens](#access-tokens). Without `credential_kind`, or with `cookie`, the lookup is the session's.
@@ -517,11 +518,16 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
   the list name, the caller's account id and that payload, under a third key derived from `identity.hmac_key_file`.
   Another list's cursor, another account's cursor, a changed one or one over 512 characters is 422 `invalid`, never
   the first page. A cursor works across the account's sessions.
-- **`/lookup`'s `capabilities`** come from `areas()`: an area is `available` only when the core serves its
-  capability and the resolver allows it for the account. `devices` and `events` are `available` for every live
-  caller (one with no device gets an empty list). `fleet` has a capability behind it (it needs an owner role) and is
-  `unavailable` until the device-management API is served; `messaging`, `send`, `observations` and `admin` have none
-  yet.
+- **`/lookup`'s `capabilities`** come from `areas()`. A capability area is `available` only when the core serves
+  its capability and the resolver allows it for the account: `devices` and `events` are `available` for every live
+  caller (one with no device gets an empty list); `messaging`, `send` and `observations` have none yet. `fleet` and
+  `admin` are role facts of the account, not served capabilities, read on each call with no cache: `fleet` is
+  `available` when the account holds the owner role on at least one fleet (an empty fleet counts, since the role
+  lives in the fleet-role table, not in a device), `admin` when the account is an Instance Admin now. They are
+  independent of each other, advisory only and grant nothing; every operation is authorized on its own. An account
+  that is not active gets every area `unavailable`. The lookup of an agent token reports `fleet` and `admin` only when
+  the token holds that area (as its minter's role, read now), `forbidden` otherwise, so a token never reports an
+  area it was not minted with.
 - **Routes.** A caller-scoped route is declared with `core_operation`, which checks, in order, the service token
   (401), the body and its `caller` (422), the operation's own first check if it has one (the tokens routes' refusal
   of a bearer), whether the core can answer (503), then calls `authorize`; for an agent token it then counts the
@@ -1341,7 +1347,9 @@ A mutant may name its own test files (the enrolment mutants do), and then runs o
   and member, a stranger, a disabled account), unknown and unserved capabilities, a row that allows no one, a read
   error, a session that ends between two calls or after its lookup, an admin-flag change, a demotion and a
   reassignment between two calls, the list scopes, cursor tampering and cross-list and cross-account cursors,
-  `/lookup`'s capabilities and `break_glass` for each role, and the route wrapper's order of checks.
+  `/lookup`'s capabilities and `break_glass` for each role, the role areas `fleet` and `admin` (a fleet owner with an
+  empty fleet, an Instance Admin who owns no fleet, a device user, an account with no relation, a member who is not an
+  owner, a role changed between two calls, a disabled account), and the route wrapper's order of checks.
 - `tests/test_reader_ops.py` covers `listDevices` and `readEvents`: the order of the transport checks; each caller of
   a two-fleet world (an assignee, a Fleet Owner with no device, an owner who is also an assignee, members, the other
   fleet's owner and member, an Instance Admin) lists and reads only their own; with `limit` 1 every page is full while

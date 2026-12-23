@@ -466,6 +466,22 @@ MUTANTS = [
      [("WHERE account_id = ? AND principal IN ({marks})", "WHERE ? IS NOT NULL AND principal IN ({marks})")]),
     ("z16", "areas reports a capability that is not served as available", "access.py",
      [("if who is not None and row is not None and row.served:", "if who is not None and row is not None:")]),
+    ("z23", "fleet is available for every active account", "access.py",
+     [('                ok = conn.execute("SELECT 1 FROM devices_v_fleet_principals WHERE account_id = ? AND "\n'
+       '                                  "principal = \'fleet_owner\' LIMIT 1", (who.account_id,)).fetchone() is not None\n',
+       '                ok = True\n')]),
+    ("z24", "fleet is available for a member of a fleet, not only an owner", "access.py",
+     [('"principal = \'fleet_owner\' LIMIT 1", (who.account_id,)).fetchone() is not None',
+       '"principal IS NOT NULL LIMIT 1", (who.account_id,)).fetchone() is not None')]),
+    ("z25", "admin is available for every active account", "access.py",
+     [("                ok = who.instance_admin\n", "                ok = True\n")]),
+    ("z26", "fleet ignores an empty fleet (it reads devices, not the fleet roles)", "access.py",
+     [('conn.execute("SELECT 1 FROM devices_v_fleet_principals WHERE account_id = ? AND "\n'
+       '                                  "principal = \'fleet_owner\' LIMIT 1"',
+       'conn.execute("SELECT 1 FROM devices_v_principals WHERE account_id = ? AND "\n'
+       '                                  "principal = \'fleet_owner\' LIMIT 1"')]),
+    ("z27", "an agent token reports the role areas whether or not it holds the area", "access.py",
+     [('(v if a in grant.areas else "forbidden")', '(v if (a in grant.areas or a in ROLE_AREAS) else "forbidden")')]),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),

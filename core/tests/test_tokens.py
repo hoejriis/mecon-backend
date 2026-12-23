@@ -293,9 +293,21 @@ def test_an_agent_token_looks_up_as_its_minter_with_every_other_area_forbidden(w
                                       "send": "forbidden", "observations": "forbidden", "fleet": "forbidden",
                                       "admin": "forbidden"}}
         assert "csrf_token" not in c and t["secret"] not in r.text
-    # an area inside the token that this core does not serve stays unavailable, never available
+    # a role area reports the minter's role only when the token holds that area (Issue #217): root is an Instance Admin
+    # who owns no fleet, so a token with the ``admin`` area reports it and one without it is forbidden
     t2 = w.agent(areas=("devices", "admin"))
-    assert w.lookup(t2["secret"]).json()["capabilities"]["admin"] == "unavailable"
+    caps = w.lookup(t2["secret"]).json()["capabilities"]
+    assert (caps["admin"], caps["fleet"]) == ("available", "forbidden")
+    t3 = w.agent(areas=("devices", "fleet"))
+    caps = w.lookup(t3["secret"]).json()["capabilities"]
+    assert (caps["admin"], caps["fleet"]) == ("forbidden", "unavailable")  # root owns no fleet
+
+
+def test_an_agent_tokens_role_areas_follow_its_minters_standing_now(w):
+    t = w.agent(areas=("devices", "admin", "fleet"))
+    assert w.lookup(t["secret"]).json()["capabilities"]["admin"] == "available"
+    w.c.execute("UPDATE identity_accounts SET instance_admin = 0 WHERE account_id = ?", (w.id["root"],))
+    assert w.lookup(t["secret"]).json() == {"reason": "unknown", "retryable": False}  # not live: one answer
 
 
 def test_a_write_lookup_with_a_read_token_is_out_of_scope_and_a_write_token_needs_no_origin_or_csrf(w):

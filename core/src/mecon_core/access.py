@@ -7,7 +7,8 @@
   ``unavailable``; a relation without permission is ``forbidden``; no relation, or no such resource, is
   ``not_found``. A read error is ``CoreUnavailable``, never an allow. Only this module makes an ``Allowed``.
 - ``scope(conn, allowed)``: the SQL subquery (and its parameters) a list joins, so a list is scoped in its query.
-- ``areas(conn, account_id)``: the area capabilities ``/lookup`` reports, from the same table and the same decision.
+- ``areas(conn, account_id)``: the area capabilities ``/lookup`` reports. ``devices`` and ``events`` come from the same
+  table and the same decision; ``fleet`` and ``admin`` are role facts of the account, read now (see ``areas``).
 - ``Cursors``: list cursors, MACed under a key derived from ``identity.hmac_key_file`` and bound to the list and the
   account; a foreign or changed cursor is ``InvalidCursor`` (422 ``invalid``).
 - ``core_operation``: how a caller-scoped route is declared. It checks the service token, the body, that the core
@@ -154,9 +155,13 @@ AREAS: dict[str, str | None] = {
     "send": None,
     "events": "events.read",
     "observations": None,
-    "fleet": "fleets.list",
-    "admin": None,
+    "fleet": None,   # a role fact (``ROLE_AREAS``), not a served capability
+    "admin": None,   # a role fact (``ROLE_AREAS``), not a served capability
 }
+
+# The areas that report a role of the account, not a capability the core serves (reader-api ``capabilities.fleet`` and
+# ``capabilities.admin``, session-lookup draft 4). They are advisory: nothing is authorized by them.
+ROLE_AREAS = frozenset({"fleet", "admin"})
 
 # -- the decision ---------------------------------------------------------------------------------------------------
 
@@ -313,15 +318,24 @@ def scope(conn: sqlite3.Connection, allowed: Allowed) -> Scope:
 
 
 def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
-    """``/lookup``'s ``capabilities``: an area is ``available`` only when the core serves its capability and the
-    resolver allows it for this account now; otherwise ``unavailable``."""
+    """``/lookup``'s ``capabilities``. A capability area is ``available`` only when the core serves its capability and
+    the resolver allows it for this account now. ``fleet`` and ``admin`` are role facts, read on this call with no
+    cache: ``fleet`` is ``available`` when the account holds ``fleet_owner`` on at least one fleet (an empty fleet
+    counts: ``devices_v_fleet_principals`` is built from the fleet-role table, not from devices), ``admin`` when the
+    account is an Instance Admin now. Both are advisory and authorize nothing. An account that is not active, or
+    unknown, gets every area ``unavailable``."""
     try:
         who = identity_api.active_account(conn, account_id)
         out = {}
         for area, name in AREAS.items():
             row = CAPABILITIES.get(name) if name else None
             ok = False
-            if who is not None and row is not None and row.served:
+            if who is not None and area == "admin":
+                ok = who.instance_admin
+            elif who is not None and area == "fleet":
+                ok = conn.execute("SELECT 1 FROM devices_v_fleet_principals WHERE account_id = ? AND "
+                                  "principal = 'fleet_owner' LIMIT 1", (who.account_id,)).fetchone() is not None
+            elif who is not None and row is not None and row.served:
                 try:
                     _decide(conn, who, row, None)
                     ok = True
@@ -337,7 +351,9 @@ def agent_caller(conn: sqlite3.Connection, secret: str,
                  now: int) -> tuple[tokens_api.AgentGrant, dict[str, str]] | None:
     """``/lookup`` of an agent token (session-lookup draft 9): the live token and its account's areas, every area
     outside the token's ``forbidden``; None when the token is not live (one answer: ``unknown``). Read now, with no
-    cache."""
+    cache. The role areas keep the same rule: a token reports ``admin`` or ``fleet`` as the account's role only when
+    the token holds that area, and ``forbidden`` otherwise; an area the token holds never reports more than the account
+    is now (a token is live only while its minter is an Instance Admin)."""
     try:
         grant = tokens_api.agent_by_secret(conn, secret, now)
         if grant is None:

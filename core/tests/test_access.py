@@ -466,20 +466,81 @@ def test_the_cursor_key_is_derived_from_the_identity_key_file(tmp_path):
 AREAS = {"devices", "messaging", "send", "events", "observations", "fleet", "admin"}
 
 
+ROLE_FACTS = {"nora": ("available", "unavailable"), "olga": ("available", "unavailable"),
+              "sam": ("available", "unavailable"), "alice": ("unavailable", "unavailable"),
+              "dora": ("unavailable", "unavailable"), "bram": ("unavailable", "unavailable"),
+              "carol": ("unavailable", "unavailable"), "root": ("unavailable", "available"),
+              "sten": ("unavailable", "unavailable")}  # who -> (fleet, admin)
+
+
 def test_areas_follow_the_table_and_the_account(conn, world, monkeypatch):
-    for who in HELD_DEV_A:  # as built: devices and events for every live caller, nothing else
-        assert access.areas(conn, world[who]) == {**{a: "unavailable" for a in AREAS},
-                                                  "devices": "available", "events": "available"}
-    served(monkeypatch)
-    for who in HELD_DEV_A:
-        out = access.areas(conn, world[who])
-        assert set(out) == AREAS
-        assert out["devices"] == out["events"] == "available"  # a caller with no device gets an empty list
-        assert out["fleet"] == ("available" if who in ("nora", "olga", "sam") else "unavailable")
-        assert out["messaging"] == out["send"] == out["observations"] == out["admin"] == "unavailable"
+    for state in ("as built", "served"):
+        if state == "served":
+            served(monkeypatch)
+        for who in HELD_DEV_A:
+            out = access.areas(conn, world[who])
+            assert set(out) == AREAS
+            assert out["devices"] == out["events"] == "available"  # a caller with no device gets an empty list
+            assert (out["fleet"], out["admin"]) == ROLE_FACTS[who], (state, who)
+            assert out["messaging"] == out["send"] == out["observations"] == "unavailable"
     tx(conn, istore.disable, world["carol"], NOW)
     assert access.areas(conn, world["carol"]) == {a: "unavailable" for a in AREAS}
     assert access.areas(conn, "acc_" + "0" * 32) == {a: "unavailable" for a in AREAS}
+
+
+def test_a_capability_area_the_core_does_not_serve_is_unavailable(conn, world, monkeypatch):
+    table = dict(access.CAPABILITIES)
+    table["events.read"] = dataclasses.replace(table["events.read"], served=False)
+    monkeypatch.setattr(access, "CAPABILITIES", table)
+    out = access.areas(conn, world["alice"])
+    assert (out["devices"], out["events"]) == ("available", "unavailable")
+
+
+def test_fleet_and_admin_are_role_facts_whatever_the_table_serves(conn, world, monkeypatch):
+    """Issue #217: ``fleet`` and ``admin`` do not wait for a served capability, and do not depend on each other."""
+    table = {k: dataclasses.replace(v, served=False) for k, v in access.CAPABILITIES.items()}
+    monkeypatch.setattr(access, "CAPABILITIES", table)
+    assert (access.areas(conn, world["nora"])["fleet"], access.areas(conn, world["nora"])["admin"]) == (
+        "available", "unavailable")
+    assert (access.areas(conn, world["root"])["fleet"], access.areas(conn, world["root"])["admin"]) == (
+        "unavailable", "available")
+
+
+def test_a_fleet_owner_of_an_empty_fleet_has_fleet(conn, world):
+    erin = account(conn, "erin")
+    assert access.areas(conn, erin)["fleet"] == "unavailable"
+    empty = fleet(conn, erin, "empty")
+    assert not conn.execute("SELECT 1 FROM devices_devices WHERE fleet_id = ?", (empty,)).fetchone()
+    out = access.areas(conn, erin)
+    assert (out["fleet"], out["admin"]) == ("available", "unavailable")
+
+
+def test_an_instance_admin_who_also_owns_a_fleet_has_both(conn, world):
+    both = account(conn, "both", admin=True)
+    fleet(conn, both, "mine")
+    out = access.areas(conn, both)
+    assert (out["fleet"], out["admin"]) == ("available", "available")
+
+
+def test_fleet_means_owner_not_member_and_admin_means_the_flag_now(conn, world):
+    member(conn, world["south"], world["sten"], "member")           # a member of a fleet is not an owner
+    assert access.areas(conn, world["sten"])["fleet"] == "unavailable"
+    member(conn, world["south"], world["sten"], "owner")             # promoted: the next call shows it
+    assert access.areas(conn, world["sten"])["fleet"] == "available"
+    tx(conn, dstore.remove_role, world["south"], world["sten"], NOW)  # another owner (sam) remains
+    assert access.areas(conn, world["sten"])["fleet"] == "unavailable"
+    conn.execute("UPDATE identity_accounts SET instance_admin = 1 WHERE account_id = ?", (world["sten"],))
+    assert access.areas(conn, world["sten"])["admin"] == "available"
+    conn.execute("UPDATE identity_accounts SET instance_admin = 0 WHERE account_id = ?", (world["sten"],))
+    assert access.areas(conn, world["sten"])["admin"] == "unavailable"  # read on every call, no cache
+
+
+def test_a_disabled_instance_admin_and_a_disabled_owner_have_neither(conn, world):
+    account(conn, "second", admin=True)  # the last active Instance Admin cannot be disabled
+    tx(conn, istore.disable, world["root"], NOW)
+    tx(conn, istore.disable, world["sam"], NOW)
+    for who in ("root", "sam"):
+        assert access.areas(conn, world[who]) == {a: "unavailable" for a in AREAS}
 
 
 def test_lookup_reports_the_areas_and_never_break_glass(rig, monkeypatch):  # noqa: F811
@@ -503,12 +564,16 @@ def test_lookup_reports_the_areas_and_never_break_glass(rig, monkeypatch):  # no
                 with rig.core.read() as conn:
                     assert body["capabilities"] == access.areas(conn, acc)
             caps = rig.lookup(cred).json()["capabilities"]
+            assert caps["fleet"] == ("available" if role == "owner" else "unavailable"), (state, role)
+            assert caps["admin"] == ("available" if role == "admin" else "unavailable"), (state, role)
             if state == "as built":
-                assert caps == {**{a: "unavailable" for a in AREAS}, "devices": "available", "events": "available"}
+                assert {a: v for a, v in caps.items() if a not in ("fleet", "admin")} == {
+                    **{a: "unavailable" for a in AREAS - {"fleet", "admin"}}, "devices": "available",
+                    "events": "available"}
             else:
                 assert caps["devices"] == caps["events"] == "available"
                 assert caps["fleet"] == ("available" if role == "owner" else "unavailable")
-                assert caps["admin"] == "unavailable"
+                assert caps["admin"] == ("available" if role == "admin" else "unavailable")
 
 
 # -- the route wrapper ------------------------------------------------------------------------------------------------

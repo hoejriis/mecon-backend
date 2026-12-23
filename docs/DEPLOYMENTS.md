@@ -117,6 +117,16 @@ A Deployment keeps its identity, users, fleets and authority when its profile ch
 
 Retirement is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): an owner confirmation, then the retired peer's local data is wiped once every event it originated has been acknowledged by at least one remaining peer (owner decision, 2 December 2026); a peer retired while unreachable that returns holding events nobody else has is not wiped (owner decision, 3 December 2026). The draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) adds the rest of a move, still as interface only: a new peer is joined and converges before the old one is retired, a Proxy is a listed address of a Local Backend and not a new instance, the Deployment id, the genesis key and every federated entity stay, the root signing key is handed over and rotated, and a retired peer is removed from the catalogue and its key revoked. Unresolved: how coverage data moves and the first administrator of a new Deployment; the join and recovery draft leaves no owner choice open ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
 
+### Smoke probe after a deploy
+
+`scripts/smoke.sh [--commit <sha>] [--no-reader] <reader-base-url>` is a short probe of a running deployment, using only bash, curl and the Python standard library. It prints `ok <check>` for each passing check and stops at the first failure with one line `smoke: FAIL <check>: <detail>` and exit status 1; on success the last line is `smoke: ok (<N> checks)`. A usage error exits 2.
+
+- **Reader** (unless `--no-reader`): the index page is served and holds a script tag, `/sw.js` is not empty, and `/version.json` carries a commit; with `--commit` that commit must equal the given one or start with it (a short prefix may be given, a longer one never matches).
+- **Components**, each only when its URL variable is set: `SMOKE_READER_BACKEND_URL` (`/api/reader/v1/health` is `ok`, or also `degraded` with `SMOKE_ALLOW_DEGRADED=1`, and `/api/reader/v1/session` answers 401 without a session), `SMOKE_CORE_URL` (`/healthz`, `/readyz`), `SMOKE_PUBLIC_MAP_URL` (`/api/public/v1/nodes` answers with a node list within 2 seconds; 404 is accepted with `SMOKE_PUBLIC_MAP_OFF=1`, since the feed is off by default), and `SMOKE_CAPTURE_URL`, `SMOKE_PROCESSING_URL`, `SMOKE_COVERAGE_URL`, `SMOKE_CONNECTOR_URL` (`/healthz`).
+- `SMOKE_TIMEOUT` sets the seconds allowed per request (default 10). `SMOKE_CURL` replaces the curl command, for example `docker run --rm --network container:NAME IMAGE` to probe from inside a container's network.
+
+CI runs the probe against the built Reader and, in the image workflow, against the public map and Reader API images. A deploy step is expected to run it against the public Reader URL with the released commit, and when it fails to roll back to the previous release and record the failure with the probe's output.
+
 ### Lowest-tier hosting feasibility
 
 Not yet measured. The repository holds no measurement of long-lived connections, idle shutdown, MQTT over TCP and WebSocket, multi-instance routing, request limits or cost on a low-priced hosting tier. Feasibility will be recorded here as measured and not assumed. No hosting provider is mandatory; a provider-neutral fallback is a design requirement.

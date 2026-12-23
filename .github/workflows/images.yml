@@ -90,6 +90,8 @@ jobs:
           wait_http "$name" http://127.0.0.1:8788/api/public/v1/nodes
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/public/v1/nodes)" = 404
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/public/v1/events)" = 404
+          SMOKE_CURL="docker run --rm --network container:$name $CURL_IMAGE" SMOKE_PUBLIC_MAP_URL=http://127.0.0.1:8788 \
+            SMOKE_PUBLIC_MAP_OFF=1 scripts/smoke.sh --no-reader
       - name: facade refuses to start without a core and a token file, and serves health with a core it cannot reach
         if: matrix.image == 'mecon-reader-facade'
         run: |
@@ -110,6 +112,8 @@ jobs:
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
             -H 'Content-Type: application/json' -d '{"email":"a@example.org"}' http://127.0.0.1:8787/api/reader/v1/login)" = 403
           test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/reader/v1/session)" = 401
+          SMOKE_CURL="docker run --rm --network container:$name $CURL_IMAGE" SMOKE_READER_BACKEND_URL=http://127.0.0.1:8787 \
+            SMOKE_ALLOW_DEGRADED=1 scripts/smoke.sh --no-reader
           if docker logs "$name" 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
       - name: Save the image for publishing
         if: startsWith(github.ref, 'refs/tags/v')

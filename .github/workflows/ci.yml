@@ -79,7 +79,19 @@ jobs:
           cache-dependency-path: reader/package-lock.json
       - name: Guarded list, typecheck, lint, unit tests, build and the bench-code check
         working-directory: .
+        env:
+          RENDER_GIT_COMMIT: ${{ github.sha }}  # stamps /version.json in the build the smoke probe reads below
         run: make check-reader
+      - name: The built Reader passes the smoke probe
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 20); do
+            python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4173/', timeout=1)" 2>/dev/null && break
+            sleep 0.5
+          done
+          ../scripts/smoke.sh --commit "$GITHUB_SHA" http://127.0.0.1:4173
       - run: npx playwright install --with-deps chromium
         if: needs.scope.outputs.full != 'false'
       - run: npm run e2e

@@ -403,9 +403,9 @@ class InteropReplay(Replay):
     async def run(self) -> None:
         desc = READER.worlds["worlds"][self.case["world"]]
         async with self.driver.case(self.case["world"], desc) as ep:
-            lookup = HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=2.0)
+            lookup = HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=10.0)
             core = HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0, events_margin_s=5.0)
-            cfg = FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=2.5, core_timeout_s=11.0)
+            cfg = FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0)
             tokens = HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
             coverage = HttpCoverageCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
             self.app = create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage)

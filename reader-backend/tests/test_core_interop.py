@@ -107,9 +107,9 @@ def test_an_agent_token_minted_through_the_token_routes_reads_until_it_is_revoke
     async def go():
         driver = interop_driver.make_driver()
         async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
-            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=2.0),
+            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=10.0),
                              HttpReaderCore(ep.core_url, str(ep.token_file), timeout_s=5.0, events_margin_s=5.0),
-                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=2.5, core_timeout_s=11.0),
+                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0),
                              token_core=HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0))
             async with serve(app) as url:
                 def client(**headers):

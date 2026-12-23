@@ -111,7 +111,9 @@ def test_a_kill_during_health_probe_writes_leaves_a_clean_file(setup):
     threads = [threading.Thread(target=hammer) for _ in range(4)]
     for t in threads:
         t.start()
-    time.sleep(1.0)
+    end = time.monotonic() + 30  # kill once the probes are really being answered, not after a fixed second
+    while answered.count(200) <= 10 and time.monotonic() < end:
+        time.sleep(0.02)
     stop(p, signal.SIGKILL)
     stop_flag.set()
     for t in threads:

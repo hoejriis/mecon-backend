@@ -112,7 +112,7 @@ The target Backend is described as a Python modular monolith, with FastAPI named
 
 ## Native app
 
-The native Apple app lives in the separate public repository [mecon-app](https://git.deimos.dk/hoejriis/mecon-app), with an upstream import and a Swift Reader API adapter (`MECONReaderAPI`). Its design is kept there. Two decisions are made and not built: the app is planned to authenticate to the Reader API exactly as the web Reader does (a host-only session cookie, a CSRF token, the web Reader's origin, and a magic-link sign-in completed by typing the confirmation code the link's page shows into the app, which sends it with `POST /login/{request_id}/confirm`, with no new credential kind), and the Backend is planned to push to native apps through the platform push service with minimal content only (a conversation id and a count, never message text, sender, identity or keys).
+The native Apple app lives in the separate public repository [mecon-app](https://git.deimos.dk/hoejriis/mecon-app), with an upstream import and a Swift Reader API adapter (`MECONReaderAPI`). Its design is kept there. Two decisions are made and not built: the app is planned to authenticate to the Reader API exactly as the web Reader does (a host-only session cookie, a CSRF token, the web Reader's origin, and a magic-link sign-in completed by typing the confirmation code the link's page shows into the app, which sends it with `POST /login/{request_id}/confirm`, with no new credential kind), and the Backend is planned to push to native apps through the platform push service with minimal content only (a conversation id only, no count, never message text, sender, identity or keys).
 
 ## Reader MVP2 offline continuity and desktop USB (approved target)
 

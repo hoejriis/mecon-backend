@@ -95,3 +95,22 @@ def test_a_coverage_source_body_with_a_lone_surrogate_reaches_the_core_as_not_js
             await c.post(PREFIX + "/coverage-sources", headers=hdr, content=raw({"label": "x" + PAIR}))
         assert cov.bodies == [None, {"label": "x" + PAIR}]
     asyncio.run(go())
+
+
+def test_a_report_note_with_a_lone_surrogate_is_422_and_reaches_no_core():
+    from test_reports import ReportsRig, message_body
+
+    async def go():
+        rig = ReportsRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            cv, mg, _ = await rig.targets(c)
+            hdr = {"X-CSRF-Token": token, "Content-Type": "application/json"}
+            r = await c.post(PREFIX + "/reports", headers=hdr, content=raw(message_body(cv, mg, note="see " + LONE)))
+            assert r.status_code == 422, r.text
+            assert r.json()["code"] == "invalid" and r.json()["retryable"] is False
+            assert "\\ud800" not in r.text
+            assert rig.core.calls == []
+            r = await c.post(PREFIX + "/reports", headers=hdr, content=raw(message_body(cv, mg, note="see " + PAIR)))
+            assert r.status_code == 201, r.text
+    asyncio.run(go())

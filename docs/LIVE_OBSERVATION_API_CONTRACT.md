@@ -1,6 +1,6 @@
 # Live observation API — v1 drafts
 
-Two draft contracts, `contracts/public-map/v1` and `contracts/observations/v1`, specify this API; the rest of this document is target design. The authorized projection is served by the facade in `reader-backend/` (not deployed); the anonymous feed is described from the reference Backend's behaviour, and a separate app in `reader-backend/` implements it, off by default and with no deployment recorded. This enables an anonymous public activity map and separately authorized diagnostic clients without exposing private Backend internals.
+Two draft contracts, `contracts/public-map/v1` and `contracts/observations/v1`, specify this API; the rest of this document is target design. The authorized projection is served by the facade in `reader-backend/`, which serves the production Reader's API and was observed running v0.9.28 on 2026-12-24; the observations routes exist in the code at v0.9.28 and are served only when both observation ports are given, and whether the deployed facade is configured with them is not verified; the anonymous feed is described from the reference Backend's behaviour, and a separate app in `reader-backend/` implements it, off by default and deployed as part of the first block (see the availability record). This enables an anonymous public activity map and separately authorized diagnostic clients without exposing private Backend internals.
 
 ## Architecture and transport
 

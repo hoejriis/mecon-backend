@@ -427,6 +427,8 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 **The message text is shown** (decided 2026-12-05). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
+**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token and the sender are not in this contract and not built.
+
 **The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
 
 **The Topic.** The `Topic` header travels unencrypted to the push service. It lets the push service replace an undelivered push of the same conversation, so it is per user and conversation. It is opaque: for example a keyed hash under a Backend secret, cut to 32 base64url characters. It reveals no conversation, user or message id, so the push service cannot link pushes to conversations across users.

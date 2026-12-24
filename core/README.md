@@ -15,7 +15,7 @@ serves the login and logout operations, `listDevices` and `readEvents`; of the a
 operations as internal routes the facade calls; no route serves messages, sends, identities, observations or federation
 yet.
 
-**Status.** Implemented and tested in this repository's CI. It has not run in any deployment.
+**Status.** Implemented and tested in this repository's CI. It has not served production traffic or run a job on a real device. A rehearsal instance (image 0.9.51, test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) has run on the production host since about 15:32 UTC on 2026-12-24 (observed 2026-12-24, 15:20 to 15:35 UTC).
 
 ## Modules
 

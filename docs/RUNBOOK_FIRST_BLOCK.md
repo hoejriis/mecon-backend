@@ -1,6 +1,6 @@
-# Runbook: the first block on a dedicated host
+# Runbook: the first block on the production host
 
-Capture (subscribed to the public Meshat feed), processing (90-day retention) and the anonymous public map feed, as three containers on one dedicated host. Files: [`deploy/first-block/`](../deploy/first-block/). Nothing in this repository has been deployed by this runbook; every step below is for the operator, and every measurement it asks for is one nobody has recorded yet.
+Capture (subscribed to the public Meshat feed), processing (90-day retention) and the anonymous public map feed, as three containers on one host, which is the shared production host (it also runs the hosted Backend, the Reader API facade, the app test endpoint, the coverage stand-in and a rehearsal core). Files: [`deploy/first-block/`](../deploy/first-block/). The three containers have run on that host since 2026-12-08 (see the [availability record](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)); this repository does not record whether this runbook was the way they were deployed. Every step below is for the operator, and of the measurements it asks for only the disk growth over the first days (item 4 under Measuring) is recorded.
 
 | Service | Image | Runs | Reads | Writes |
 | --- | --- | --- | --- | --- |
@@ -208,7 +208,7 @@ rm -rf /var/tmp/restore-test
 
 ## Measuring disk latency under load
 
-The host's baseline was measured at about 1.1 to 1.5 ms per forced write (idle). Under the first block's load nothing is measured yet. Record, with dates:
+The host's baseline was measured at about 1.1 to 1.5 ms per forced write (idle). Under the first block's load only the disk growth (item 4) is recorded. Record, with dates:
 
 1. **Idle baseline** before the first start, on the volume under `/var/lib`: `dd if=/dev/zero of=/var/lib/mecon-processing/ddtest bs=4k count=2000 oflag=dsync` (milliseconds per write = elapsed / 2000; delete the file), and `fio` with `--fsync=1 --bs=4k --rw=write` for p50 and p99 if available.
 2. **While backlog is processed** (the first hours, when `counters.pending` is high) and **at steady state**: the same test repeated; `iostat -x 5 3` (`w_await`, `%util`); `cat /proc/pressure/io`.
@@ -220,4 +220,4 @@ If forced-write latency under load exceeds ten times the idle baseline for more 
 
 ## What is not covered
 
-Nothing here has been run on the dedicated host; the compose file was validated with `docker compose config` and the images are built and smoke-run in CI only. The capture, processing and feed have not been measured at production size or under live Meshat traffic. The compose bind mounts give the readers read-only access to a WAL database that another container writes; this was checked once with SQLite 3.46 on a shared volume, not with these images.
+The compose file was validated with `docker compose config` and the images are built and smoke-run in CI. The three containers have run on the shared production host since 2026-12-08, and the disk growth after 9.4 days was measured on 2026-12-18 (see the availability record; the numbers are for that host's shared 125 GB volume, which was 35% used (41 GB) on 2026-12-24, so the 90-day projection is the first block's share of a shared volume); the other measurements under Measuring (latency under load, the first index build and retention pass, peak memory) are not recorded here, and no retention pass has run on data of production size. The compose bind mounts give the readers read-only access to a WAL database that another container writes; this was checked once with SQLite 3.46 on a shared volume, not with these images.

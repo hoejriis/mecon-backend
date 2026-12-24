@@ -299,6 +299,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         cursors = access.Cursors.from_file(identity.cfg.hmac_key_file)
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
+        routes += devices_api.read_routes(identity)
         routes += messaging_api.routes(identity)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)

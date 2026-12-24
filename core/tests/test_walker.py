@@ -208,7 +208,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
     caps = set()
     for r in w.rig.client.app.routes:
         op = getattr(getattr(r, "endpoint", None), "core_operation", None)
-        if op is not None:
+        if op is not None and access.CAPABILITIES[op[1]].source != "device-management":
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "endpoints.grant"}

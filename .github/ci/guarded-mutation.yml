@@ -119,6 +119,9 @@ scripts:
       - group: backend-import
         ids: [bi1-bi9, bi11-bi15, bi17, bi19, bi21-bi25, bi28]
         reason: "destructive and irreversible: the one-time import of the live Backend's accounts, fleets, roles and devices (whole-file refusal, digests and counts, idempotence, skips, no address in a refusal)"
+      - group: device-reads
+        ids: [dr1-dr15]
+        reason: "authority: who may read a device or a fleet's inventory (no relation or another fleet is not_found, a member or an Instance Admin forbidden), no other fleet's device in a page, a fact never reported is null and never estimated, no label, key or secret in an item"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]

@@ -82,7 +82,8 @@ ALWAYS = ["core/scripts/mutation_cov.py",
 # the two lists to each other).
 CONTRACT_READS = {
     "contracts/endpoint-discovery/v1/": ["tests/test_federation_discovery.py", "tests/test_endpoint_exchange.py"],
-    "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py"],
+    "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
+                                         "tests/test_devices_reads_cases.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
     "contracts/device-dispatch/v1/": ["tests/test_jobs_dispatch_cases.py", "tests/test_jobs_lifecycle_cases.py"],
@@ -111,6 +112,7 @@ NARROW = mutation_select.Narrowing("core/scripts/mutation.py", "core/tests/", _t
                                    _repo_tests(os.environ.get("MUTATION_TESTS", "").split()) or None,
                                    reads={k: _repo_tests(v) for k, v in CONTRACT_READS.items()})
 
+READS_TESTS = ("tests/test_devices_reads_cases.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
@@ -1110,6 +1112,41 @@ MUTANTS = [
          [('len(r["label"].strip()) > devices.NAME_MAX', 'len(r["label"].strip()) > 10 * devices.NAME_MAX')]),
         ("bi31", "a null fleet_since refuses the file", "backend_import.py",
          [('            _opt_time(r, "fleet_since", out)\n', '            _opt_time(r, "fleet_since", out, True)\n')]),
+    ]],
+
+    # ---- the device reads (contracts/device-management/v1: getDevice, listFleetDevices): its own tests only ----
+    *[(mid, desc, f, edits, READS_TESTS) for mid, desc, f, edits in [
+        ("dr1", "the inventory page is not filtered by fleet (another fleet's devices are on it)", "devices/store.py",
+         [("WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?", "WHERE (fleet_id = ? OR 1) AND device_id > ? ORDER BY device_id LIMIT ?")]),
+        ("dr2", "a member of the fleet may read its inventory", "access.py",
+         [('_dm("fleet.inventory", "fleet", "fleet_owner"),', '_dm("fleet.inventory", "fleet", "fleet_owner", "fleet_member"),')]),
+        ("dr3", "a member of the fleet may read a device that is not theirs", "access.py",
+         [('_dm("device.read", "device", "assigned_user", "fleet_owner"),', '_dm("device.read", "device", "assigned_user", "fleet_owner", "fleet_member"),')]),
+        ("dr4", "a relation without the right is answered not_found, and no relation forbidden (the codes swapped)", "devices/http.py",
+         [('code = {"session_ended": "unauthenticated", "forbidden": "forbidden"}.get(r.reason, "not_found")',
+           'code = {"session_ended": "unauthenticated", "forbidden": "not_found"}.get(r.reason, "forbidden")')]),
+        ("dr5", "a firmware version nobody reported is estimated", "devices/reads.py",
+         [('"assigned_user_id": facts["assigned"], "firmware_version": None,', '"assigned_user_id": facts["assigned"], "firmware_version": "0.0.0",')]),
+        ("dr6", "a device never heard has a last-heard time (its record's)", "devices/reads.py",
+         [('"last_heard_at": None if held is None else held["live_at"]', '"last_heard_at": view["presence"]["since"] if held is None else held["live_at"]')]),
+        ("dr7", "a device whose credentials are revoked or lost is shown online", "devices/reads.py",
+         [('    online = facts["online"] and facts["lifecycle"] == "active"\n', '    online = facts["online"]\n')]),
+        ("dr8", "a page starts at its cursor's device, so it is on two pages", "devices/store.py",
+         [("WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?", "WHERE fleet_id = ? AND device_id >= ? ORDER BY device_id LIMIT ?")]),
+        ("dr9", "an Instance Admin who does not own the fleet may read its inventory", "access.py",
+         [('_dm("fleet.inventory", "fleet", "fleet_owner"),', '_dm("fleet.inventory", "fleet", "fleet_owner", "instance_admin"),')]),
+        ("dr10", "a limit of 0 is accepted", "devices/reads.py",
+         [("not 1 <= limit <= LIMIT_MAX", "not 0 <= limit <= LIMIT_MAX")]),
+        ("dr11", "a full last page carries a next_cursor", "devices/reads.py",
+         [("len(ids) > limit", "len(ids) >= limit")]),
+        ("dr12", "getDevice does not go through the caller's relation to the device", "devices/reads.py",
+         [('answer=device, resource=lambda b: b["device_id"], refuse=_refused),', 'answer=device, resource=None, refuse=_refused),')]),
+        ("dr13", "listFleetDevices does not go through the caller's relation to the fleet", "devices/reads.py",
+         [('request=_inventory_request, answer=inventory, resource=lambda b: b["fleet_id"], refuse=_refused),', 'request=_inventory_request, answer=inventory, resource=None, refuse=_refused),')]),
+        ("dr14", "a cursor that is not a device id is accepted", "devices/reads.py",
+         [('(cursor != "" and ID.fullmatch(cursor) is None)', "False")]),
+        ("dr15", "an inventory item carries the device's label", "devices/reads.py",
+         [('"uptime": None, "packets": None}', '"uptime": None, "packets": None, "label": conn.execute("SELECT label FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]}')]),
     ]],
 
     *[(mid, desc, f, edits, DA_TESTS) for mid, desc, f, edits in [

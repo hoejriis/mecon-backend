@@ -360,6 +360,19 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
 
 
 
+def device_row(conn: sqlite3.Connection, device_id: str) -> tuple[int, int] | None:
+    """(revision, created_at) of the device's record now, or None when there is no such device."""
+    return conn.execute("SELECT revision, created_at FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+
+
+def fleet_device_ids(conn: sqlite3.Connection, fleet_id: str, after: str, n: int) -> list[str]:
+    """Up to ``n`` ids of the fleet's devices after ``after``, in id order (by code unit). The fleet is in the query,
+    so a page never holds a device of another fleet; a device added between two pages is on the page its id falls on."""
+    return [r[0] for r in conn.execute(
+        "SELECT device_id FROM devices_devices WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?",
+        (fleet_id, after, n))]
+
+
 # -- the Backend import ------------------------------------------------------------------------------------------
 
 IMPORT_ACTOR = "backend import"

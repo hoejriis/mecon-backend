@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
+from mecon_core import access
 from mecon_core.coverage_sources import store as cstore
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
@@ -86,6 +87,9 @@ def classify(app) -> tuple[list[Walked], list[str]]:
         path = getattr(r, "path", repr(r))
         endpoint = getattr(r, "endpoint", None)
         op = getattr(endpoint, "core_operation", None)
+        if op is not None and access.CAPABILITIES[op[1]].source == "device-management":
+            continue  # the contract's own cases walk these (test_devices_reads_cases, test_devices_enrolment_cases):
+            # an owner reads the assignee of a device of their fleet, which this walk calls a leak of a reader's list
         if op is not None:
             cls = OPERATIONS.get(op[0])
             if cls is None:

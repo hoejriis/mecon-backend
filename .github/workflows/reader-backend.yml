@@ -47,7 +47,7 @@ jobs:
       contents: read
       statuses: write
     runs-on: mecon-public
-    timeout-minutes: 120
+    timeout-minutes: 45  # CI rule 5: no job over 45 min
     defaults:
       run:
         working-directory: reader-backend
@@ -244,11 +244,11 @@ jobs:
       contents: read
       pull-requests: read
     # The control run (the unmutated suite) and each surviving mutant take several times as long on shared runners.
-    timeout-minutes: 240
+    timeout-minutes: 45  # CI rule 5: no job over 45 min; the shard count keeps each shard well inside it
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
+        shard: ['1/16', '2/16', '3/16', '4/16', '5/16', '6/16', '7/16', '8/16', '9/16', '10/16', '11/16', '12/16', '13/16', '14/16', '15/16', '16/16']
     name: mutation (${{ matrix.shard }})
     defaults:
       run:

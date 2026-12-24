@@ -51,7 +51,7 @@ jobs:
       contents: read
       pull-requests: read
     # Shared runners are loaded: the pytest run, then one more suite run per jobs mutant, take several times as long.
-    timeout-minutes: 120
+    timeout-minutes: 45  # CI rule 5: no job over 45 min
     defaults:
       run:
         working-directory: core
@@ -260,11 +260,11 @@ jobs:
       contents: read
       pull-requests: read
     # The control run (the unmutated suite) and each surviving mutant take several times as long on shared runners.
-    timeout-minutes: 240
+    timeout-minutes: 45  # CI rule 5: no job over 45 min; the shard count keeps each shard well inside it
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     defaults:
       run:
         working-directory: core
@@ -322,9 +322,9 @@ jobs:
         run: |
           ids=$(python3 scripts/guarded_mutation.py ids core-mutation)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
-      - name: Mutation check, shard ${{ matrix.shard }} of 14 (data guards, identity and sign-in guards, devices rules)
+      - name: Mutation check, shard ${{ matrix.shard }} of 24 (data guards, identity and sign-in guards, devices rules)
         env:
-          MUTATION_SHARD: ${{ matrix.shard }}/14
+          MUTATION_SHARD: ${{ matrix.shard }}/24
           MUTATION_TIMEOUT_S: '1800'
         run: |
           # shellcheck disable=SC2086

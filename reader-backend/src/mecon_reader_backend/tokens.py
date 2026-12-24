@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .app import Refusal, error_response
+from .bodies import scalar_values_only
 from .ports import Caller, CoreError, TokenCore
 
 log = logging.getLogger("mecon_reader_backend.tokens")
@@ -93,7 +94,7 @@ def token_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core
             if len(raw) > MAX_BODY:
                 raise Refusal(422, "invalid_value", "the request is too large")
         try:
-            body = json.loads(raw)
+            body = scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
             raise Refusal(422, "invalid_value", "the request is not JSON") from None
         if not isinstance(body, dict):

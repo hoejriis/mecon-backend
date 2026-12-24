@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from mecon_reader_backend import FacadeConfig, create_app
-from mecon_reader_backend.app import COOKIE, PREFIX, _scalar_values_only
+from mecon_reader_backend.app import COOKIE, PREFIX
+from mecon_reader_backend.bodies import scalar_values_only as _scalar_values_only
 from mecon_reader_backend.fakes import build
 from mecon_reader_backend.ports import CoverageResult
 from replay import BASE, SAME_ORIGIN, WORLDS
@@ -113,4 +114,38 @@ def test_a_report_note_with_a_lone_surrogate_is_422_and_reaches_no_core():
             assert rig.core.calls == []
             r = await c.post(PREFIX + "/reports", headers=hdr, content=raw(message_body(cv, mg, note="see " + PAIR)))
             assert r.status_code == 201, r.text
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("field", ["user", "jti"])
+def test_an_exchange_grant_with_a_lone_surrogate_is_422_and_reaches_no_core(field):
+    """The grant schema leaves `user` and `jti` free strings, so the parser itself must refuse the surrogate."""
+    from test_endpoint_exchange import EXCHANGE, Rig as ExchangeRig, Spy
+
+    async def go():
+        rig = ExchangeRig(core_wrap=Spy)
+        g = await rig.a_grant()
+        g[field] = g[field][:-1] + LONE
+        async with rig.client() as c:
+            r = await c.post(EXCHANGE, content=raw({"grant": g}),
+                             headers={"Origin": SAME_ORIGIN, "Content-Type": "application/json"})
+            assert r.status_code == 422, r.text
+            assert r.json()["code"] == "invalid" and r.json()["retryable"] is False
+            assert "set-cookie" not in r.headers
+        assert rig.core_port.accepted == []
+    asyncio.run(go())
+
+
+def test_a_token_mint_body_with_a_lone_surrogate_is_422_and_reaches_no_core():
+    from test_tokens import TOKENS_PREFIX, Rig as TokensRig
+
+    async def go():
+        rig = TokensRig()
+        async with rig.client("dora") as c:
+            hdr = await rig.csrf(c) | {"Content-Type": "application/json"}
+            r = await c.post(TOKENS_PREFIX + "/tokens", content=raw({"class": "agent", "label": "x" + LONE}), headers=hdr)
+            assert r.status_code == 422, r.text
+            assert r.json()["code"] == "invalid_value" and r.json()["retryable"] is False
+            assert "\\ud800" not in r.text
+        assert rig.tokens.calls == []
     asyncio.run(go())

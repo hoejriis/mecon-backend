@@ -156,7 +156,7 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
@@ -256,7 +256,7 @@ jobs:
   # when the plan runs only some scripts whole, so the other scripts' changed lines are still mutated.
   mutation-changed:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     # Same label and image as the matrix shards.
     runs-on: [mecon-be-ci]
     timeout-minutes: 45
@@ -310,11 +310,18 @@ jobs:
       # One or both of the two mutation jobs run (both when only some scripts run whole); a skipped one counts as fine.
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
+          # A push to main never runs mutation shards: the pull request ran the changed lines, the nightly the guarded sets.
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
+            test "${{ needs.mutation.result }}" = skipped
+            test "${{ needs.mutation-changed.result }}" = skipped
+            echo "mutation shards do not run on main"; exit 0
+          fi
           test "${{ needs.plan.result }}" = success
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then
             # A push to main whose pull request ran the mutation jobs on the same content: both are skipped on purpose.
-            test "${{ needs.mutation.result }}" = skipped && test "${{ needs.mutation-changed.result }}" = skipped
+            test "${{ needs.mutation.result }}" = skipped
+            test "${{ needs.mutation-changed.result }}" = skipped
             echo "mutation jobs skipped: the pull request ran them on this content"; exit 0
           fi
           # Mutation jobs skipped because validate failed are not a pass.

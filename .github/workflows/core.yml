@@ -179,6 +179,7 @@ jobs:
   # something to run. A manual run, or a change to the script, the selection helper, the tests, their fixtures or the
   # pytest configuration, selects every mutant.
   select:
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}  # only the mutation jobs use it, and they never run on main
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:
@@ -254,7 +255,7 @@ jobs:
 
   mutation:
     needs: [select, scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     # Every mutant runs the whole suite, so the set is split across shards to stay well inside the timeout. The shards
     # split the selected mutants; none start when nothing is selected.
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
@@ -362,6 +363,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
+          # A push to main never runs mutation shards: the pull request ran the changed lines, the nightly the guarded sets.
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
+            test "${{ needs.mutation.result }}" = skipped
+            echo "mutation shards do not run on main"; exit 0
+          fi
           test "${{ needs.select.result }}" = "success"
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then

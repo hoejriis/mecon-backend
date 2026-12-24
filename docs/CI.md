@@ -57,8 +57,13 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   - the pull request's head commit has exactly the same tree as the pushed commit;
   - the statuses of that head commit for the workflow are all success or skipped (when the workflow posted none
     there, the head commit's combined state must be success).
-- Anything else, including any missing field or error, runs the full set: the heavy jobs (mutation, end-to-end,
-  image builds) as well.
+- Anything else, including any missing field or error, runs the full set: the heavy jobs (end-to-end, image builds)
+  as well.
+- A push to `main` never runs the separate mutation jobs (the shards of `CI`, `core`, `reader-backend`, `contracts`
+  and `connector`, and their selection jobs), not even when `main` moved under the pull request. The pull request
+  ran the mutants on its changed lines and the nightly runs the guarded sets, so the mutation aggregates pass with
+  their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
+  unchanged.
 
 ## Nightly runs
 

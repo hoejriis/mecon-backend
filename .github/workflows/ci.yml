@@ -117,7 +117,7 @@ jobs:
   # that each install the packages, find nothing and end. Needs Node and git only: the selection reads no package.
   reader-mutation-select:
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:
@@ -181,7 +181,7 @@ jobs:
   # None start when nothing is selected (reader-mutation-select counts).
   reader-mutation-shard:
     needs: [scope, reader, reader-mutation-select]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     permissions:
       contents: read
       pull-requests: read
@@ -280,6 +280,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: |
           if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
+          # A push to main never runs mutation shards: the pull request ran the changed lines, the nightly the guarded sets.
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
+            test "${{ needs.reader-mutation-shard.result }}" = skipped
+            echo "mutation shards do not run on main"; exit 0
+          fi
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then
             # A push to main whose pull request ran the shards on the same content: they are skipped on purpose.

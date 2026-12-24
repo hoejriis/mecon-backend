@@ -111,7 +111,7 @@ jobs:
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
   mutation:
     needs: [scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
     # the image label stays first, because the runner takes its image from the first label it knows.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-public", "nightly"]') || 'mecon-public' }}

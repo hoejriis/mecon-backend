@@ -40,6 +40,10 @@ MESSAGES = {
     "invalid": "a name or label is 1 to 64 characters",
     "assignment_history": "an assignment is history: it cannot be deleted, and only a live one can end",
     "role_fixed": "a role row's fleet and account cannot change",
+    "not_enrolled": "the device has not been enrolled: it has no node key",
+    "client_id_collision": "another device's broker login would be the same",
+    "no_password_source": "this command has no source for a broker password, so it cannot create a client",
+    "broker_refused": "the broker administration refused",
     "unavailable": "the change could not be written with its audit entry, so nothing was changed; try again",
 }
 
@@ -54,8 +58,9 @@ _CONSTRAINTS = {
 class DevicesRefused(Exception):
     """A change the rules refuse. ``code`` is the contract's code (or a core-internal one); nothing was changed."""
 
-    def __init__(self, code: str) -> None:
-        super().__init__(MESSAGES.get(code, code))
+    def __init__(self, code: str, detail: str = "") -> None:
+        base = MESSAGES.get(code, code)
+        super().__init__(f"{base}: {detail}" if detail else base)
         self.code = code
 
 
@@ -101,6 +106,23 @@ def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_
                        "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))
     return int(cur.lastrowid)
+
+
+# -- broker logins ------------------------------------------------------------------------------------------------
+
+def record_broker_login(conn: sqlite3.Connection, device_id: str, login: str, state: str, now: int) -> None:
+    """Record the state of a device's broker login (an upsert), in the caller's write transaction."""
+    conn.execute("INSERT INTO devices_broker_logins (device_id, login, state, updated_at) VALUES (?, ?, ?, ?) "
+                 "ON CONFLICT (device_id) DO UPDATE SET login = excluded.login, state = excluded.state, "
+                 "updated_at = excluded.updated_at", (device_id, login, state, now))
+
+
+def devices_without_broker_login(conn: sqlite3.Connection) -> list[str]:
+    """Active devices that are enrolled (have an identity) and have no login on record in state ``created``."""
+    return [r[0] for r in conn.execute(
+        "SELECT d.device_id FROM devices_devices d JOIN devices_identities i ON i.device_id = d.device_id "
+        "WHERE d.lifecycle = 'active' AND NOT EXISTS (SELECT 1 FROM devices_broker_logins b "
+        "WHERE b.device_id = d.device_id AND b.state = 'created') ORDER BY d.device_id")]
 
 
 # -- fleets and roles ------------------------------------------------------------------------------------------------

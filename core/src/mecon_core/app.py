@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import sys
 import time
 from collections.abc import Callable
@@ -73,6 +74,8 @@ from .jobs import api as jobs_api
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
+
+LOG = logging.getLogger("mecon_core.app")
 
 PROBE_TIMEOUT_S = 5.0
 RETRY_AFTER_S = 1
@@ -125,16 +128,18 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         raise StartRefused(str(e)) from None
 
 
-def build_broker_admin(core: Core,
-                       transport: "devices_api.BrokerAdminTransport | None" = None) -> "devices_api.DynsecAdmin | None":
+def build_broker_admin(core: Core, transport: "devices_api.BrokerAdminTransport | None" = None, *,
+                       client_id: str | None = None) -> "devices_api.DynsecAdmin | None":
     """The broker administration port when ``[broker_admin]`` is configured, else None (the core administers no
     broker). It writes only when ``writer = true`` is set there: one Backend writes at a time. ``transport`` defaults
-    to the paho one for the configured broker; only a test replaces it."""
+    to the paho one for the configured broker; only a test replaces it. ``client_id`` is that transport's MQTT client
+    id (the login unless given): a process beside the serving core passes its own, or the broker takes the session over
+    and cuts the service's request."""
     cfg = core.cfg.broker_admin
     if cfg is None:
         return None
     if transport is None:
-        transport = devices_api.PahoTransport(cfg.url, cfg.login, cfg.credential_file, cfg.ca_file)
+        transport = devices_api.PahoTransport(cfg.url, cfg.login, cfg.credential_file, cfg.ca_file, client_id=client_id)
     return devices_api.DynsecAdmin(transport, writer=cfg.writer)
 
 
@@ -270,6 +275,12 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             if identity is not None else []
         if broker is not None:
             await run_in_threadpool(broker.start)
+        if identity is not None and enrolments is not None and enrolments.broker_enrolment is not None:
+            try:  # counts only: a device without a broker login is repaired by ``broker ensure-client``
+                missing = await identity.read(devices_api.devices_without_broker_login)
+                LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing))
+            except Exception:  # noqa: BLE001 - the sweep never stops the start
+                LOG.error("broker sweep failed", exc_info=True)
         try:
             yield
         finally:

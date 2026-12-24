@@ -22,11 +22,14 @@ class FakeDynsec:
     """A transport that plays the plugin: it keeps clients and roles, answers each command in order, and records the
     payloads it was given. ``leak`` makes a getClient answer carry password fields, as a hostile broker might."""
 
-    def __init__(self, leak: bool = False, fail_on: str | None = None) -> None:
+    def __init__(self, leak: bool = False, fail_on: str | None = None,
+                 fail_once: str | tuple[str, str] | None = None) -> None:
         self.clients: dict[str, dict] = {}
         self.roles: dict[str, dict] = {}
         self.payloads: list[bytes] = []
         self.leak, self.fail_on = leak, fail_on
+        # one error, then normal service: a command name (answered "forced failure") or (command, error text)
+        self.fail_once = (fail_once, "forced failure") if isinstance(fail_once, str) else fail_once
 
     def request(self, payload: bytes, correlation: str) -> bytes:
         self.payloads.append(payload)
@@ -43,6 +46,9 @@ class FakeDynsec:
         n = c["command"]
         if n == self.fail_on:
             return "forced failure"
+        if self.fail_once is not None and n == self.fail_once[0]:
+            text, self.fail_once = self.fail_once[1], None
+            return text
         if n == "getClient":
             cl = self.clients.get(c["username"])
             if cl is None:
@@ -213,18 +219,22 @@ def test_an_answer_that_is_not_one_response_per_command_is_refused(raw):
 
 
 def test_a_response_for_another_command_or_correlation_is_refused():
+    """The responses are otherwise well formed and carry no error, so the mismatch is the only reason to refuse:
+    accepted, they would read as a present client with no roles."""
     class Odd:
         def __init__(self, **over):
             self.over = over
 
         def request(self, payload, correlation):
             cs = json.loads(payload)["commands"]
-            return json.dumps({"responses": [{"command": c["command"], "correlationData": correlation, "error": "x",
+            return json.dumps({"responses": [{"command": c["command"], "correlationData": correlation,
+                                              "data": {"client": {"username": LOGIN}, "role": {"rolename": "r"}},
                                               **self.over} for c in cs]}).encode()
     for over in ({"command": "deleteClient"}, {"correlationData": "other"}):
         with pytest.raises(BA.BrokerAdminError) as e:
             BA.DynsecAdmin(Odd(**over), writer=True).get_device(ID_A, LOGIN)
-        assert e.value.code == "bad_response"
+        assert e.value.code == "bad_response" and "does not match its command" in str(e.value), str(e.value)
+    assert BA.DynsecAdmin(Odd(), writer=True).get_device(ID_A, LOGIN)["login"] == LOGIN
 
 
 # -- the second-writer guard -------------------------------------------------------------------------------------
@@ -325,8 +335,78 @@ def test_a_refused_broker_write_is_logged_by_name_and_does_not_raise(caplog):
     caplog.set_level(logging.INFO)
     a, t = admin(writer=False)
     assert BA.DeviceEnrolment(a, lambda *_: PASSWORD).enrolled(ID_A, NODE_KEY) is False
-    assert "not_admin_writer" in caplog.text and PASSWORD not in caplog.text and t.payloads == []
+    assert "not_admin_writer" in caplog.text and PASSWORD not in caplog.text
+    assert {c["command"] for c in t.commands()} <= {"getClient", "getRole"}  # the read-back only: no write was sent
     assert BA.DeviceEnrolment(a, lambda *_: PASSWORD).removed(ID_A, NODE_KEY) is False
+
+
+def test_a_second_enrolled_for_the_same_device_is_true_and_creates_nothing():
+    a, t = admin()
+    h = BA.DeviceEnrolment(a, lambda *_: PASSWORD)
+    assert h.enrolled(ID_A, NODE_KEY) is True
+    before = [c["command"] for c in t.commands()]
+    assert h.enrolled(ID_A, NODE_KEY) is True
+    assert [c["command"] for c in t.commands()][len(before):] == ["getClient", "getRole"]
+    assert len(t.clients) == 1
+
+
+def test_only_the_missing_client_answer_reads_as_no_client():
+    """get_device is None only for the broker's "Client not found"; any other error is a broker fault and raises,
+    so a caller never deletes or recreates a login on the strength of a fault."""
+    a, t = admin()
+    assert a.get_device(ID_A, LOGIN) is None
+    t.fail_on = "getClient"
+    with pytest.raises(BA.BrokerAdminError) as e:
+        a.get_device(ID_A, LOGIN)
+    assert e.value.code == "bad_response" and "forced failure" in str(e.value)
+
+
+def test_a_broker_fault_on_the_read_makes_the_repair_raise_with_no_delete():
+    """A getClient error other than "not found" (the admin role lacks the command, an internal error, a transient
+    fault) stops ensure() before any write: the live client and its password stay untouched."""
+    a, t = admin()
+    h = BA.DeviceEnrolment(a, lambda *_: PASSWORD)
+    assert h.ensure(ID_A, NODE_KEY) == "created"
+    for hook, value in (("fail_once", ("getClient", "forced failure")), ("fail_on", "getClient")):
+        before = len(t.commands())
+        setattr(t, hook, value)
+        with pytest.raises(BA.BrokerAdminError) as e:
+            h.ensure(ID_A, NODE_KEY)
+        assert e.value.code == "bad_response"
+        sent = [c["command"] for c in t.commands()][before:]
+        assert sent == ["getClient", "getRole"], sent
+        assert t.clients[LOGIN]["password"] == PASSWORD
+        t.fail_on = None
+
+
+def test_a_client_created_between_the_read_and_the_probe_is_present_and_never_deleted():
+    """The first read finds no client, the create's probe does (a concurrent create): the repair must read back
+    before deleting the "orphan" role, or it would delete the live client and lock the device out."""
+    a, t = admin()
+    h = BA.DeviceEnrolment(a, lambda *_: PASSWORD)
+    assert h.ensure(ID_A, NODE_KEY) == "created"
+    before = len(t.commands())
+    t.fail_once = ("getClient", BA.CLIENT_NOT_FOUND)
+    assert h.ensure(ID_A, NODE_KEY) == "present"
+    sent = [c["command"] for c in t.commands()][before:]
+    assert "deleteClient" not in sent and "deleteRole" not in sent and "createClient" not in sent
+    assert t.clients[LOGIN]["password"] == PASSWORD
+
+
+def test_a_login_taken_for_another_role_between_the_read_and_the_probe_is_a_collision():
+    """The first read finds no client, the probe finds one holding another device's role: the read-back names the
+    collision and nothing is deleted or created (the other device keeps its login)."""
+    a, t = admin()
+    h = BA.DeviceEnrolment(a, lambda *_: PASSWORD)
+    t.clients[LOGIN] = {"username": LOGIN, "clientid": LOGIN, "roles": [{"rolename": BA.role_name(ID_B), "priority": 0}],
+                        "groups": [], "password": "theirs"}
+    t.fail_once = ("getClient", BA.CLIENT_NOT_FOUND)
+    with pytest.raises(BA.BrokerAdminError) as e:
+        h.ensure(ID_A, NODE_KEY)
+    assert e.value.code == "client_id_collision" and BA.role_name(ID_B) in str(e.value)
+    sent = [c["command"] for c in t.commands()]
+    assert "deleteClient" not in sent and "deleteRole" not in sent and "createClient" not in sent
+    assert t.clients[LOGIN]["password"] == "theirs"
 
 
 def test_removal_deletes_the_client_and_role():
@@ -378,7 +458,7 @@ def test_the_enrolment_names_the_broker_target_only_for_a_completed_enrolment_wi
     done = {"state": "completed", "device_id": "dev_1"}
     assert en.broker_target(conn, 200, done) is None  # no hook: the core administers no broker
     en.broker_enrolment = SimpleNamespace()
-    assert en.broker_target(conn, 200, done) == (ID_A, NODE_KEY)
+    assert en.broker_target(conn, 200, done) == ("dev_1", ID_A, NODE_KEY)
     assert en.broker_target(conn, 200, {**done, "state": "bound"}) is None
     assert en.broker_target(conn, 409, done) is None
     assert en.broker_target(conn, 200, {**done, "device_id": None}) is None

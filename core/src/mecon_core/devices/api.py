@@ -25,6 +25,9 @@
 - ``DynsecAdmin``, ``PahoTransport``, ``DeviceEnrolment``, ``AdminWriterRefused``, ``BrokerAdminError`` and
   ``generate_password``: the broker administration port (``broker_admin``; ``[broker_admin]`` in the config). A
   completed enrolment creates the device's broker login and role when ``Enrolments.broker_enrolment`` is set.
+- ``broker_ensure_client`` and ``broker_sweep`` (``broker_ops``): repair an enrolled device's missing broker login (the
+  same ``DeviceEnrolment.ensure`` step enrolment runs) and count the active enrolled devices with no login on record;
+  ``record_broker_login`` and ``devices_without_broker_login`` are the record's store functions.
 - ``import_fleet``, ``import_role``, ``import_device``, ``import_assignment``, ``import_revoke``, ``assignment_skip`` and
   ``clean_name``: what ``mecon-core import-backend`` writes and asks (actor ``backend import``), in the caller's write
   transaction; the schema's own rules refuse what they refuse.
@@ -42,13 +45,15 @@ from . import commands
 from .broker_admin import (AdminWriterRefused, BrokerAdminError, DeviceEnrolment, DynsecAdmin, PahoTransport,
                            generate_password)
 from .broker_admin import Transport as BrokerAdminTransport
+from .broker_ops import ensure_client as broker_ensure_client
+from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
-                    assignment_skip, clean_name, device_exists, device_facts, fleets_without_owner, import_assignment,
-                    import_device, import_fleet, import_revoke, import_role, live_holder, presence, record_presence)
+                    assignment_skip, clean_name, device_exists, device_facts, devices_without_broker_login, fleets_without_owner, import_assignment,
+                    import_device, import_fleet, import_revoke, import_role, live_holder, presence, record_broker_login, record_presence)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
 
@@ -105,7 +110,8 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "AdminWriterRefused",
-           "BrokerAdminError", "DeviceEnrolment", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
+           "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep",
+           "record_broker_login", "devices_without_broker_login", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
            "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
            "import_device", "import_revoke", "import_assignment"]

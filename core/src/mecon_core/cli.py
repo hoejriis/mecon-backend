@@ -108,6 +108,7 @@ from .service import Core, secure_process
 GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
 DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access")
+BROKER_COMMANDS = ("broker",)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -169,6 +170,13 @@ def _parser() -> argparse.ArgumentParser:
     which = au.add_mutually_exclusive_group()
     which.add_argument("--fleet")
     which.add_argument("--device")
+    bk = sub.add_parser("broker", help="the broker administration of enrolled devices").add_subparsers(
+        dest="action", required=True)
+    bec = bk.add_parser("ensure-client", help="create an enrolled, active device's missing broker client; a no-op when "
+                        "it exists. It has no source for a login password, so a client that must be created is "
+                        "refused (no_password_source); a client that exists is recorded")
+    bec.add_argument("device")
+    bk.add_parser("sweep", help="count the active enrolled devices with no broker login on record; changes nothing")
     ib = sub.add_parser("import-backend", help="import the current Backend's export (accounts, fleets, roles, devices)")
     ib.add_argument("file")
     ib.add_argument("--expect-format", required=True, metavar="NAME",
@@ -277,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
         return _identity(core, args)
     if args.command in DEVICES_COMMANDS:
         return _devices(core, args)
+    if args.command in BROKER_COMMANDS:
+        return _broker(core, args)
     return 2
 
 
@@ -570,6 +580,49 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
     _say(out.message)
     if out.value:
         print(out.value, flush=True)
+    return 0
+
+
+def _broker(core: Core, args: argparse.Namespace) -> int:
+    """``broker ensure-client DEVICE`` and ``broker sweep``: the broker administration of enrolled devices on this
+    host's data directory. ``ensure-client`` has no source for a login password, so it creates nothing; it records a
+    client that exists and refuses (``no_password_source``) one that must be created."""
+    from . import app  # not at module level: app imports the modules the CLI is imported beside
+
+    name = f"broker {args.action}"
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    now = int(core.clock())
+    conn = connect(core.path(devices_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+
+    def read(fn):
+        return fn(conn)
+
+    def write(fn):
+        with transaction(conn):
+            return fn(conn)
+
+    try:
+        if args.action == "sweep":
+            print(f"{devices_api.broker_sweep(read)} enrolled device(s) without a broker login")
+            return 0
+        # Its own MQTT client id: the serving core connects as the login, and a second session under the same id
+        # would cut the service's request (a broker that pins the admin's client id refuses this one: stop the service
+        # first, then).
+        admin = app.build_broker_admin(core, client_id=f"{core.cfg.broker_admin.login}-cli" if core.cfg.broker_admin else None)
+        if admin is None:
+            _say(f"{name} refused: no [broker_admin] configured (no_broker_admin)")
+            return 1
+        hook = devices_api.DeviceEnrolment(admin, None)
+        try:
+            out = devices_api.broker_ensure_client(read, write, hook, args.device, now, "local operator")
+        except devices_api.DevicesRefused as e:
+            _say(f"{name} refused: {e} ({e.code})")
+            return 1
+    finally:
+        conn.close()
+    _say(f"broker client {out['login']} {out['result']} for {out['device_id']}")
     return 0
 
 

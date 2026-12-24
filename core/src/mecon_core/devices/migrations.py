@@ -33,6 +33,10 @@ Step 3: enrolment (contracts/device-management/v1, "Enrolment and the first Comp
   device at once. An enrolment that left ``open`` never goes back, and a ``bound`` one ends only as ``completed`` or
   ``failed`` (``enrolment_state``): a nonce is spent by the one bind that uses it.
 - ``devices_audit`` gains ``enrolment_id`` and ``job_id``.
+- ``devices_broker_logins``: one row per enrolled device whose broker login the core created or repaired (its login
+  and a state: ``created``; ``removal_pending`` and ``removed`` are for a later removal of the login). A device with
+  no ``created`` row has no login on record: the broker administration sweep counts it, and ``broker ensure-client``
+  repairs it.
 """
 from __future__ import annotations
 
@@ -361,6 +365,20 @@ DROP INDEX devices_enrolments_fleet;
 DROP TABLE devices_enrolments;
 DROP TRIGGER devices_identities_fixed;
 DROP TABLE devices_identities;
+""",
+    ),
+    Step(
+        4,
+        up="""
+CREATE TABLE devices_broker_logins (
+    device_id  TEXT    PRIMARY KEY REFERENCES devices_devices (device_id),
+    login      TEXT    NOT NULL,
+    state      TEXT    NOT NULL CHECK (state IN ('created', 'removal_pending', 'removed')),
+    updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE devices_broker_logins;
 """,
     ),
 )

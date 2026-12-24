@@ -114,7 +114,7 @@ scripts:
         ids: [ho1-ho5, ho7-ho24, ho27-ho34, ho36, ho38-ho41, ho43-ho44, ho46, ho49-ho57, ho60, ho81-ho87, ho69, ho73-ho76, ho78-ho79]
         reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
       - group: broker-admin
-        ids: [ba1-ba20]
+        ids: [ba1-ba23, bo1-bo13]
         reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
       - group: backend-import
         ids: [bi1-bi9, bi11-bi15, bi17, bi19, bi21-bi25, bi28]

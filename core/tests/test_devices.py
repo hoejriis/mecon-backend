@@ -429,6 +429,8 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     assert core.schema_versions()["identity"] == 2
     with pytest.raises(M.MigrationRefused, match="tokens depends on devices"):
         core.migrate_down("devices", to=0)
+    core.migrate_down("devices")  # step 4 (broker logins) only: nothing depends on it
+    assert core.schema_versions()["devices"] == 3
     core.migrate_down("devices")  # step 3 (enrolment) only: nothing depends on it
     assert core.schema_versions()["devices"] == 2
     core.migrate_down("devices")  # step 2 (presence) only: nothing depends on it

@@ -13,6 +13,8 @@ A device has no observations yet (they come with enrolment, Issue #16): ``reacha
 """
 from __future__ import annotations
 
+import logging
+
 import time
 
 from starlette.concurrency import run_in_threadpool
@@ -26,6 +28,8 @@ PATH = "/reader/devices/list"
 LIST = "listDevices"
 LIMIT_DEFAULT = 50
 
+
+LOG = logging.getLogger("mecon_core.devices.http")
 
 def iso(ts: int) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
@@ -116,6 +120,23 @@ def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
     return None
 
 
+async def administer_broker(identity, enrolments, status: int, answer: dict) -> None:
+    """After a confirmation has committed: the device's broker client through the same ``DeviceEnrolment.ensure`` step
+    ``broker ensure-client`` runs, outside any transaction, and the login recorded once the broker has it. A refusal
+    leaves the enrolment as it is; the device is then counted by the startup sweep and repaired by the command."""
+    target = await identity.read(lambda c: enrolments.broker_target(c, status, answer))
+    if target is None:
+        return
+    device_id, *ids = target
+    hook = enrolments.broker_enrolment
+    if await run_in_threadpool(hook.enrolled, *ids):
+        login, now = hook.login_of(ids[1]), identity.now()
+        try:  # the enrolment is committed and answered 200 whatever happens here: a row not written is what the
+            await identity.write(lambda c: store.record_broker_login(c, device_id, login, "created", now))
+        except Exception:  # noqa: BLE001 - startup sweep counts and ``broker ensure-client`` records
+            LOG.error("broker login of %s created but not recorded", device_id, exc_info=True)
+
+
 def enrolment_routes(identity, enrolments) -> list[Route]:
     async def run(fn) -> tuple[int, dict]:
         now = identity.now()
@@ -142,9 +163,7 @@ def enrolment_routes(identity, enrolments) -> list[Route]:
     async def confirm(allowed, body):
         status, answer = await run(lambda c, now: enrolments.confirm(c, allowed.account_id, body["enrolment_id"],
                                                                      body["request"], now, scope(allowed)))
-        target = await identity.read(lambda c: enrolments.broker_target(c, status, answer))
-        if target is not None:  # the enrolment is committed; the broker is administered outside its transaction
-            await run_in_threadpool(enrolments.broker_enrolment.enrolled, *target)
+        await administer_broker(identity, enrolments, status, answer)
         return status, answer
 
     async def cancel(allowed, body):

@@ -41,6 +41,7 @@ RESPONSE_TOPIC = "$CONTROL/dynamic-security/v1/response"
 TOPIC_ID = re.compile(r"[0-9a-f]{32}")
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 ROLE_PREFIX = "mecon-device-"
+CLIENT_NOT_FOUND = "Client not found"  # the dynamic security plugin's one answer to getClient for a login it does not hold
 REQUEST_TIMEOUT_S = 10.0
 
 # contracts/broker/v1, roles.device: what a device publishes and subscribes. ``<device_id>`` is the id on the topics.
@@ -202,13 +203,16 @@ class DynsecAdmin:
 
     def get_device(self, topic_id: str, login: str) -> dict | None:
         """The device's client and role as the broker holds them, or None when the client does not exist. Only an
-        allowlist of fields is returned: never a password or its hash."""
+        allowlist of fields is returned: never a password or its hash. Only the broker's "client not found" answer
+        means None; any other error is raised, so a caller never takes a broker fault for a missing client."""
         _check_login(login)
         role = role_name(topic_id)
         commands = [{"command": "getClient", "username": login}, {"command": "getRole", "rolename": role}]
         got_client, got_role = self._send(commands)
         if "error" in got_client:
-            return None
+            if got_client["error"] == CLIENT_NOT_FOUND:
+                return None
+            raise BrokerAdminError("bad_response", f"getClient {login}: {got_client['error']}")
         client = (got_client.get("data") or {}).get("client") or {}
         roles = [r.get("rolename") for r in client.get("roles") or [] if isinstance(r, dict)]
         out = {"login": client.get("username"), "client_id": client.get("clientid"), "roles": roles, "role": None}
@@ -237,9 +241,12 @@ class PahoTransport:
     lock. The password is read from ``credential_file`` at every request, never kept, never logged."""
 
     def __init__(self, url, login: str, credential_file: str, ca_file: str | None = None, *,
-                 timeout_s: float = REQUEST_TIMEOUT_S, log: logging.Logger = LOG) -> None:
+                 timeout_s: float = REQUEST_TIMEOUT_S, log: logging.Logger = LOG, client_id: str | None = None) -> None:
         self.url, self.login, self.credential_file, self.ca_file = url, login, credential_file, ca_file
         self.timeout_s, self.log = timeout_s, log
+        # The MQTT client id: the login unless given. A second process beside the serving core (the operator
+        # command) must use another one, or the broker would take the session over and cut the service's request.
+        self.client_id = client_id or login
         self._lock = threading.Lock()
 
     def request(self, payload: bytes, correlation: str) -> bytes:
@@ -270,7 +277,7 @@ class PahoTransport:
                 pass  # another administrator's answer
 
         with self._lock:
-            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.login, protocol=mqtt.MQTTv311,
+            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.client_id, protocol=mqtt.MQTTv311,
                             clean_session=True, transport="websockets" if self.url.websocket else "tcp")
             c.username_pw_set(self.login, password)
             del password
@@ -307,7 +314,7 @@ class DeviceEnrolment:
     revoked device has them deleted. ``password_for(device_uid, node_key)`` is the enrolment path's supplier of the
     login's password (``generate_password`` is its usual source); the core stores nothing of it."""
 
-    def __init__(self, admin: BrokerAdmin, password_for: Callable[[str, str], str], log: logging.Logger = LOG) -> None:
+    def __init__(self, admin: BrokerAdmin, password_for: Callable[[str, str], str] | None, log: logging.Logger = LOG) -> None:
         self.admin, self.password_for, self.log = admin, password_for, log
 
     @staticmethod
@@ -315,11 +322,49 @@ class DeviceEnrolment:
         """contracts/broker/v1, roles.device: ``mecon-<node8>``, the first 4 bytes of the node key as 8 hex digits."""
         return "mecon-" + node_key[:8]
 
+    def ensure(self, device_uid: str, node_key: str) -> str:
+        """Make sure the device's broker client exists with its own role: ``"present"`` when it does (nothing is
+        written), ``"created"`` when it was made now (an orphan role left by a create that stopped half-way is
+        deleted first). Raises ``BrokerAdminError``: ``client_id_collision`` when the login is held with other roles,
+        ``no_password_source`` when the client must be created and there is no password source, or the port's own
+        refusal. This is the one step both enrolment and ``broker ensure-client`` run."""
+        login = self.login_of(node_key)
+        held = self.admin.get_device(device_uid, login)
+        if held is not None:
+            if role_name(device_uid) in held["roles"]:
+                return "present"
+            names = ", ".join(str(r) for r in held["roles"]) or "no role"
+            raise BrokerAdminError("client_id_collision", f"{login} is held with role(s) {names}")
+        if self.password_for is None:
+            raise BrokerAdminError("no_password_source", "there is no source for the login's password")
+        password = self.password_for(device_uid, node_key)
+        try:
+            self.admin.create_device(device_uid, login, password)
+        except BrokerAdminError as e:
+            if e.code != "already_exists":
+                raise
+            # The create's probe found the client or the role. Read the client back once more before deleting
+            # anything: a client created between the first read and the probe is live, and deleting it would lock
+            # the device out of its own login.
+            held = self.admin.get_device(device_uid, login)
+            if held is not None:
+                if role_name(device_uid) in held["roles"]:
+                    return "present"
+                names = ", ".join(str(r) for r in held["roles"]) or "no role"
+                raise BrokerAdminError("client_id_collision", f"{login} is held with role(s) {names}")
+            try:  # an orphan role of a create that stopped half-way: there is no client beside it to delete
+                self.admin.delete_device(device_uid, login)
+            except BrokerAdminError as d:
+                if d.code not in ("delete_failed", "not_found"):
+                    raise  # the create that follows says whether the role is gone
+            self.admin.create_device(device_uid, login, password)
+        return "created"
+
     def enrolled(self, device_uid: str, node_key: str) -> bool:
-        """Create the device's broker client. Never raises: a refusal is logged by name and returns False (the
+        """Ensure the device's broker client. Never raises: a refusal is logged by name and returns False (the
         enrolment is committed already and is not undone by the broker)."""
         try:
-            self.admin.create_device(device_uid, self.login_of(node_key), self.password_for(device_uid, node_key))
+            self.ensure(device_uid, node_key)
             return True
         except BrokerAdminError as e:
             self.log.error("broker administration for a device: %s", e.code)

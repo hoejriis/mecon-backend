@@ -477,10 +477,27 @@ writer = false                  # the default; true only on the one core that wr
   enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
   and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; the core has no device removal or
   revocation operation yet, so nothing calls it.
+- **Repairing a login.** An enrolment is stored first and its broker client created after it, so a stop between the
+  two leaves an enrolled, active device with no login. The core records each login it created or found in
+  `devices_broker_logins` (state `created`). `mecon-core broker ensure-client DEVICE` repairs one device: it reads the
+  broker back, creates the client when it is missing (deleting a leftover role of a create that stopped half-way) and
+  does nothing when the client exists with the device's own role, recording the login either way and writing an audit
+  entry (`broker_client_created`) only when it created one. Enrolment runs the same step, so the normal path and the
+  repair are one code path. The command connects to the broker with its own MQTT client id (`<login>-cli`), so it can
+  run beside the serving core; a broker that pins the admin's client id refuses it, and the service is stopped first
+  then. The command has no source for a login password, so it refuses to create a client
+  (`no_password_source`) and only records one that exists; it also needs `[broker_admin]` (`no_broker_admin`) and, to
+  write, `writer = true` (`broker_refused`, naming `not_admin_writer`). It refuses an unknown device (`not_found`), one
+  that was never enrolled (`not_enrolled`), one that is not active (`device_revoked`), and a login that another device's
+  node key shares or that the broker holds with other roles (`client_id_collision`, naming the other device or the
+  roles); nothing is created or recorded then. `mecon-core broker sweep` prints how many active enrolled devices have
+  no login on record; the service logs the same count once at start (`broker sweep: N enrolled device(s) without a
+  broker login`). Both only count: nothing is fixed by itself.
 - **Tests.** `tests/test_broker_admin.py` runs the port against a fake transport (encoding, scope against the contract
   file, the guard, the password); `tests/test_broker_admin_mosquitto.py` runs it against a real Mosquitto with the
   plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`
-  (`python scripts/mutation.py ba1 ba2 ...`).
+  (`python scripts/mutation.py ba1 ba2 ...`); `tests/test_broker_ops.py` covers the repair and the sweep (mutants `bo1`
+  to `bo13`).
 
 ### The capability resolver
 
@@ -614,6 +631,8 @@ mecon-core [--config PATH] fleet grant FLEET ACCOUNT --role owner|member
 mecon-core [--config PATH] fleet remove FLEET ACCOUNT
 mecon-core [--config PATH] device add FLEET --role companion|repeater --label LABEL   # prints the device id
 mecon-core [--config PATH] assign DEVICE ACCOUNT                      # prints the assignment id
+mecon-core [--config PATH] broker ensure-client DEVICE                # see Broker administration
+mecon-core [--config PATH] broker sweep                               # counts enrolled devices without a login
 mecon-core [--config PATH] unassign DEVICE
 mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
 ```

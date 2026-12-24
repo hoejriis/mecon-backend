@@ -192,3 +192,70 @@ def test_migrate_down_identity_is_refused_while_devices_is_up(cfg, db, capsys):
     assert run(cfg, capsys, "migrate", "down", "--module", "tokens")[0] == 0
     assert run(cfg, capsys, "migrate", "down", "--module", "devices", "--to", "0")[0] == 0
     assert run(cfg, capsys, "migrate", "up")[0] == 0
+
+
+# -- the broker commands (Issue #196) ----------------------------------------------------------------------------------
+
+BROKER_TABLE = ('\n[broker_admin]\nurl = "mqtts://b.example.org:8883"\nlogin = "core-admin"\n'
+                'credential_file = "/run/x"\nwriter = true\n')
+UID = "00112233445566778899aabbccddeeff"
+KEY = "0a1b2c3d" + "ab" * 28
+
+
+def enrolled_device(cfg, capsys, ids, path):
+    _, dev = fleet_with_device(cfg, capsys, ids)
+    conn = connect(path)
+    conn.execute("INSERT INTO devices_identities (device_id, device_uid, node_key, binding_nonce, binding_sig, "
+                 "enrolment_id, usig_boot, usig_seq, enrolled_at) VALUES (?, ?, ?, ?, ?, 'e-1', 0, 0, 1)",
+                 (dev, UID, KEY, "0" * 32, "A" * 86 + "==", ))
+    conn.close()
+    return dev
+
+
+@pytest.fixture
+def broker_cfg(tmp_path, cfg):
+    return write_toml(tmp_path / "b.toml", str(tmp_path / "data"), extra=BROKER_TABLE)
+
+
+def test_broker_sweep_counts_the_enrolled_devices_without_a_login(cfg, db, capsys):
+    path, ids = db
+    assert run(cfg, capsys, "broker", "sweep") == (0, "0 enrolled device(s) without a broker login", "")
+    enrolled_device(cfg, capsys, ids, path)
+    assert run(cfg, capsys, "broker", "sweep") == (0, "1 enrolled device(s) without a broker login", "")
+    assert q(path, "SELECT count(*) FROM devices_broker_logins") == [(0,)]  # counts only
+
+
+def test_broker_ensure_client_refuses_without_a_broker_admin_table(cfg, db, capsys):
+    path, ids = db
+    dev = enrolled_device(cfg, capsys, ids, path)
+    rc, out, err = run(cfg, capsys, "broker", "ensure-client", dev)
+    assert rc == 1 and out == "" and err == "broker ensure-client refused: no [broker_admin] configured (no_broker_admin)"
+
+
+def test_broker_ensure_client_records_a_client_that_exists_and_refuses_one_it_cannot_create(
+        broker_cfg, db, capsys, monkeypatch):
+    from mecon_core import app
+    from mecon_core.devices import broker_admin as BA
+    from test_broker_admin import FakeDynsec
+
+    path, ids = db
+    dev = enrolled_device(broker_cfg, capsys, ids, path)
+    fake = FakeDynsec()
+    seen = {}
+
+    def build(core, transport=None, *, client_id=None):
+        seen["client_id"] = client_id  # the command's own MQTT client id, beside the serving core's
+        return BA.DynsecAdmin(fake, writer=True)
+    monkeypatch.setattr(app, "build_broker_admin", build)
+    rc, out, err = run(broker_cfg, capsys, "broker", "ensure-client", dev)
+    assert seen["client_id"].endswith("-cli")
+    assert rc == 1 and "no_password_source" in err and err.startswith("broker ensure-client refused: ")
+    assert q(path, "SELECT count(*) FROM devices_broker_logins") == [(0,)] and fake.clients == {}
+    assert run(broker_cfg, capsys, "broker", "ensure-client", "dev_" + "0" * 32)[2].endswith("(not_found)")
+    fake.clients["mecon-0a1b2c3d"] = {"username": "mecon-0a1b2c3d", "clientid": "mecon-0a1b2c3d", "groups": [],
+                                      "roles": [{"rolename": BA.role_name(UID), "priority": 0}]}
+    rc, out, err = run(broker_cfg, capsys, "broker", "ensure-client", dev)
+    assert (rc, out) == (0, "") and err == f"broker client mecon-0a1b2c3d present for {dev}"
+    assert q(path, "SELECT device_id, login, state FROM devices_broker_logins") == [(dev, "mecon-0a1b2c3d", "created")]
+    assert q(path, "SELECT count(*) FROM devices_audit WHERE action = 'broker_client_created'") == [(0,)]
+    assert run(broker_cfg, capsys, "broker", "sweep")[1] == "0 enrolled device(s) without a broker login"

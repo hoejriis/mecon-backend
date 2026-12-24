@@ -119,6 +119,7 @@ EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
 HO_TESTS = ("tests/test_federation_handover.py",)
 BA_TESTS = ("tests/test_broker_admin.py",)
+BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py")
 BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 
@@ -1593,9 +1594,56 @@ MUTANTS = [
         ("ba19", "a response for another command is accepted", "devices/broker_admin.py",
          [('            if r.get("command") != c["command"] or r.get("correlationData") != token:',
            '            if False:')]),
+        ("ba23", "the read-back before the orphan delete takes a login held for another role as present", "devices/broker_admin.py",
+         [('                if role_name(device_uid) in held["roles"]:\n                    return "present"',
+           '                if True:\n                    return "present"')]),
+        ("ba22", "every getClient error reads as a missing client", "devices/broker_admin.py",
+         [('            if got_client["error"] == CLIENT_NOT_FOUND:\n                return None',
+           '            if got_client["error"] == CLIENT_NOT_FOUND or True:\n                return None')]),
+        ("ba21", "the repair deletes an orphan role without reading the client back first", "devices/broker_admin.py",
+         [('            held = self.admin.get_device(device_uid, login)\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"',
+           '            held = None\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"')]),
         ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
          [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
            ' \\\n                or answer.get("device_id") is None:')]),
+    ]],
+    # ---- broker administration of enrolled devices (Issue #196): the repair's refusals, the one ensure step, the
+    # ---- sweep's scope ----
+    *[(mid, desc, f, edits, BO_TESTS) for mid, desc, f, edits in [
+        ("bo1", "a revoked device is accepted for a broker client", "devices/broker_ops.py",
+         [('        if lifecycle != "active":\n            raise DevicesRefused("device_revoked")',
+           '        if False:\n            raise DevicesRefused("device_revoked")')]),
+        ("bo2", "an unknown device is accepted", "devices/broker_ops.py",
+         [('        if row is None:\n            raise DevicesRefused("not_found")',
+           '        if False:\n            raise DevicesRefused("not_found")')]),
+        ("bo3", "a node key prefix another device holds is accepted", "devices/broker_ops.py",
+         [('        if other is not None:\n            raise DevicesRefused("client_id_collision"',
+           '        if False:\n            raise DevicesRefused("client_id_collision"')]),
+        ("bo4", "a login held on the broker with another role is treated as present", "devices/broker_admin.py",
+         [('        if held is not None:\n            if role_name(device_uid) in held["roles"]:',
+           '        if held is not None:\n            if True:')]),
+        ("bo5", "a second run creates again: the present branch is removed", "devices/broker_admin.py",
+         [('        if held is not None:\n            if role_name', '        if False:\n            if role_name')]),
+        ("bo6", "the sweep counts revoked devices too", "devices/store.py",
+         [('"WHERE d.lifecycle = \'active\' AND NOT EXISTS (SELECT 1 FROM devices_broker_logins b "',
+           '"WHERE NOT EXISTS (SELECT 1 FROM devices_broker_logins b "')]),
+        ("bo7", "a missing client is created with no password source", "devices/broker_admin.py",
+         [('        if self.password_for is None:\n            raise BrokerAdminError("no_password_source"',
+           '        if False:\n            raise BrokerAdminError("no_password_source"')]),
+        ("bo8", "a device that was never enrolled is accepted", "devices/broker_ops.py",
+         [('        if uid is None:\n            raise DevicesRefused("not_enrolled")',
+           '        if False:\n            raise DevicesRefused("not_enrolled")')]),
+        ("bo9", "the sweep counts a login that is not in state created", "devices/store.py",
+         [('"WHERE b.device_id = d.device_id AND b.state = \'created\')', '"WHERE b.device_id = d.device_id)')]),
+        ("bo10", "a no-op run writes an audit entry", "devices/broker_ops.py",
+         [('        if result == "created":\n            audit(', '        if True:\n            audit(')]),
+        ("bo11", "the repaired login is not recorded", "devices/broker_ops.py",
+         [('        record_broker_login(c, device_id, login, "created", now)\n', '        pass\n')]),
+        ("bo12", "an orphan role is not deleted before the second create", "devices/broker_admin.py",
+         [('                self.admin.delete_device(device_uid, login)\n            except', '                pass\n            except')]),
+        ("bo13", "a confirmed enrolment does not record the login", "devices/http.py",
+         [('        await identity.write(lambda c: store.record_broker_login(c, device_id, login, "created", now))',
+           '        pass')]),
     ]],
 ]
 

@@ -242,7 +242,14 @@ jobs:
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
           # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.
           MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
-        run: node scripts/${{ matrix.script }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.name }})" --out "$RUNNER_TEMP/mutation-outcome" -- node scripts/${{ matrix.script }}
+      - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pick.outputs.run == 'true'
+        uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
+        with:
+          name: mutation-outcomes
+          path: ${{ runner.temp }}/mutation-outcome
+          if-no-files-found: ignore
 
   # Pull requests and pushes: one job, every script in turn, each on the lines changed since `base`. Most scripts have
   # nothing to mutate, so a job per script cost more in queueing and setup than in work. It also runs beside the shards
@@ -324,3 +331,37 @@ jobs:
           python3 scripts/ci_gate.py evaluate --component contracts --job mutation-all --state "${{ job.status }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
+
+  # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
+  # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps
+  # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
+  # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
+  mutation-report:
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [mutation]
+    runs-on: mecon-public
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v3  # pairs with upload-artifact v3
+        id: outcomes
+        # A run whose mutant jobs all skipped recorded nothing, so this download fails: the report gets its outcome and
+        # counts that as red only when a job that records outcomes ran; otherwise it reads the job list alone.
+        continue-on-error: true
+        with:
+          name: mutation-outcomes
+          path: outcomes
+      - name: File or update the Issue when the set is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_nightly_report.py --workflow "${{ github.workflow }}" --workflow-file contracts.yml
+          --event "${{ github.event_name }}" --run-number "${{ github.run_number }}"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}"
+          --outcomes outcomes --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --outcomes-state "${{ steps.outcomes.outcome }}"

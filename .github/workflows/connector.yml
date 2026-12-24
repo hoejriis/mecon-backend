@@ -194,7 +194,15 @@ jobs:
           MUTATION_SHARD: ${{ matrix.shard }}/4
         run: |
           # shellcheck disable=SC2086
-          python scripts/mutation.py $MUTATION_IDS
+          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.shard }})" --out "$RUNNER_TEMP/mutation-outcome" -- \
+            python scripts/mutation.py $MUTATION_IDS
+      - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
+        with:
+          name: mutation-outcomes
+          path: ${{ runner.temp }}/mutation-outcome
+          if-no-files-found: ignore
 
   image:
     needs: [scope, test]
@@ -349,3 +357,37 @@ jobs:
           name: connector-measure-${{ matrix.runner }}
           path: measure-report.json
           if-no-files-found: ignore
+
+  # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
+  # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps
+  # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
+  # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
+  mutation-report:
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [mutation]
+    runs-on: mecon-public
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v3  # pairs with upload-artifact v3
+        id: outcomes
+        # A run whose mutant jobs all skipped recorded nothing, so this download fails: the report gets its outcome and
+        # counts that as red only when a job that records outcomes ran; otherwise it reads the job list alone.
+        continue-on-error: true
+        with:
+          name: mutation-outcomes
+          path: outcomes
+      - name: File or update the Issue when the set is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_nightly_report.py --workflow "${{ github.workflow }}" --workflow-file connector.yml
+          --event "${{ github.event_name }}" --run-number "${{ github.run_number }}"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}"
+          --outcomes outcomes --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --outcomes-state "${{ steps.outcomes.outcome }}"

@@ -81,6 +81,15 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   ```
 
   It must report 0 problems. `python3 scripts/guarded_mutation.py summary` shows the counts per script.
+- A red scheduled or manual run files an Issue and blocks nothing. Each mutant step runs through
+  `scripts/mutation_outcome.py`, which records how it ended (a survivor or inconclusive mutant, a failed or timed-out
+  control run, or another failure); on `schedule` and `workflow_dispatch` events the shards upload those outcomes, and the
+  workflow's last job, `mutation-report`, runs `scripts/ci_nightly_report.py`: it reads the run's job list and the
+  outcomes and, when anything is red, files one Issue titled `Mutation set red: <workflow>` (labelled `P2` and `bug`, when the repo has those labels) or
+  comments on the open one with that title, naming the run and each red job's cause: a mutant, or load (a control, baseline or whole job that ran
+  out of time; a job stopped at its time limit shows as cancelled). The job scan is bounded by the run's own creation
+  time, and a failed download of the recorded outcomes is itself reported as a red row (with the shards advisory, an
+  empty outcomes directory would otherwise read as green). A green run posts nothing. `gate` never reads these runs.
 
 ## Releases
 

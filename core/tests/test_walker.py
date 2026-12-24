@@ -212,6 +212,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "endpoints.grant"}
+    skipped = {op[0]: op[1] for r in w.rig.client.app.routes
+               if (op := getattr(getattr(r, "endpoint", None), "core_operation", None)) and op[0] in CASE_WALKED}
+    assert skipped == {"getDevice": "device.read", "listFleetDevices": "fleet.inventory"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

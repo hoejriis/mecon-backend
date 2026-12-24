@@ -43,24 +43,28 @@ def presence_of(facts: dict, held: dict | None, created_at: int) -> dict:
 
 
 def device_view(conn, device_id: str, now: int) -> dict | None:
+    return _view(conn, device_id, now)[0]
+
+
+def _view(conn, device_id: str, now: int) -> tuple[dict | None, dict | None]:
+    """The device's view and its held presence, read once for both."""
     facts = store.device_facts(conn, device_id, now)
     row = store.device_row(conn, device_id)
     if facts is None or row is None:
-        return None
+        return None, None
     revision, created_at = row
     held = store.presence(conn, device_id, now)
     pres = presence_of(facts, held, created_at)
     return {"device_id": device_id, "fleet_id": facts["fleet"], "role": facts["role"], "hardware": HARDWARE_UNKNOWN,
             "reported": [], "assigned_user_id": facts["assigned"], "firmware_version": None,
             "online": pres["state"] == "online", "needs_recovery": False, "lifecycle": facts["lifecycle"],
-            "identity_sync": "none", "update": None, "health": None, "presence": pres, "device_rev": revision}
+            "identity_sync": "none", "update": None, "health": None, "presence": pres, "device_rev": revision}, held
 
 
 def inventory_item(conn, device_id: str, now: int) -> dict | None:
-    view = device_view(conn, device_id, now)
+    view, held = _view(conn, device_id, now)
     if view is None:
         return None
-    held = store.presence(conn, device_id, now)
     return {**view, "name": None, "last_heard_at": None if held is None else held["live_at"], "battery": None,
             "uptime": None, "packets": None}
 
@@ -98,9 +102,10 @@ def read_routes(identity) -> list[Route]:
 
         def read(c):
             ids = store.fleet_device_ids(c, body["fleet_id"], cursor, limit + 1)
-            return [i for i in (inventory_item(c, d, now) for d in ids[:limit]) if i is not None], len(ids) > limit
-        items, more = await identity.read(read)
-        return 200, {"items": items, "next_cursor": items[-1]["device_id"] if more else None}
+            items = [i for i in (inventory_item(c, d, now) for d in ids[:limit]) if i is not None]
+            return items, ids[limit - 1] if len(ids) > limit else None
+        items, next_cursor = await identity.read(read)
+        return 200, {"items": items, "next_cursor": next_cursor}
 
     op = access.core_operation
     return [

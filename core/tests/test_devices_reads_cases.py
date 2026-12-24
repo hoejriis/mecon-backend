@@ -190,11 +190,9 @@ def test_the_view_is_its_contract_members_and_nothing_else(rig):
         assert status == 200 and set(d) == VIEW and set(d["presence"]) == {"state", "reason", "mode", "since"}
         status, page = _page(a, "u-owner-a", "fl-a")
         assert page["items"] and all(set(i) == ITEM for i in page["items"])
-        # a secret, a key, an address, a label and the other fleet's devices are not in any answer
-        a.c.execute("INSERT INTO devices_fleets (fleet_id, name, created_at, updated_at) VALUES ('fl-x', 'x', 1, 1)")
+        # a key, an address and the other fleet's devices are not in any answer (a label: test_what_the_core_was_never_told_is_null)
         text = json.dumps([d, page])
-        for name, node_key in a.c.execute("SELECT d.label, i.node_key FROM devices_devices d "
-                                          "LEFT JOIN devices_identities i ON i.device_id = d.device_id"):
+        for (node_key,) in a.c.execute("SELECT node_key FROM devices_identities"):
             assert node_key is None or node_key not in text
         assert "example.org" not in text and all(i["fleet_id"] == "fl-a" for i in page["items"])
     finally:
@@ -253,3 +251,14 @@ def test_a_limit_or_cursor_out_of_bounds_is_invalid_only_to_the_owner(rig):
         assert _page(a, "u-owner-a", "fl-a", limit=200)[0] == 200
     finally:
         a.c.close()
+
+
+def test_the_walker_skips_only_operations_these_cases_replay():
+    """The walker leaves getDevice and listFleetDevices to this file (walker.CASE_WALKED): every chosen case is found,
+    and the cases reach both operations, so a renamed or dropped case cannot leave either unwalked and untested."""
+    from walker import CASE_WALKED
+
+    assert {c["id"] for c in ALL} == CASE_IDS
+    done = {st.get("do") for c in ALL for st in c.get("steps", ())}
+    assert {"device", "inventory"} <= done
+    assert CASE_WALKED == {"getDevice", "listFleetDevices"}

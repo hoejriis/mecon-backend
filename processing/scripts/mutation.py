@@ -48,7 +48,7 @@ def dup_sql(old, new):
     return (DUP_SQL, DUP_SQL.replace(old, new))
 
 
-ALWAYS = "(? IS NOT NULL OR 1)"
+TRUE_SQL = "(? IS NOT NULL OR 1)"
 
 MUTANTS = [
     # ---- framing and identity (section 3) ----
@@ -113,13 +113,13 @@ MUTANTS = [
     ("p1", "retained is checked before stub", "processor.py",
      [('        if c["stub"]:\n            return "stub", None\n        if c["retained"]:\n            return "retained", None\n',
        '        if c["retained"]:\n            return "retained", None\n        if c["stub"]:\n            return "stub", None\n')]),
-    ("p2", "the duplicate rule ignores snr", "store.py", [dup_sql("snr IS ?", ALWAYS)]),
-    ("p3", "the duplicate rule ignores rssi", "store.py", [dup_sql("rssi IS ?", ALWAYS)]),
-    ("p4", "the duplicate rule ignores the device time value", "store.py", [dup_sql("device_observed_at IS ?", ALWAYS)]),
+    ("p2", "the duplicate rule ignores snr", "store.py", [dup_sql("snr IS ?", TRUE_SQL)]),
+    ("p3", "the duplicate rule ignores rssi", "store.py", [dup_sql("rssi IS ?", TRUE_SQL)]),
+    ("p4", "the duplicate rule ignores the device time value", "store.py", [dup_sql("device_observed_at IS ?", TRUE_SQL)]),
     ("p5", "the duplicate rule applies without a device time", "processor.py",
      [('        if r["device_observed_at"] is not None and b.has_duplicate(r):', "        if b.has_duplicate(r):")]),
-    ("p6", "the duplicate rule ignores the source", "store.py", [dup_sql("source = ?", ALWAYS)]),
-    ("p7", "the duplicate rule ignores the observer", "store.py", [dup_sql("observer_key IS ?", ALWAYS)]),
+    ("p6", "the duplicate rule ignores the source", "store.py", [dup_sql("source = ?", TRUE_SQL)]),
+    ("p7", "the duplicate rule ignores the observer", "store.py", [dup_sql("observer_key IS ?", TRUE_SQL)]),
     ("p8", "the packet is seen only after the duplicate check", "processor.py",
      [('        b.see_packet(r["packet_id"], r["packet_type"], r["received_at"])\n'
        '        if r["device_observed_at"] is not None and b.has_duplicate(r):\n            return "skipped", "duplicate_report"\n',

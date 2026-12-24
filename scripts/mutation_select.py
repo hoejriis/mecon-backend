@@ -144,13 +144,26 @@ class Narrowing:
       test_prefix  repository path prefix of the test directory ("core/tests/")
       tests_of(m)  the repository paths of the test files mutant m runs, or None when it runs the default run
       default      the repository paths the default run is limited to (a targeted run), or None for the whole suite
+      reads        {path or prefix ending in "/": [test files]}: files outside the test directory that those test
+                   files read (a contract's fixtures, cases or profile). A change there counts as a change to those
+                   test files, so it selects the mutants they run, not every mutant (Issue #237). A `.md` file under
+                   a prefix is documentation and counts for nothing, as with `always`.
     A modified or deleted `test_*.py` file under test_prefix selects the mutants that run it or a test file importing it
     (transitively); an added one selects none by itself (a new test can only add kills; its mutants come in as changed
     entries); any other file under test_prefix
     (a helper, a fixture, conftest.py) selects every mutant; a change to the script selects the changed MUTANTS entries."""
 
-    def __init__(self, script, test_prefix, tests_of, default=None):
+    def __init__(self, script, test_prefix, tests_of, default=None, reads=None):
         self.script, self.test_prefix, self.tests_of, self.default = script, test_prefix, tests_of, default
+        self.reads = dict(reads or {})
+
+    def readers_of(self, path):
+        """The test files that read a changed path, per `reads`; () when none does or the path is documentation."""
+        out = []
+        for key, tests in self.reads.items():
+            if (path.startswith(key) and not is_doc(path)) if key.endswith("/") else path == key:
+                out.extend(tests)
+        return tuple(out)
 
     def is_test_file(self, path):
         return re.fullmatch(re.escape(self.test_prefix) + r"(?:.*/)?test_[^/]+\.py", path) is not None
@@ -316,6 +329,7 @@ def select_narrowed(mutants, changed, spans_of, content_of, always, narrow, base
         return everything(f"{hit} changed")
     test_files, entries = set(), set()
     for p in sorted(changed):
+        test_files.update(narrow.readers_of(p))  # a contract file a test reads counts as that test file changing
         if p.startswith(narrow.test_prefix):
             if not narrow.is_test_file(p) and not is_doc(p):
                 return everything(f"{p} is a test helper, fixture or configuration")

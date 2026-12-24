@@ -48,7 +48,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: The gate's own tests
-        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_smoke.py
+        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_smoke.py scripts/test_trigger_paths.py
       - name: Plan and first gate status
         env:
           GH_TOKEN: ${{ github.token }}

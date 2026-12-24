@@ -74,8 +74,20 @@ import mutation_cov  # noqa: E402  (the tests that reach a mutant's line)
 # configuration and the contracts. The tests and this script select by what they change (Issue #201), see NARROW.
 ALWAYS = ["core/scripts/mutation_cov.py",
           "scripts/mutation_select.py",
-          "core/pyproject.toml",
-          "contracts/"]
+          "core/pyproject.toml"]
+
+# The contract files core's tests read (Issue #237). A change under one of these selects the mutants the named tests
+# run, as a change to those test files would; a contract no core test reads selects nothing. The workflow's `paths:`
+# filter lists the same directories, so such a change also starts this workflow (scripts/test_trigger_paths.py pins
+# the two lists to each other).
+CONTRACT_READS = {
+    "contracts/endpoint-discovery/v1/": ["tests/test_federation_discovery.py", "tests/test_endpoint_exchange.py"],
+    "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py"],
+    "contracts/broker/v1/": ["tests/test_broker_admin.py"],
+    "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
+    "contracts/device-dispatch/v1/": ["tests/test_jobs_dispatch_cases.py", "tests/test_jobs_lifecycle_cases.py"],
+    "contracts/job-lifecycle/v1/": ["tests/test_jobs_lifecycle_cases.py"],
+}
 
 
 def spans(m):
@@ -96,7 +108,8 @@ def _tests_of(m):
 # every mutant. A change to this script selects the MUTANTS entries it added or changed; one outside MUTANTS and the
 # test-file constants it names selects every mutant.
 NARROW = mutation_select.Narrowing("core/scripts/mutation.py", "core/tests/", _tests_of,
-                                   _repo_tests(os.environ.get("MUTATION_TESTS", "").split()) or None)
+                                   _repo_tests(os.environ.get("MUTATION_TESTS", "").split()) or None,
+                                   reads={k: _repo_tests(v) for k, v in CONTRACT_READS.items()})
 
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)

@@ -105,6 +105,47 @@ class TestFiles(unittest.TestCase):
         self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
 
 
+class ContractReads(unittest.TestCase):
+    """A contract file a test reads counts as that test file changing (Issue #237): it selects the mutants that run the
+    test, not every mutant; a contract no test reads selects nothing."""
+    READS = {"contracts/alpha/v1/": [T_A], "contracts/exact.json": [T_B]}
+    NARROW = ms.Narrowing(SCRIPT, "core/tests/", tests_of, reads=READS)
+    ALWAYS = ("scripts/mutation_select.py", "core/pyproject.toml")
+
+    def go(self, changed):
+        return run(changed, narrow=self.NARROW, always=self.ALWAYS)
+
+    def test_a_fixture_under_a_read_prefix_selects_the_readers_mutants_and_the_default_run(self):
+        sel, why = self.go({"contracts/alpha/v1/fixtures/wire.json": [(3, 3)]})
+        self.assertEqual(sel, ["a1", "d1", "d2"])
+        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+        self.assertEqual(why["always path"], [])
+
+    def test_an_exactly_named_file_selects_its_readers(self):
+        self.assertEqual(self.go({"contracts/exact.json": "all"})[0], ["b1", "b2", "d1", "d2"])
+        self.assertEqual(self.go({"contracts/exact.json.bak": "all"})[0], [])
+
+    def test_a_contract_no_test_reads_selects_nothing(self):
+        sel, why = self.go({"contracts/other/v1/profile.json": "all"})
+        self.assertEqual(sel, [])
+        self.assertEqual(why["always path"], [])
+
+    def test_markdown_under_a_read_prefix_selects_nothing(self):
+        self.assertEqual(self.go({"contracts/alpha/v1/README.md": "all"})[0], [])
+
+    def test_a_read_contract_and_a_changed_line_add_up(self):
+        sel, why = self.go({"contracts/alpha/v1/cases/x.json": "all", "core/src/f.py": [(1, 1)]})
+        self.assertIn("a1", sel)
+        self.assertTrue(why["changed line"])
+
+    def test_readers_of(self):
+        self.assertEqual(self.NARROW.readers_of("contracts/alpha/v1/x"), (T_A,))
+        self.assertEqual(self.NARROW.readers_of("contracts/alpha/v1/x.md"), ())
+        self.assertEqual(self.NARROW.readers_of("contracts/exact.json"), (T_B,))
+        self.assertEqual(self.NARROW.readers_of("contracts/zeta/v1/x"), ())
+        self.assertEqual(ms.Narrowing(SCRIPT, "core/tests/", tests_of).readers_of("contracts/alpha/v1/x"), ())
+
+
 class AddedTestFiles(unittest.TestCase):
     def test_an_added_test_file_alone_selects_nothing(self):
         self.assertEqual(run({T_A: "all"}, added={T_A})[0], [])

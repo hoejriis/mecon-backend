@@ -63,7 +63,9 @@ ALWAYS = ["core/scripts/mutation-jobs.py",
           "scripts/mutation_select.py",
           "core/tests/",
           "core/pyproject.toml",
-          "contracts/"]
+          # the contract directories the jobs tests read (Issue #237); the rest of contracts/ concerns no jobs test
+          "contracts/device-dispatch/v1/",
+          "contracts/job-lifecycle/v1/"]
 
 
 def spans(m):

@@ -34,6 +34,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   script's tests, helpers, fixtures or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
   script it affects. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
   If nothing is selected, no mutation shards start.
+- A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
+  contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
+  directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
+  Core goes further: `CONTRACT_READS` in `core/scripts/mutation.py` maps each contract directory to the tests that read
+  it, so a changed fixture or profile selects the mutants those tests run (plus the default-run mutants), as a change
+  to the test file would. A contract no core test reads plans no core and selects no core mutant.
 - Cheap jobs run first: lint, typecheck, unit tests and build. The mutation shards and end-to-end tests need them
   to be green.
 - One run per pull request head. Every workflow's concurrency group is keyed on the pull request ref with

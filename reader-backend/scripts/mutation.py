@@ -51,7 +51,11 @@ mutation_cov = mutation_narrow.mutation_cov
 # mutants' tests run against (the tests, the contracts' fixtures, the core's test helpers the interop tests import).
 ALWAYS = ["reader-backend/scripts/mutation.py", "reader-backend/scripts/mutation_narrow.py",
           "core/scripts/mutation_cov.py", "scripts/mutation_select.py", "reader-backend/tests/",
-          "reader-backend/pyproject.toml", "contracts/", "core/tests/interop_driver.py",
+          "reader-backend/pyproject.toml",
+          # the contract directories the tests read (Issue #237), not the whole tree
+          "contracts/reader-api/", "contracts/observations/", "contracts/session-lookup/", "contracts/reader-core/",
+          "contracts/public-map/", "contracts/fleet-receivers/", "contracts/access-tokens/", "contracts/endpoint-discovery/",
+          "core/tests/interop_driver.py",
           "core/tests/identity_helpers.py", "core/tests/helpers.py"]
 
 

@@ -22,8 +22,10 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # channel catalogue and the device writes are served only while the lookup says `available`. `web_push` (session lookup
 # draft 7, Reader API draft 14) gates seven: the key, the subscriptions and the preferences of Web Push.
 # `coverage_sources` (session lookup draft 10, Reader API draft 22) gates seven: the native coverage credential operations
-# are served only while the lookup says `available`.
-OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push", "coverage_sources")
+# are served only while the lookup says `available`. `reports` (session lookup draft 12, Reader API draft 27) gates one:
+# `POST /reports` is served only while the lookup says `available`.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push", "coverage_sources",
+                             "reports")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -188,6 +190,12 @@ class PushSubscriptionResult:
 
 
 @dataclass(frozen=True)
+class ReportResult:
+    answer: dict[str, Any]  # the Reader API's Report: never the note
+    created: bool  # False: the caller's existing report of this target, as first made
+
+
+@dataclass(frozen=True)
 class EventBatch:
     events: list[dict[str, Any]] = field(default_factory=list)  # EventEnvelope dicts, oldest first
     cursor: str = ""  # where the next read continues; event_id of an envelope is also a cursor
@@ -308,6 +316,17 @@ class ReaderCore(Protocol):
     async def get_push_preferences(self, caller: Caller) -> dict[str, Any]: ...
 
     async def update_push_preferences(self, caller: Caller, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    # ---- reports (reader-core draft 19) ----
+    # The facade validates the request against the Reader API's `ReportRequest` and forwards it with the caller; whether the
+    # caller can read the target, the one report per user and target, and what is stored are the core's. Refusals are the
+    # core's: 404 `not_found` is one answer for a conversation, message or contact the caller cannot read and one that does
+    # not exist; 422 `malformed_request` for a body the core's own check refuses. The note is passed on and never logged.
+
+    async def create_report(self, caller: Caller, request: dict[str, Any]) -> ReportResult:
+        """Records the caller's report of a message or a contact: `created=True` for a new report, `created=False` with the
+        caller's existing report of the same target, whose reason and time are as first made."""
+        ...
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         """Events after `cursor` (None: from now) the caller may see.

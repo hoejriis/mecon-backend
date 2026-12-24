@@ -59,6 +59,7 @@ REPORT = fixture("local-send-report-request.json")["report"]
 GRANT = fixture("endpoint-grant.json")["grant"]
 CONTACT_ADD = fixture("contact-add-request.json")["request"]
 CHANNEL_ADD = fixture("channel-add-request.json")["request"]
+REPORT_REQUEST = {"target": "message", "conversation_id": "cnv_1", "message_id": "msg_1", "reason": "spam"}
 PUSH_CREATE = fixture("push-subscription-request.json")["request"]
 
 
@@ -153,7 +154,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.18"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.19"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -281,6 +282,7 @@ INVOCATIONS = [
     ("get_push_preferences", (C,), {}, "getPushPreferences", {"caller": REF}),
     ("update_push_preferences", (C, {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}), {},
      "updatePushPreferences", {"caller": REF, "request": {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}}),
+    ("create_report", (C, REPORT_REQUEST), {}, "createReport", {"caller": REF, "request": REPORT_REQUEST}),
     ("endpoint_catalogue", ("full",), {}, "endpointCatalogue", {"form": "full"}),
     ("endpoint_identity", ("n1-ep-local", "reader.example.test"), {}, "endpointIdentity",
      {"nonce": "n1-ep-local", "host": "reader.example.test"}),
@@ -1395,3 +1397,12 @@ def test_a_throttled_test_push_keeps_the_wait_and_a_malformed_push_answer_is_cor
 def test_a_deleted_push_subscription_answers_204_with_no_body(tmp_path):
     got, _ = run(calls(tmp_path, [answer(204, None)], [("delete_push_subscription", (C, "psub_1"), {})]))
     assert got == [None]
+
+
+def test_a_report_is_201_when_the_core_made_it_and_200_when_it_repeats_one(tmp_path):
+    report = {"report_id": "rpt_1", "target": "message", "conversation_id": "cnv_1", "message_id": "msg_1",
+              "reason": "spam", "created_at": "2026-01-01T00:00:00Z"}
+    got, seen = run(calls(tmp_path, [answer(201, report), answer(200, report)],
+                          [("create_report", (C, REPORT_REQUEST), {})] * 2))
+    assert [(g.answer, g.created) for g in got] == [(report, True), (report, False)]
+    assert all(q["path"] == "/reader/reports/create" for q in seen)

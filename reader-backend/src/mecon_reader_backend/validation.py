@@ -288,6 +288,32 @@ def push_preferences_update(body: Any) -> dict:
     return out
 
 
+REPORT_REASONS = ("spam", "abuse", "harassment", "illegal", "other")
+REPORT_NOTE_MAX = 1000
+
+
+def report_request(body: Any) -> dict:
+    """POST /reports: ReportRequest. `target: message` needs `message_id` and takes no `contact_id`; `target: contact` needs
+    `contact_id` and takes no `message_id`; `conversation_id` is required with both. The reason is one of five; the note is
+    optional plain text of at most 1000 characters. No message names the value it refused."""
+    members = ("target", "conversation_id", "message_id", "contact_id", "reason", "note")
+    _require_object(body, "body", ("target", "conversation_id", "reason"), members)
+    if body["target"] not in ("message", "contact"):
+        raise Invalid("body.target")
+    own, other = ("message_id", "contact_id") if body["target"] == "message" else ("contact_id", "message_id")
+    if own not in body:
+        raise Invalid(f"body.{own}")
+    if other in body:
+        raise Invalid(f"body.{other}")
+    for k in ("conversation_id", own):
+        opaque_id(body[k], f"body.{k}")
+    if not _is_str(body["reason"]) or body["reason"] not in REPORT_REASONS:
+        raise Invalid("body.reason")
+    if "note" in body and (not _is_str(body["note"]) or len(body["note"]) > REPORT_NOTE_MAX):
+        raise Invalid("body.note")
+    return body
+
+
 def required_query_id(params: Any, name: str) -> str:
     """A required query parameter that is an opaque id (`identity_id` of the two DELETE routes)."""
     val = params.get(name)

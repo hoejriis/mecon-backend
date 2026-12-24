@@ -1157,6 +1157,19 @@
      "do": "request",
      "public_name": "site-a",
      "method": "POST",
+     "target": "/reader/reports/create",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
      "target": "/reader/push/subscriptions/delete",
      "body_bytes": 10,
      "expect": {

@@ -203,6 +203,10 @@ class World:
     push_log: list[dict] = field(default_factory=list)  # what the push service accepted, oldest first
     # Native coverage credentials (Reader API draft 22): a world that lists the `coverage_sources` switch serves them.
     coverage: bool = False
+    # Reports (Reader API draft 27): a world that lists the `reports` switch serves them. A report is kept by (user, target
+    # kind, target id): one per user and target, with the note beside the answer it never appears in.
+    reporting: bool = False
+    abuse_reports: dict[tuple, dict] = field(default_factory=dict)
     push_gone: set[str] = field(default_factory=set)  # endpoints the push service answers 410 for
     grants_seen: dict[tuple[str, str], int] = field(default_factory=dict)  # (issuer, jti) -> kept until (exchange)
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
@@ -252,6 +256,7 @@ class World:
         w.invite_limits = dict(desc.get("invite_limits", {}))
         w.push = "push_hosts" in desc
         w.coverage = "coverage_sources" in desc.get("switches", {})
+        w.reporting = "reports" in desc.get("switches", {})
         w.push_hosts = tuple(desc.get("push_hosts", ()))
         w.push_key_id = "vapid_" + secrets.token_hex(6)
         w.switches.update(desc.get("switches", {}))
@@ -408,6 +413,11 @@ class World:
     def session_ref(session: Session) -> str:
         # The stored reference: a hash of the session record's id, never the cookie value.
         return "sr_" + hashlib.sha256(b"session-ref\x00" + session.id.encode()).hexdigest()[:32]
+
+    @property
+    def reports_on(self) -> bool:
+        """The world serves reports and the operator has not switched them off."""
+        return self.reporting and self.switches.get("reports", "on") == "on"
 
     @property
     def push_on(self) -> bool:

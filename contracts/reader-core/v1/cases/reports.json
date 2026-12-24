@@ -1,0 +1,1440 @@
+{
+ "contract": "mecon-reader-core/1.0.0-draft.19",
+ "synthetic": true,
+ "group": "reports",
+ "cases": [
+  {
+   "id": "reports-01",
+   "title": "A message the caller can read is reported: 201",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam",
+        "note": "synthetic note"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "message",
+       "/conversation_id": "${cv}",
+       "/message_id": "${mg}",
+       "/reason": "spam"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-02",
+   "title": "A contact the caller can read is reported: 201",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv}",
+        "contact_id": "${ct}",
+        "reason": "harassment"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "contact",
+       "/contact_id": "${ct}",
+       "/reason": "harassment"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-03",
+   "title": "A repeat is 200 with the same report id, as first made; a message and a contact are two targets",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report"
+     },
+     "capture": {
+      "rid": "/report_id",
+      "first_at": "/created_at"
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "abuse",
+        "note": "again (synthetic)"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}",
+       "/reason": "spam",
+       "/created_at": "${first_at}"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv}",
+        "contact_id": "${ct}",
+        "reason": "harassment"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "contact"
+      }
+     },
+     "capture": {
+      "cid": "/report_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv}",
+        "contact_id": "${ct}",
+        "reason": "other"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${cid}",
+       "/reason": "harassment"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-04",
+   "title": "A user of the same fleet who cannot read the conversation gets 404 for the same ids, and the caller's own report is unaffected",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "d_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${d_uid}",
+        "session_ref": "${d_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report"
+     },
+     "capture": {
+      "rid": "/report_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-05",
+   "title": "What the caller cannot read is 404 not_found, never 403: another user's conversation, message or contact, a message of another conversation, unknown ids",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv_c": {
+       "at": "/items",
+       "where": {
+        "/title": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       },
+       "conversation_id": "${cv_c}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg_c": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct_c": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "ops": {
+       "at": "/items",
+       "where": {
+        "/target/kind": "channel"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${ops}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "ops_msg": "/items/0/message_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv_c}",
+        "message_id": "${mg_c}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg_c}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${ops_msg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "cnv_unknown_synthetic",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "msg_unknown_synthetic",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv_c}",
+        "contact_id": "${ct}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv}",
+        "contact_id": "${ct_c}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "contact",
+        "conversation_id": "${cv}",
+        "contact_id": "cnt_unknown_synthetic",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "spam"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-06",
+   "title": "With reports off the core answers 404 not_found",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "reports",
+      "value": "off"
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "cnv_synthetic",
+        "message_id": "msg_synthetic",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-07",
+   "title": "An ended session is 403 session_ended",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "s_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "s_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "end-session",
+     "args": {
+      "session_ref": "${s_ref}"
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${s_uid}",
+        "session_ref": "${s_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-08",
+   "title": "A body outside the schema is 422 malformed_request: a reason outside the list, a note over 1000 characters, a missing message id",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "boring"
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "message_id": "${mg}",
+        "reason": "spam",
+        "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "target": "message",
+        "conversation_id": "${cv}",
+        "reason": "spam"
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

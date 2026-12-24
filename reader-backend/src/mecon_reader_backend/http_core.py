@@ -27,7 +27,7 @@ import httpx
 from .core_schema import valid
 from .http_lookup import parse_date_time
 from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, ExchangedSession, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll, Page,
-                    PushSubscriptionResult, SendResult)
+                    PushSubscriptionResult, ReportResult, SendResult)
 from .reader_core_schemas import OPERATIONS
 
 log = logging.getLogger("mecon_reader_backend.http_core")
@@ -423,6 +423,13 @@ class HttpReaderCore:
 
     async def update_push_preferences(self, caller: Caller, request: dict[str, Any]) -> dict[str, Any]:
         return (await self._call("updatePushPreferences", {"caller": caller_ref(caller), "request": request}))[1]
+
+    # ---- reports (draft 19) ----
+    # The `note` travels in the request body to the core and is never read, logged or put in an error here.
+
+    async def create_report(self, caller: Caller, request: dict[str, Any]) -> ReportResult:
+        status, b = await self._call("createReport", {"caller": caller_ref(caller), "request": request})
+        return ReportResult(answer=b, created=status == 201)
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         wait = min(max(float(wait_s), 0.0), MAX_WAIT_S)

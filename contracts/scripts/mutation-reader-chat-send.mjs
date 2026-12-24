@@ -221,7 +221,7 @@ const MUTANTS = [
   m('ph9', 'the validator does not require a TRACE vector', V, ["if (!vec.vectors.some((v) => v.payload_type === 9)) fail(", "if (false) fail("]),
   m('ph10', 'a vector hash is accepted in lowercase', V, ["if (!/^[0-9A-F]{16}$/.test(v.packet_hash)) fail(", "if (!/^[0-9A-Fa-f]{16}$/.test(v.packet_hash)) fail("]),
   m('ph11', 'a case may name a hash that no vector has', V, ["if (h !== undefined && !seen.has(h)) fail(", "if (false) fail("]),
-  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.26", "version: 1.0.0-draft.27"]),
+  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.27", "version: 1.0.0-draft.28"]),
   m('d2', 'the session no longer describes the extensions capability', API, ["            send_extensions:\n              allOf:", "            send_extensions_removed:\n              allOf:"]),
   m('d3', 'the new scope member of a send is required', API, ["required: [client_draft_id, client_attempt_id, identity_id, target, content]\n      additionalProperties: false", "required: [client_draft_id, client_attempt_id, identity_id, target, content, scope_id]\n      additionalProperties: false"]),
   m('d4', 'an identity must state whether it is primary', API, ["required: [id, display_name, public_key_prefix, device_id, can_send]", "required: [id, display_name, public_key_prefix, device_id, can_send, primary]"]),
@@ -353,6 +353,24 @@ const MUTANTS = [
   m('r95', 'the reader-core copy of the attempt lacks the lifetime', CORE, ["        expires_at:\n          allOf:\n            - $ref: '#/components/schemas/Timestamp'\n          description: |\n            Chat extensions, on a Backend", "        expires_at_removed:\n          allOf:\n            - $ref: '#/components/schemas/Timestamp'\n          description: |\n            Chat extensions, on a Backend"]),
   m('r96', 'the validator does not read a member a case only captures', V, ["for (const sel of Object.values(s.capture ?? {})) for (const seg of (typeof sel === 'object' ? sel.field : sel).split('/')) members.add(seg);", "for (const sel of Object.values(s.capture ?? {})) if (typeof sel === 'object') for (const seg of sel.field.split('/')) members.add(seg);"]),
   m('r97', 'the validator does not require the held failure details to be asserted', V, ["for (const code of ['relay_lost', 'relay_no_longer_eligible', 'duty_cycle_hold']) if", "for (const code of []) if"]),
+  // reports (Reader API draft 27): the request schema's rules and the operation's declared answers, which the cases of
+  // reports.json check statically, and the reader-core copies of its schemas
+  m('rp1', 'a report reason may not be illegal', API, ["enum: [spam, abuse, harassment, illegal, other]", "enum: [spam, abuse, harassment, other]"]),
+  m('rp2', 'a report reason may be any of one more', API, ["enum: [spam, abuse, harassment, illegal, other]", "enum: [spam, abuse, harassment, illegal, other, boring]"]),
+  m('rp3', 'a report note may be one character over', API, ["          maxLength: 1000\n          description: Optional plain text", "          maxLength: 1001\n          description: Optional plain text"]),
+  m('rp4', 'a report note may not be 1000 characters', API, ["          maxLength: 1000\n          description: Optional plain text", "          maxLength: 999\n          description: Optional plain text"]),
+  m('rp5', 'a message report needs no message id', API, ["          required: [message_id]\n          not: { required: [contact_id] }", "          not: { required: [contact_id] }"]),
+  m('rp6', 'a message report may also name a contact', API, ["          required: [message_id]\n          not: { required: [contact_id] }", "          required: [message_id]"]),
+  m('rp7', 'a contact report needs no contact id', API, ["          required: [contact_id]\n          not: { required: [message_id] }", "          not: { required: [message_id] }"]),
+  m('rp8', 'a contact report may also name a message', API, ["          required: [contact_id]\n          not: { required: [message_id] }", "          required: [contact_id]"]),
+  m('rp9', 'a report request may carry any member', API, ["      required: [target, conversation_id, reason]\n      additionalProperties: false", "      required: [target, conversation_id, reason]\n      additionalProperties: true"]),
+  m('rp10', 'a report request needs no conversation', API, ["      required: [target, conversation_id, reason]\n", "      required: [target, reason]\n"]),
+  m('rp11', 'a report no longer declares the 404 that hides what the caller cannot read', API, ["        '404':\n          description: The capability is not available, or the conversation, message or contact", "        '404x':\n          description: The capability is not available, or the conversation, message or contact"]),
+  m('rp12', 'a repeated report no longer declares its 200', API, ["        '200':\n          description: The caller's existing report of this target, as first made", "        '200x':\n          description: The caller's existing report of this target, as first made"]),
+  m('rp13', 'a report request may omit its reason', API, ["      required: [target, conversation_id, reason]\n      additionalProperties: false", "      required: [target, conversation_id]\n      additionalProperties: false"]),
+  m('rp14', 'the reader-core copy of a report lacks its time', CORE, ["      required: [report_id, target, conversation_id, reason, created_at]", "      required: [report_id, target, conversation_id, reason]"]),
+  m('rp15', 'the reader-core copy of the report reasons has another list', CORE, ["enum: [spam, abuse, harassment, illegal, other]", "enum: [spam, abuse, harassment, illegal]"]),
+  m('rp16', 'the report is not a shared schema of the core', 'validate-reader-core.mjs', ["'ReportReason', 'ReportRequest', 'Report'];", "'ReportReason', 'ReportRequest'];"]),
 ];
 
 // On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.

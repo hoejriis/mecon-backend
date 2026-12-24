@@ -419,6 +419,34 @@
     {
      "do": "request",
      "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/reports",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createReport",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/reports",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
      "method": "DELETE",
      "target": "/api/reader/v1/push/subscriptions/psub_1",
      "headers": {

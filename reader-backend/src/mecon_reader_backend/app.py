@@ -77,6 +77,7 @@ DECLARED: dict[str, frozenset[int]] = {
     "testPushSubscription": frozenset({202, 401, 403, 404, 429, 503}),
     "getPushPreferences": frozenset({200, 401, 404, 429, 503}),
     "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "createReport": frozenset({200, 201, 401, 403, 404, 422, 429, 503}),
     "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
     "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
     "declineAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
@@ -897,6 +898,24 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return coverage_answer(await call_core("revokeCoverageCredential", cc.revoke_credential(
             c, request.path_params["source_id"], request.path_params["credential_id"])))
 
+    # ---- reports ----
+    # Served only while the session's lookup says `capabilities.reports` is `available`; otherwise the facade answers what a
+    # Backend without reports answers (404 `not_found`, after the session, before the body is read). It validates the request
+    # against the Reader API's schema, forwards it with the caller and maps the status: whether the caller can read the target
+    # (404, never 403), the one report per user and target (201, then 200) and what is stored are the core's. The note is
+    # passed to the core and nowhere else: no message, log line or answer of the facade holds it.
+
+    def require_reports(c: Caller) -> None:
+        if c.capabilities.get("reports") != "available":
+            raise Refusal(404, "not_found", "reports are not served")
+
+    async def create_report(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_reports(c)
+        body = v.report_request(await json_body(request))
+        res = await call_core("createReport", core.create_report(c, body))
+        return ok(res.answer, 201 if res.created else 200)
+
     # The device assignment offers are not served: 404 after the session and no `capabilities.assignment_offers`.
 
     def not_served(purpose: str, what: str):
@@ -956,6 +975,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/conversations/{conversation_id}/read", "POST", "markConversationRead", mark_read),
         ("/conversations/{conversation_id}/messages", "GET", "listMessages", list_messages),
         ("/contacts", "GET", "listContacts", paged("listContacts", "list_contacts")),
+        ("/reports", "POST", "createReport", create_report),
         ("/channels", "GET", "listChannels", whole("listChannels", "list_channels")),
         ("/send-attempts", "POST", "createSendAttempt", create_send),
         ("/send-attempts/{attempt_id}", "GET", "getSendAttempt", get_send),

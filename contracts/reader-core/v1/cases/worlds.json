@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.18",
+ "contract": "mecon-reader-core/1.0.0-draft.19",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -43,7 +43,7 @@
     "switch",
     "value"
    ],
-   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. `endpoint_discovery` (every world, draft 17): on (the core serves the signed catalogue and identity answers of endpoint discovery for a synthetic Deployment with a catalogue at version 1) or off (the default: both operations answer 404 `not_found`). In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off."
+   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. `endpoint_discovery` (every world, draft 17): on (the core serves the signed catalogue and identity answers of endpoint discovery for a synthetic Deployment with a catalogue at version 1) or off (the default: both operations answer 404 `not_found`). In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off. In the reports world (draft 19): `reports`: on, or off (the core does not serve reports: `createReport` answers 404)."
   },
   "age-out-events": {
    "args": [],
@@ -1169,6 +1169,224 @@
     "push.example.test",
     "updates.example.test"
    ]
+  },
+  "reports": {
+   "service_token": "a per-deployment secret the runner holds; `valid` sends it, `wrong` sends a different string, `absent` sends no Authorization header",
+   "origin_allow_list": [
+    "https://reader.example.test"
+   ],
+   "description": "Draft 19. The `two-fleets` world with reports served: alice and carol each have a direct conversation with a contact (Bob and Erin) and one channel conversation. The switch `reports` is on at the start of every case; with it off the core does not serve reports and `createReport` answers 404. Every name, key prefix and address is made up.",
+   "fleets": [
+    "north",
+    "south"
+   ],
+   "users": {
+    "alice": {
+     "email": "alice@example.test",
+     "display_name": "Alice (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "alice_companion"
+     ],
+     "identities": [
+      "alice_id"
+     ]
+    },
+    "carol": {
+     "email": "carol@example.test",
+     "display_name": "Carol (synthetic)",
+     "fleet": "south",
+     "devices": [
+      "carol_companion"
+     ],
+     "identities": [
+      "carol_id"
+     ]
+    },
+    "dora": {
+     "email": "dora@example.test",
+     "display_name": "Dora (synthetic)",
+     "fleet": "north",
+     "devices": [],
+     "identities": []
+    },
+    "bram": {
+     "email": "bram@example.test",
+     "display_name": "Bram (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "bram_companion"
+     ],
+     "identities": [
+      "bram_id",
+      "bram_rx",
+      "bram_nodev"
+     ]
+    },
+    "nadia": {
+     "email": "nadia@example.test",
+     "display_name": "Nadia (synthetic)",
+     "fleet": "north",
+     "owns": [
+      "north"
+     ],
+     "devices": [],
+     "identities": []
+    },
+    "ines": {
+     "email": "ines@example.test",
+     "display_name": "Ines (synthetic)",
+     "fleet": "south",
+     "role": "instance_admin",
+     "devices": [],
+     "identities": []
+    }
+   },
+   "devices": {
+    "alice_companion": {
+     "role": "companion",
+     "label": "Alice companion (synthetic)",
+     "reachable": true
+    },
+    "carol_companion": {
+     "role": "companion",
+     "label": "Carol companion (synthetic)",
+     "reachable": true
+    },
+    "bram_companion": {
+     "role": "companion",
+     "label": "Bram companion (synthetic)",
+     "reachable": true
+    }
+   },
+   "identities": {
+    "alice_id": {
+     "display_name": "Alice (synthetic)",
+     "public_key_prefix": "a1a1a1a1",
+     "device": "alice_companion",
+     "can_send": true,
+     "sender_label": "alice"
+    },
+    "carol_id": {
+     "display_name": "Carol (synthetic)",
+     "public_key_prefix": "c3c3c3c3",
+     "device": "carol_companion",
+     "can_send": true,
+     "sender_label": "carol"
+    },
+    "bram_id": {
+     "display_name": "Bram (synthetic)",
+     "public_key_prefix": "b2b2b2b2",
+     "device": "bram_companion",
+     "can_send": true,
+     "sender_label": "bram"
+    },
+    "bram_rx": {
+     "display_name": "Bram delegate (synthetic)",
+     "public_key_prefix": "b3b3b3b3",
+     "device": "bram_companion",
+     "can_send": false,
+     "send_authorization": "receive_only",
+     "sender_label": "bram-rx"
+    },
+    "bram_nodev": {
+     "display_name": "Bram spare (synthetic)",
+     "public_key_prefix": "b4b4b4b4",
+     "device": null,
+     "can_send": false,
+     "send_authorization": "device_absent",
+     "sender_label": "bram-spare"
+    }
+   },
+   "contacts": {
+    "bob": {
+     "display_name": "Bob (synthetic)",
+     "public_key_prefix": "b0b0b0b0",
+     "kind": "companion",
+     "held_by": "alice_companion"
+    },
+    "erin": {
+     "display_name": "Erin (synthetic)",
+     "public_key_prefix": "e5e5e5e5",
+     "kind": "companion",
+     "held_by": "carol_companion"
+    }
+   },
+   "channels": {
+    "public": {
+     "name": "Public (synthetic)",
+     "visibility": "public",
+     "fleets": [
+      "north",
+      "south"
+     ]
+    },
+    "north_ops": {
+     "name": "Ops (synthetic)",
+     "visibility": "private",
+     "fleets": [
+      "north"
+     ]
+    },
+    "south_ops": {
+     "name": "Ops (synthetic)",
+     "visibility": "private",
+     "fleets": [
+      "south"
+     ]
+    }
+   },
+   "messages": [
+    {
+     "identity": "alice_id",
+     "peer": "bob",
+     "direction": "outbound",
+     "text": "hi bob (synthetic)",
+     "read": true
+    },
+    {
+     "identity": "alice_id",
+     "peer": "bob",
+     "direction": "inbound",
+     "text": "hello alice (synthetic)",
+     "read": false
+    },
+    {
+     "identity": "alice_id",
+     "channel": "north_ops",
+     "direction": "inbound",
+     "sender_label": "Bob (synthetic)",
+     "text": "ops note (synthetic)",
+     "read": true
+    },
+    {
+     "identity": "carol_id",
+     "peer": "erin",
+     "direction": "inbound",
+     "text": "hello carol (synthetic)",
+     "read": false
+    },
+    {
+     "identity": "carol_id",
+     "channel": "south_ops",
+     "direction": "inbound",
+     "sender_label": "Erin (synthetic)",
+     "text": "south note (synthetic)",
+     "read": true
+    }
+   ],
+   "switches": {
+    "sending": "on",
+    "lease_signing": "on",
+    "reports": "on"
+   },
+   "radio": {
+    "native_payload_bytes": 100,
+    "framing_bytes": 4,
+    "scope_bytes": 2,
+    "label_separator_bytes": 2,
+    "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - scope_bytes - sender_label_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message. A core maps the profile onto its own limits for the replay."
+   }
   }
  }
 }

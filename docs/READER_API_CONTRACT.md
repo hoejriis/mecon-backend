@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.26`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.27`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -36,6 +36,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /conversations/{id}/read` | Mark read up to `{up_to: message_id}`; idempotent; emits a `conversation` event with the new unread count |
 | `GET /conversations/{id}/messages?cursor=&limit=` | Authorized messages, source provenance and paging |
 | `GET /contacts` | Authorized contacts |
+| `POST /reports` | (draft 27) Report a message or a contact the caller can read; one report per caller and target; see [Reports](#reports-draft-27) |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
@@ -694,13 +695,36 @@ The member is the one that already exists, optional and `null` or absent where t
 - **Collisions.** 8 bytes of SHA-256 are not collision-free; the firmware's own identity has the same width, and a Backend that merges by hash alone accepts that risk. Nothing here makes a merge safe against a deliberate collision.
 - **Not run against hardware.** The vectors are computed from the written rule; they have not been compared with hashes logged by a device.
 
+## Reports (draft 27)
+
+`POST /reports` lets a signed-in user report a message or a contact. It is an optional capability: the session says `capabilities.reports` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found` on the route.
+
+**Request.** `{target, conversation_id, message_id?, contact_id?, reason, note?}`. `target` is `message` (then `message_id` is required and `contact_id` is not allowed) or `contact` (then `contact_id` is required and `message_id` is not allowed); `conversation_id` is required with both. `reason` is one of `spam`, `abuse`, `harassment`, `illegal`, `other`. `note` is optional plain text of at most 1000 characters. The request is a write: session cookie, `X-CSRF-Token` and `Origin` as for every other write, and no `Idempotency-Key`.
+
+**Answer.** The `Report`: `report_id`, `target`, `conversation_id`, `message_id` or `contact_id`, `reason` and `created_at`. It never carries the note.
+
+**Rules.**
+- The order of refusals is the session (401, 403 for CSRF or Origin), then the capability (404), then the shape of the body (422 `invalid`), then whether the caller can read the target (404).
+- A target the caller cannot read is **404 `not_found`, never 403**, and nothing tells it apart from a target that does not exist: a conversation the caller cannot see, a message that is not in the named conversation, and a contact the caller's `GET /contacts` does not list all answer the same.
+- A report is idempotent per caller and target. The first is **201**; the same caller reporting the same target again is **200** with the same `report_id` and the first report's reason and `created_at`: the repeat's reason and note are ignored.
+- An agent token never has the capability, so it gets the 404.
+
+**Cases.** `reports-01` to `reports-11` (`cases/reports.json`, world `reports`, which is `two-fleets` with the switch `reports`): the capability and its switch, a message report (201), a contact report (201), a repeat of each (200, same id), unreadable targets (404), a reason outside the five, a note of 1000 and 1001 characters, wrong shapes and the session and CSRF refusals. They are checked statically against the schema and replayed against the public facade's fake world.
+
+### Not established
+
+- **No storage.** The public core serves no reports operation and stores nothing, so no public Backend keeps a report yet; the facade, its fake core and the stub core exercise the route only. What a stored report would hold beyond this answer is not set here.
+- **No review side.** Who reads a report, what follows from it and any admin route for it are not part of this contract.
+- **The note.** The contract bounds its length only. Whether it is kept, shown or searched is for the Backend that stores it; it never appears in an answer or a log of the facade.
+- **No rate limit is pinned.** A Backend may answer 429 as for any write.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.26`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.27`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

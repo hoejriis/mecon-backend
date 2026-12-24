@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { ChatBackend, packetHash, PAYLOAD_TYPE_TRACE, textBytes, budgetFor, scopesFor, REFUSALS, SEND_AUTHORIZATIONS, CONTRACT_VERSION } from './reader-chat-send-reference.mjs';
 import { validateReaderChatSend, replayCase, GROUPS, MIN_CASES } from './validate-reader-chat-send.mjs';
 import { validateReaderCases } from './validate-reader-cases.mjs';
-import { validateReaderCore } from './validate-reader-core.mjs';
+import { validateReaderCore, SHARED } from './validate-reader-core.mjs';
 
 const DIR = 'reader-api/v1';
 const doc = parse(readFileSync(`${DIR}/openapi.yaml`, 'utf8'));
@@ -73,6 +73,16 @@ test('the Reader API cases and the shared schemas of reader-core validate static
   assert.equal(quiet(() => validateReaderCore()).failures, 0);
 });
 
+test('the report schemas of draft 27 are shared with reader-core, and its copies equal the Reader API\'s', () => {
+  const core = parse(readFileSync('reader-core/v1/openapi.yaml', 'utf8'));
+  for (const n of ['ReportReason', 'ReportRequest', 'Report']) {
+    assert.ok(SHARED.includes(n), `${n} is shared`);
+    assert.deepEqual(core.components.schemas[n], doc.components.schemas[n], n);
+  }
+  assert.ok(core.paths['/reader/reports/create'].post.operationId === 'createReport');
+  assert.ok(doc.paths['/reports'].post.operationId === 'createReport');
+});
+
 test('every case file names the document version, ids are unique and carry their group', () => {
   assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
   const ids = new Set();
@@ -82,7 +92,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread', 'packethash'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread', 'packethash', 'reports'].sort());
 });
 
 // ---- bytes, budget, scopes
@@ -723,7 +733,7 @@ test('the existing schemas keep their required members and only gain optional on
   const byOp = {};
   for (const item of Object.values(doc.paths)) for (const op of Object.values(item)) byOp[op.operationId] = Object.keys(op.responses);
   for (const [op, statuses] of Object.entries(older)) for (const st of statuses) assert.ok(byOp[op]?.includes(st), `${op} ${st}`);
-  assert.equal(Object.keys(byOp).length, 49); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19 and the seven native coverage credential operations of draft 22
+  assert.equal(Object.keys(byOp).length, 50); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19, the seven native coverage credential operations of draft 22 and the report operation of draft 27
   assert.ok(byOp.getSendOptions && byOp.reportLocalSend);
 });
 
@@ -941,7 +951,7 @@ test('the validator fails when an operation, a new member or the world loses its
 test('the validator fails a request that expects no status, a wrong version and a tampered expectation', () => {
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/budget.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/budget.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.26', 'version: 1.0.0-draft.27')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.27', 'version: 1.0.0-draft.28')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 88; wr('cases/scope.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('used_bytes')), tampered.messages.slice(0, 3).join('|'));

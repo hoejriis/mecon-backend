@@ -364,8 +364,11 @@ scripts:
         ids: [ed3, ed4, ed23]
         reason: "discovery session resolution and flag"
       - group: capability-gates
-        ids: [ex1-ex3, cw1-cw6, wp1-wp8]
-        reason: "routes gated on optional capabilities (send extensions, contact and channel writes, web push); the core enforces authority again"
+        ids: [ex1-ex3, cw1-cw6, wp1-wp8, rp1-rp3]
+        reason: "routes gated on optional capabilities (send extensions, contact and channel writes, web push, reports); the core enforces authority again"
+      - group: report-detail
+        ids: [rp4-rp10, rp12, rp13]
+        reason: "report request shape (reason, target, note length) and 201 or 200; the core enforces readability and idempotency"
       - group: exchange-detail
         ids: [xg4-xg9, xg11, xg17, xg19-xg22, xg24, xg25, xg30, xg31]
         reason: "grant request shape, rate limit, stale denial, logging of the jti"
@@ -394,8 +397,8 @@ scripts:
         ids: [pm46-pm49, pm52-pm55]
         reason: "parsing, validation and re-reading of the eligibility file and processing config; config handling, the eligibility decision itself stays guarded"
       - group: validation-message-text
-        ids: [wp18]
-        reason: "a validation message echoes the refused value; error message text"
+        ids: [wp18, rp11]
+        reason: "a validation message echoes the refused value, or a refused report names the member; error message text"
       - group: lookup-adapter-reporting
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"

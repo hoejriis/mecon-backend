@@ -396,6 +396,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (draft 27) Report a message or a contact
+         * @description Served only when `capabilities.reports` is `available`; otherwise
+         *     404. A write, so it carries `X-CSRF-Token` and the Origin check of
+         *     every write. A report is a person's own act, so an agent token never
+         *     has the capability (`forbidden`) and gets the same 404.
+         *
+         *     Records that the caller reports one message (`target: message`,
+         *     with `message_id`) or one contact (`target: contact`, with
+         *     `contact_id`), for one `reason` of the closed list `spam`,
+         *     `abuse`, `harassment`, `illegal` and `other`, and an optional
+         *     plain-text `note` of at most 1000 characters. `conversation_id`
+         *     names the conversation the caller was reading, and is required with
+         *     either target. The note is stored as text and never rendered as
+         *     markup.
+         *
+         *     **Only what the caller can read (`report-readable`).** The caller
+         *     must be able to read the conversation, and, for a message, the
+         *     message must be one of it; for a contact, the contact must be one
+         *     the caller can list. Anything else, including a conversation,
+         *     message or contact of another user and one that does not exist, is
+         *     the same 404 `not_found`, never 403 and never 422, so a report
+         *     reveals nothing about what the caller cannot see.
+         *
+         *     **Idempotent per user and target (`report-idempotent`).** The target
+         *     is the message, or the contact. The first report of a target by a
+         *     user is 201 with a new `report_id`. A repeat by the same user for
+         *     the same target is 200 with the existing report, `report_id`,
+         *     `reason` and `created_at` unchanged: the repeat's `reason` and
+         *     `note` are ignored, and a second report is never made. Two users who
+         *     report the same target have two reports. There is no key header.
+         *
+         *     **Order of the checks (`report-order`).** CSRF and Origin (403) are
+         *     checked with the session, as for every write. Then: 1. the
+         *     capability (404); 2. the shape of the body: an unknown member, a
+         *     `reason` outside the list, a `note` over 1000 characters, a missing
+         *     member, or a member that belongs to the other target (422
+         *     `invalid`); 3. whether the caller can read the target (404); 4. the
+         *     repeat (200) or the new report (201). A refusal records nothing, and
+         *     a body that breaks the shape is refused whether or not its target
+         *     is readable.
+         *
+         *     What a Backend does with a report is not part of this contract; the
+         *     answer says only that it was recorded.
+         */
+        post: operations["createReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contacts": {
         parameters: {
             query?: never;
@@ -1780,6 +1841,14 @@ export interface components {
                  */
                 assignment_offers?: components["schemas"]["CapabilityState"];
                 /**
+                 * @description Reports (draft 27): `POST /reports`. A Backend that does not
+                 *     serve it omits this member, and a client reads an absent
+                 *     member as `unavailable`. A client calls the operation only
+                 *     when this is `available`; otherwise it answers 404. For an
+                 *     agent token it is `forbidden`.
+                 */
+                reports?: components["schemas"]["CapabilityState"];
+                /**
                  * @description Native coverage credentials: `GET` and `POST /coverage-sources`,
                  *     `GET /coverage-sources/{source_id}`, the consent routes, the
                  *     rotation and the revocation of a credential. A Backend that does
@@ -2830,6 +2899,49 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             updated_at: components["schemas"]["Timestamp"];
         };
+        /**
+         * @description The closed list of reasons (draft 27). A value outside it is 422 `invalid`.
+         * @enum {string}
+         */
+        ReportReason: "spam" | "abuse" | "harassment" | "illegal" | "other";
+        /**
+         * @description Draft 27. `target: message` needs `message_id` and takes no
+         *     `contact_id`; `target: contact` needs `contact_id` and takes no
+         *     `message_id`. `conversation_id` is required with both: for a message
+         *     it is the message's conversation, for a contact the conversation the
+         *     report is made from. The caller must be able to read the conversation
+         *     and the target; the contact need not be the conversation's target.
+         */
+        ReportRequest: {
+            /** @enum {string} */
+            target: "message" | "contact";
+            conversation_id: components["schemas"]["OpaqueId"];
+            message_id?: components["schemas"]["OpaqueId"];
+            contact_id?: components["schemas"]["OpaqueId"];
+            reason: components["schemas"]["ReportReason"];
+            /** @description Optional plain text, at most 1000 characters. Never rendered as markup. */
+            note?: string;
+        } & ({
+            /** @constant */
+            target?: "message";
+        } | {
+            /** @constant */
+            target?: "contact";
+        });
+        /**
+         * @description Draft 27. A recorded report. It carries the request's target and
+         *     `reason` as first made, and never the `note`.
+         */
+        Report: {
+            report_id: components["schemas"]["OpaqueId"];
+            /** @enum {string} */
+            target: "message" | "contact";
+            conversation_id: components["schemas"]["OpaqueId"];
+            message_id?: components["schemas"]["OpaqueId"];
+            contact_id?: components["schemas"]["OpaqueId"];
+            reason: components["schemas"]["ReportReason"];
+            created_at: components["schemas"]["Timestamp"];
+        };
         ReadRequest: {
             /** @description The `message_id` of the newest message the user has seen. */
             up_to: components["schemas"]["OpaqueId"];
@@ -3605,6 +3717,64 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's existing report of this target, as first made */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The capability is not available, or the conversation, message or contact is not one the caller can read (code `not_found`), without disclosing which */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The body breaks `ReportRequest` (code `invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };

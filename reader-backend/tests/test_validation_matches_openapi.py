@@ -116,7 +116,24 @@ PUSH_PREFS_EXTRA = [{"direct": False}, {"channels": True}, {"muted_conversation_
                     {"direct": True, "expected_revision": -1}, {"direct": True, "expected_revision": 1.5},
                     {"direct": True, "expected_revision": 2.0}, {"direct": True, "expected_revision": True}]
 
+REPORT_MSG = {"target": "message", "conversation_id": "cnv_1", "message_id": "msg_1", "reason": "spam"}
+REPORT_CON = {"target": "contact", "conversation_id": "cnv_1", "contact_id": "cnt_1", "reason": "abuse"}
+REPORT_REQ_EXTRA = [REPORT_CON, dict(REPORT_MSG, note="x"), dict(REPORT_MSG, note="x" * 1000), dict(REPORT_MSG, note="x" * 1001),
+                    dict(REPORT_MSG, note=""), dict(REPORT_MSG, note=None), dict(REPORT_MSG, note=5),
+                    dict(REPORT_CON, note="y" * 1000), dict(REPORT_CON, note="y" * 1001)] \
+    + [dict(REPORT_MSG, reason=r) for r in ("spam", "abuse", "harassment", "illegal", "other", "Spam", "", None, 1, "fraud")] \
+    + [dict(REPORT_MSG, target=t) for t in ("contact", "conversation", "", None)] \
+    + [dict(REPORT_CON, target=t) for t in ("conversation", "other", "")] \
+    + [{"target": "other", "conversation_id": "cnv_1", "reason": "spam"}] \
+    + [dict(REPORT_MSG, contact_id="cnt_1"), dict(REPORT_CON, message_id="msg_1"),
+       {k: v for k, v in REPORT_MSG.items() if k != "message_id"}, {k: v for k, v in REPORT_CON.items() if k != "contact_id"},
+       {k: v for k, v in REPORT_MSG.items() if k != "conversation_id"}, {k: v for k, v in REPORT_MSG.items() if k != "reason"},
+       {k: v for k, v in REPORT_MSG.items() if k != "target"}, dict(REPORT_MSG, extra=1),
+       dict(REPORT_MSG, message_id=""), dict(REPORT_MSG, message_id="x" * 128), dict(REPORT_MSG, message_id="x" * 129),
+       dict(REPORT_MSG, conversation_id=5), dict(REPORT_CON, contact_id=None), {}]
+
 BATTERIES = [
+    ("ReportRequest", v.report_request, _variants(REPORT_MSG) + REPORT_REQ_EXTRA),
     ("LoginRequest", v.login_request, _variants({"email": "a@example.test"})
      + [{"email": "no-at-sign"}, {"email": "a" * 250 + "@x.t"}, {"email": "@"}]),
     ("ReadRequest", v.read_request, _variants({"up_to": "msg_1"}) + [{"up_to": "x" * 128}]),

@@ -53,7 +53,7 @@ def test_the_declared_status_table_matches_the_document():
 
 
 def test_csrf_operations_are_exactly_the_writes():
-    assert {op for op, o in OPS.items() if o["csrf"]} == {"logout", "markConversationRead", "createSendAttempt", "createLease", "reportLocalSend", "addContact", "updateContact", "removeContact", "addChannel", "leaveChannel", "createChannelInvite", "createPushSubscription", "deletePushSubscription", "testPushSubscription", "updatePushPreferences", "acceptAssignmentOffer", "declineAssignmentOffer", "createCoverageSource", "recordCoverageConsent", "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"}
+    assert {op for op, o in OPS.items() if o["csrf"]} == {"logout", "markConversationRead", "createSendAttempt", "createLease", "reportLocalSend", "addContact", "updateContact", "removeContact", "addChannel", "leaveChannel", "createChannelInvite", "createPushSubscription", "deletePushSubscription", "testPushSubscription", "updatePushPreferences", "acceptAssignmentOffer", "declineAssignmentOffer", "createReport", "createCoverageSource", "recordCoverageConsent", "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"}
 
 
 def test_the_contract_version_matches_the_document():

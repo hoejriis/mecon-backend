@@ -115,7 +115,7 @@ def _reader_world(desc: dict):
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
-                   "contacts", "channels", "push", "offers", "native", "unread", "packethash"), PREFIX,
+                   "contacts", "channels", "push", "offers", "native", "unread", "packethash", "reports"), PREFIX,
                   ("sign-in", "agent-token", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
@@ -138,13 +138,15 @@ load_cases, case_files_on_disk = READER.load_cases, READER.case_files_on_disk
 WRITE_SWITCHES = ("contact_channel_writes", "invite_max_uses", "invite_throttle")
 PUSH_SWITCHES = ("web_push", "push_throttle")
 COVERAGE_SWITCHES = ("coverage_sources",)
+REPORT_SWITCHES = ("reports",)
 
 
 def set_switch(w, switch: str, value: str) -> None:
     """`sending`, `lease_signing`, `endpoint_discovery` (reader-core draft 17), in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
     `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
     if (switch in ("sending", "lease_signing", "endpoint_discovery") or (switch in WRITE_SWITCHES and w.writes)
-            or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)):
+            or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)
+            or (switch in REPORT_SWITCHES and w.reporting)):
         w.switches[switch] = value
         return
     raise NotApplicable(f"unknown switch {switch}")

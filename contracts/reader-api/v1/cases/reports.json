@@ -1,0 +1,1680 @@
+{
+ "contract": "mecon-reader-api/1.0.0-draft.27",
+ "synthetic": true,
+ "group": "reports",
+ "cases": [
+  {
+   "id": "reports-01",
+   "title": "The session advertises reports",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getSession"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Session",
+      "body": {
+       "/capabilities/reports": "available"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-02",
+   "title": "With reports off the session says unavailable and the operation is 404",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "reports",
+      "value": "off"
+     }
+    },
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "getSession"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Session",
+      "body": {
+       "/capabilities/reports": "unavailable"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "cnv_synthetic",
+       "message_id": "msg_synthetic",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-03",
+   "title": "A message the caller can read is reported: 201 with the target and the reason",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "note": "synthetic note"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "message",
+       "/conversation_id": "${cv}",
+       "/message_id": "${mg}",
+       "/reason": "spam"
+      }
+     },
+     "capture": {
+      "rid": "/report_id"
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-04",
+   "title": "A contact the caller can read is reported: 201",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "carol",
+      "user": "carol"
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "harassment"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "contact",
+       "/conversation_id": "${cv}",
+       "/contact_id": "${ct}",
+       "/reason": "harassment"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-05",
+   "title": "A repeat of a message report is 200 with the same report id, as first made; no second report is made",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "spam"
+      }
+     },
+     "capture": {
+      "rid": "/report_id",
+      "first_at": "/created_at"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "abuse",
+       "note": "a second look (synthetic)"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}",
+       "/reason": "spam",
+       "/created_at": "${first_at}"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "illegal"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}",
+       "/reason": "spam"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-06",
+   "title": "A repeat of a contact report is 200 with the same report id, and a message report of the same conversation is another report",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "harassment"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "harassment"
+      }
+     },
+     "capture": {
+      "rid": "/report_id"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "other"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}",
+       "/reason": "harassment"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/target": "message"
+      }
+     },
+     "capture": {
+      "mid": "/report_id"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "harassment"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "Report",
+      "body": {
+       "/report_id": "${rid}"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-07",
+   "title": "What the caller cannot read is 404, never 403: another user's conversation, message or contact, a message of another conversation, an unknown id",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "carol",
+      "user": "carol"
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "theirs": {
+       "at": "/items",
+       "where": {
+        "/title": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${theirs}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "their_msg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "carol",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "their_ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Erin (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "ops": {
+       "at": "/items",
+       "where": {
+        "/target/kind": "channel"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${ops}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "ops_msg": "/items/0/message_id"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${theirs}",
+       "message_id": "${their_msg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${their_msg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${ops_msg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "cnv_unknown_synthetic",
+       "message_id": "${mg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "msg_unknown_synthetic",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${theirs}",
+       "contact_id": "${ct}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${their_ct}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "cnt_unknown_synthetic",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Error",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "spam"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-08",
+   "title": "A reason outside the closed list is 422 invalid, also for a target that does not exist, and nothing is recorded",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "boring"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "SPAM"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": ""
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": null
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "cnv_nobody_0000",
+       "message_id": "msg_nobody_0000",
+       "reason": "boring"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "other"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "other"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-09",
+   "title": "A note of 1000 characters is accepted and one of 1001 is 422 invalid",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "spam"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "harassment",
+       "note": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-10",
+   "title": "A body of the wrong shape is 422 invalid: a target with the other target's member, a missing member, an unknown member",
+   "world": "reports",
+   "steps": [
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "reason": "spam"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "contact_id": "${ct}"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "reason": "spam"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "contact",
+       "conversation_id": "${cv}",
+       "contact_id": "${ct}",
+       "reason": "harassment",
+       "message_id": "${mg}"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "message_id": "${mg}",
+       "reason": "spam"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "channel",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "extra": true
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam",
+       "note": 5
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Error",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports-11",
+   "title": "A report needs a session, a valid CSRF token and the Reader origin, and records nothing without them",
+   "world": "reports",
+   "steps": [
+    {
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "cnv_synthetic",
+       "message_id": "msg_synthetic",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 401,
+      "schema": "Error",
+      "body": {
+       "/code": "unauthenticated"
+      }
+     }
+    },
+    {
+     "action": "sign-in",
+     "args": {
+      "client": "alice",
+      "user": "alice"
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listConversations"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "cv": {
+       "at": "/items",
+       "where": {
+        "/title": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listMessages",
+      "path": {
+       "conversation_id": "${cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList"
+     },
+     "capture": {
+      "mg": {
+       "at": "/items",
+       "where": {
+        "/direction": "inbound"
+       },
+       "field": "/message_id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "listContacts"
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "ct": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      },
+      "csrf": "absent"
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "csrf_failed"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      },
+      "csrf": "wrong"
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "csrf_failed"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      },
+      "origin": "foreign"
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Error",
+      "body": {
+       "/code": "origin_rejected"
+      }
+     }
+    },
+    {
+     "as": "alice",
+     "request": {
+      "operation": "createReport",
+      "body": {
+       "target": "message",
+       "conversation_id": "${cv}",
+       "message_id": "${mg}",
+       "reason": "spam"
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "Report",
+      "body": {
+       "/reason": "spam"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

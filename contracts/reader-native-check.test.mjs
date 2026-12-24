@@ -680,7 +680,7 @@ test('the validator refuses a refused write after which nothing is read', () => 
 });
 
 test('the validator names a reference that models another version than the document', () => {
-  const r = withCopy((d) => writeFileSync(join(d, 'openapi.yaml'), readFileSync(join(d, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.26', 'version: 1.0.0-draft.27')));
+  const r = withCopy((d) => writeFileSync(join(d, 'openapi.yaml'), readFileSync(join(d, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.27', 'version: 1.0.0-draft.28')));
   assert.ok(r.out.some((l) => l.includes('the reference models')));
 });
 

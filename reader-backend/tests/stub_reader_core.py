@@ -14,7 +14,7 @@ from mecon_reader_backend.fakes.stubs import (INVALID, KIND_STATUS, MALFORMED, S
 from replay import Contract, REPO
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
-                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push", "discovery"), "",
+                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push", "discovery", "reports"), "",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
                  "unissued-request-id",
                  "exhaust-login-limit", "set-switch", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites", "rotate-push-key",

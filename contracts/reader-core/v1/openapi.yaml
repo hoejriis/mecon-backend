@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.18
+  version: 1.0.0-draft.19
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -426,6 +426,26 @@ info:
     **The test push.** `testPushSubscription` sends one push of kind `test` to one subscription of the caller, whatever
     the preferences, and answers 202 once the core has handed it to the push service. 429 `throttled` carries
     `retry_after_s`, and nothing is sent.
+
+    ## Reports (draft 19)
+
+    `createReport` carries the Reader API's `POST /reports` (draft 27). A core that serves it says so in the session
+    lookup (`capabilities.reports`, session lookup draft 12); the facade serves the route only for a session whose
+    lookup says `available`, and a core that does not serve reports need implement nothing. The request and the answer
+    are the Reader API's `ReportRequest` and `Report`, copied below and kept identical.
+
+    **The facade adds nothing.** It validates the request against the Reader API's schema (a `reason` outside the
+    list, a `note` over 1000 characters, a member of the wrong target, an unknown member), forwards it with the
+    caller, and maps the status. Whether the caller can read the target, the idempotency and what is stored are the
+    core's.
+
+    **Checks.** After the session, in this order, and the first that applies answers: (a) 404 `not_found` when the
+    caller cannot read the conversation, when the message is not one of it, or when the contact is not one the caller
+    can list; one answer for a target that is another user's and one that does not exist, never 403; (b) 200 with the
+    caller's existing report of this target, as first made (`report_id`, `reason` and `created_at` unchanged; the
+    repeat's `reason` and `note` are ignored); (c) 201 with a new report. The target of a report is the message, or the
+    contact; the key is the caller and the target, so two users who report the same target have two reports. A refusal
+    records nothing. The answer never carries the `note`.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -448,6 +468,8 @@ tags:
     description: Contact and channel writes and the device writes they start.
   - name: push
     description: Web Push subscriptions and preferences.
+  - name: reports
+    description: Reports of a message or a contact (draft 19).
   - name: events
     description: The caller's incremental updates.
   - name: leases
@@ -1440,6 +1462,39 @@ paths:
         '429': { $ref: '#/components/responses/AgentRateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
+  /reader/reports/create:
+    post:
+      tags: [reports]
+      operationId: createReport
+      summary: Record the caller's report of a message or a contact (draft 19)
+      description: |
+        See "Reports" above. 403 is `session_ended`. 404 `not_found` is one answer for a conversation, message or
+        contact the caller cannot read and one that does not exist. 422 is `malformed_request` for a body that breaks
+        `ReportRequest`; the facade has already refused such a body, so the core's own 422 is the same refusal for a
+        caller that reaches it another way. 201 is a new report, 200 the caller's existing report of the same target.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateReportRequest' }
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '200':
+          description: The caller's existing report of this target, as first made
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/AgentRateLimited' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
   /reader/push/subscriptions/list:
     post:
       tags: [push]
@@ -2173,6 +2228,14 @@ components:
         caller: { $ref: '#/components/schemas/CallerRef' }
         request: { $ref: '#/components/schemas/PushSubscriptionCreate' }
 
+    CreateReportRequest:
+      type: object
+      required: [caller, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        request: { $ref: '#/components/schemas/ReportRequest' }
+
     PushSubscriptionRequest:
       type: object
       required: [caller, subscription_id]
@@ -2476,6 +2539,58 @@ components:
         code: { type: string, const: service_unauthorized }
 
     # ---- Same as the Reader API (contracts/reader-api/v1/openapi.yaml): copies, checked equal by validate.mjs ----
+    ReportReason:
+      type: string
+      enum: [spam, abuse, harassment, illegal, other]
+      description: The closed list of reasons (draft 27). A value outside it is 422 `invalid`.
+
+    ReportRequest:
+      type: object
+      required: [target, conversation_id, reason]
+      additionalProperties: false
+      description: |
+        Draft 27. `target: message` needs `message_id` and takes no
+        `contact_id`; `target: contact` needs `contact_id` and takes no
+        `message_id`. `conversation_id` is required with both: for a message
+        it is the message's conversation, for a contact the conversation the
+        report is made from. The caller must be able to read the conversation
+        and the target; the contact need not be the conversation's target.
+      properties:
+        target: { type: string, enum: [message, contact] }
+        conversation_id: { $ref: '#/components/schemas/OpaqueId' }
+        message_id: { $ref: '#/components/schemas/OpaqueId' }
+        contact_id: { $ref: '#/components/schemas/OpaqueId' }
+        reason: { $ref: '#/components/schemas/ReportReason' }
+        note:
+          type: string
+          maxLength: 1000
+          description: Optional plain text, at most 1000 characters. Never rendered as markup.
+      oneOf:
+        - properties:
+            target: { const: message }
+          required: [message_id]
+          not: { required: [contact_id] }
+        - properties:
+            target: { const: contact }
+          required: [contact_id]
+          not: { required: [message_id] }
+
+    Report:
+      type: object
+      required: [report_id, target, conversation_id, reason, created_at]
+      additionalProperties: false
+      description: |
+        Draft 27. A recorded report. It carries the request's target and
+        `reason` as first made, and never the `note`.
+      properties:
+        report_id: { $ref: '#/components/schemas/OpaqueId' }
+        target: { type: string, enum: [message, contact] }
+        conversation_id: { $ref: '#/components/schemas/OpaqueId' }
+        message_id: { $ref: '#/components/schemas/OpaqueId' }
+        contact_id: { $ref: '#/components/schemas/OpaqueId' }
+        reason: { $ref: '#/components/schemas/ReportReason' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+
     OpaqueId:
       type: string
       minLength: 1

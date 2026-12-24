@@ -354,6 +354,9 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return 200, await core.get_push_preferences(c)
         if op == "updatePushPreferences":
             return 200, await core.update_push_preferences(c, b["request"])
+        if op == "createReport":
+            res = await core.create_report(c, b["request"])
+            return (201 if res.created else 200), res.answer
         if op == "readEvents":
             batch: EventBatch = await core.read_events(c, b["cursor"], float(b["wait_s"]))
             return 200, {"events": batch.events, "cursor": batch.cursor}

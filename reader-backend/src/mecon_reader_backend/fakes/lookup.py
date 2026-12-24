@@ -35,7 +35,10 @@ class FakeSessionLookup:
                    if w.push else {}),
                 # native coverage credentials, only where the world serves them and the switch is on
                 **({"coverage_sources": "available" if w.switches.get("coverage_sources", "on") == "on"
-                    else "unavailable"} if w.coverage else {})}
+                    else "unavailable"} if w.coverage else {}),
+                # reports, only where the world serves them and the switch is on
+                **({"reports": "available" if w.switches.get("reports", "on") == "on"
+                    else "unavailable"} if w.reporting else {})}
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
                       origin: str | None = None, sec_fetch_site: str | None = None,
@@ -80,6 +83,8 @@ class FakeSessionLookup:
         caps = {name: (state if name in t.areas else "forbidden") for name, state in self.capabilities(u).items()}
         for name in ("devices", "messaging", "send", "events", "observations"):
             caps.setdefault(name, "forbidden")
+        if "reports" in caps:  # a report is a person's own act (session lookup draft 12)
+            caps["reports"] = "forbidden"
         if "coverage_sources" in caps:  # the sources are read through the `observations` area (session lookup draft 10)
             caps["coverage_sources"] = self.capabilities(u)["coverage_sources"] if "observations" in t.areas else "forbidden"
         return Caller(session_ref=t.id, user_id=u.id, display_name=u.display_name,

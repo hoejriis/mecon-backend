@@ -25,7 +25,7 @@ NOT_APPLICABLE = {
              "send-08": FAKE_NO_SCHEMA, "extensions-17": FAKE_NO_SCHEMA, "writes-52": FAKE_NO_SCHEMA,
              "push-12": FAKE_NO_SCHEMA, "push-13": FAKE_NO_SCHEMA, "push-22": FAKE_NO_SCHEMA,
              "discovery-04": FAKE_NO_TOKEN, "discovery-05": FAKE_NO_SCHEMA,
-             "discovery-10": FAKE_NO_SCHEMA, "discovery-13": FAKE_NO_TOKEN},
+             "discovery-10": FAKE_NO_SCHEMA, "discovery-13": FAKE_NO_TOKEN, "reports-08": FAKE_NO_SCHEMA},
 }
 
 

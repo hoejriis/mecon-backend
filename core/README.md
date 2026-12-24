@@ -1312,7 +1312,10 @@ jobs and the files are closed. Open revocation feeds are closed after at most 5 
 
 ## Running it
 
-The image is built from the repository root:
+A release `vX.Y.Z` publishes the image as `<forge registry>/hoejriis/mecon-core:X.Y.Z`, and each change on `main`
+that touches the core's image publishes `mecon-core:main-<12-char commit>`. The `core-image` workflow builds it with
+kaniko, without a Docker daemon, and prints the digest in its run summary. Pin the image by digest. To build it
+yourself, run from the repository root:
 `docker build -f core/Dockerfile --target runtime -t mecon-core .`
 
 It needs a config file at `/etc/mecon-core/config.toml`, mounted read-only. Without one it refuses to start. It runs

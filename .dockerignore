@@ -1,0 +1,3 @@
+# CI work directories in the workspace (core-image.yml): never part of an image.
+.image
+.registry-auth

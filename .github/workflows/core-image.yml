@@ -1,0 +1,130 @@
+name: core-image
+# Builds the core's container image without a Docker socket or daemon, and publishes exactly the image it checked.
+# - kaniko (a step container from an image pinned by digest) builds once, to a tarball. No registry credential exists
+#   during the build, so no Dockerfile RUN step can read one.
+# - scripts/image_tar_check.py checks that tarball's image config, without running it.
+# - On a push, crane (a step container pinned by digest) pushes that same tarball. It runs no Dockerfile code, and it is
+#   the only step that sees the credential. The pushed digest goes in the run summary.
+# Pull requests never push and get no registry credential. A push to main that changes the image's inputs publishes
+# <forge host>/<owner>/mecon-core:main-<12-char commit>. A release tag vX.Y.Z always publishes mecon-core:X.Y.Z.
+# Tag pushes carry no paths filter, so a tag is never skipped because its commit touched no listed path. Main pushes
+# decide in the "Image inputs changed" step instead.
+# A container smoke run (start, health, restart) needs a daemon, so it stays in core.yml's image job behind
+# DOCKER_JOBS. A deployed instance is checked by scripts/smoke.sh instead.
+on:
+  pull_request:
+    paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore']
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+concurrency:
+  group: core-image-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: mecon-be-ci
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: mecon-core
+      OUT: ${{ github.workspace }}/.image
+      AUTH: ${{ github.workspace }}/.registry-auth
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Image inputs changed
+        id: scope
+        run: |
+          set -euo pipefail
+          # Pull requests and tags always build. The tag test reads GITHUB_REF itself, not only GITHUB_REF_TYPE.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main) ;;
+            *) echo "build=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          # A squash merge is one commit; in doubt (no parent) build.
+          if ! changed=$(git diff --name-only HEAD~1 HEAD 2>/dev/null); then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if printf '%s\n' "$changed" | grep -qE '^(core/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/core-image\.yml|\.dockerignore)$'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"; echo "no image input changed in this commit"
+          fi
+      - name: The image check's own tests
+        if: steps.scope.outputs.build == 'true'
+        run: python3 -m unittest scripts/test_image_tar_check.py
+      - name: Version and target
+        if: steps.scope.outputs.build == 'true'
+        id: tag
+        env:
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v*) version="${GITHUB_REF_NAME#v}" ;;
+            *) version="main-${GITHUB_SHA:0:12}" ;;
+          esac
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          registry="${SERVER#https://}"
+          mkdir -p "$OUT"
+          {
+            echo "version=$version"
+            echo "registry=$registry"
+            echo "target=$registry/$owner/$IMAGE:$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build to a tarball (no push, no credential)
+        if: steps.scope.outputs.build == 'true'
+        uses: docker://ghcr.io/osscontainertools/kaniko@sha256:2084151adcfcc56b8809a229d21511e799c90b13f10bc8ecc8c4e2a010367bc5  # v1.29.4, a maintained kaniko fork (upstream archived in 2025)
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=${{ github.workspace }}/core/Dockerfile
+            --target=runtime
+            --build-arg=VERSION=${{ steps.tag.outputs.version }}
+            --build-arg=REVISION=${{ github.sha }}
+            --destination=${{ steps.tag.outputs.target }}
+            --tar-path=${{ env.OUT }}/image.tar
+            --no-push
+            --reproducible
+      - name: Unprivileged, labelled with this commit, no secret in the environment
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA" \
+            --version "${{ steps.tag.outputs.version }}" --entrypoint '["python", "-m", "mecon_core"]'
+          ls -l "$OUT/image.tar"
+      # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
+      # (65532) so its step container can read it, and removed in an always() step, including when the push fails.
+      - name: Registry credential
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        env:
+          TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          REGISTRY: ${{ steps.tag.outputs.registry }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then echo "PACKAGES_TOKEN is not set for this repository: nothing can be pushed" >&2; exit 1; fi
+          umask 077
+          mkdir -p "$AUTH"
+          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > "$AUTH/config.json"
+          mkdir -p "$OUT/pushed"
+          chown -R 65532:65532 "$AUTH" "$OUT/pushed"
+          chmod 644 "$OUT/image.tar"
+      - name: Push the checked tarball to ${{ steps.tag.outputs.target }}
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        uses: docker://gcr.io/go-containerregistry/crane@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1  # v0.22.1
+        env:
+          DOCKER_CONFIG: ${{ env.AUTH }}
+        with:
+          args: push ${{ env.OUT }}/image.tar ${{ steps.tag.outputs.target }} --image-refs ${{ env.OUT }}/pushed/refs
+      - name: Remove the registry credential
+        if: always()
+        run: rm -rf "$AUTH"
+      - name: Digest in the summary
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        run: |
+          ref=$(cat "$OUT/pushed/refs")
+          echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$ref" in *@sha256:*) ;; *) echo "no digest in the pushed reference" >&2; exit 1 ;; esac

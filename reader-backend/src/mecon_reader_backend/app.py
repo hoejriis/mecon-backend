@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from .bodies import scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
                     SessionLookup, TokenCore, CoverageCore)
@@ -292,6 +293,7 @@ def _page(p: Page) -> dict[str, Any]:
     return {"items": p.items, "next_cursor": p.next_cursor, "as_of": iso(p.as_of)}
 
 
+
 def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | None = None, *,
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
@@ -352,7 +354,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     async def json_body(request: Request) -> Any:
         raw = await request.body()
         try:
-            return json.loads(raw)
+            return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError):
             raise v.Invalid("body") from None
 
@@ -848,7 +850,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     async def lenient_body(request: Request) -> Any:
         raw = await request.body()
         try:
-            return json.loads(raw)
+            return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
             return None
 

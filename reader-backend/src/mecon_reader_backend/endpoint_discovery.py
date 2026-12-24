@@ -35,6 +35,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from . import validation as v
+from .bodies import scalar_values_only
 from .app import COOKIE, Refusal, _base_headers, _set_cookie, error_response, presented_bearer
 from .core_schema import valid
 from .ports import Caller, CoreError, ReaderCore
@@ -296,7 +297,7 @@ def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], c
 
     async def json_object(request: Request, member: str) -> dict:
         try:
-            body = json.loads(await request.body())
+            body = scalar_values_only(json.loads(await request.body()))
         except (ValueError, UnicodeDecodeError, RecursionError):
             raise v.Invalid("body") from None
         if not isinstance(body, dict) or set(body) != {member}:

@@ -82,9 +82,12 @@ export function ChatsList({ state }: { state: CapabilityState }) {
   const shown = useMemo(() => filterConversations(conversations.items, filter), [conversations.items, filter]);
   // Channels the caller may read but that have no conversation yet.
   const channelsWithoutChat = useMemo(() => {
+    // Only once every conversation page is loaded: a channel whose conversation is on a page not loaded yet is not
+    // empty, and listing it as "no messages yet" would show most of a large account's channels as empty.
+    if (conversations.nextCursor) return [];
     const have = new Set(conversations.items.filter((c) => c.target.kind === 'channel').map((c) => c.target.id));
     return channels.items.filter((ch) => !have.has(ch.id));
-  }, [conversations.items, channels.items]);
+  }, [conversations.items, conversations.nextCursor, channels.items]);
   const showEmptyChannels = filter === 'channels' || filter === 'all';
 
   let list;

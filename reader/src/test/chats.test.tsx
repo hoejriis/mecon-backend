@@ -86,16 +86,38 @@ describe('conversation list', () => {
     await user.click(screen.getByRole('button', { name: 'Channels' }));
     expect(screen.getByRole('link', { name: /Demo Channel/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Demo Peer/ })).not.toBeInTheDocument();
-    // A channel the user may read, with no conversation yet, is listed too.
-    expect(screen.getByRole('link', { name: /Quiet Private Channel/ })).toBeInTheDocument();
+    // A channel with no conversation is not listed while older pages remain: its conversation may be on one of them.
+    expect(screen.queryByRole('link', { name: /Quiet Private Channel/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     await user.click(screen.getByRole('button', { name: 'Load more conversations' }));
     expect(await screen.findByRole('link', { name: /Older Peer/ })).toBeInTheDocument();
+    // Every page loaded: a channel the user may read, with no conversation yet, is listed too.
+    expect(screen.getByRole('link', { name: /Quiet Private Channel.*no messages yet/ })).toBeInTheDocument();
     expect(b.count('GET /conversations?cursor=cur_2&limit=50')).toBe(1);
     expect(screen.queryByRole('button', { name: 'Load more conversations' })).not.toBeInTheDocument();
     // a merged pair is one row: trust the server's ids
     expect(screen.getAllByRole('link', { name: /Demo Peer/ })).toHaveLength(1);
+  });
+
+  it('a channel whose conversation is on an older page is never listed as empty (Issue #295)', async () => {
+    routes();
+    // Page one holds only the DM; the channel's conversation comes on page two.
+    b.on('GET /conversations?limit=50', json(page([dmConversation], 'cur_2')));
+    b.on('GET /conversations?cursor=cur_2&limit=50', json(page([channelConversation, olderConversation])));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    expect(await screen.findByRole('link', { name: /Demo Peer/ })).toBeInTheDocument();
+    expect(screen.queryByText(/no messages yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Demo Channel/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Load more conversations' }));
+    expect(await screen.findByRole('link', { name: /Older Peer/ })).toBeInTheDocument();
+    // The channel is one row, its conversation, never an empty-channel row beside it.
+    const demo = screen.getAllByRole('link', { name: /Demo Channel/ });
+    expect(demo).toHaveLength(1);
+    expect(demo[0]!).not.toHaveTextContent(/no messages yet/);
+    expect(screen.getByRole('link', { name: /Quiet Private Channel.*no messages yet/ })).toBeInTheDocument();
   });
 
   it('puts each conversation on one row line: the whole title in the name, its kind and time beside it', async () => {

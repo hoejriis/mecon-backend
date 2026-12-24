@@ -1,0 +1,33 @@
+# One public core beside an existing Backend, attached to its broker with a client scoped to test devices only.
+# Runbook: docs/RUNBOOK_PUBLIC_CORE_TEST.md. No host port is published and no route reaches it from outside: its health
+# is read with `docker exec` (the core listens on its loopback only), and a reverse-proxy block is a separate change.
+# It joins the broker's network (BROKER_NETWORK) only, to reach the broker listener named in config.toml.
+name: mecon-public-core-test
+services:
+  core:
+    image: ${CORE_IMAGE:?set CORE_IMAGE to <forge registry>/hoejriis/mecon-core:<version>@sha256:<digest>}
+    container_name: mecon-public-core-test
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    user: "10001:10001"
+    volumes:
+      # The database files and migration backups. The host directory is owned by 10001:10001, mode 700.
+      - ${DATA_DIR:?set DATA_DIR to the host directory for the core's data}:/data
+      # config.toml (from config.toml.example), read-only.
+      - ${CONFIG_DIR:?set CONFIG_DIR to the host directory holding config.toml}:/etc/mecon-core:ro
+      # broker_credential and manager_key: the directory and each file owned by 10001:10001, mode 700 and 600. The core refuses a file with group or
+      # other permission bits. The directory is mounted, not the files, so a file replaced atomically shows through.
+      - ${SECRETS_DIR:?set SECRETS_DIR to the host directory holding broker_credential and manager_key}:/run/secrets:ro
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [broker]
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+networks:
+  broker:
+    external: true
+    name: ${BROKER_NETWORK:?set BROKER_NETWORK to the docker network the broker listens on}

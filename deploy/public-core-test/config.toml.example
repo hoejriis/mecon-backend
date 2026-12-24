@@ -1,0 +1,33 @@
+# The public core beside an existing Backend (docs/RUNBOOK_PUBLIC_CORE_TEST.md). Copy to config.toml in CONFIG_DIR,
+# fill in the two values marked FILL IN, then check it:
+#   docker compose run --rm core --check-config
+# Unknown keys are refused (core/README.md, "Config").
+config_version = 1
+
+[storage]
+data_dir = "/data"
+backup_dir = "/data/backups"
+
+[http]
+# Loopback only: /healthz and /readyz are unauthenticated, and nothing else on the broker's network needs them. The
+# runbook reads them with `docker exec`, and the image's health check calls 127.0.0.1.
+host = "127.0.0.1"
+port = 8080
+
+# No [identity]: the core serves no sign-in route. No [broker_admin]: the existing Backend keeps writing broker
+# administration, and this core administers no broker at all.
+
+[broker]
+# FILL IN: the broker listener on BROKER_NETWORK, e.g. "mqtts://broker:8883".
+urls = ["mqtts://broker.invalid:8883"]
+# The client the broker's operator issued for this core. Its ACL covers the test devices' topics only.
+login = "ext-public-core"
+credential_file = "/run/secrets/broker_credential"
+# ca_file = "/etc/mecon-core/broker-ca.pem"   # when the listener's certificate is not under the system's trust anchors
+
+[signer]
+# Made once with `signer keygen` (runbook step 3); never copied from another instance.
+manager_key_file = "/run/secrets/manager_key"
+# FILL IN: the test devices' Deployment id, 32 lowercase hex, from the fleet's operator.
+deployment_id = "00000000000000000000000000000000"
+authority_revision = 1

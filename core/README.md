@@ -1076,8 +1076,8 @@ authority_revision = 1                          # the authority-set revision thi
 - **Refusals.** Nothing is signed, numbered or stored for a refused request, and nothing is truncated: a device with no
   node key on record (`unknown_device`; never signed with an empty key); an operation that needs a job id and has
   none (`job_id_required`) or one out of range (`job_id_out_of_range`, also once a device's numbers are used up); a
-  sensitive operation (an identity key export, a BLE PIN read, a private stream's `sub.start`, `debug` included, and
-  the rest of the contract's list) for a device not held now, or held with no `hello` nonce yet (`no_channel_nonce`;
+  sensitive operation (an identity key export, a BLE PIN read, a private stream's `sub.start`, `debug` included, a
+  `debug.list` or `diag.wifi.scan` page, and the rest of the contract's list) for a device not held now, or held with no `hello` nonce yet (`no_channel_nonce`;
   the hold transport is the only nonce source); `deployment.authority_update`,
   which the root signs and which goes to the device with no manager signature (`not_manager_signed`); and a wrapper
   over the 1,551 bytes a request over a broker may have (`too_large`). The broker worker logs the reason once per job and goes on

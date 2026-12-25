@@ -201,6 +201,14 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     { note: 'device.reboot to a repeater', by: 'caller', role: 'repeater', command: { op: 'device.reboot', args: {} } },
     { note: 'status.get to a companion', by: 'caller', role: 'companion', command: { op: 'status.get', args: {} } },
     { note: 'link.reset to a repeater', by: 'caller', role: 'repeater', command: { op: 'link.reset', args: {} } },
+    { note: 'sub.start of the debug stream by a caller to a companion', by: 'caller', role: 'companion', command: { op: 'sub.start', args: { stream: 'debug', lifetime_s: 60 } } },
+    { note: 'sub.stop of the debug stream to a repeater', by: 'caller', role: 'repeater', command: { op: 'sub.stop', args: { stream: 'debug' } } },
+    { note: 'debug.list of the boot before, from the first entry', by: 'caller', role: 'companion', command: { op: 'debug.list', args: { boot: 'previous', from: 0 } } },
+    { note: 'diag.wifi.scan, a fresh scan, first page', by: 'caller', role: 'companion', command: { op: 'diag.wifi.scan', args: { fresh: true, from: 0 } } },
+    { note: 'sub.start with a lifetime over the firmware\'s 600 s', by: 'caller', role: 'companion', command: { op: 'sub.start', args: { stream: 'debug', lifetime_s: 601 } } },
+    { note: 'sub.start of a stream no device produces', by: 'caller', role: 'companion', command: { op: 'sub.start', args: { stream: 'pressure' } } },
+    { note: 'debug.list with a boot outside this and previous', by: 'caller', role: 'companion', command: { op: 'debug.list', args: { boot: 'last' } } },
+    { note: 'debug.list with no boot named', by: 'caller', role: 'companion', command: { op: 'debug.list', args: {} } },
   ];
   const got = replayCommands(cases);
   write(DDIR, 'J-typed-commands', { fixture: 'J', title: 'Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed', kind: 'commands', contract_version: CONTRACT_VERSION, cases: cases.map((c, i) => ({ ...c, expect: got[i] })) });

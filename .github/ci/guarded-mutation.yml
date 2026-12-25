@@ -98,6 +98,9 @@ scripts:
       - group: hold-nonce
         ids: [hn1-hn14]
         reason: "authority: the link nonce a sensitive request carries comes only from the device's armed hold's latest hello, and such a request goes only over the hold that still carries it, never a broker"
+      - group: debug-ops
+        ids: [do1-do2]
+        reason: "authority: a debug ring or Wi-Fi scan page is private and is signed only with the link's nonce, as the firmware's DEBUG contract requires"
       - group: enrolment-config
         ids: [en29, en31-en34]
         reason: "security: a second confirm of an unbound enrolment is refused; [enrolment] needs [identity], exactly one of broker_ca and broker_fingerprint, TLS to the broker and a well-formed broker_host"

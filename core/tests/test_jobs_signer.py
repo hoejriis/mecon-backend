@@ -640,3 +640,36 @@ def test_nonce_of_reads_the_nonce_a_wire_carries_and_nothing_from_anything_else(
                  json.dumps({"body": json.dumps({"channel_nonce": ""})}),
                  json.dumps({"body": json.dumps({"channel_nonce": 5})}), json.dumps({"channel_nonce": "top-level"})]:
         assert DeviceSigner.nonce_of(junk) is None, junk
+
+
+@pytest.mark.parametrize("job_number, command, fields", [
+    # the firmware's DEBUG contract: sub.start of the private stream carries the link's nonce (a job id the device does
+    # not need is harmless, AUTHORITY 7.1), sub.stop a job id alone, and each debug.list and diag.wifi.scan page both
+    (None, {"op": "sub.start", "args": {"stream": "debug", "lifetime_s": 60}}, {"channel_nonce"}),
+    (7, {"op": "sub.start", "args": {"stream": "debug", "lifetime_s": 60}}, {"job_id", "channel_nonce"}),
+    (8, {"op": "sub.stop", "args": {"stream": "debug"}}, {"job_id"}),
+    (9, {"op": "debug.list", "args": {"boot": "previous", "from": 0}}, {"job_id", "channel_nonce"}),
+    (10, {"op": "diag.wifi.scan", "args": {"fresh": True, "from": 16}}, {"job_id", "channel_nonce"}),
+], ids=["start-plain", "start-numbered", "stop", "list", "scan"])
+def test_each_debug_operation_carries_exactly_the_authority_fields_the_firmware_contract_names(job_number, command,
+                                                                                               fields):
+    _, body = opened(signer(nonce=lambda d: "n-link").sign(DEVICE, "rq-1", job_number, command))
+    assert {k for k in ("job_id", "channel_nonce") if k in body} == fields
+    assert body["op"] == command["op"] and body["args"] == command["args"]
+    if "job_id" in fields:
+        assert body["job_id"] == job_number
+    if "channel_nonce" in fields:
+        assert body["channel_nonce"] == "n-link" and list(body)[-1] == "channel_nonce"
+
+
+@pytest.mark.parametrize("job_number, command", [
+    (9, {"op": "debug.list", "args": {"boot": "this"}}), (10, {"op": "diag.wifi.scan", "args": {}}),
+    (None, {"op": "debug.list", "args": {"boot": "this"}}), (None, {"op": "diag.wifi.scan", "args": {}}),
+])
+def test_a_debug_read_is_refused_without_the_links_nonce_and_without_a_job_id(job_number, command):
+    with pytest.raises(SignerRefused) as e:
+        signer().sign(DEVICE, "rq-1", job_number, command)
+    assert e.value.reason == ("no_channel_nonce" if job_number is not None else "job_id_required")
+    with pytest.raises(SignerRefused) as e:
+        signer(nonce=lambda d: "n-link").sign(DEVICE, "rq-1", None, command)
+    assert e.value.reason == "job_id_required"

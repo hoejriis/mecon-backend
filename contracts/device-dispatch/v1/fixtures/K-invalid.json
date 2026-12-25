@@ -2,7 +2,7 @@
  "fixture": "K",
  "title": "Documents the schemas reject",
  "kind": "invalid",
- "contract_version": "1.0.0-draft.3",
+ "contract_version": "1.0.0-draft.4",
  "cases": [
   {
    "schema": "command",

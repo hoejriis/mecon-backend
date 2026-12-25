@@ -2004,6 +2004,13 @@ MUTANTS = [
         ("hn14", "a stale-nonce refusal is not settled as never sent (the handover stays open)", "jobs/worker.py",
          [('"no_hold", "hold_closed", "hold_busy", "stale_nonce"))', '"no_hold", "hold_closed", "hold_busy"))')]),
     ]],
+    # Issue 322: the debug reads are sensitive (each page signed with the link's nonce), per the firmware's DEBUG contract
+    ("do1", "debug.list is no longer sensitive (signed with no link nonce)", "jobs/signer.py",
+     [('"identity.rotate", "identity.delegate.put", "debug.list", "diag.wifi.scan"))',
+       '"identity.rotate", "identity.delegate.put", "diag.wifi.scan"))')], ("tests/test_jobs_signer.py",)),
+    ("do2", "diag.wifi.scan is no longer sensitive (signed with no link nonce)", "jobs/signer.py",
+     [('"identity.rotate", "identity.delegate.put", "debug.list", "diag.wifi.scan"))',
+       '"identity.rotate", "identity.delegate.put", "debug.list"))')], ("tests/test_jobs_signer.py",)),
 ]
 
 

@@ -59,8 +59,10 @@ JOB_ID_MIN, JOB_ID_MAX = 1, 4294967294  # 0 and 4294967295 are never valid (AUTH
 # arguments the core cannot tell apart, so they always carry one (a job_id the device does not need is harmless).
 PLAIN_READS = frozenset(("hello", "status.get", "config.schema", "deployment.get", "identity.get",
                          "identity.rotation", "clock.get", "job.get", "job.list", "region.list"))
+# debug.list and diag.wifi.scan are sensitive by the firmware's DEBUG contract: what they answer (the device's debug
+# ring, the networks it hears) is private, so each page carries a job id and a fresh link nonce.
 SENSITIVE_OPS = frozenset(("identity.key.export", "ble.pin.get", "deployment.set_unlock", "deployment.continuity.put",
-                           "identity.rotate", "identity.delegate.put"))
+                           "identity.rotate", "identity.delegate.put", "debug.list", "diag.wifi.scan"))
 ROOT_SIGNED_OPS = frozenset(("deployment.authority_update",))  # DAK-signed itself, never manager-signed (section 6.2)
 PRIVATE_STREAMS = frozenset(("screen", "location", "logs", "inventory", "rf", "debug"))
 HEX32 = re.compile(r"[0-9a-f]{32}")

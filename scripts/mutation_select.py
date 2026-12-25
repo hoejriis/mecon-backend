@@ -418,17 +418,21 @@ MIN_PER_SHARD = 25
 
 
 def shard_of(selected, spec):
-    """Part i of n (spec "i/n", 1-based) of the selected list: index modulo n, or MIN_PER_SHARD at a time for a small one;
-    (None, message) when spec is invalid."""
+    """Part i of n (spec "i/n", 1-based) of the selected list, or (None, message) when spec is invalid.
+
+    The selection is dealt out round-robin (index modulo the shards in use), never in consecutive blocks: the mutants of
+    one module sit next to each other in the list, and when each of them runs a hundred tests a block of them fills one
+    shard past the job's time limit while others end in minutes. A small selection uses only as many shards as it needs,
+    at most MIN_PER_SHARD mutants each, so a few mutants start one control run, not one per shard; the other shards find
+    nothing and end at once. Every selected mutant is in exactly one shard."""
     m = re.fullmatch(r"(\d+)/(\d+)", spec or "1/1")
     if not m or not 1 <= int(m[1]) <= int(m[2]):
         return None, "MUTATION_SHARD must be i/n with 1 <= i <= n"
     i, n = int(m[1]), int(m[2])
-    if len(selected) <= MIN_PER_SHARD * n:
-        # A small selection fills the first shards MIN_PER_SHARD at a time, so a few mutants start one control run, not
-        # one per shard; the other shards find nothing and end at once.
-        return selected[(i - 1) * MIN_PER_SHARD:i * MIN_PER_SHARD], None
-    return [x for k, x in enumerate(selected) if k % n == i - 1], None
+    used = min(n, max(1, -(-len(selected) // MIN_PER_SHARD)))  # ceil(len / MIN_PER_SHARD), from 1 to n
+    if i > used:
+        return [], None
+    return [x for k, x in enumerate(selected) if k % used == i - 1], None
 
 
 def report_count(n):

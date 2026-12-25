@@ -66,7 +66,7 @@ check-core: ruff-setup core/.venv/.ok
 	python3 scripts/guarded_mutation.py check core-mutation core-jobs
 	python3 -m unittest scripts/test_guarded_mutation.py
 	python3 -m unittest scripts/test_ci_main_scope.py
-	python3 -m unittest core/scripts/test_mutation_cov.py
+	cd core && MUTATION_COV_INTEGRATION=1 .venv/bin/python -m unittest scripts/test_mutation_cov.py
 	python3 -m unittest scripts/test_mutation_select.py
 
 check-capture: ruff-setup capture/.venv/.ok

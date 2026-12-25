@@ -420,3 +420,47 @@ class Importers(unittest.TestCase):
         closure, why = ms.importers({"core/tests/test_federation_discovery.py"}, sources)
         self.assertIsNone(why)
         self.assertIn("core/tests/test_endpoint_exchange.py", closure)
+
+
+class ShardOf(unittest.TestCase):
+    """The split of a selection over the CI shards (MUTATION_SHARD=i/n)."""
+
+    def parts(self, count, n):
+        sel = [f"m{k}" for k in range(count)]
+        out = []
+        for i in range(1, n + 1):
+            part, err = ms.shard_of(sel, f"{i}/{n}")
+            self.assertIsNone(err)
+            out.append(part)
+        return sel, out
+
+    def test_every_mutant_is_in_exactly_one_shard(self):
+        for count in (0, 1, 24, 25, 26, 100, 585, 599, 600, 601, 1000):
+            for n in (1, 2, 16, 24):
+                sel, parts = self.parts(count, n)
+                flat = [x for p in parts for x in p]
+                self.assertEqual(sorted(flat), sorted(sel), (count, n))
+                self.assertEqual(len(flat), len(set(flat)), (count, n))
+
+    def test_a_large_selection_is_dealt_round_robin_not_in_blocks(self):
+        # 585 mutants on 24 shards: neighbours (one module's mutants, each running many tests) go to different shards.
+        sel, parts = self.parts(585, 24)
+        self.assertEqual(parts[2][:3], ["m2", "m26", "m50"])
+        self.assertEqual(max(len(p) for p in parts) - min(len(p) for p in parts), 1)
+        for p in parts:
+            self.assertLessEqual(len(p), ms.MIN_PER_SHARD)
+
+    def test_a_small_selection_uses_only_the_shards_it_needs(self):
+        sel, parts = self.parts(30, 24)   # two shards in use, 15 each, interleaved
+        self.assertEqual(parts[0], sel[0::2])
+        self.assertEqual(parts[1], sel[1::2])
+        self.assertTrue(all(p == [] for p in parts[2:]))
+        sel, parts = self.parts(3, 24)    # one control run for a few mutants
+        self.assertEqual(parts[0], sel)
+        self.assertTrue(all(p == [] for p in parts[1:]))
+
+    def test_an_invalid_spec_is_refused(self):
+        for spec in ("0/24", "25/24", "x", "3"):
+            part, err = ms.shard_of(["m0"], spec)
+            self.assertIsNone(part)
+            self.assertIn("MUTATION_SHARD", err)

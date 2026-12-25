@@ -1,9 +1,13 @@
-"""Tests of the test selection of scripts/mutation_cov.py (standard library only).
-Run from core/:   python3 -m unittest scripts/test_mutation_cov.py"""
+"""Tests of the test selection of scripts/mutation_cov.py (standard library only, except ControlRunMap).
+Run from core/:   python3 -m unittest scripts/test_mutation_cov.py
+ControlRunMap needs coverage and pytest (core's venv); it skips without them unless MUTATION_COV_INTEGRATION=1, which
+`make check-core` sets so that CI never passes on a skip."""
 import io
 import os
 import pathlib
 import sys
+import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -95,6 +99,42 @@ class Settle(unittest.TestCase):
             raise AssertionError("re-run")
         self.assertEqual(mc.settle(True, 1, boom), (True, "", 1))
         self.assertEqual(mc.settle(False, 1, boom), (True, "", 1))
+
+def _have(mod):
+    try:
+        __import__(mod)
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless((_have("coverage") and _have("pytest")) or os.environ.get("MUTATION_COV_INTEGRATION") == "1",
+                     "needs coverage and pytest (core's venv)")
+class ControlRunMap(unittest.TestCase):
+    """The control run's map, on a tiny project: a line three tests reach lists all three."""
+
+    def test_a_line_reached_by_several_tests_lists_every_one_even_under_the_sysmon_core(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "m.py").write_text("def f(x):\n    return x + 1\n")
+            (root / "test_m.py").write_text(textwrap.dedent("""\
+                import sys
+                sys.path.insert(0, "src")
+                from m import f
+                def test_a():
+                    assert f(1) == 2
+                def test_b():
+                    assert f(2) == 3
+                def test_c():
+                    assert f(3) == 4
+                """))
+            # sysmon asked for from outside: the plugin must still record every test
+            with mock.patch.dict(os.environ, {"COVERAGE_CORE": "sysmon"}):
+                code, out, cmap, why = mc.control_run(root, root / "src", ["test_m.py"], 120, tmp)
+            self.assertEqual(code, 0, out)
+            self.assertIsNone(why)
+            self.assertEqual(cmap["m.py"][2], {"test_m.py::test_a", "test_m.py::test_b", "test_m.py::test_c"})
 
 
 if __name__ == "__main__":

@@ -37,6 +37,10 @@ def pytest_configure(config):
     data, src = os.environ.get(ENV_DATA), os.environ.get(ENV_SRC)
     if not data or not src:
         return
+    # The sys.monitoring core (COVERAGE_CORE=sysmon, coverage.py's default from Python 3.14) records a line once, under
+    # the first test that reaches it, so every later test would be missing from the map. The C tracer records it for
+    # every context; set before coverage reads its configuration.
+    os.environ["COVERAGE_CORE"] = "ctrace"
     import coverage
     _cov = coverage.Coverage(data_file=data, source=[src], config_file=False)
     _cov.start()

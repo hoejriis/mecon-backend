@@ -662,6 +662,8 @@ def mutant_tests(m, cmap, files):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):  # a test may pass a StringIO
+        sys.stdout.reconfigure(line_buffering=True)  # each mutant's line as it ends: a job killed at its time limit keeps its log
     argv, all_tests = mutation_cov.all_tests_wanted(sys.argv[1:])
     count_only = "--count" in argv
     only = set(a for a in argv if a != "--count")  # optional: run only these mutant ids, for example `h3 h5`

@@ -1727,6 +1727,8 @@ def mutant_tests(m, cmap, own):
 
 
 def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):  # a test may pass a StringIO
+        sys.stdout.reconfigure(line_buffering=True)  # each mutant's line as it ends: a job killed at its time limit keeps its log
     argv, all_tests = mutation_cov.all_tests_wanted(argv)
     count_only = "--count" in argv
     wanted = set(a for a in argv if a != "--count")

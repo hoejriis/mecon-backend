@@ -83,9 +83,11 @@ _DM_WRITES = frozenset({
 })
 
 
-# The device-management operations this core serves: enrolment (``devices.enrolment``) and the two reads of a device
-# and of a fleet's devices (``devices.reads``). The others are not yet.
-_DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"})
+# The device-management operations this core serves: enrolment (``devices.enrolment``), the two reads of a device and
+# of a fleet's devices (``devices.reads``) and the fleet reads (``fleets.reads``; ``device.read`` is also the row
+# ``getCapabilities`` is decided on). The others are not yet.
+_DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory",
+                        "fleets.list", "fleet.accounts"})
 
 
 def _dm(name: str, resource: str, *allow: str) -> Capability:
@@ -241,12 +243,17 @@ def _decide(conn: sqlite3.Connection, who: identity_api.Standing, row: Capabilit
     raise Refused("not_found")
 
 
+def write_allowed(grant: tokens_api.AgentGrant, row: Capability) -> bool:
+    """Whether an agent token's access reaches ``row``: a row that writes needs ``write`` access."""
+    return not row.write or grant.access == "write"
+
+
 def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capability, resource_id: str | None) -> None:
     """An agent token reaches only its areas (``forbidden`` outside them), writes only with ``write`` access, and,
     when it names a fleet, no resource outside that fleet (``not_found``)."""
     if row.area is None or row.area not in grant.areas:
         raise Refused("forbidden")
-    if row.write and grant.access != "write":
+    if not write_allowed(grant, row):
         raise Refused("forbidden")
     if grant.fleet_id is None or resource_id is None:
         return

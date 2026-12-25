@@ -115,8 +115,44 @@ class World:
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         return out
 
+    def _owned_fleets(self, who: str | None) -> list[str]:
+        if who is None:
+            return []
+        return [r[0] for r in self.c.execute("SELECT fleet_id FROM devices_v_fleet_principals WHERE account_id = ? AND "
+                                             "principal = 'fleet_owner'", (self.id[who],)).fetchall()]
+
+    def owner_accounts(self, who: str | None) -> set[str]:
+        """What ``listFleetAccounts`` shows a Fleet Owner of their fleets by contract, though it is another account's
+        canary: the id and display name of each account of the fleet. Never an address."""
+        seen: set[str] = set()
+        for fleet_id in self._owned_fleets(who):
+            for (a,) in self.c.execute("SELECT account_id FROM devices_v_fleet_principals WHERE fleet_id = ?",
+                                       (fleet_id,)).fetchall():
+                n = next(k for k, v in self.id.items() if v == a)
+                seen |= {a, self.name[n]}
+        return seen
+
+    def owner_devices(self, who: str | None) -> set[str]:
+        """What ``getCapabilities`` shows a Fleet Owner of their fleets by contract: each device's id. Never a label,
+        and no account (the caller's own id is not another's canary)."""
+        seen: set[str] = set()
+        for fleet_id in self._owned_fleets(who):
+            seen |= {r[0] for r in self.c.execute("SELECT device_id FROM devices_devices WHERE fleet_id = ?",
+                                                  (fleet_id,)).fetchall()}
+        return seen
+
+    def owner_view(self, who: str | None, operation: str) -> set[str]:
+        """What the fleet-read route ``operation`` may show ``who`` of others by contract, per operation:
+        ``listFleetAccounts`` the accounts of their fleets, ``getCapabilities`` the devices of their fleets,
+        ``getDevice`` and ``listFleetDevices`` the devices of their fleets and their assignees (accounts of those
+        fleets), ``listFleets`` nothing."""
+        both = lambda w: self.owner_devices(w) | self.owner_accounts(w)  # noqa: E731
+        return {"listFleetAccounts": self.owner_accounts, "getCapabilities": self.owner_devices, "getDevice": both,
+                "listFleetDevices": both}.get(operation, lambda _: set())(who)
+
     def forbidden(self, who: str | None) -> set[str]:
-        """The canaries ``who`` must never be shown (every canary, for a route with no caller)."""
+        """The canaries ``who`` must never be shown (every canary, for a route with no caller). The walker subtracts
+        ``owner_view`` for the fleet-read routes alone, each by its own operation: every other route must still show an owner none of it."""
         return {v for v, owner in self.canaries().items() if owner is None or owner != who}
 
 

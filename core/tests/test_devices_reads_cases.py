@@ -253,12 +253,12 @@ def test_a_limit_or_cursor_out_of_bounds_is_invalid_only_to_the_owner(rig):
         a.c.close()
 
 
-def test_the_walker_skips_only_operations_these_cases_replay():
-    """The walker leaves getDevice and listFleetDevices to this file (walker.CASE_WALKED): every chosen case is found,
-    and the cases reach both operations, so a renamed or dropped case cannot leave either unwalked and untested."""
-    from walker import CASE_WALKED
+def test_the_walker_walks_both_operations_and_these_cases_reach_them():
+    """The walker walks getDevice and listFleetDevices as fleet reads (each with its owner view), and every chosen case
+    is found and reaches both operations, so a renamed or dropped case or route cannot leave either untested."""
+    from walker import OPERATIONS
 
     assert {c["id"] for c in ALL} == CASE_IDS
     done = {st.get("do") for c in ALL for st in c.get("steps", ())}
     assert {"device", "inventory"} <= done
-    assert CASE_WALKED == {"getDevice", "listFleetDevices"}
+    assert OPERATIONS["getDevice"] == OPERATIONS["listFleetDevices"] == "fleet_reads"

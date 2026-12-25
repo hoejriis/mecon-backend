@@ -32,18 +32,17 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeToken": "tokens", "listCoverageSources": "coverage", "createCoverageSource": "coverage",
               "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
-              "revokeCoverageCredential": "coverage", "issueEndpointGrant": "grant"}
+              "revokeCoverageCredential": "coverage", "issueEndpointGrant": "grant",
+              "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
+              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
-                         "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"})
-# The device-management reads, walked by the contract's own cases (test_devices_reads_cases) instead: a Fleet Owner reads
-# the assignee of a device of their fleet, which this walk would count as a leak of another reader's list. Named one by
-# one, so a new route is never skipped by its source.
-CASE_WALKED = frozenset({"getDevice", "listFleetDevices"})
+                         "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
+                         "listFleetAccounts", "getDevice", "listFleetDevices"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -51,8 +50,8 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "fleet_reads", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "fleet_reads", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -90,8 +89,6 @@ def classify(app) -> tuple[list[Walked], list[str]]:
         path = getattr(r, "path", repr(r))
         endpoint = getattr(r, "endpoint", None)
         op = getattr(endpoint, "core_operation", None)
-        if op is not None and op[0] in CASE_WALKED:
-            continue
         if op is not None:
             cls = OPERATIONS.get(op[0])
             if cls is None:
@@ -189,6 +186,16 @@ class Walker:
                     for m in (mine, *others)]
         if route.cls == "grant":
             return [{"caller": ref, "audience_instance_id": "walk-instance"}]
+        if route.cls == "fleet_reads":
+            # The fleet reads: the caller's own list, then each fleet's accounts and each device (every one of them,
+            # the caller's or not): an answer for what is not theirs must be the refusal and hold nothing of it.
+            if route.operation in ("listFleetAccounts", "listFleetDevices"):
+                return [{"caller": ref, "fleet_id": f} for f in (self.w.north, self.w.south)]
+            if route.operation == "getCapabilities":
+                return [{"caller": ref}, *({"caller": ref, "device_id": d} for d in self.w.dev.values())]
+            if route.operation == "getDevice":
+                return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
+            return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
@@ -243,8 +250,16 @@ class Walker:
                 if route.cls in CALLER_CLASSES:
                     for body in self.bodies(route, who):
                         rep.calls.extend(self._post(route, who, body))
+        cls_of = {(r.path, r.method): r.cls for r in rep.routes}
+        op_of = {(r.path, r.method): r.operation for r in rep.routes}
         for call in rep.calls:
-            found = leaked(call.text, forbidden[call.who])
+            # An id the caller itself named in the request (a device or a fleet) is not a leak to be told it back.
+            named = {v for k, v in (call.body or {}).items() if k in ("device_id", "fleet_id")}
+            # Each fleet read shows a Fleet Owner its own kind of their fleets' values by contract (account ids and
+            # names, or device ids; listFleets none); on any other route, or another read, they are still a leak.
+            key = (call.path, call.method)
+            shown = self.w.owner_view(call.who, op_of[key]) if cls_of.get(key) == "fleet_reads" else set()
+            found = leaked(call.text, forbidden[call.who] - named - shown)
             if found:
                 rep.leaks.append(f"{call.method} {call.path} as {call.who}: {len(found)} canar"
                                  f"{'y' if len(found) == 1 else 'ies'} of others ({call.status})")

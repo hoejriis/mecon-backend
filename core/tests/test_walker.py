@@ -12,7 +12,7 @@ from boundary import UNSCOPED_ROUTES
 from identity_helpers import rig  # noqa: F401
 from isolation_world import CALLERS, World, leaked
 from mecon_core import access
-from walker import CASE_WALKED, UNSCOPED, Walker, classify, describe, prepare
+from walker import UNSCOPED, Walker, classify, describe, prepare
 
 
 @pytest.fixture
@@ -37,6 +37,9 @@ ROUTES = {
     ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),
     ("/coverage-sources/withdraw", "POST", "coverage"), ("/coverage-sources/rotate", "POST", "coverage"),
     ("/coverage-sources/revoke", "POST", "coverage"),
+    ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
+    ("/device-management/capabilities", "POST", "fleet_reads"),
+    ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
 }
 
 
@@ -208,18 +211,51 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
     caps = set()
     for r in w.rig.client.app.routes:
         op = getattr(getattr(r, "endpoint", None), "core_operation", None)
-        if op is not None and op[0] not in CASE_WALKED:
+        if op is not None:
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
-                    "coverage_sources.write", "endpoints.grant"}
-    skipped = {op[0]: op[1] for r in w.rig.client.app.routes
-               if (op := getattr(getattr(r, "endpoint", None), "core_operation", None)) and op[0] in CASE_WALKED}
-    assert skipped == {"getDevice": "device.read", "listFleetDevices": "fleet.inventory"}
+                    "coverage_sources.write", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
+                    "fleet.inventory"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]
+        if row.source == "device-management":  # the fleet reads: an owner's, and no content
+            assert not row.content, name
+            assert not row.allow & {"fleet_member", "instance_admin"}, name
+            continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
         assert row.allow <= {"assigned_user", "self"}, name
     for row in access.CAPABILITIES.values():
         if row.content:
             assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, row.name
+
+
+def fleet_read_that_embeds(w, path, operation, capability, value, **kw):
+    async def answer(allowed, body):
+        return 200, {"items": [], "debug": value}
+    w.rig.client.app.router.routes.append(access.core_operation(
+        w.rig.identity, path, operation, capability=capability, request=lambda b: b, answer=answer, **kw))
+
+
+def test_a_list_of_fleets_that_embeds_a_members_name_is_caught_for_the_owner_of_that_fleet(w):
+    """A Fleet Owner is shown their members' names by listFleetAccounts alone: listFleets has no such exemption."""
+    fleet_read_that_embeds(w, "/device-management/fleets/leaky", "listFleets", "fleets.list", w.name["alice"])
+    rep = Walker(w).walk(w.rig.client.app)
+    who = {x.split(" as ")[1].split(":")[0] for x in rep.leaks if "/fleets/leaky" in x}
+    assert "nora" in who, rep.leaks  # an owner of north, where alice is a member
+    assert not [x for x in rep.leaks if "/fleets/leaky" not in x]
+
+
+def test_a_getcapabilities_that_embeds_a_members_account_id_is_caught_for_the_owner_of_that_fleet(w):
+    """getCapabilities shows an owner the device ids of their fleets, no account of another."""
+    fleet_read_that_embeds(w, "/device-management/capabilities-leaky", "getCapabilities", "device.read", w.id["alice"])
+    rep = Walker(w).walk(w.rig.client.app)
+    who = {x.split(" as ")[1].split(":")[0] for x in rep.leaks if "capabilities-leaky" in x}
+    assert "nora" in who, rep.leaks
+    assert not [x for x in rep.leaks if "capabilities-leaky" not in x]
+
+
+def test_the_owner_view_of_a_fleet_read_is_its_own_kind_of_value_only(w):
+    assert w.owner_view("nora", "listFleets") == set()
+    assert w.id["alice"] in w.owner_view("nora", "listFleetAccounts") and w.dev["a"] not in w.owner_view("nora", "listFleetAccounts")
+    assert w.dev["a"] in w.owner_view("nora", "getCapabilities") and w.id["alice"] not in w.owner_view("nora", "getCapabilities")

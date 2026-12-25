@@ -81,7 +81,7 @@ scripts:
         ids: [g2-g4, g7-g8, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
       - group: isolation-walk
-        ids: [y1-y18]
+        ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"
       - group: tokens
         ids: [at2, at4, at6-at8, at10-at42, at62-at67, at47-at50, at53-at55, at57-at58, at60-at61]
@@ -116,6 +116,9 @@ scripts:
       - group: broker-admin
         ids: [ba1-ba23, bo1-bo13]
         reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
+      - group: fleet-reads
+        ids: [fr1-fr4, fr6-fr7, fr10-fr11, fr13, fr18-fr44, fr53-fr55, fr57-fr61, fr63-fr70]
+        reason: "authority: which fleets, accounts and devices a caller is shown (owner, member, Device User, Instance Admin, outsider, agent token), no address or role in an account, and the operations a caller may do of a device that the device supports (its role, its lifecycle, what it advertised), an operation or feature this core does not serve never shown available, an agent token of read access allowed no write, who is told of a device, and no address shown for an account"
       - group: backend-import
         ids: [bi1-bi9, bi11-bi15, bi17, bi19, bi21-bi25, bi28]
         reason: "destructive and irreversible: the one-time import of the live Backend's accounts, fleets, roles and devices (whole-file refusal, digests and counts, idempotence, skips, no address in a refusal)"
@@ -184,6 +187,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: fleet-reads-shape
+        ids: [fr5, fr8-fr9, fr12, fr14-fr17, fr45-fr52, fr56, fr62]
+        reason: "order of fleets and accounts, a name shown by its id, the status of an unauthenticated answer, the log line of a fleet with no owner, the caller block, the downgrade feature, the reason texts of an unserved operation and feature, the default health interval, the bounds of a request id, the device count; shape and display, the scoping stays guarded"
       - group: deployment-show-text
         ids: [ho66]
         reason: "display only: deployment show's line saying the id was given"

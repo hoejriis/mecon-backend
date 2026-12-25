@@ -69,6 +69,12 @@ def display_name(conn: sqlite3.Connection, account_id: str) -> str | None:
     return None if acct is None else acct.display_name
 
 
+def address(conn: sqlite3.Connection, account_id: str) -> str | None:
+    """An account's login address, for a caller that must keep it out of what it shows (``None``: no such account)."""
+    acct = _store.account_by_id(conn, account_id)
+    return None if acct is None else acct.address
+
+
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "commands", "IdentityRefused", "find_account",
            "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
-           "announce_revocation", "display_name"]
+           "announce_revocation", "display_name", "address"]

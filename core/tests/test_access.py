@@ -119,9 +119,10 @@ READER_ROWS = {"devices.list", "events.read", "events.device_status"}
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.
 TOKEN_ROWS = {"tokens.manage"}
-# Enrolment and the reads of a device and of a fleet's devices (contracts/device-management/v1), the
-# device-management rows this core serves.
+# Enrolment and the reads of a device and of a fleet's devices (contracts/device-management/v1), and the fleet reads:
+# the device-management rows this core serves.
 ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"}
+FLEET_READ_ROWS = {"fleets.list", "fleet.accounts", "device.read"}
 # Native coverage credentials (Reader API draft 22): the caller's own sources.
 COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.
@@ -129,7 +130,7 @@ ENDPOINT_ROWS = {"endpoints.grant"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
-    served = READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS
+    served = READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

@@ -50,6 +50,7 @@ from .broker_admin import Transport as BrokerAdminTransport
 from .broker_ops import ensure_client as broker_ensure_client
 from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
+from .fleet_reads import DeviceFacts, device_of, devices_in, fleet_accounts, owned_fleets
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
 from .reads import read_routes
@@ -117,4 +118,5 @@ __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEV
            "record_broker_login", "devices_without_broker_login", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
            "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
-           "import_device", "import_revoke", "import_assignment"]
+           "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
+           "fleet_accounts", "owned_fleets", "fleets_without_owner"]

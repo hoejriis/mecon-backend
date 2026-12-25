@@ -320,13 +320,14 @@ class HoldTransport:
                 return "duplicate"
             self.seen.add(key)
         try:
-            self.events.store(hold.device, stream, hold.id, int(self.clock()), result)
+            # the store first: if it fails nothing is buffered, and a repeat of the bytes may still apply
             if self.sink is not None and "job_number" in result:
                 self.sink.event(result)
         except Exception:
             with self.lock:
                 self.seen.discard(key)  # not applied: a repeat of it may still be
             raise
+        self.events.store(hold.device, stream, hold.id, int(self.clock()), result)
         self.count("event_stored")
         return "%s: stored" % stream
 

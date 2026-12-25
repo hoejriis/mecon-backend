@@ -126,7 +126,8 @@ def test_the_device_verifier_opens_an_event_into_the_stream_record():
     assert verifier.open("dev_1", event(plain), "logs") is None
     assert verifier.open("dev_1", event(plain)) is None                       # as a result: not one
     assert verifier.open("dev_1", event({**plain, "seq": -1}), "debug") is None
-    assert verifier.open("dev_1", event({**plain, "data": "text"}), "debug") is None
+    assert verifier.open("dev_1", event({**plain, "data": [1]}), "debug") is None
+    assert verifier.open("dev_1", event({**plain, "data": "text"}), "debug")["data"] == "text"  # a job event's text
     assert verifier.open("dev_1", event({**plain, "v": 2}), "debug") is None
     named = {**plain, "ev": "job", "id": "rq-7", "job_id": 7, "status": "ok", "state": "progress"}
     out = verifier.open("dev_1", event(named, "job"), "job")

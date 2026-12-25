@@ -167,8 +167,8 @@ class DeviceVerifier:
         if env is None or env.get("v") != 1 or isinstance(env.get("v"), bool):
             return None
         seq, data = env.get("seq"), env.get("data")
-        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0 or not isinstance(data, dict):
-            return None
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0 or not isinstance(data, (dict, str)):
+            return None  # the firmware's data is an object; a job event's short text is kept by the store as text
         out: dict = {"signed_by": device, "stream": stream, "seq": seq, "data": data}
         for k in ("epoch", "ts"):
             v = env.get(k)

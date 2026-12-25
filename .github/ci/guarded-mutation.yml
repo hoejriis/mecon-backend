@@ -93,7 +93,7 @@ scripts:
         ids: [en1-en18, en22]
         reason: "authority: binding signature and nonce, one device id and node key, nonce read only by the enrolee, opener authority"
       - group: hold-events
-        ids: [he1-he14]
+        ids: [he1-he15]
         reason: "signature: a device event opens only over its own stream's signing domain with the device's key, stored once, never before iface_relay, gone with its hold"
       - group: enrolment-config
         ids: [en29, en31-en34]

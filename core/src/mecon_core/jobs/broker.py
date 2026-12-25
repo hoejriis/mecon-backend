@@ -252,8 +252,10 @@ class BrokerTransport:
         try:
             if kind == "resp":
                 self.sink.answer(result)
-            else:
+            elif "job_number" in result:
                 self.sink.event(result)
+            else:
+                self.count("event_no_job")  # a telemetry event names no job: nothing for the store
         except Exception:
             with self.lock:
                 self.seen.discard(key)  # not applied: a repeat of it (QoS 1, the other broker) may still be

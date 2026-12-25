@@ -448,6 +448,11 @@ def test_an_event_stream_moves_the_job_once_per_envelope(w):
     assert w.transport.message("cloud", f"{root}/ev/job", as_result, False) == "unverified"
     other = TestOnlyEnvelopes.event(w.dev, "logs", w.result(job, status="ok", state="applied", epoch=6, seq=1))
     assert w.transport.message("cloud", f"{root}/ev/job", other, False) == "unverified"
+    # a telemetry event that names no job opens but is nothing for the job store
+    ignored_before = w.store.ignored_results()
+    telemetry = TestOnlyEnvelopes.event(w.dev, "debug", {"seq": 1, "epoch": 7, "data": {"sub": "boot", "ev": "reset"}})
+    assert w.transport.message("cloud", f"{root}/ev/debug", telemetry, False) == "ev"
+    assert w.store.ignored_results() == ignored_before and w.transport.counts.get("event_no_job") == 1
 
 
 # -- subscriptions -----------------------------------------------------------------------------------------------------

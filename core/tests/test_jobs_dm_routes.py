@@ -585,7 +585,10 @@ def test_the_routes_are_core_operations_of_the_resolvers_rows(rig):
                       f"{DM}/jobs/read": ("getJob", "jobs.read"), f"{DM}/jobs/list": ("listJobs", "jobs.read"),
                       f"{DM}/jobs/cancel": ("cancelJob", "jobs.cancel"),
                       f"{DM}/devices/read": ("getDevice", "device.read"),
-                      f"{DM}/fleets/devices": ("listFleetDevices", "fleet.inventory")}
+                      f"{DM}/fleets/devices": ("listFleetDevices", "fleet.inventory"),
+                      f"{DM}/fleets/list": ("listFleets", "fleets.list"),
+                      f"{DM}/fleets/accounts": ("listFleetAccounts", "fleet.accounts"),
+                      f"{DM}/capabilities": ("getCapabilities", "device.read")}
 
 
 def test_a_request_without_the_service_token_or_with_a_malformed_body_is_refused_before_anything(rig, w):

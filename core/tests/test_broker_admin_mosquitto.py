@@ -292,3 +292,29 @@ def test_the_password_is_in_no_log_and_no_read_back(broker, caplog):
     assert PW_A not in read_back
     assert PW_A not in caplog.text and ADMIN_PW not in caplog.text
     assert "<redacted>" in caplog.text
+
+
+def test_a_retired_login_is_gone_from_the_real_broker(broker, tmp_path):
+    """The device's login is created through the port, then removed by ``retire_login`` with a real ``DynsecAdmin``."""
+    from devices_helpers import T0, account, fleet, migrated, tx
+    from mecon_core.devices import broker_ops as OPS
+    from mecon_core.devices import store
+    from test_broker_ops import enrol
+
+    conn = migrated(str(tmp_path / "core.sqlite3"))
+    # revoked: retire_login refuses an active device (deleting its login would lock a live device out)
+    dev = enrol(conn, fleet(conn, account(conn, "olga")), ID_A, "00112233" + "ab" * 28, lifecycle="revoked")
+    hook = BA.DeviceEnrolment(broker.admin(), lambda *_: PW_A)
+
+    def read(fn):
+        return fn(conn)
+
+    def write(fn):
+        return tx(conn, fn)
+    assert hook.ensure(ID_A, "00112233" + "ab" * 28) == "created"
+    write(lambda c: store.record_broker_login(c, dev, LOGIN_A, "created", T0))
+    assert broker.admin().get_device(ID_A, LOGIN_A) is not None
+    assert OPS.retire_login(read, write, hook, dev, T0 + 5, "local operator") == "removed"
+    assert broker.admin().get_device(ID_A, LOGIN_A) is None
+    assert store.device_facts(conn, dev, T0 + 6)["broker_login"] == "removed"
+    assert OPS.retire_login(read, write, hook, dev, T0 + 7, "local operator") == "none"

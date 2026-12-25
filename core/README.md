@@ -550,11 +550,30 @@ writer = false                  # the default; true only on the one core that wr
   roles); nothing is created or recorded then. `mecon-core broker sweep` prints how many active enrolled devices have
   no login on record; the service logs the same count once at start (`broker sweep: N enrolled device(s) without a
   broker login`). Both only count: nothing is fixed by itself.
+- **Removing a login.** A revoked or removed device's login and role are deleted from the broker in two steps, so a
+  revocation never waits on the broker. The operation that revokes or removes a device calls
+  `broker_ops.mark_login_removal` inside its own write transaction: a login in state `created` becomes
+  `removal_pending` (the login stays on its row), and a device with no login or a `removed` one has nothing to do.
+  After the commit it calls `broker_ops.retire_login` (or, for several, `remove_pending_logins`), which deletes the
+  client and role (already gone on the broker counts as done) and writes state `removed` with an audit entry
+  (`broker_login_removed`) in one write. A broker that is down leaves the login `removal_pending` and the call returns
+  `removal_pending`, never an error. Only the broker's own "not found" answers count as already gone; any other refusal
+  leaves the login pending. A retry round takes the pending logins least recently tried first (a failed attempt moves
+  its row to the back) and stops at the first broker it cannot reach. The serving core, with `[broker_admin]` and enrolment configured, retries every
+  pending login right after its start and then every 300 s (`MECON_BROKER_RETRY_S` overrides), logging `broker login
+  removal: N removed, M pending` when either is not zero; the same retry also picks up a `created` login whose device is
+  no longer active (a revocation that landed during a repair). `mecon-core broker retry-removals` runs one retry and
+  prints `N removed, M pending`; `mecon-core broker remove-login DEVICE` does the whole removal for one device (the
+  operator's path until the revoke operation calls it) and prints `removed`, `removal pending` or `none`; an active
+  device is refused (`device_active`), since deleting its login would lock a live device out. Both need
+  `[broker_admin]` (`no_broker_admin`) and `writer = true` (else `broker_refused: not_admin_writer`); the periodic
+  retry runs only on the core that has `writer = true`. `device_facts` reports the state as `broker_login` (None,
+  `created`, `removal_pending` or `removed`).
 - **Tests.** `tests/test_broker_admin.py` runs the port against a fake transport (encoding, scope against the contract
   file, the guard, the password); `tests/test_broker_admin_mosquitto.py` runs it against a real Mosquitto with the
-  plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba20`
+  plugin and is skipped without `mosquitto`, `mosquitto_ctrl` and the plugin library. Its mutants are `ba1` to `ba23`
   (`python scripts/mutation.py ba1 ba2 ...`); `tests/test_broker_ops.py` covers the repair and the sweep (mutants `bo1`
-  to `bo13`).
+  to `bo23`), and `tests/test_broker_removal.py` the removal.
 
 ### The capability resolver
 

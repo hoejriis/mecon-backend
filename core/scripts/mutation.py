@@ -122,7 +122,7 @@ EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
 HO_TESTS = ("tests/test_federation_handover.py",)
 BA_TESTS = ("tests/test_broker_admin.py",)
-BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py")
+BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py", "tests/test_broker_removal.py")
 BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
@@ -1715,6 +1715,44 @@ MUTANTS = [
         ("bo13", "a confirmed enrolment does not record the login", "devices/http.py",
          [('        await identity.write(lambda c: store.record_broker_login(c, device_id, login, "created", now))',
            '        pass')]),
+        ("bo14", "a broker failure is recorded as removed", "devices/broker_ops.py",
+         [('    if outcome != "removed":\n        LOG.warning', '    if False:\n        LOG.warning')]),
+        ("bo15", "the pending mark is skipped, so a failed removal is never retried", "devices/broker_ops.py",
+         [('    record_broker_login(conn, device_id, row[0], "removal_pending", now)\n    return row[0]',
+           '    return row[0]')]),
+        ("bo16", "a second retire on a removed login sends another delete", "devices/broker_ops.py",
+         [("AND state IN ('created', 'removal_pending')\", (device_id,)", "AND state IN ('created', 'removal_pending', 'removed')\", (device_id,)")]),
+        ("bo17", "not_found from the port is a failure, so the login stays pending forever", "devices/broker_admin.py",
+         [('            if e.code != "not_found":\n                self.log.error', '            if True:\n                self.log.error')]),
+        ("bo18", "the removal writes no audit entry", "devices/broker_ops.py",
+         [('        audit(c, now, actor, "broker_login_removed", device_id=device_id)\n', '')]),
+        ("bo19", "the status field is not read from the table", "devices/store.py",
+         [('"broker_login": None if login is None else login[0]}', '"broker_login": None}')]),
+        ("bo20", "the retry picks up rows in other states too", "devices/broker_ops.py",
+         [("WHERE state = 'removal_pending' \"\n                         \"ORDER BY updated_at", "WHERE state != 'zzz' \"\n                         \"ORDER BY updated_at")]),
+        ("bo21", "a broker problem raises out of retire_login, blocking the revocation", "devices/broker_ops.py",
+         [('    return "removed" if _remove_one(read, write, hook, device_id, login, now, actor) == "removed" else "removal_pending"',
+           '    if _remove_one(read, write, hook, device_id, login, now, actor) != "removed":\n        raise RuntimeError("broker")\n    return "removed"')]),
+        ("bo22", "the lifecycle condition is dropped, so an active device's created login is removed", "devices/broker_ops.py",
+         [("AND v.lifecycle != 'active'", "")]),
+        ("bo25", "a core without writer = true reports a removal as pending instead of refusing", "devices/broker_ops.py",
+         [('    if admin is not None and not admin.writer:\n        raise DevicesRefused("broker_refused"',
+           '    if False:\n        raise DevicesRefused("broker_refused"')]),
+        ("bo24", "retire_login deletes an active device's login too", "devices/broker_ops.py",
+         [('        if row is not None and row[0] == "active":\n            raise DevicesRefused("device_active", device_id)',
+           '        if False:\n            raise DevicesRefused("device_active", device_id)')]),
+        ("bo23", "created logins of devices that are no longer active are never picked up", "devices/broker_ops.py",
+         [("WHERE b.state = 'created' \"\n                              \"AND v.lifecycle", "WHERE b.state = 'zzz' \"\n                              \"AND v.lifecycle")]),
+        ("bo26", "any pair of broker errors counts as already gone, so a refused delete is recorded as removed", "devices/broker_admin.py",
+         [('        gone = [r.get("error") == missing for r, missing in zip(responses, (CLIENT_NOT_FOUND, ROLE_NOT_FOUND))]',
+           '        gone = ["error" in r for r in responses]')]),
+        ("bo27", "a failed attempt keeps its place, so a row that always fails holds the head of the retry queue", "devices/broker_ops.py",
+         [('        write(lambda c: touch_broker_login(c, device_id, now))\n', '')]),
+        ("bo28", "an unreachable broker does not stop the round: one timeout per pending row", "devices/broker_ops.py",
+         [('"broker login removal: the broker is unreachable, the round stops")\n            break\n',
+           '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
+        ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
+         [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----

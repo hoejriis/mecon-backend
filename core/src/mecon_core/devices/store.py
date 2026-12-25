@@ -28,6 +28,7 @@ MESSAGES = {
     "fleet_not_found": "no such fleet",
     "account_not_found": "no such account",
     "device_revoked": "the device is revoked or lost",
+    "device_active": "the device is active: its broker login is in use; revoke or remove the device first",
     "unsupported": "only a Companion can be assigned to a user",
     "user_not_in_fleet": "the account is not an owner or member of the device's fleet, or it is disabled",
     "device_assigned": "the device is assigned already; unassign it first",
@@ -115,6 +116,19 @@ def record_broker_login(conn: sqlite3.Connection, device_id: str, login: str, st
     conn.execute("INSERT INTO devices_broker_logins (device_id, login, state, updated_at) VALUES (?, ?, ?, ?) "
                  "ON CONFLICT (device_id) DO UPDATE SET login = excluded.login, state = excluded.state, "
                  "updated_at = excluded.updated_at", (device_id, login, state, now))
+
+
+def touch_broker_login(conn: sqlite3.Connection, device_id: str, now: int) -> None:
+    """Move a still-pending login removal to the back of the retry order (its attempt failed), in the caller's write
+    transaction. A row in any other state is left alone."""
+    conn.execute("UPDATE devices_broker_logins SET updated_at = ? WHERE device_id = ? AND state = 'removal_pending'",
+                 (now, device_id))
+
+
+def broker_login_of(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """The login recorded for the device, in whatever state, or None."""
+    row = conn.execute("SELECT login FROM devices_broker_logins WHERE device_id = ?", (device_id,)).fetchone()
+    return None if row is None else row[0]
 
 
 def devices_without_broker_login(conn: sqlite3.Connection) -> list[str]:
@@ -345,7 +359,8 @@ def presence(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
 def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
     """What the device is now, read in one place: its ``fleet``, ``role`` and ``lifecycle`` from its record,
     ``online`` by the presence rule, the fleet's ``owners`` and its ``assigned`` user (active accounts only, through
-    the module's principals view), or None when there is no such device."""
+    the module's principals view), ``broker_login`` (None, or the state of its broker login: ``created``,
+    ``removal_pending`` or ``removed``), or None when there is no such device."""
     row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ?",
                        (device_id,)).fetchone()
     if row is None:
@@ -355,8 +370,10 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
         "ORDER BY account_id", (row[0],))]
     held = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? AND principal = "
                         "'assigned_user'", (device_id,)).fetchone()
+    login = conn.execute("SELECT state FROM devices_broker_logins WHERE device_id = ?", (device_id,)).fetchone()
     return {"fleet": row[0], "role": row[1], "lifecycle": row[2], "online": online_now(conn, device_id, now),
-            "owners": owners, "assigned": None if held is None else held[0]}
+            "owners": owners, "assigned": None if held is None else held[0],
+            "broker_login": None if login is None else login[0]}
 
 
 

@@ -179,6 +179,11 @@ def _parser() -> argparse.ArgumentParser:
                         "it exists. It has no source for a login password, so a client that must be created is "
                         "refused (no_password_source); a client that exists is recorded")
     bec.add_argument("device")
+    bk.add_parser("retry-removals", help="remove the broker logins of revoked or removed devices that are still "
+                  "pending, once, and print how many were removed and how many are still pending")
+    brl = bk.add_parser("remove-login", help="remove a revoked or removed device's broker login now; one the broker "
+                        "cannot delete stays pending for the retry. The operator path of what the revoke operation calls")
+    brl.add_argument("device")
     bk.add_parser("sweep", help="count the active enrolled devices with no broker login on record; changes nothing")
     ib = sub.add_parser("import-backend", help="import the current Backend's export (accounts, fleets, roles, devices)")
     ib.add_argument("file")
@@ -602,8 +607,8 @@ def _devices(core: Core, args: argparse.Namespace) -> int:
 
 
 def _broker(core: Core, args: argparse.Namespace) -> int:
-    """``broker ensure-client DEVICE`` and ``broker sweep``: the broker administration of enrolled devices on this
-    host's data directory. ``ensure-client`` has no source for a login password, so it creates nothing; it records a
+    """``broker ensure-client DEVICE``, ``broker sweep``, ``broker retry-removals`` and ``broker remove-login DEVICE``:
+    the broker administration of enrolled devices on this host's data directory. ``ensure-client`` has no source for a login password, so it creates nothing; it records a
     client that exists and refuses (``no_password_source``) one that must be created."""
     from . import app  # not at module level: app imports the modules the CLI is imported beside
 
@@ -633,6 +638,24 @@ def _broker(core: Core, args: argparse.Namespace) -> int:
             _say(f"{name} refused: no [broker_admin] configured (no_broker_admin)")
             return 1
         hook = devices_api.DeviceEnrolment(admin, None)
+        if args.action == "retry-removals":
+            try:
+                out = devices_api.broker_remove_pending_logins(read, write, hook, now, "local operator")
+            except devices_api.DevicesRefused as e:
+                _say(f"{name} refused: {e} ({e.code})")
+                return 1
+            print(f"{out['removed']} removed, {out['pending']} pending")
+            return 0
+        if args.action == "remove-login":
+            try:
+                state = devices_api.broker_retire_login(read, write, hook, args.device, now, "local operator")
+            except devices_api.DevicesRefused as e:
+                _say(f"{name} refused: {e} ({e.code})")
+                return 1
+            login = read(lambda c: devices_api.broker_login_of(c, args.device))
+            _say(f"broker login {login or '-'} "
+                 f"{'removal pending' if state == 'removal_pending' else state} for {args.device}")
+            return 0
         try:
             out = devices_api.broker_ensure_client(read, write, hook, args.device, now, "local operator")
         except devices_api.DevicesRefused as e:

@@ -42,6 +42,7 @@ TOPIC_ID = re.compile(r"[0-9a-f]{32}")
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 ROLE_PREFIX = "mecon-device-"
 CLIENT_NOT_FOUND = "Client not found"  # the dynamic security plugin's one answer to getClient for a login it does not hold
+ROLE_NOT_FOUND = "Role not found"  # and its one answer to deleteRole or getRole for a role it does not hold
 REQUEST_TIMEOUT_S = 10.0
 
 # contracts/broker/v1, roles.device: what a device publishes and subscribes. ``<device_id>`` is the id on the topics.
@@ -194,9 +195,12 @@ class DynsecAdmin:
         commands = [{"command": "deleteClient", "username": login},
                     {"command": "deleteRole", "rolename": role_name(topic_id)}]
         responses = self._send(commands)
-        if all("error" in r for r in responses):
+        # Only the plugin's own not-found answers mean "already gone"; any other error (an admin without the right,
+        # a plugin fault) is a failed delete, so the caller keeps the login pending instead of recording it removed.
+        gone = [r.get("error") == missing for r, missing in zip(responses, (CLIENT_NOT_FOUND, ROLE_NOT_FOUND))]
+        if all(gone):
             raise BrokerAdminError("not_found", "neither the device's client nor its role exists")
-        failure = self._failed(commands, responses)
+        failure = self._failed([c for c, g in zip(commands, gone) if not g], [r for r, g in zip(responses, gone) if not g])
         if failure is not None:
             raise BrokerAdminError("delete_failed", failure)
         self.log.info("broker client %s deleted", login)
@@ -370,11 +374,18 @@ class DeviceEnrolment:
             self.log.error("broker administration for a device: %s", e.code)
             return False
 
-    def removed(self, device_uid: str, node_key: str) -> bool:
-        """Delete the device's broker client and role (for a removed or revoked device). Same failure rule."""
+    def remove_login(self, device_uid: str, node_key: str) -> str:
+        """Delete the device's broker client and role (for a removed or revoked device). ``"removed"`` when both are
+        gone, also when the broker already had neither (``not_found``); otherwise the failure's code (``transport``,
+        ``delete_failed``, ...), logged. Never raises."""
         try:
             self.admin.delete_device(device_uid, self.login_of(node_key))
-            return True
         except BrokerAdminError as e:
-            self.log.error("broker administration for a device: %s", e.code)
-            return False
+            if e.code != "not_found":
+                self.log.error("broker administration for a device: %s", e.code)
+                return e.code
+        return "removed"
+
+    def removed(self, device_uid: str, node_key: str) -> bool:
+        """``remove_login`` as a yes or no: True when the client and role are gone."""
+        return self.remove_login(device_uid, node_key) == "removed"

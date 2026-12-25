@@ -52,7 +52,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import sys
+import threading
 import time
 from collections.abc import Callable
 
@@ -127,6 +129,16 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, node_key=node_key, **kw)
     except ConfigError as e:
         raise StartRefused(str(e)) from None
+
+
+BROKER_RETRY_S = 300  # how often the pending removals of broker logins are retried; MECON_BROKER_RETRY_S overrides
+
+
+def broker_retry_s() -> float:
+    try:
+        return max(0.05, float(os.environ.get("MECON_BROKER_RETRY_S") or BROKER_RETRY_S))
+    except ValueError:
+        return float(BROKER_RETRY_S)
 
 
 def build_broker_admin(core: Core, transport: "devices_api.BrokerAdminTransport | None" = None, *,
@@ -285,6 +297,34 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 now = int(core.clock())
                 await identity.write(lambda c: tokens_api.sweep(c, now))
 
+    stop_removals = threading.Event()  # set at shutdown: a running retry round ends after its current row
+
+    async def retry_broker_removals() -> None:
+        """Remove the broker logins of revoked or removed devices that are still pending: right after the start's
+        sweep, then every ``broker_retry_s``; only on the core with ``writer = true``. A failed round is logged and
+        the next one runs. A round stops at the first unreachable broker and when the core shuts down, so a stop
+        waits for at most one broker request."""
+        hook = enrolments.broker_enrolment
+        while True:
+            try:
+                now = int(core.clock())
+
+                loop = asyncio.get_running_loop()
+
+                def attempt():
+                    return devices_api.broker_remove_pending_logins(
+                        lambda fn: asyncio.run_coroutine_threadsafe(identity.read(fn), loop).result(),
+                        lambda fn: asyncio.run_coroutine_threadsafe(identity.write(fn), loop).result(),
+                        hook, now, "broker retry", stop=stop_removals.is_set)
+                out = await run_in_threadpool(attempt)
+                if out["removed"] or out["pending"]:
+                    LOG.info("broker login removal: %d removed, %d pending", out["removed"], out["pending"])
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - a failed round never stops the next
+                LOG.error("broker login removal failed", exc_info=True)
+            await asyncio.sleep(broker_retry_s())
+
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
         tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
@@ -297,9 +337,13 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing))
             except Exception:  # noqa: BLE001 - the sweep never stops the start
                 LOG.error("broker sweep failed", exc_info=True)
+            admin = getattr(enrolments.broker_enrolment, "admin", None)
+            if admin is None or admin.writer:  # the port refuses every delete on a non-writer: no task there
+                tasks.append(asyncio.create_task(retry_broker_removals()))
         try:
             yield
         finally:
+            stop_removals.set()
             if broker is not None:
                 await run_in_threadpool(broker.stop)
             for t in tasks:

@@ -48,6 +48,9 @@ from .broker_admin import (AdminWriterRefused, BrokerAdminError, DeviceEnrolment
                            generate_password)
 from .broker_admin import Transport as BrokerAdminTransport
 from .broker_ops import ensure_client as broker_ensure_client
+from .broker_ops import mark_login_removal as broker_mark_login_removal
+from .broker_ops import remove_pending_logins as broker_remove_pending_logins
+from .broker_ops import retire_login as broker_retire_login
 from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
 from .fleet_reads import DeviceFacts, device_of, devices_in, fleet_accounts, owned_fleets
@@ -56,7 +59,7 @@ from .proofs import open_signed_result
 from .reads import read_routes
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
-                    assignment_skip, clean_name, device_exists, device_facts, devices_without_broker_login, fleets_without_owner, import_assignment,
+                    assignment_skip, broker_login_of, clean_name, device_exists, device_facts, devices_without_broker_login, fleets_without_owner, import_assignment,
                     import_device, import_fleet, import_revoke, import_role, live_holder, presence, record_broker_login, record_presence)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
@@ -114,7 +117,8 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "read_routes", "AdminWriterRefused",
-           "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep",
+           "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep", "broker_mark_login_removal",
+           "broker_remove_pending_logins", "broker_login_of", "broker_retire_login",
            "record_broker_login", "devices_without_broker_login", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
            "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",

@@ -259,3 +259,60 @@ def test_broker_ensure_client_records_a_client_that_exists_and_refuses_one_it_ca
     assert q(path, "SELECT device_id, login, state FROM devices_broker_logins") == [(dev, "mecon-0a1b2c3d", "created")]
     assert q(path, "SELECT count(*) FROM devices_audit WHERE action = 'broker_client_created'") == [(0,)]
     assert run(broker_cfg, capsys, "broker", "sweep")[1] == "0 enrolled device(s) without a broker login"
+
+
+def test_broker_removal_commands_refuse_without_a_broker_admin_table(cfg, db, capsys):
+    path, ids = db
+    dev = enrolled_device(cfg, capsys, ids, path)
+    for args in (("retry-removals",), ("remove-login", dev)):
+        rc, out, err = run(cfg, capsys, "broker", *args)
+        assert rc == 1 and out == "" and err == f"broker {args[0]} refused: no [broker_admin] configured (no_broker_admin)"
+
+
+def test_broker_remove_login_and_retry_removals(broker_cfg, db, capsys, monkeypatch):
+    from mecon_core import app
+    from mecon_core.devices import broker_admin as BA
+    from test_broker_admin import FakeDynsec
+
+    path, ids = db
+    dev = enrolled_device(broker_cfg, capsys, ids, path)
+    fake = FakeDynsec()
+    monkeypatch.setattr(app, "build_broker_admin",
+                        lambda core, transport=None, *, client_id=None: BA.DynsecAdmin(fake, writer=True))
+    assert run(broker_cfg, capsys, "broker", "retry-removals") == (0, "0 removed, 0 pending", "")
+    rc, out, err = run(broker_cfg, capsys, "broker", "remove-login", dev)
+    assert rc == 1 and out == "" and err.startswith("broker remove-login refused: the device is active") \
+        and err.endswith("(device_active)")
+    conn = connect(path)
+    conn.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (dev,))
+    conn.close()
+    assert run(broker_cfg, capsys, "broker", "remove-login", dev) == (0, "", f"broker login - none for {dev}")
+    conn = connect(path)
+    conn.execute("INSERT INTO devices_broker_logins (device_id, login, state, updated_at) VALUES (?, 'mecon-0a1b2c3d', "
+                 "'removal_pending', 1)", (dev,))
+    conn.close()
+    assert run(broker_cfg, capsys, "broker", "retry-removals") == (0, "1 removed, 0 pending", "")
+    assert q(path, "SELECT state FROM devices_broker_logins") == [("removed",)]
+    assert q(path, "SELECT count(*) FROM devices_audit WHERE action = 'broker_login_removed'") == [(1,)]
+    assert run(broker_cfg, capsys, "broker", "remove-login", dev) == (0, "", f"broker login mecon-0a1b2c3d none for {dev}")
+    conn = connect(path)
+    conn.execute("UPDATE devices_broker_logins SET state = 'created'")
+    conn.close()
+    fake.clients["mecon-0a1b2c3d"] = {"username": "mecon-0a1b2c3d", "roles": []}
+    fake.roles[BA.role_name(UID)] = {"rolename": BA.role_name(UID), "acls": []}
+    assert run(broker_cfg, capsys, "broker", "remove-login", dev) == (0, "", f"broker login mecon-0a1b2c3d removed for {dev}")
+    assert fake.clients == {} and fake.roles == {}
+    conn = connect(path)
+    conn.execute("UPDATE devices_broker_logins SET state = 'created'")
+    conn.close()
+    fake.request = lambda payload, correlation: (_ for _ in ()).throw(BA.BrokerAdminError("timeout", "no answer"))
+    assert run(broker_cfg, capsys, "broker", "remove-login", dev) == (
+        0, "", f"broker login mecon-0a1b2c3d removal pending for {dev}")
+    assert run(broker_cfg, capsys, "broker", "retry-removals") == (0, "0 removed, 1 pending", "")
+    # a core without writer = true is refused by name, not told the login is pending
+    monkeypatch.setattr(app, "build_broker_admin",
+                        lambda core, transport=None, *, client_id=None: BA.DynsecAdmin(fake, writer=False))
+    for args in (("retry-removals",), ("remove-login", dev)):
+        rc, out, err = run(broker_cfg, capsys, "broker", *args)
+        assert (rc, out) == (1, "") and err.startswith(f"broker {args[0]} refused: ") and "not_admin_writer" in err \
+            and err.endswith("(broker_refused)")

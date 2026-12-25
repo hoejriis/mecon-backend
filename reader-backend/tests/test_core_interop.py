@@ -61,8 +61,10 @@ def test_the_native_coverage_credential_cases_against_the_core(case):
 
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
+# The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
 CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
-              "events-03", "events-04", "events-05", "events-07", "events-08", "events-09"]
+              "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
+              *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 
 

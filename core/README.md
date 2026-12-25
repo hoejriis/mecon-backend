@@ -1254,9 +1254,11 @@ file, then restart the core.
   `malformed_request`; a missing or wrong service token is 401 `service_unauthorized`, checked first.
 - **Not built:** the `Mecon-Invite` header's full form for a bootstrap fetch, any other instance's `authz_age_s`, and
   the facade's public `GET` routes in front of these (the facade's). The reader-core cases for discovery
-  (`contracts/reader-core/v1/cases/discovery.json`) are not replayed against this core yet (the case driver has no
-  discovery switch); the core's own tests cover the same statuses. The fake core signs any host and the cases ask it
-  for `other.example.test`; a real core refuses that host unless the catalogue lists it for this instance.
+  (`contracts/reader-core/v1/cases/discovery.json`, all 13) are replayed against this core by
+  `reader-backend/tests/test_core_interop.py`, through the case driver (`tests/interop_driver.py`): its
+  `endpoint_discovery` switch picks, per request, an app of the same core with or without the discovery service, and
+  its catalogue lists this instance's two hosts the cases probe (`reader.example.test` and `other.example.test`), as a
+  real core refuses a host its catalogue does not list for this instance.
 
 #### The session exchange
 

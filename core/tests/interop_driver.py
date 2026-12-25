@@ -424,12 +424,12 @@ class _Switch:
 
 
 def _discovery(tmp: pathlib.Path):
-    """The endpoint-discovery service of the core tests' made-up Deployment (test_federation_discovery.Env: keys from
+    """The endpoint-discovery service of the core tests' made-up Deployment (discovery_world.Env: keys from
     labels, this instance ``inst-cloud``), set to what the reader-core discovery cases expect of it (their README):
     catalogue version 1; the endpoints ordered so that the first is this instance and the second another instance of
     the Deployment; and this instance serving the two hosts the identity cases probe, ``reader.example.test`` (the
     harness's origin) and ``other.example.test`` (its relay endpoint, renamed)."""
-    from test_federation_discovery import Env
+    from discovery_world import Env
     where = tmp / "endpoints"
     where.mkdir()
     env = Env(where)

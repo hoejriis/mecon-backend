@@ -195,7 +195,10 @@ jobs:
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
           - { name: Broker discovery, script: mutation-broker-discovery.mjs }
           - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
-          - { name: Endpoint discovery, nightly: true, script: mutation-endpoint-discovery.mjs }
+          - { name: Endpoint discovery 1/4, shard: 1/4, nightly: true, script: mutation-endpoint-discovery.mjs }
+          - { name: Endpoint discovery 2/4, shard: 2/4, nightly: true, script: mutation-endpoint-discovery.mjs }
+          - { name: Endpoint discovery 3/4, shard: 3/4, nightly: true, script: mutation-endpoint-discovery.mjs }
+          - { name: Endpoint discovery 4/4, shard: 4/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Cross-peer sends, nightly: true, script: mutation-cross-peer-sends.mjs }
           - { name: Federation, nightly: true, script: mutation-federation.mjs }
           - { name: Join and recovery, nightly: true, script: mutation-join-recovery.mjs }
@@ -242,7 +245,7 @@ jobs:
       - name: ${{ matrix.name }} checks, mutation check
         if: steps.pick.outputs.run == 'true'
         env:
-          # Only a script that reads it (device management) splits its set; the others run whole.
+          # Only a script that reads it (device management, endpoint discovery) splits its set; the others run whole.
           MUTATION_SHARD: ${{ matrix.shard || '1/1' }}
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
           # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.

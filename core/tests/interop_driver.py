@@ -85,7 +85,7 @@ def _free_port() -> int:
 
 class CoreDriver:
     def __init__(self) -> None:
-        self.core = self.identity = self.mailer = self.app = self.discovery = None
+        self.core = self.identity = self.mailer = self.app = self.discovery = self._stale_check = None
         self.accounts: dict[str, str] = {}  # world user name -> account id
         self.devices: dict[str, str] = {}  # world device name -> device id
         self._read = None
@@ -111,6 +111,7 @@ class CoreDriver:
             self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity),
                                create_app(self.core, close_on_shutdown=False, identity=self.identity,
                                           discovery=self.discovery))
+            self._stale_check, self.identity.stale_check = self.identity.stale_check, None  # off: no [endpoints]
             server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=port, log_level="warning",
                                                    timeout_graceful_shutdown=2))
             task = asyncio.create_task(server.serve())
@@ -161,7 +162,9 @@ class CoreDriver:
 
     async def set_switch(self, switch: str, value: Any) -> None:
         if switch == "endpoint_discovery":
+            # the second app's build set the shared identity's ``ses-stale`` check; a core without discovery has none
             self.app.discovery = value == "on"
+            self.identity.stale_check = self._stale_check if self.app.discovery else None
             return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
@@ -408,7 +411,9 @@ class _Degradable:
 class _Switch:
     """The case's one listener over two apps of the same core and identity: without endpoint discovery, as a core with
     no ``[endpoints]`` (the world's start), and with it. The discovery routes take the service when the app is built,
-    so the ``endpoint_discovery`` switch picks the app for each request; the lifespan (the sweepers) is the first app's."""
+    so the ``endpoint_discovery`` switch picks the app for each request (and sets the shared identity's ``ses-stale``
+    check, which only a core with discovery has). The lifespan (the sweepers) is the first app's: the second app's
+    would start them again over the same identity, and it has no start-up work of its own here (no broker)."""
 
     def __init__(self, off, on) -> None:
         self.off, self.on, self.discovery = off, on, False

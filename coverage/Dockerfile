@@ -14,6 +14,11 @@ COPY coverage/src ./src
 RUN pip install --no-deps --target /opt/site .
 
 FROM ${PYTHON_IMAGE} AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="mecon-coverage" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     MECON_COVERAGE_CONFIG=/etc/mecon-coverage/config.json
 COPY --from=build /opt/site /opt/site

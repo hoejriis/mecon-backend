@@ -121,11 +121,11 @@ Then:
 
 ## CI
 
-The `images` workflow builds the facade's image and checks that it:
+The `images` workflow builds the facade's image with kaniko, without a Docker daemon, and checks its tarball: it runs unprivileged, carries the version and revision labels and has no secret in its environment. Where the repository variable `DOCKER_JOBS` is `on`, it also runs the container and checks that it:
 
-- runs unprivileged, with no secret in its environment;
+- runs unprivileged;
 - refuses to start without a core URL and a token file;
 - serves `/health` as `degraded` with a core it cannot reach, refuses a login with a foreign `Origin` (403) and a session read with no cookie (401);
 - never logs a token.
 
-It also checks that `deploy/reader-facade-test/compose.yml` is valid, publishes no port, runs read-only and mounts the token directory read-only. A release tag publishes the image.
+With `DOCKER_JOBS` on, it also checks that `deploy/reader-facade-test/compose.yml` is valid, publishes no port, runs read-only and mounts the token directory read-only. A release tag publishes the image.

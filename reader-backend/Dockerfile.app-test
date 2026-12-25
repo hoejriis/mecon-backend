@@ -20,7 +20,7 @@ ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend" \
       org.opencontainers.image.title="mecon-app-test" \
-      org.opencontainers.image.description="Reader API facade over a synthetic world, for testing the native app's sign-in" \
+      org.opencontainers.image.description="Reader API facade over a synthetic world, for testing the sign-in of the native app" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

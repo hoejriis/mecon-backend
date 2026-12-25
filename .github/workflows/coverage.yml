@@ -237,3 +237,35 @@ jobs:
           --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}"
           --outcomes outcomes --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --outcomes-state "${{ steps.outcomes.outcome }}"
+
+  image-tar:
+    needs: [scope, test]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    runs-on: mecon-be-ci
+    timeout-minutes: 30
+    env:
+      OUT: ${{ github.workspace }}/.image
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the tarball's directory (kaniko does not create it)
+        run: mkdir -p "$OUT"
+      # kaniko builds without a Docker socket or daemon, to a tarball only: this image is not published, and no registry
+      # credential is present. It builds linux/amd64 only (kaniko builds the platform it runs on).
+      - name: Build to a tarball (no push, no credential)
+        uses: docker://ghcr.io/osscontainertools/kaniko@sha256:2084151adcfcc56b8809a229d21511e799c90b13f10bc8ecc8c4e2a010367bc5  # v1.29.4, a maintained kaniko fork (upstream archived in 2025)
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=${{ github.workspace }}/coverage/Dockerfile
+            --target=runtime
+            --build-arg=VERSION=ci
+            --build-arg=REVISION=${{ github.sha }}
+            --destination=mecon-coverage:ci
+            --no-push
+            --tar-path=${{ env.OUT }}/image.tar
+            --reproducible
+      - name: Unprivileged, labelled with this commit, no secret in the environment
+        run: |
+          python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA" --version ci \
+            --entrypoint '["python", "-m", "mecon_coverage"]'
+          ls -l "$OUT/image.tar"

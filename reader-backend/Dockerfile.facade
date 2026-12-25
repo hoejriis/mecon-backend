@@ -20,7 +20,7 @@ ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend" \
       org.opencontainers.image.title="mecon-reader-facade" \
-      org.opencontainers.image.description="Reader API facade in front of a core's session lookup and reader core" \
+      org.opencontainers.image.description="Reader API facade in front of the session lookup and reader core of a core" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

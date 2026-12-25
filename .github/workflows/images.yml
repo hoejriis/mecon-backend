@@ -1,14 +1,24 @@
 name: images
 # Builds the first block's three container images (capture, processing, public map feed), the app test endpoint's
-# image and the Reader API facade's image, smoke-runs each, and on a release tag vX.Y.Z publishes them to the forge's container registry (<forge host>/<owner>/<image>) tagged X.Y.Z. Nothing is published from a pull request or a branch.
+# image and the Reader API facade's image without a Docker socket or daemon, and publishes exactly the image it checked.
+# - kaniko (a step container from an image pinned by digest) builds each image once, to a tarball. No registry credential
+#   exists during the build, so no Dockerfile RUN step can read one.
+# - scripts/image_tar_check.py checks that tarball's image config, without running it.
+# - On a push, crane (a step container pinned by digest) pushes that same tarball. It runs no Dockerfile code, and it is
+#   the only step that sees the credential. The pushed digest goes in the run summary.
+# Pull requests never push and get no registry credential. A push to main that changes an image's inputs publishes
+# <forge host>/<owner>/<image>:main-<12-char commit>. A release tag vX.Y.Z always publishes <image>:X.Y.Z for all five.
+# Tag pushes carry no paths filter, so a tag is never skipped because its commit touched no listed path. Main pushes
+# decide per image in the "Image inputs changed" step instead.
 # Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md), deploy/app-test/ (docs/RUNBOOK_APP_TEST.md) and
 # deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
+# The container smoke runs (start, config check, health) and the compose checks need a daemon, so they stay in the
+# smoke and compose jobs behind DOCKER_JOBS; they build their own images and do not depend on the kaniko build.
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml', '!**/*.md', '!docs/**']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml', '!**/*.md', '!docs/**']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 permissions:
   contents: read
@@ -40,7 +50,154 @@ jobs:
         run: |
           python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
 
-  build:
+  image:
+    runs-on: mecon-be-ci
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: mecon-capture
+            file: capture/Dockerfile
+            user: '10001'  # capture/Dockerfile: USER 10001
+            entrypoint: '["python", "-m", "mecon_capture"]'  # capture/Dockerfile: ENTRYPOINT
+            inputs: '^(capture/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+          - image: mecon-processing
+            file: processing/Dockerfile
+            user: '10001'  # processing/Dockerfile: USER 10001
+            entrypoint: '["python", "-m", "mecon_processing"]'  # processing/Dockerfile: ENTRYPOINT
+            inputs: '^(processing/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+          - image: mecon-public-map
+            file: reader-backend/Dockerfile
+            user: '10001'  # reader-backend/Dockerfile: USER 10001
+            entrypoint: '["python", "-m", "mecon_reader_backend.public_map"]'  # reader-backend/Dockerfile: ENTRYPOINT
+            inputs: '^(reader-backend/(Dockerfile|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+          - image: mecon-app-test
+            file: reader-backend/Dockerfile.app-test
+            user: '10001'  # reader-backend/Dockerfile.app-test: USER 10001
+            entrypoint: '["python", "-m", "mecon_reader_backend.app_test"]'  # reader-backend/Dockerfile.app-test: ENTRYPOINT
+            inputs: '^(reader-backend/(Dockerfile\.app-test|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+          - image: mecon-reader-facade
+            file: reader-backend/Dockerfile.facade
+            user: '10001'  # reader-backend/Dockerfile.facade: USER 10001
+            entrypoint: '["python", "-m", "mecon_reader_backend"]'  # reader-backend/Dockerfile.facade: ENTRYPOINT
+            inputs: '^(reader-backend/(Dockerfile\.facade|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
+    env:
+      IMAGE: ${{ matrix.image }}
+      OUT: ${{ github.workspace }}/.image
+      AUTH: ${{ github.workspace }}/.registry-auth
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the scope step diffs from the commit before the push, which may be several back
+      - name: Image inputs changed
+        id: scope
+        env:
+          INPUTS: ${{ matrix.inputs }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # Pull requests and tags always build. This step reads GITHUB_REF only (not GITHUB_REF_TYPE).
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main) ;;
+            *) echo "build=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          # Every commit of the push counts, not only the last: diff from the commit main pointed at before the push.
+          # In doubt (no before commit, a new branch, a force push to an unknown commit) build.
+          case "$BEFORE" in
+            ''|0000000000000000000000000000000000000000) echo "build=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! changed=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null); then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if printf '%s\n' "$changed" | grep -qE "$INPUTS"; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"; echo "no input of $IMAGE changed in this push"
+          fi
+      - name: The image check's own tests
+        if: steps.scope.outputs.build == 'true'
+        run: python3 -m unittest scripts/test_image_tar_check.py
+      - name: Version and target
+        if: steps.scope.outputs.build == 'true'
+        id: tag
+        env:
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v*) version="${GITHUB_REF_NAME#v}" ;;
+            *) version="main-${GITHUB_SHA:0:12}" ;;
+          esac
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          registry="${SERVER#https://}"
+          mkdir -p "$OUT"
+          {
+            echo "version=$version"
+            echo "registry=$registry"
+            echo "target=$registry/$owner/$IMAGE:$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build to a tarball (no push, no credential)
+        if: steps.scope.outputs.build == 'true'
+        uses: docker://ghcr.io/osscontainertools/kaniko@sha256:2084151adcfcc56b8809a229d21511e799c90b13f10bc8ecc8c4e2a010367bc5  # v1.29.4, a maintained kaniko fork (upstream archived in 2025)
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=${{ github.workspace }}/${{ matrix.file }}
+            --target=runtime
+            --build-arg=VERSION=${{ steps.tag.outputs.version }}
+            --build-arg=REVISION=${{ github.sha }}
+            --destination=${{ steps.tag.outputs.target }}
+            --tar-path=${{ env.OUT }}/image.tar
+            --no-push
+            --reproducible
+      - name: Unprivileged, labelled with this commit, no secret in the environment
+        if: steps.scope.outputs.build == 'true'
+        env:
+          USER_ID: ${{ matrix.user }}
+          ENTRYPOINT: ${{ matrix.entrypoint }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          python3 scripts/image_tar_check.py "$OUT/image.tar" --user "$USER_ID" --revision "$GITHUB_SHA" \
+            --version "$VERSION" --entrypoint "$ENTRYPOINT"
+          ls -l "$OUT/image.tar"
+      # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
+      # (65532) so its step container can read it, and removed in an always() step, including when the push fails.
+      - name: Registry credential
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        env:
+          TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          REGISTRY: ${{ steps.tag.outputs.registry }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then echo "PACKAGES_TOKEN is not set for this repository: nothing can be pushed" >&2; exit 1; fi
+          umask 077
+          mkdir -p "$AUTH"
+          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > "$AUTH/config.json"
+          mkdir -p "$OUT/pushed"
+          chown -R 65532:65532 "$AUTH" "$OUT/pushed"
+          chmod 644 "$OUT/image.tar"
+      - name: Push the checked tarball to ${{ steps.tag.outputs.target }}
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        uses: docker://gcr.io/go-containerregistry/crane@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1  # v0.22.1
+        env:
+          DOCKER_CONFIG: ${{ env.AUTH }}
+        with:
+          args: push ${{ env.OUT }}/image.tar ${{ steps.tag.outputs.target }} --image-refs ${{ env.OUT }}/pushed/refs
+      - name: Remove the registry credential
+        if: always()
+        run: rm -rf "$AUTH"
+      - name: Digest in the summary
+        if: steps.scope.outputs.build == 'true' && github.event_name == 'push'
+        run: |
+          ref=$(cat "$OUT/pushed/refs")
+          echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$ref" in *@sha256:*) ;; *) echo "no digest in the pushed reference" >&2; exit 1 ;; esac
+
+  smoke:
     needs: [scope, compose]
     if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
     runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
@@ -56,6 +213,7 @@ jobs:
           - {dir: reader-backend, image: mecon-reader-facade, file: reader-backend/Dockerfile.facade}
     steps:
       - uses: actions/checkout@v4
+      # Built here with a daemon, separately from the kaniko build above; this image is smoke-run and never published.
       - name: Build the runtime image
         run: docker build -f ${{ matrix.file || format('{0}/Dockerfile', matrix.dir) }} --target runtime --build-arg VERSION=ci --build-arg REVISION=${{ github.sha }} -t ${{ matrix.image }}:ci .
       - name: Unprivileged, and no secret or config baked in
@@ -115,15 +273,6 @@ jobs:
           SMOKE_CURL="docker run --rm --network container:$name $CURL_IMAGE" SMOKE_READER_BACKEND_URL=http://127.0.0.1:8787 \
             SMOKE_ALLOW_DEGRADED=1 scripts/smoke.sh --no-reader
           if docker logs "$name" 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
-      - name: Save the image for publishing
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: docker save ${{ matrix.image }}:ci | gzip > ${{ matrix.image }}.tar.gz
-      - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: image-${{ matrix.image }}
-          path: ${{ matrix.image }}.tar.gz
-          retention-days: 1
 
   compose:
     if: vars.DOCKER_JOBS == 'on'
@@ -154,35 +303,3 @@ jobs:
           grep -q 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml"
           grep -A6 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml" | grep -q 'read_only: true'
           if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi
-
-  publish:
-    if: vars.DOCKER_JOBS == 'on' && (startsWith(github.ref, 'refs/tags/v'))
-    needs: [build, compose]
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        image: [mecon-capture, mecon-processing, mecon-public-map, mecon-app-test, mecon-reader-facade]
-    steps:
-      - uses: actions/download-artifact@v3  # pairs with upload-artifact v3
-        with:
-          name: image-${{ matrix.image }}
-      - name: Push ${{ matrix.image }}:${{ github.ref_name }} without the v to the forge's registry
-        env:
-          TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
-          SERVER: ${{ github.server_url }}
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          registry="${SERVER#https://}"
-          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          target="$registry/$owner/${{ matrix.image }}"
-          gunzip -c ${{ matrix.image }}.tar.gz | docker load
-          echo "$TOKEN" | docker login "$registry" -u "$GITHUB_ACTOR" --password-stdin
-          docker tag ${{ matrix.image }}:ci "$target:$version"
-          docker push "$target:$version"
-          docker inspect --format '{{index .RepoDigests 0}}' "$target:$version" | tee -a "$GITHUB_STEP_SUMMARY"
-          docker logout "$registry"

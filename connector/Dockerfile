@@ -15,6 +15,11 @@ COPY connector/src ./src
 RUN pip install --no-deps --target /opt/site .
 
 FROM ${PYTHON_IMAGE} AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="mecon-connector" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY --from=build /opt/site /opt/site
 # Unprivileged. The serial device is passed in with --device and a supplementary group

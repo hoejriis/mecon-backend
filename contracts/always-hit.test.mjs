@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { firstHit, hitScripts } from './scripts/lib/always-hit.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { entrySpans, listSpan } from './scripts/lib/select-changed.mjs';
+import { diffSince, firstHit, hitScripts } from './scripts/lib/always-hit.mjs';
 
 // The planner reads repository paths, as the plan job runs it from the repository root.
 process.chdir(new URL('..', import.meta.url).pathname);
@@ -39,10 +41,60 @@ test('always files of two scripts select both, sorted', () => {
   assert.deepEqual(hit, ['mutation-federation.mjs', 'mutation-reader-push.mjs']);
 });
 
-test('the shared selector selects every script', () => {
-  assert.equal(hitScripts(['contracts/scripts/lib/select-changed.mjs'], DIR), 'all');
+test('shared code in scripts/lib runs the selector\'s own set whole, not every set', () => {
+  assert.deepEqual(hitScripts(['contracts/scripts/lib/select-changed.mjs'], DIR), ['mutation-select-changed.mjs']);
+  assert.deepEqual(hitScripts(['contracts/scripts/lib/run-tests.mjs'], DIR), ['mutation-select-changed.mjs']);
+});
+
+test('a lib change next to a test change runs both sets, sorted, once each', () => {
+  const hit = hitScripts(['contracts/scripts/lib/run-tests.mjs', 'contracts/device-management-check.test.mjs', 'contracts/scripts/mutation-select-changed.mjs'], DIR);
+  assert.deepEqual(hit, ['mutation-device-management.mjs', 'mutation-select-changed.mjs']);
+});
+
+// Lines of the device management script: one entry inside its mutant list, and its first line (outside it).
+const DM = 'contracts/scripts/mutation-device-management.mjs';
+const entryLine = () => readFileSync(DM, 'utf8').split('\n').findIndex((l) => l.includes("M('lc31',")) + 1;
+
+test('a change inside a script\'s mutant list is not a hit when the diff is known', () => {
+  const diff = new Map([[DM, [[entryLine(), entryLine()]]]]);
+  assert.deepEqual(hitScripts([DM], DIR, diff), []);
+  assert.equal(firstHit([DM], DIR, diff), '');
+});
+
+test('a change to a script outside its list is a hit, with or without the diff', () => {
+  const diff = new Map([[DM, [[1, 1], [entryLine(), entryLine()]]]]);
+  assert.deepEqual(hitScripts([DM], DIR, diff), ['mutation-device-management.mjs']);
+  assert.equal(firstHit([DM], DIR, diff), DM);
+  assert.deepEqual(hitScripts([DM], DIR), ['mutation-device-management.mjs']);
+});
+
+test('the list rule spares only the script itself: its test file in the same diff is still a hit', () => {
+  const diff = new Map([[DM, [[entryLine(), entryLine()]]], ['contracts/device-management-check.test.mjs', [[1, 1]]]]);
+  assert.deepEqual(hitScripts([DM, 'contracts/device-management-check.test.mjs'], DIR, diff), ['mutation-device-management.mjs']);
+});
+
+test('an unreadable diff is the same as no diff: diffSince of a bad base is null', () => {
+  assert.equal(diffSince('0000000000000000000000000000000000000bad'), null);
+  assert.equal(diffSince(''), null);
 });
 
 test('the planner itself, workflows and docs select no whole set', () => {
   assert.deepEqual(hitScripts(['contracts/scripts/lib/always-hit.mjs', '.github/workflows/contracts.yml', 'docs/CI.md'], DIR), []);
+});
+
+test('a script whose list is not all M( or { id: entries is a hit for any change in it', () => {
+  const p = 'contracts/scripts/mutation-identity-custody.mjs';
+  assert.deepEqual(hitScripts([p], DIR, new Map([[p, [[91, 91]]]])), ['mutation-identity-custody.mjs']);
+});
+
+test('every mutation script\'s list either reads cleanly, with unique ids, or is a hit wherever it changes', () => {
+  // The scripts the list rule spares; a new duplicate id or a v(...) entry in one of them drops it from this set.
+  const spared = [];
+  for (const f of readdirSync(DIR).filter((n) => /^mutation-.*\.mjs$/.test(n)).sort()) {
+    const c = readFileSync(`${DIR}/${f}`, 'utf8');
+    const span = listSpan(c);
+    if (span && entrySpans(c, span)) spared.push(f);
+  }
+  for (const f of ['mutation-device-management.mjs', 'mutation-broker-proxy.mjs', 'mutation-settings-scopes.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
+  for (const f of ['mutation-identity-custody.mjs', 'mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
 });

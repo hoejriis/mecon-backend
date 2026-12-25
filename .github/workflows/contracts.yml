@@ -107,6 +107,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       base: ${{ steps.plan.outputs.base }}
       scripts: ${{ steps.plan.outputs.scripts }}
+      rotate: ${{ steps.plan.outputs.rotate }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -120,6 +121,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           full() { echo "$1"; { echo "full=true"; echo "base="; echo "scripts=all"; } >> "$GITHUB_OUTPUT"; exit 0; }
+          # The part of the device-management set a full run takes (its whole set does not fit its shards): one of seven
+          # by the day, read once here so that every shard of a run takes the same part, even past midnight.
+          echo "rotate=$(( $(date -u +%s) / 86400 % 7 + 1 ))/7" >> "$GITHUB_OUTPUT"
           case "$EVENT" in
             workflow_dispatch) full "$EVENT: every mutant runs" ;;
             schedule) full "$EVENT: the guarded scripts run whole" ;;
@@ -139,11 +143,12 @@ jobs:
           fi
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || full "cannot fetch $base: every mutant runs"
           # A change to a file a script lists as `always` (the script, its tests, the helpers its mutants run against)
-          # selects every mutant of that script, and only of that script: those sets run whole, sharded, and the
-          # changed-lines job runs the other scripts. A change to the shared selector selects every script.
+          # selects that script, and only that script: those sets run in the sharded job, and the changed-lines job runs
+          # the other scripts. A change to a script's own file inside its mutant list selects only the entries it touches
+          # (the changed-lines job), and a change to the shared code in scripts/lib runs the selector's own set whole.
           changed=$(git diff --name-only "$base" HEAD) || full "cannot diff against $base: every mutant runs"
-          scripts=$(CHANGED="$changed" node contracts/scripts/lib/always-hit.mjs --scripts) || full "cannot read the always lists: every mutant runs"
-          [ "$scripts" = all ] && full "the shared selector or an unreadable always list changed: every mutant runs, sharded"
+          scripts=$(BASE="$base" CHANGED="$changed" node contracts/scripts/lib/always-hit.mjs --scripts) || full "cannot read the always lists: every mutant runs"
+          [ "$scripts" = all ] && full "an unreadable always list: every mutant runs, sharded"
           if [ -n "$scripts" ]; then
             echo "always files changed: these scripts run whole, sharded: $scripts; the changed-lines job runs the rest"
             { echo "full=true"; echo "base=$base"; echo "scripts=$scripts"; } >> "$GITHUB_OUTPUT"
@@ -242,7 +247,20 @@ jobs:
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
           # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.
           MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
-        run: python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.name }})" --out "$RUNNER_TEMP/mutation-outcome" -- node scripts/${{ matrix.script }}
+          # Device management on a pull request: a change to its tests or helpers runs the mutants whose tests execute a
+          # changed line (its reach map), so it gets the base. Every other set here runs whole. Empty on a full run.
+          MUTATION_BASE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.plan.outputs.base || '' }}
+          # Device management on a full run: the seventh of its set the plan picked by the day (a pull request that selects
+          # the whole set runs a sample instead; see the script).
+          MUTATION_ROTATE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.plan.outputs.rotate || '' }}
+        run: |
+          if [ -n "$MUTATION_BASE" ]; then git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"; fi
+          # One worker per CPU of the job's quota (the runners cap a job at 1 or 2), not the host's cores that nproc shows.
+          if [ -z "${MUTATION_WORKERS:-}" ] && read -r q p < /sys/fs/cgroup/cpu.max 2>/dev/null && [ "$q" != max ]; then
+            export MUTATION_WORKERS=$(( (q + p - 1) / p ))
+          fi
+          echo "mutation workers: ${MUTATION_WORKERS:-4 (the default of the scripts, no CPU quota)}"
+          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.name }})" --out "$RUNNER_TEMP/mutation-outcome" -- node scripts/${{ matrix.script }}
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pick.outputs.run == 'true'
         uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
@@ -280,6 +298,11 @@ jobs:
           MUTATION_TIMEOUT_MS: '1200000'
         run: |
           git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"
+          # One worker per CPU of the job's quota (the runners cap a job at 1 or 2), not the host's cores that nproc shows.
+          if [ -z "${MUTATION_WORKERS:-}" ] && read -r q p < /sys/fs/cgroup/cpu.max 2>/dev/null && [ "$q" != max ]; then
+            export MUTATION_WORKERS=$(( (q + p - 1) / p ))
+          fi
+          echo "mutation workers: ${MUTATION_WORKERS:-4 (the default of the scripts, no CPU quota)}"
           failed=""
           for f in $(ls scripts/mutation-*.mjs | sort); do
             s=$(basename "$f")

@@ -13,14 +13,26 @@
  * (MUTATION_WORKERS, default 4). Any survivor, inconclusive mutant or failing control makes the exit code non-zero.
  * MUTATION_ONLY=lc,vl runs only the mutants whose id is one of those prefixes followed by digits, and an entry that ends in a
  * digit (lc12) only that mutant; every pattern is still checked to occur once. MUTATION_CHECK_ONLY=1 checks the patterns and
- * runs nothing.
+ * runs nothing. MUTATION_REACH_REPORT=1 prints the number of tests that reach each selected mutant after the control, and stops.
+ * A reach map is built from the control run (each test alone, with V8 coverage, over the reference and the validator): a mutant
+ * runs only the tests that executed the line it changes, and a mutant on a line no test executes is "uncovered" (neither
+ * killed nor survived; it makes the exit code non-zero like a survivor). Mutants on the OpenAPI file run every test.
+ * With MUTATION_BASE set (a pull request), a change to the test file or a helper it runs against selects, besides the
+ * mutants on changed lines, those whose tests executed a changed line; a test removed or renamed since the base selects
+ * every mutant. Selection comes after the control run (it needs the reach map) and before sharding.
+ * The whole set takes far longer than its shards fit in 45 minutes, so it never runs whole in CI. On a pull request a change
+ * that selects every mutant (the script's own code outside its list, a removed or renamed test, a diff that cannot be read)
+ * runs every 20th mutant instead, as a check of the harness. A full run (MUTATION_BASE unset) with MUTATION_ROTATE=i/n runs
+ * only every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n nights. MUTATION_ONLY
+ * overrides both.
  */
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { repoPath, selectChanged } from './lib/select-changed.mjs';
-import { makeTestRunner } from './lib/run-tests.mjs';
+import { REPO, repoPath, selectChanged } from './lib/select-changed.mjs';
+import { lineOffsets, makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'device-management-reference.mjs';
@@ -624,7 +636,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   // the system unassignment: an account disable on the accepting peer
   M('sp25', 'the reference takes at most 32 capabilities in a bind again', R, "d.capabilities.length <= CAPABILITIES_MAX", "d.capabilities.length <= 32"),
   M('sp26', 'the reference looks for mqtt.profile.anchor only in the first 32 capabilities of the hello', R, "const mqtt = en.hello.capabilities.includes(MQTT_CAPABILITY);", "const mqtt = en.hello.capabilities.slice(0, 32).includes(MQTT_CAPABILITY);"),
-  M('sy2', 'the schema bounds the capabilities of a bind at 32 again', Y, "capabilities: { type: array, maxItems: 256,", "capabilities: { type: array, maxItems: 32,"),
+  M('sy60', 'the schema bounds the capabilities of a bind at 32 again', Y, "capabilities: { type: array, maxItems: 256,", "capabilities: { type: array, maxItems: 32,"),
   M('sy1', 'the system job is made by a Fleet Owner', R, "this.makeJob('device.unassign', SYSTEM, dev, deviceId,", "this.makeJob('device.unassign', 'u-owner-a', dev, deviceId,"),
   M('sy2', 'the audit entry of the system names a peer', R, "this.writeAudit(SYSTEM, 'device_unassigned',", "this.writeAudit(this.instance, 'device_unassigned',"),
   M('sy3', 'the audit entry does not name the revocation', R, "target_user_id: userId, revocation_id: revocationId };", "target_user_id: userId };"),
@@ -1315,7 +1327,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('sp22', 'the validator accepts broker steps for a device that lists no mqtt.profile.anchor', R, "if (p.before.length > 0) bad.push(`the device lists no", "if (false) bad.push(`the device lists no"),
   M('sp23', 'the validator accepts broker_roles for a device that lists no mqtt.profile.anchor', R, "if (Object.hasOwn(p.deployment, 'broker_roles')) bad.push(`the device lists no", "if (false) bad.push(`the device lists no"),
   M('sp24', 'the validator accepts a device that lists mqtt.profile.anchor and is given no broker_roles', R, "if (!Array.isArray(roles)) bad.push(", "if (false) bad.push("),
-  M('sy1', 'broker_roles is required of every deployment again', Y, "authority_epoch, authority_set, authority_set_sig]\n      additionalProperties: false\n      description: 'The `deployment` object", "authority_epoch, authority_set, authority_set_sig, broker_roles]\n      additionalProperties: false\n      description: 'The `deployment` object"),
+  M('sy61', 'broker_roles is required of every deployment again', Y, "authority_epoch, authority_set, authority_set_sig]\n      additionalProperties: false\n      description: 'The `deployment` object", "authority_epoch, authority_set, authority_set_sig, broker_roles]\n      additionalProperties: false\n      description: 'The `deployment` object"),
   M('sv1', 'a broker password is not marked secret', Y, "pwd: { type: string, x-secret: true, description: 'A broker credential.", "pwd: { type: string, description: 'A broker credential."),
   M('sv2', 'a broker user is not marked secret', Y, "user: { type: string, x-secret: true,", "user: { type: string,"),
   M('sv3', 'a Wi-Fi secret is not marked secret', Y, "pwd: { type: string, maxLength: 128, x-secret: true,", "pwd: { type: string, maxLength: 128,"),
@@ -1493,7 +1505,11 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = makeTestRunner('device-management-check.test.mjs');
+const T = 'device-management-check.test.mjs';
+// The test file and the helpers it runs against. On a pull request a change to one of them selects the mutants whose
+// tests executed a changed line (see the selection below), so the reach map covers them as well.
+const NARROW = [T, 'federation-reference.mjs', 'scripts/device-management/world.mjs'];
+const runTests = makeTestRunner(T, { reach: { files: [R, V, ...NARROW], workers: WORKERS } });
 
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];
@@ -1511,18 +1527,99 @@ const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((x) => x.trim()).f
 const SELECTED = ONLY.length ? MUTANTS.filter((m) => ONLY.some((p) => (/[0-9]$/.test(p) ? m.id === p : new RegExp(`^${p.replace(/[^a-z]/g, '')}[0-9]+$`).test(m.id)))) : MUTANTS;
 if (!SELECTED.length) { console.error(`MUTATION_ONLY=${ONLY.join(',')} selects no mutant`); process.exit(2); }
 
-// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does. Selected before sharding.
-const CHANGED = selectChanged(SELECTED, {
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run, plus (after the control, from the reach
+// map) those whose tests executed a changed line of the test file or a helper; otherwise every mutant does.
+// Selected before sharding.
+const NARROW_REPO = new Map(NARROW.map((p) => [repoPath(p, ROOT), p]));
+const picked = selectChanged(SELECTED, {
   fileOf: (m) => repoPath(m.file, ROOT),
   patternsOf: (m) => m.edits.map(([from]) => from),
+  // A literal list: scripts/lib/always-hit.mjs reads it from this file.
   always: ['scripts/mutation-device-management.mjs', 'device-management-check.test.mjs', 'federation-reference.mjs', 'scripts/device-management/world.mjs'].map((p) => repoPath(p, ROOT)),
+  narrow: [...NARROW_REPO.keys()],
+  detail: true,
+  allIds: MUTANTS.map((m) => m.id),
 });
-if (CHANGED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
+if (picked.selected.length === 0 && picked.reach.size === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
 // MUTATION_SHARD=i/n runs only every n-th mutant from the i-th (1-based), so a long set can be run in parts.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
 if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
+
+console.log('control: unmutated tests');
+const control = await runTests(ROOT);
+if (control.status !== 0 || control.named.length) {
+  console.error('control failed; aborting\n', control.out.slice(-2000));
+  process.exit(2);
+}
+console.log('control passed');
+if (runTests.reachInfo) console.log(`reach map: built in ${(runTests.reachInfo.ms / 1000).toFixed(1)} s over ${runTests.reachInfo.tests} tests${runTests.reachInfo.failedAlone.length ? `; ${runTests.reachInfo.failedAlone.length} fail alone and always run: ${runTests.reachInfo.failedAlone.join('; ')}` : ''}`);
+// The unmutated files, to place each mutant's edits for the reach map (each pattern occurs once, checked above).
+const sources = new Map([R, V].map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
+// The tests that executed any line of any edit of the mutant; null = every test (no map for the file, or an edit that
+// only applies after an earlier one and so is not found in the unmutated file).
+const reachOf = (m) => {
+  const src = sources.get(m.file);
+  if (src === undefined) return null;
+  const offsets = [];
+  for (const [from] of m.edits) {
+    const at = src.indexOf(from);
+    if (at < 0) return null;
+    const first = src.slice(0, at).split('\n').length;
+    for (const o of lineOffsets(src, [[first, first + from.split('\n').length - 1]])) offsets.push(Math.max(o, at));
+  }
+  return runTests.testsReachingAny(m.file, offsets);
+};
+
+// Test names declared in a version of the test file. A test that is gone or renamed since the base may have been the
+// one that killed some mutant, and no reach map of this commit shows which: then every mutant runs.
+const declaredTests = (text) => new Set([...text.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g)].map((x) => x[2]));
+// Why every mutant was selected on a pull request, if it was: such a selection runs as a sample (below).
+let wideBecause = picked.wide ? 'a change to the script or its tests selected every mutant' : null;
+const wholeBecause = (why) => { console.log(`mutation selection: ${why}; every mutant runs`); wideBecause = why; return SELECTED; };
+const reachSelection = () => {
+  const base = process.env.MUTATION_BASE.trim();
+  const changedTests = new Set();
+  for (const [repo, ranges] of picked.reach) {
+    const rel = NARROW_REPO.get(repo);
+    if (rel === T) {
+      const old = spawnSync('git', ['show', `${base}:${repo}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 28 });
+      if (old.status !== 0) return wholeBecause(`cannot read ${repo} at ${base.slice(0, 12)}`);
+      const now = declaredTests(readFileSync(join(ROOT, T), 'utf8'));
+      const gone = [...declaredTests(old.stdout)].filter((n) => !now.has(n));
+      if (gone.length) return wholeBecause(`${gone.length} test(s) removed or renamed since ${base.slice(0, 12)} (${gone.slice(0, 3).join('; ')})`);
+    }
+    const offsets = lineOffsets(readFileSync(join(ROOT, rel), 'utf8'), ranges);
+    const tests = runTests.testsReachingAny(rel, offsets);
+    if (tests === null && offsets.length) return wholeBecause(`no reach map for ${rel}`);
+    for (const n of tests ?? []) changedTests.add(n);
+  }
+  const chosen = new Set(picked.selected);
+  const extra = SELECTED.filter((m) => !chosen.has(m) && (reachOf(m) ?? [...changedTests]).some((n) => changedTests.has(n)));
+  console.log(`mutation selection: ${changedTests.size} tests execute a changed line of the tests or helpers; they reach ${extra.length} more mutants (${picked.selected.length + extra.length} of ${SELECTED.length} in all)`);
+  for (const m of extra) chosen.add(m);
+  return SELECTED.filter((m) => chosen.has(m));
+};
+const SAMPLE = 20;
+const ON_PR = Boolean(process.env.MUTATION_BASE?.trim());
+const rotate = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_ROTATE?.trim() || '1/1');
+if (!rotate || Number(rotate[1]) < 1 || Number(rotate[1]) > Number(rotate[2])) { console.error('MUTATION_ROTATE must be i/n with 1 <= i <= n'); process.exit(2); }
+let CHANGED = picked.reach.size ? reachSelection() : picked.selected;
+if (ON_PR && wideBecause && !ONLY.length) {
+  CHANGED = CHANGED.filter((_, k) => k % SAMPLE === 0);
+  console.log(`mutation selection: ${wideBecause}, so a sample runs: every ${SAMPLE}th mutant, ${CHANGED.length} of ${SELECTED.length}; the nightly rotation runs the rest`);
+} else if (!ON_PR && !ONLY.length && rotate[2] !== '1') {
+  CHANGED = CHANGED.filter((_, k) => k % Number(rotate[2]) === Number(rotate[1]) - 1);
+  console.log(`mutation selection: rotation ${rotate[1]}/${rotate[2]}, ${CHANGED.length} of ${SELECTED.length} mutants`);
+}
 const RUN = CHANGED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+if (RUN.length === 0) { console.log(`no mutants selected${shard[2] !== '1' ? ` in shard ${shard[1]}/${shard[2]}` : ''}; nothing to run`); process.exit(0); }
+
+// MUTATION_REACH_REPORT=1 prints how many tests reach each selected mutant and stops (no mutant runs).
+if (process.env.MUTATION_REACH_REPORT) {
+  for (const m of RUN) console.log(`${m.id} ${reachOf(m)?.length ?? 'all'}`);
+  process.exit(0);
+}
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -1532,18 +1629,10 @@ const copies = Array.from({ length: WORKERS }, (_, k) => {
   return dir;
 });
 
-
-console.log('control: unmutated tests');
-const control = await runTests(ROOT);
-if (control.status !== 0 || control.named.length) {
-  console.error('control failed; aborting\n', control.out.slice(-2000));
-  process.exit(2);
-}
-console.log('control passed');
-
 let killed = 0;
 const survivors = [];
 const inconclusive = [];
+const uncovered = [];
 const lines = new Array(RUN.length);
 const queue = RUN.map((m, k) => [m, k]);
 const worker = async (dir) => {
@@ -1559,15 +1648,17 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${m.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests.mutant(dir);
+    const reaching = reachOf(m);
+    const r = await runTests.mutant(dir, reaching ? { only: reaching } : {});
     writeFileSync(path, backup);
     let line = `${m.id}: ${m.description}\n`;
-    if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }
+    if (r.uncovered) { uncovered.push(m.id); line += '  UNCOVERED (no test executes this line)'; }
+    else if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }
     else if (r.status === 0) { survivors.push(m.id); line += '  SURVIVED'; }
     else { inconclusive.push(m.id); line += `  inconclusive (exit ${r.status} ${r.signal ?? ''}, no named failing test)`; }
     lines[k] = line;
     // Printed as it finishes too, so a run stopped by a time limit still leaves its results.
-    console.error(`[${m.id}] ${r.named.length ? 'killed' : r.status === 0 ? 'SURVIVED' : 'inconclusive'}`);
+    console.error(`[${m.id}] ${r.uncovered ? 'UNCOVERED' : r.named.length ? 'killed' : r.status === 0 ? 'SURVIVED' : 'inconclusive'}`);
   }
 };
 try {
@@ -1577,5 +1668,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${process.env.MUTATION_BASE?.trim() ? `, ${CHANGED.length} selected by MUTATION_BASE` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${process.env.MUTATION_BASE?.trim() ? `, ${CHANGED.length} selected by MUTATION_BASE` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; uncovered: ${uncovered.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
 process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);

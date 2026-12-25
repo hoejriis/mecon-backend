@@ -21,7 +21,7 @@ const TEST = 'select-changed.test.mjs';
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>}>} */
 const ALL = [
-  { id: 'sel1', description: 'a change to an `always` file does not select everything', file: S, edits: [['const hit = always.find((p) => changed.has(p));', 'const hit = undefined;']] },
+  { id: 'sel1', description: 'a change to an `always` file does not select everything', file: S, edits: [['for (const p of always.filter((x) => changed.has(x))) {', 'for (const p of []) {']] },
   { id: 'sel2', description: 'a new file does not select its mutants', file: S, edits: [["    if (ranges === 'all') return true;\n", '']] },
   { id: 'sel3', description: 'a pattern that is not found is skipped', file: S, edits: [['return span === null || overlaps(ranges, span);', 'return span !== null && overlaps(ranges, span);']] },
   { id: 'sel4', description: 'a mutant is selected when any of its file changed, not only its lines', file: S, edits: [['return span === null || overlaps(ranges, span);', 'return true;']] },
@@ -31,8 +31,27 @@ const ALL = [
   { id: 'sel8', description: 'a new file is read as ordinary hunks', file: S, edits: [["      if (path) changed.set(path, isNew ? 'all' : changed.get(path) ?? []);", "      if (path) changed.set(path, changed.get(path) ?? []);"]] },
   { id: 'sel9', description: 'a deleted file is recorded as changed', file: S, edits: [["path = line === '+++ /dev/null' ? null : line.slice(4).replace(/^b\\//, '');", "path = line.slice(4).replace(/^b\\//, '');"]] },
   { id: 'sel10', description: 'a pattern spanning lines is taken as its first line only', file: S, edits: [["return [first, first + pattern.split('\\n').length - 1];", 'return [first, first];']] },
-  { id: 'sel11', description: 'with no base, nothing runs', file: S, edits: [['  if (!base) return mutants;', '  if (!base) return [];']] },
-  { id: 'sel12', description: 'a failed diff selects nothing', file: S, edits: [["    return mutants;\n  }\n  const changed = parseDiff", "    return [];\n  }\n  const changed = parseDiff"]] },
+  { id: 'sel11', description: 'with no base, nothing runs', file: S, edits: [['  if (!base) return whole(false);', '  if (!base) return [];']] },
+  { id: 'sel12', description: 'a failed diff selects nothing', file: S, edits: [["    return whole(true);\n  }\n  const changed = parseDiff", "    return [];\n  }\n  const changed = parseDiff"]] },
+  // The list rule: a change to a script's own mutant list selects only the entries it touches.
+  { id: 'sel13', description: 'the list rule applies to any always file, not only the script', file: S, edits: [['const own = p === self ? changedEntries(contentOf(p), changed.get(p), known) : null;', 'const own = changedEntries(contentOf(p), changed.get(p), known);']] },
+  { id: 'sel14', description: 'a change before the first entry counts as inside the list', file: S, edits: [['ranges.some(([a, b]) => a < first || b > span[1])', 'ranges.some(([a, b]) => b > span[1])']] },
+  { id: 'sel15', description: 'a change after the list counts as inside it', file: S, edits: [['ranges.some(([a, b]) => a < first || b > span[1])', 'ranges.some(([a, b]) => a < first)']] },
+  { id: 'sel16', description: 'the list span takes in its opening and closing lines', file: S, edits: [['return close < 0 ? null : [open + 2, close];', 'return close < 0 ? null : [open + 1, close + 1];']] },
+  { id: 'sel17', description: 'an entry is only its first line', file: S, edits: [['k + 1 < starts.length ? starts[k + 1][0] - 1 : span[1]', 'n']] },
+  { id: 'sel18', description: 'changed entries are not selected', file: S, edits: [['    if (entries.has(idOf(m))) return true;\n', '']] },
+  { id: 'sel19', description: 'any first always entry counts as the script itself', file: S, edits: [['always.length && /(^|\\/)mutation-[^/]+\\.mjs$/.test(always[0]) ? always[0] : null', 'always.length ? always[0] : null']] },
+  // The list must be read whole: every top-level line an entry, every id once and a real mutant.
+  { id: 'sel22', description: 'a top-level line that is no entry is skipped', file: S, edits: [['    if (!m) return null;\n', '    if (!m) continue;\n']] },
+  { id: 'sel23', description: 'an id that occurs twice keeps the later span', file: S, edits: [['    if (spans.has(id)) return null;\n', '']] },
+  { id: 'sel24', description: 'an entry whose id is not a mutant of the script is taken', file: S, edits: [['  if (known && [...spans.keys()].some((id) => !known.has(id))) return null;\n', '']] },
+  { id: 'sel25', description: 'the ids given to selectFrom are not used for the check', file: S, edits: [['changedEntries(contentOf(p), changed.get(p), known)', 'changedEntries(contentOf(p), changed.get(p))']] },
+  // Narrow paths: handed back as reach only when the script asked for them.
+  { id: 'sel20', description: 'every always path narrows, asked or not', file: S, edits: [["else if (narrow.includes(p) && changed.get(p) !== 'all') reach.set", "else if (changed.get(p) !== 'all') reach.set"]] },
+  { id: 'sel21', description: 'a new narrow file narrows instead of selecting everything', file: S, edits: [["else if (narrow.includes(p) && changed.get(p) !== 'all') reach.set", "else if (narrow.includes(p)) reach.set"]] },
+  // Wide: a selection of every mutant says so (device management samples it on a pull request); a narrower one does not.
+  { id: 'sel26', description: 'a selection of every mutant is not marked wide', file: S, edits: [['reach: new Map(), wide: true };', 'reach: new Map(), wide: false };']] },
+  { id: 'sel27', description: 'a selection by changed lines is marked wide', file: S, edits: [["reach, wide: false };", "reach, wide: true };"]] },
 ];
 
 const MUTANTS = selectChanged(ALL, {

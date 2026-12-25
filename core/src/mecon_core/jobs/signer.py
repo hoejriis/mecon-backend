@@ -19,7 +19,9 @@ reproduced byte for byte (``tests/test_jobs_signer.py``).
 - ``job_id_required``: an operation that is not one of the firmware's plain reads (section 7.1) and has no job number.
 - ``job_id_out_of_range``: a job number that is not 1 to 4294967294 (0 and 4294967295 are never valid, section 8).
 - ``no_channel_nonce``: a sensitive operation (section 7.1) with no nonce source wired, or none for the device's link
-  now. This core has no nonce source yet, so it signs no sensitive operation.
+  now. The running core's source is the hold transport (``hold.HoldTransport.channel_nonce``): the nonce of the
+  latest ``hello`` the connector agent uploaded on the device's armed hold, so a sensitive operation is signed only for
+  a device held now, and the worker sends it only over that hold (``worker.BrokerWorker``).
 - ``too_large``: a wrapper over the 1,551 bytes a request over a broker may have (the firmware's MQTT page).
 - ``not_manager_signed``: ``deployment.authority_update``, which carries the root's own signature and goes to the
   device unwrapped, with no manager signature and no ``job_id`` (AUTHORITY.md section 6.2); its request is
@@ -60,7 +62,7 @@ PLAIN_READS = frozenset(("hello", "status.get", "config.schema", "deployment.get
 SENSITIVE_OPS = frozenset(("identity.key.export", "ble.pin.get", "deployment.set_unlock", "deployment.continuity.put",
                            "identity.rotate", "identity.delegate.put"))
 ROOT_SIGNED_OPS = frozenset(("deployment.authority_update",))  # DAK-signed itself, never manager-signed (section 6.2)
-PRIVATE_STREAMS = frozenset(("screen", "location", "logs", "inventory", "rf"))
+PRIVATE_STREAMS = frozenset(("screen", "location", "logs", "inventory", "rf", "debug"))
 HEX32 = re.compile(r"[0-9a-f]{32}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 GENERATE_TRIES = 16
@@ -221,6 +223,16 @@ class DeviceSigner:
         """The wrapper around a body text, signed now."""
         sig = base64.b64encode(self._key.sign(signed_message(body))).decode("ascii")
         return _compact({"mecon_auth": 1, "issuer": self.instance_id, "sig": sig, "body": body})
+
+    @staticmethod
+    def nonce_of(wire: str) -> str | None:
+        """The ``channel_nonce`` a wire this signer produced carries, or None (also for anything that is not one)."""
+        try:
+            body = json.loads(json.loads(wire)["body"])
+            nonce = body.get("channel_nonce") if isinstance(body, dict) else None
+        except (ValueError, TypeError, KeyError):
+            return None
+        return nonce if isinstance(nonce, str) and nonce else None
 
     def sign(self, device: str, request_id: str, job_number: int | None, command: dict) -> str:
         wire = self.wrap(self.body(device, request_id, job_number, command))

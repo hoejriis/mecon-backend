@@ -36,6 +36,12 @@ acked ``<stream>: stored``; the same bytes again are ``duplicate`` (success, 4.3
 is acked ``recorded`` once its ``node_key`` (when it carries one) matches the node key the device proved at its
 enrolment, and refused otherwise.
 
+**The link's nonce.** A recorded hello's ``channel_nonce`` (a non-empty string of at most ``NONCE_MAX`` printable
+characters, as the device issued it for this link; anything else is kept as none) is kept on the hold and replaces the
+one before it: a new hello means the link was made again, so the old nonce is dead. ``channel_nonce(device)`` gives
+the armed hold's nonce to the signer, which puts it on a sensitive request (the device refuses one carrying another
+link's nonce ``bad_channel_nonce``); it is forgotten when the hold ends.
+
 **The event buffer.** Opened events are kept in memory only, per device and stream, newest last, at most
 ``EVENTS_PER_STREAM`` each (the oldest dropped), with the hold they came by and the time they arrived; a device's
 buffer is cleared when its hold ends. ``EventBuffer.recent`` reads them (after an id, for paging); ``subscribe``
@@ -65,6 +71,7 @@ REQ_GAP_S = 8  # the next request goes when the previous is answered or this lon
 MESSAGE_MAX = 8192  # an upload's message, in characters (3.3)
 WIRE_MAX = 4096  # a request's wire, in bytes (4.1)
 STREAM = re.compile(r"[a-z][a-z_]{0,31}")
+NONCE_MAX = 128  # a hello's channel_nonce is the device's opaque string; longer, empty or unprintable is kept as none
 EVENTS_PER_STREAM = 256  # opened events kept per device and stream (the oldest dropped)
 HOLD_BROKER = "hold"  # the presence rows' broker name for a device online through its hold
 ANOTHER_AGENT = "another agent holds this device"
@@ -90,6 +97,7 @@ class _Hold:
     armed: bool = False
     inflight: tuple[str, int] | None = None  # (request id, when it was sent)
     seen_hello: bool = field(default=False)
+    channel_nonce: str | None = None  # the latest recorded hello's, for the signer
 
 
 class EventBuffer:
@@ -235,6 +243,15 @@ class HoldTransport:
                 return None, "no_hold"
             return hold.id, None
 
+    def channel_nonce(self, device: str) -> str | None:
+        """The nonce the device issued for its armed hold's link (its latest recorded hello), or None: the signer's
+        nonce source (``signer.DeviceSigner``)."""
+        with self.lock:
+            hold = self.by_device.get(device)
+            if hold is None or not hold.armed:
+                return None
+            return hold.channel_nonce
+
     def send(self, device: str, request_id: str, payload: bytes, ack: tuple[str, str], *,
              retry: bool = False) -> dict:
         """Write one delivery's bytes as an ``iface_req``, or refuse naming why. ``ack`` is what ``Sink.accepted``
@@ -301,7 +318,10 @@ class HoldTransport:
         claimed = hello.get("node_key")
         if claimed is not None and (not isinstance(claimed, str) or claimed.lower() != enrolled.lower()):
             return self._refuse("refused: another device")
-        hold.seen_hello = True
+        nonce = hello.get("channel_nonce")
+        with self.lock:
+            hold.seen_hello = True
+            hold.channel_nonce = nonce if _nonce_ok(nonce) else None  # replaced on every hello: a new link
         return "recorded"
 
     def _event(self, hold: _Hold, frame: dict) -> str:
@@ -362,6 +382,10 @@ class HoldTransport:
     def _refuse(self, outcome: str) -> str:
         self.count(outcome)
         return outcome
+
+
+def _nonce_ok(nonce: object) -> bool:
+    return isinstance(nonce, str) and 0 < len(nonce) <= NONCE_MAX and nonce.isprintable() and " " not in nonce
 
 
 def _message_ok(message: object) -> bool:

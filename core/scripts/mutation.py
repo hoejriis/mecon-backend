@@ -118,6 +118,7 @@ ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 HE_TESTS = ("tests/test_jobs_hold.py", "tests/test_devices_enrolment.py", "tests/test_jobs_broker.py")
+HN_TESTS = ("tests/test_jobs_hold.py", "tests/test_jobs_broker.py", "tests/test_jobs_signer.py")
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
@@ -1950,6 +1951,58 @@ MUTANTS = [
         ("he14", "the event buffer has no bound", "jobs/hold.py",
          [('                q = self.by_key[(device, stream)] = deque(maxlen=self.per_stream)',
            '                q = self.by_key[(device, stream)] = deque()')]),
+    ]],
+    # The link nonce: the hold keeps it from the latest hello, the signer puts it on a sensitive request, and the
+    # worker sends such a request only over the hold that still carries that nonce (authority contract, section 7.1).
+    *[(mid, desc, f, edits, HN_TESTS) for mid, desc, f, edits in [
+        ("hn1", "an unarmed hold's nonce is given to the signer", "jobs/hold.py",
+         [('            hold = self.by_device.get(device)\n            if hold is None or not hold.armed:\n'
+           '                return None\n            return hold.channel_nonce',
+           '            hold = self.by_device.get(device)\n            if hold is None:\n'
+           '                return None\n            return hold.channel_nonce')]),
+        ("hn2", "a hello without a valid nonce keeps the earlier nonce", "jobs/hold.py",
+         [('            hold.channel_nonce = nonce if _nonce_ok(nonce) else None',
+           '            hold.channel_nonce = nonce if _nonce_ok(nonce) else hold.channel_nonce')]),
+        ("hn3", "an empty nonce is kept", "jobs/hold.py",
+         [('isinstance(nonce, str) and 0 < len(nonce) <= NONCE_MAX', 'isinstance(nonce, str) and 0 <= len(nonce) <= NONCE_MAX')]),
+        ("hn4", "a refused hello (another device's key) still sets the nonce", "jobs/hold.py",
+         [('        if claimed is not None and (not isinstance(claimed, str) or claimed.lower() != enrolled.lower()):\n'
+           '            return self._refuse("refused: another device")\n'
+           '        nonce = hello.get("channel_nonce")\n'
+           '        with self.lock:\n'
+           '            hold.seen_hello = True\n'
+           '            hold.channel_nonce = nonce if _nonce_ok(nonce) else None  # replaced on every hello: a new link\n',
+           '        nonce = hello.get("channel_nonce")\n'
+           '        with self.lock:\n'
+           '            hold.channel_nonce = nonce if _nonce_ok(nonce) else None\n'
+           '        if claimed is not None and (not isinstance(claimed, str) or claimed.lower() != enrolled.lower()):\n'
+           '            return self._refuse("refused: another device")\n'
+           '        with self.lock:\n'
+           '            hold.seen_hello = True\n')]),
+        ("hn5", "a nonce with a space in it is kept", "jobs/hold.py",
+         [(' and nonce.isprintable() and " " not in nonce', ' and nonce.isprintable()')]),
+        ("hn6", "a request signed with a nonce goes over a broker when the hold is gone", "jobs/worker.py",
+         [('            if not held or self.hold.channel_nonce(device) != nonce:  # type: ignore[union-attr]',
+           '            if held and self.hold.channel_nonce(device) != nonce:  # type: ignore[union-attr]')]),
+        ("hn7", "a request signed with a nonce goes over a hold whose nonce is another", "jobs/worker.py",
+         [('            if not held or self.hold.channel_nonce(device) != nonce:  # type: ignore[union-attr]',
+           '            if not held:')]),
+        ("hn8", "the worker ignores the hold and routes a held device over a broker", "jobs/worker.py",
+         [('        if self.hold is not None:\n            hold_id, _ = self.hold.route(device)',
+           '        if False:\n            hold_id, _ = self.hold.route(device)')]),
+        ("hn9", "the worker sends a held device's request over the broker transport", "jobs/worker.py",
+         [('        if held:\n            return self.hold.send(', '        if False:\n            return self.hold.send(')]),
+        ("hn10", "debug is not a private stream (a sub.start of it is signed with no nonce)", "jobs/signer.py",
+         [('"inventory", "rf", "debug"))', '"inventory", "rf"))')]),
+        ("hn11", "nonce_of reads no nonce from any wire", "jobs/signer.py",
+         [('        return nonce if isinstance(nonce, str) and nonce else None\n\n    def sign(',
+           '        return None\n\n    def sign(')]),
+        ("hn12", "the service leaves the signer without the hold as its nonce source", "jobs/service.py",
+         [('            envelopes.signer.channel_nonce = self.hold.channel_nonce', '            pass')]),
+        ("hn13", "the service runs the worker without the hold (every held device waits for a broker)", "jobs/service.py",
+         [('                                   hold=self.hold)', '                                   hold=None)')]),
+        ("hn14", "a stale-nonce refusal is not settled as never sent (the handover stays open)", "jobs/worker.py",
+         [('"no_hold", "hold_closed", "hold_busy", "stale_nonce"))', '"no_hold", "hold_closed", "hold_busy"))')]),
     ]],
 ]
 

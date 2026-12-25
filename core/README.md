@@ -964,7 +964,13 @@ transaction: every check is the database's state at that moment, and nothing is 
 The `direct` route over MQTT, following `contracts/broker/v1` (its topic and ACL tables and the Backend role, "A
 Backend on more than one broker"). `jobs.api.BrokerService` attaches to every configured broker at once, with one login
 and its own subscriptions on each, and runs a worker (`jobs/worker.py`) that delivers due jobs through the transport
-(`jobs/broker.py`), one session per broker over paho-mqtt (`jobs/mqtt.py`).
+(`jobs/broker.py`), one session per broker over paho-mqtt (`jobs/mqtt.py`). The same worker delivers over the
+connector hold (`jobs/hold.py`, the `/gateway/ws` socket) when the device's agent has declared `iface_relay`: a held
+device's requests go over its hold, never a broker, and the hold's uploads (results and events) reach the store through
+the same sink. The hold keeps the `channel_nonce` of the latest `hello` its agent uploaded, and is the signer's nonce
+source (below): a sensitive request is signed only for a device held now, with that link's nonce, and is handed over
+only while the hold still carries that nonce; a hello carrying another nonce (the link was made again) or a hold that
+ended leaves the request unsent (`stale_nonce`, `no_hold`), and its job ends at its expiry.
 
 ```toml
 [broker]                      # optional; without it no broker is attached and no job is delivered
@@ -1070,8 +1076,9 @@ authority_revision = 1                          # the authority-set revision thi
 - **Refusals.** Nothing is signed, numbered or stored for a refused request, and nothing is truncated: a device with no
   node key on record (`unknown_device`; never signed with an empty key); an operation that needs a job id and has
   none (`job_id_required`) or one out of range (`job_id_out_of_range`, also once a device's numbers are used up); a
-  sensitive operation (an identity key export, a BLE PIN read, a private stream and the rest of the contract's list),
-  since this core has no source of the link's channel nonce yet (`no_channel_nonce`); `deployment.authority_update`,
+  sensitive operation (an identity key export, a BLE PIN read, a private stream's `sub.start`, `debug` included, and
+  the rest of the contract's list) for a device not held now, or held with no `hello` nonce yet (`no_channel_nonce`;
+  the hold transport is the only nonce source); `deployment.authority_update`,
   which the root signs and which goes to the device with no manager signature (`not_manager_signed`); and a wrapper
   over the 1,551 bytes a request over a broker may have (`too_large`). The broker worker logs the reason once per job and goes on
   with the next; such a job ends at its expiry.

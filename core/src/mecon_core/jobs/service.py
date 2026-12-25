@@ -66,16 +66,20 @@ class BrokerService:
         self.cfg, self.write, self.envelopes, self.clock, self.log = cfg, write, envelopes, clock, log
         self.transport = BrokerTransport({}, envelopes.device_ids, envelopes.verifier, clock)
         self.transport.links = {u.name: link(u, cfg, self.transport) for u in cfg.brokers}
-        # The hold transport (``/gateway/ws``) answers through the same worker, as its sink. Without a ``node_key``
-        # source there is none.
+        # The hold transport (``/gateway/ws``) answers through the same worker, as its sink, and is the signer's
+        # source of a held device's link nonce (a sensitive request is signed only for a device held now). Without a
+        # ``node_key`` source there is none.
         self.hold: HoldTransport | None = (None if node_key is None else
                                            HoldTransport(envelopes.verifier, clock, node_key))
+        if self.hold is not None and isinstance(envelopes.signer, DeviceSigner) and envelopes.signer.channel_nonce is None:
+            envelopes.signer.channel_nonce = self.hold.channel_nonce
         self.worker: BrokerWorker | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock)
+        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock,
+                                   hold=self.hold)
         if self.hold is not None:
             self.hold.sink = self.worker
         self.transport.refresh()

@@ -616,3 +616,27 @@ def test_the_worker_logs_a_refused_signing_once_and_keeps_delivering_the_rest(tm
         assert INSTANCE_B["seed_hex"] not in caplog.text
     finally:
         w.conn.close()
+
+
+def test_debug_is_a_private_stream_signed_with_the_nonce_alone():
+    with pytest.raises(SignerRefused) as e:
+        signer().sign(DEVICE, "rq-1", None, {"op": "sub.start", "args": {"stream": "debug"}})
+    assert e.value.reason == "no_channel_nonce"
+    wire = signer(nonce=lambda d: "n0nce-for-this-link").sign(DEVICE, "rq-1", None,
+                                                             {"op": "sub.start", "args": {"stream": "debug"}})
+    _, body = opened(wire)
+    assert "job_id" not in body and list(body)[-1] == "channel_nonce" and body["channel_nonce"] == "n0nce-for-this-link"
+    # the stop carries a job id and no nonce
+    _, body = opened(signer().sign(DEVICE, "rq-2", 5, {"op": "sub.stop", "args": {"stream": "debug"}}))
+    assert body["job_id"] == 5 and "channel_nonce" not in body
+
+
+def test_nonce_of_reads_the_nonce_a_wire_carries_and_nothing_from_anything_else():
+    s = signer(nonce=lambda d: "n-9")
+    with_nonce = s.sign(DEVICE, "rq-1", 3, {"op": "ble.pin.get", "args": {}})
+    without = s.sign(DEVICE, "rq-2", 4, APPLY)
+    assert DeviceSigner.nonce_of(with_nonce) == "n-9" and s.nonce_of(without) is None
+    for junk in ["", "{", "[]", "null", "7", json.dumps({"body": "x"}), json.dumps({"body": "[1]"}),
+                 json.dumps({"body": json.dumps({"channel_nonce": ""})}),
+                 json.dumps({"body": json.dumps({"channel_nonce": 5})}), json.dumps({"channel_nonce": "top-level"})]:
+        assert DeviceSigner.nonce_of(junk) is None, junk

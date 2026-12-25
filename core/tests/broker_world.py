@@ -17,6 +17,7 @@ import json
 from devices_helpers import T0, account, device, fleet, migrated
 from mecon_core.db import transaction
 from mecon_core.jobs.broker import BrokerTransport, LinkDown
+from mecon_core.jobs.signer import SignerRefused, sensitive
 from mecon_core.jobs.worker import BrokerWorker
 
 TEST_KEY = b"made-up-test-key-not-a-secret"
@@ -228,13 +229,29 @@ class TestOnlyEnvelopes:
     def __init__(self) -> None:
         self.ids: dict[str, str] = {}
         self.signed: list[str] = []
+        self.channel_nonce = None  # the signer's nonce source, when a test wires a hold
+        self.sensitive_ops: set[str] = set()  # ops a test makes sensitive (the catalogue's own are not)
 
     # Signer
     def sign(self, device: str, request_id: str, job_number: int | None, command: dict) -> str:
         assert request_id not in self.signed, "a request was signed twice"
-        self.signed.append(request_id)
         body = {"device": device, "id": request_id, "job_number": job_number, "command": command}
+        if sensitive(command.get("op", ""), command.get("args", {})) or command.get("op") in self.sensitive_ops:
+            # as the real signer: a sensitive operation carries the link's nonce or is refused (nothing signed)
+            nonce = None if self.channel_nonce is None else self.channel_nonce(device)
+            if not isinstance(nonce, str) or not nonce:
+                raise SignerRefused("no_channel_nonce", device)
+            body["channel_nonce"] = nonce
+        self.signed.append(request_id)
         return canon({**body, "tsig": hmac.new(TEST_KEY, canon(body).encode(), hashlib.sha256).hexdigest()})
+
+    @staticmethod
+    def nonce_of(wire: str) -> str | None:
+        try:
+            nonce = json.loads(wire).get("channel_nonce")
+        except (ValueError, AttributeError):
+            return None
+        return nonce if isinstance(nonce, str) and nonce else None
 
     # Verifier
     def open(self, device: str, payload: bytes, stream: str | None = None) -> dict | None:

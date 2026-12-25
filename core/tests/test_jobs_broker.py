@@ -12,6 +12,7 @@ refusing to start without envelopes; and the broker worker off without ``[broker
 """
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import threading
@@ -584,3 +585,133 @@ def test_store_defaults_still_redeliver_and_the_worker_does_not():
     assert jobs_api.DEFAULTS.redeliver_unanswered is True
     assert jobs_api.WORKER_SETTINGS.redeliver_unanswered is False
     assert REBOOT["op"] == "device.reboot"
+
+
+# -- the hold as the direct route --------------------------------------------------------------------------------------
+
+DEBUG_START = {"op": "sub.start", "args": {"stream": "debug"}}
+
+
+def with_hold(w: World):
+    """The world's hold transport, on the worker as its sink and route, and the signer's nonce source."""
+    from hold_world import NODE_KEY, FakeAgent
+    from mecon_core.jobs.hold import HoldTransport
+    hold = HoldTransport(w.env, w.clock, lambda d: NODE_KEY)
+    hold.sink = w.worker
+    w.worker.hold = hold
+    w.env.channel_nonce = hold.channel_nonce
+    agent = FakeAgent(hold, w.dev)
+    assert agent.connect() is not None
+    return hold, agent
+
+
+def hello(agent, nonce: str | None) -> None:
+    from hold_world import NODE_KEY
+    h = {"node_key": NODE_KEY} if nonce is None else {"node_key": NODE_KEY, "channel_nonce": nonce}
+    assert agent.upload({"type": "iface_hello", "hello": h})["outcome"] == "recorded"
+
+
+def test_a_held_devices_job_goes_out_over_its_hold_and_never_over_a_broker(w):
+    online_on(w, "cloud")  # the device is also online on a broker: the hold comes first
+    hold, agent = with_hold(w)
+    job = w.job()
+    assert w.worker.step() == [{"outcome": "relayed", "hold": agent.hold_id}]
+    assert w.reqs() == []
+    [req] = agent.requests()
+    att = w.view(job)["attempts"][0]
+    assert req == {"type": "iface_req", "id": att["request_id"], "wire": att["bytes"]}
+    assert att["dispositions"]["transport_accepted"] is not None  # the hold's acceptance reached the store
+    agent.answer(w.result(job, status="ok", state="applied"))
+    assert w.view(job)["state"] == "succeeded"
+    # a job for a device with no hold waits for the broker route as before
+    job2 = w.job(dev=w.rpt)
+    assert w.worker.step() == [] and w.view(job2)["attempts"] == []
+    assert w.worker.held[job2] == "no_online_broker"
+
+
+def test_a_sensitive_request_is_signed_with_the_holds_nonce_and_refused_without_a_hold(w):
+    """No catalogue op is sensitive, so the test envelopes treat the reboot as one; the real signer's rule (a private
+    stream's ``sub.start``, the sensitive ops) is in ``test_jobs_signer``. The worker's part is the same for any
+    wire that carries a nonce."""
+    w.env.sensitive_ops.add("device.reboot")
+    online_on(w, "cloud")
+    job = w.job()
+    assert w.worker.step() == [] and w.view(job)["attempts"] == []  # no hold: not signed, nothing numbered
+    assert w.worker.held[job] == "not signed: no_channel_nonce"
+    hold, agent = with_hold(w)
+    assert w.worker.step() == [] and w.worker.held[job] == "not signed: no_channel_nonce"  # held, no hello yet
+    hello(agent, "n0nce-for-this-link")
+    assert w.worker.step() == [{"outcome": "relayed", "hold": agent.hold_id}]
+    att = w.view(job)["attempts"][0]
+    assert w.env.nonce_of(att["bytes"]) == "n0nce-for-this-link" and job not in w.worker.held
+    assert agent.requests()[0]["wire"] == att["bytes"] and w.reqs() == []
+
+
+def test_a_request_signed_for_one_link_is_never_sent_on_another_nor_on_a_broker(w):
+    w.env.sensitive_ops.add("device.reboot")
+    hold, agent = with_hold(w)
+    hello(agent, "first-link")
+    job = w.job()
+    real = w.worker.hand
+
+    def hand(device, h, retry):  # the device made its link again between the signing and the handover
+        w.worker.hand = real
+        hello(agent, "second-link")
+        return real(device, h, retry)
+
+    w.worker.hand = hand
+    assert w.worker.step() == [{"outcome": "refused", "reason": "stale_nonce"}]
+    assert agent.requests() == [] and w.reqs() == []
+    v = w.view(job)
+    [att] = v["attempts"]
+    assert w.env.nonce_of(att["bytes"]) == "first-link" and att["deliveries"] == 1 and v["state"] == "dispatched"
+    # every later round: the identical bytes, never signed again, never sent
+    w.later(60)
+    assert w.worker.step() == [{"outcome": "refused", "reason": "stale_nonce"}]
+    assert w.env.signed == [att["request_id"]] and w.view(job)["attempts"][0]["deliveries"] == 2
+    # the hold ends and the device shows up on a broker: still nothing goes out
+    agent.close()
+    online_on(w, "cloud")
+    w.later(60)
+    assert w.worker.step() == [{"outcome": "refused", "reason": "no_hold"}]
+    assert w.reqs() == [] and agent.requests() == []
+    # a plain request for the same device goes over the broker as before
+    w.env.sensitive_ops.clear()
+    plain = w.job()
+    w.later(60)
+    out = w.worker.step()
+    assert {"outcome": "published", "broker": "cloud"} in out and len(w.reqs()) == 1
+    assert w.view(plain)["attempts"][0]["deliveries"] == 1
+
+
+def test_the_service_wires_the_hold_into_the_signer_and_the_worker(core_dir, tmp_path):
+    from mecon_core.jobs.signer import ManagerKey
+    e = TestOnlyEnvelopes()
+    real = jobs_api.DeviceSigner(ManagerKey(bytes.fromhex("11" * 32)), deployment_id="ab" * 16, authority_revision=1,
+                                 node_key=lambda d: None)
+    assert real.channel_nonce is None
+    core = core_dir(broker_cfg(tmp_path))
+    try:
+        svc = build_broker(core, jobs_api.Envelopes(signer=real, verifier=e, device_ids=e), link=FakeLinkFactory())
+        assert svc.hold is not None and real.channel_nonce == svc.hold.channel_nonce
+        svc.start()
+        try:
+            assert svc.worker.hold is svc.hold and svc.hold.sink is svc.worker
+        finally:
+            svc.stop()
+    finally:
+        core.close()
+    # without a node-key source there is no hold, and the signer keeps no source
+    other = jobs_api.DeviceSigner(ManagerKey(bytes.fromhex("22" * 32)), deployment_id="ab" * 16, authority_revision=1,
+                                  node_key=lambda d: None)
+    svc = jobs_api.BrokerService(broker_cfg(tmp_path), lambda fn: None,
+                                 jobs_api.Envelopes(signer=other, verifier=e, device_ids=e), link=FakeLinkFactory())
+    assert svc.hold is None and other.channel_nonce is None
+
+
+class FakeLinkFactory:
+    def __call__(self, url, cfg, transport):
+        from broker_world import FakeBroker
+        b = FakeBroker(url.name)
+        b.add_login("backend-test", BACKEND_CREDENTIAL, "backend", [])
+        return FakeLink(b, transport)

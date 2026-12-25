@@ -95,6 +95,9 @@ scripts:
       - group: hold-events
         ids: [he1-he15]
         reason: "signature: a device event opens only over its own stream's signing domain with the device's key, stored once, never before iface_relay, gone with its hold"
+      - group: hold-nonce
+        ids: [hn1-hn14]
+        reason: "authority: the link nonce a sensitive request carries comes only from the device's armed hold's latest hello, and such a request goes only over the hold that still carries it, never a broker"
       - group: enrolment-config
         ids: [en29, en31-en34]
         reason: "security: a second confirm of an unbound enrolment is refused; [enrolment] needs [identity], exactly one of broker_ca and broker_fingerprint, TLS to the broker and a well-formed broker_host"

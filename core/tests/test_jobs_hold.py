@@ -6,9 +6,12 @@ stored bytes written as they are, one request in flight with the 8 s fallback; n
 and a retry sending the first send's bytes; a close after a send reporting nothing; a revoke refusing and closing 1008;
 answers verified, deduplicated and handed to the sink; forged, malformed and unarmed uploads acked ``refused``; events
 opened for their stream, stored in the bounded buffer, offered to subscribers once, acked ``<stream>: stored`` then
-``duplicate``, refused when they do not open; a hello for another device refused.
+``duplicate``, refused when they do not open; a hello for another device refused; the link's nonce kept from the latest recorded
+hello for the signer, replaced by the next, none when it is not a plain string, forgotten with the hold.
 """
 from __future__ import annotations
+
+import pytest
 
 from hold_world import NODE_KEY, HoldWorld
 from mecon_core.jobs.hold import ANOTHER_AGENT, REQ_GAP_S, REVOKED
@@ -295,3 +298,44 @@ def test_unknown_and_status_frames_get_no_ack_and_keep_the_socket():
     assert agent.upload({"type": "status", "online": True}) is None
     assert agent.socket.closed is None
     assert w.transport.counts.get("unknown_type") == 1
+
+
+HELLO = {"type": "iface_hello", "hello": {"node_key": NODE_KEY}}
+
+
+def test_the_links_nonce_is_kept_from_the_latest_hello_and_only_while_armed():
+    w = HoldWorld()
+    agent = w.hold(DEV)
+    assert w.transport.channel_nonce(DEV) is None  # armed, no hello yet
+    assert agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "n0nce-for-this-link"}})["outcome"] \
+        == "recorded"
+    assert w.transport.channel_nonce(DEV) == "n0nce-for-this-link"
+    # a new hello is a new link: its nonce replaces the old one, and a hello without one leaves none
+    assert agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "second"}})["outcome"] == "recorded"
+    assert w.transport.channel_nonce(DEV) == "second"
+    assert agent.upload(HELLO)["outcome"] == "recorded"
+    assert w.transport.channel_nonce(DEV) is None
+    # a refused hello changes nothing
+    agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "third"}})
+    assert agent.upload({"type": "iface_hello", "hello": {"node_key": "cd" * 32, "channel_nonce": "forged"}})["outcome"] \
+        == "refused: another device"
+    assert w.transport.channel_nonce(DEV) == "third"
+    # forgotten with the hold; a device not held, or held but not armed, has none
+    agent.close()
+    assert w.transport.channel_nonce(DEV) is None and w.transport.channel_nonce("dev_other") is None
+    quiet = w.hold(DEV, arm=False)
+    assert quiet.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "early"}})["outcome"] == "recorded"
+    assert w.transport.channel_nonce(DEV) is None
+    w.transport.upload(quiet.hold_id, {"type": "iface_relay"})
+    assert w.transport.channel_nonce(DEV) == "early"
+
+
+@pytest.mark.parametrize("nonce", ["", 7, None, "a b", "x" * 129, "tab\there", "nl\n", ["n"], {"n": 1}])
+def test_a_hello_whose_nonce_is_not_a_plain_string_is_recorded_with_none(nonce):
+    w = HoldWorld()
+    agent = w.hold(DEV)
+    agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "good"}})
+    assert agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": nonce}})["outcome"] == "recorded"
+    assert w.transport.channel_nonce(DEV) is None
+    agent.upload({**HELLO, "hello": {**HELLO["hello"], "channel_nonce": "x" * 128}})
+    assert w.transport.channel_nonce(DEV) == "x" * 128

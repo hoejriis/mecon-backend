@@ -1,5 +1,5 @@
-"""The broker worker: the job store's deliverer on the ``direct`` route, and the broker transport's sink. Internal to
-the jobs module.
+"""The broker worker: the job store's deliverer on the ``direct`` route, over a broker or a connector hold, and the
+transports' sink. Internal to the jobs module.
 
 Every store and presence operation runs through ``write``: in service the core's writer of the file that holds the
 jobs and devices tables (one write connection per file), in the tests a plain transaction. The store is opened on that
@@ -8,9 +8,16 @@ connection by the first job (``JobStore``: opening it is a boot, so every earlie
 One round (``step``):
 1. the device ids are read again and new devices subscribed (``BrokerTransport.refresh``);
 2. the store's ``tick``: expiry and the abandon deadline;
-3. for each open job whose device a broker can reach now (``BrokerTransport.route``): claim it, ask the store to
-   deliver, and hand each delivery's stored bytes to the transport once the store has committed it. A job whose
-   device no broker can reach is not delivered at all (nothing is counted); the reason is logged once per change.
+3. for each open job whose device can be reached now, by its armed hold (``HoldTransport.route``, first) or by a
+   broker (``BrokerTransport.route``): claim it, ask the store to deliver, and hand each delivery's stored bytes to
+   that transport once the store has committed it. A job whose device neither can reach is not delivered at all
+   (nothing is counted); the reason is logged once per change.
+
+**A request signed with a link nonce goes only over that link.** The signer puts the hold's ``channel_nonce`` on a
+sensitive request (``HoldTransport.channel_nonce`` is its source), and the device refuses the request on any other
+link, or after the link was made again, as ``bad_channel_nonce``. So a delivery whose stored bytes carry a nonce
+(``Signer.nonce_of``) is handed to the hold only while the hold's nonce is still that one; otherwise it is refused
+``stale_nonce`` (nothing sent) and the job ends at its expiry. It is never published on a broker.
 
 The store runs with ``redeliver_unanswered`` off (``WORKER_SETTINGS``): the broker contract forbids publishing the
 same request again by itself, so an unanswered request is never re-sent; it is read with a status read when quiet and
@@ -21,9 +28,10 @@ one over the broker's request bound, a sensitive operation with no channel nonce
 numbered, stored or counted, the reason is logged once per change, and the job ends at its expiry if it never clears.
 
 A handover the transport refused before publishing anything (``NEVER_SENT``: no broker counts the device online any
-more, its presence is unknown, the route is not ``direct``, the device has no topic id, or the link refused the publish)
-is settled with the store as never transmitted (``handover_refused``): the job stays deliverable, and a
-later round hands the identical stored bytes over once a broker sees the device online. A publish that may have
+more, its presence is unknown, the route is not ``direct``, the device has no topic id, the link refused the publish;
+or the hold ended, is busy with an earlier request, or no longer carries the request's nonce) is settled with the
+store as never transmitted (``handover_refused``): the job stays deliverable, and a later round hands the identical
+stored bytes over once a transport reaches the device. A publish that may have
 reached a broker (one whose acceptance had not come back when its link dropped) is never settled so: it stays
 uncertain and ends ``unknown`` at the abandon deadline.
 
@@ -41,6 +49,7 @@ from typing import TypeVar
 from ..devices import api as devices_api
 from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
+from .hold import HoldTransport
 from .ports import Clock, Signer, wall_clock
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .signer import SignerRefused
@@ -49,7 +58,8 @@ from .store import Answer, JobStore, Settings
 LOG = logging.getLogger("mecon_core.jobs.worker")
 WORKER_NAME = "broker-worker"
 WORKER_SETTINGS = Settings(redeliver_unanswered=False)
-NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "unknown_device", "link_down"))
+NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "unknown_device", "link_down",
+                        "no_hold", "hold_closed", "hold_busy", "stale_nonce"))
 T = TypeVar("T")
 Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 
@@ -57,8 +67,9 @@ Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 class BrokerWorker:
     def __init__(self, write: Write, transport: BrokerTransport, *, signer: Signer, clock: Clock = wall_clock,
                  settings: Settings = WORKER_SETTINGS, routes: RouteSettings = ROUTE_DEFAULTS,
-                 name: str = WORKER_NAME, log: logging.Logger = LOG) -> None:
+                 name: str = WORKER_NAME, log: logging.Logger = LOG, hold: HoldTransport | None = None) -> None:
         self.write, self.transport, self.clock, self.name, self.log = write, transport, clock, name, log
+        self.signer, self.hold = signer, hold
         self.store: JobStore = write(lambda c: JobStore(
             c, clock=clock, authority=DeviceAuthority(c, clock), signer=signer, settings=settings,
             reach=DeviceReach(c, clock), routes=routes))
@@ -83,7 +94,7 @@ class BrokerWorker:
         open_ids = {job_id for job_id, _ in due}
         self.held = {j: why for j, why in self.held.items() if j in open_ids}
         for job_id, device in due:
-            broker, why = self.transport.route(device)
+            broker, why = self.route(device)
             if broker is None:
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
@@ -107,6 +118,14 @@ class BrokerWorker:
                 out.append(self.hand(device, h, retry))
         return out
 
+    def route(self, device: str) -> tuple[str | None, str | None]:
+        """(the hold id or broker name a request for the device goes to now, None), or (None, why there is none)."""
+        if self.hold is not None:
+            hold_id, _ = self.hold.route(device)
+            if hold_id is not None:
+                return hold_id, None
+        return self.transport.route(device)
+
     def hand(self, device: str, h: dict, retry: bool) -> dict:
         route = h.get("route") or {}
         if route.get("kind") != "direct":
@@ -114,15 +133,26 @@ class BrokerWorker:
                              h["job"], h["request_id"], route.get("kind"))
             r = {"outcome": "refused", "reason": "route_not_carried"}
         else:
-            r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]),
-                                    retry=retry)
-            if r["outcome"] != "published":
-                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"])
+            r = self._send(device, h, retry)
+            if r["outcome"] not in ("published", "relayed"):
+                self.log.warning("job %s: request %s not sent: %s", h["job"], h["request_id"], r["reason"])
         if r["outcome"] == "refused" and r["reason"] in NEVER_SENT and h["kind"] == "attempt":
             self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
         return r
 
-    # -- the transport's sink -----------------------------------------------------------------------------------------
+    def _send(self, device: str, h: dict, retry: bool) -> dict:
+        payload, ack = h["bytes"].encode("utf-8"), (h["job"], h["target"])
+        nonce = self.signer.nonce_of(h["bytes"])
+        held = self.hold is not None and self.hold.route(device)[0] is not None
+        if nonce is not None:
+            # signed for one link: only its hold, and only while the hold still carries that nonce (never a broker)
+            if not held or self.hold.channel_nonce(device) != nonce:  # type: ignore[union-attr]
+                return {"outcome": "refused", "reason": "stale_nonce" if held else "no_hold"}
+        if held:
+            return self.hold.send(device, h["request_id"], payload, ack, retry=retry)  # type: ignore[union-attr]
+        return self.transport.send(device, h["request_id"], payload, ack, retry=retry)
+
+    # -- the transports' sink -----------------------------------------------------------------------------------------
 
     def presence(self, device: str, online: bool, source: str, broker: str) -> str:
         now = int(self.clock())

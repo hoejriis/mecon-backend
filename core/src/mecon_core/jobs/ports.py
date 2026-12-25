@@ -49,6 +49,10 @@ class Authority(Protocol):
 class Signer(Protocol):
     def sign(self, device: str, request_id: str, job_number: int | None, command: dict) -> str: ...
 
+    def nonce_of(self, wire: str) -> str | None:
+        """The link nonce a wire this signer produced carries (a sensitive operation), or None."""
+        ...
+
 
 def wall_clock() -> int:
     return int(time.time())

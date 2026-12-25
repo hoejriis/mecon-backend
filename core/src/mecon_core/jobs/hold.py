@@ -200,11 +200,13 @@ class HoldTransport:
             hold = self.by_id.pop(hold_id, None)
             if hold is None:
                 return
-            if self.by_device.get(hold.device) is hold:
+            mine = self.by_device.get(hold.device) is hold
+            if mine:
                 del self.by_device[hold.device]
             if hold.inflight is not None:
                 self.count("closed_unanswered")
-        self.events.clear(hold.device)
+        if mine:  # never another hold's buffer (attach refuses a second socket, so this is the device's only hold)
+            self.events.clear(hold.device)
         if hold.armed and self.sink is not None:
             self.sink.presence(hold.device, False, "connector", HOLD_BROKER)
 

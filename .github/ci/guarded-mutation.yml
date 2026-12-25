@@ -92,6 +92,9 @@ scripts:
       - group: enrolment-binding
         ids: [en1-en18, en22]
         reason: "authority: binding signature and nonce, one device id and node key, nonce read only by the enrolee, opener authority"
+      - group: hold-events
+        ids: [he1-he14]
+        reason: "signature: a device event opens only over its own stream's signing domain with the device's key, stored once, never before iface_relay, gone with its hold"
       - group: enrolment-config
         ids: [en29, en31-en34]
         reason: "security: a second confirm of an unbound enrolment is refused; [enrolment] needs [identity], exactly one of broker_ca and broker_fingerprint, TLS to the broker and a well-formed broker_host"

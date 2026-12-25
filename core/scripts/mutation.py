@@ -117,6 +117,7 @@ ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
+HE_TESTS = ("tests/test_jobs_hold.py", "tests/test_devices_enrolment.py", "tests/test_jobs_broker.py")
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
@@ -1902,6 +1903,49 @@ MUTANTS = [
          [('name.lower() == address else name', 'name == address else name')]),
         ('fr70', "an account made without a name is shown by its address", 'devices/fleet_reads.py',
          [('account_id if not name or name.lower() == address else name', 'name or account_id')]),
+    ]],
+    # ---- device events over a hold and the broker: opened for their stream, stored once, refused otherwise ----
+    *[(mid, desc, f, edits, HE_TESTS) for mid, desc, f, edits in [
+        ("he1", "an event is verified over the result domain, so a result passes as an event", "devices/proofs.py",
+         [('    return UPLINK_DOMAIN + b"\\x00" + stream.encode("ascii") + b"\\x00" + text.encode("utf-8")',
+           '    return UPLINK_DOMAIN + b"\\x00result\\x00" + text.encode("utf-8")')]),
+        ("he2", "an event signed for one stream opens as another's", "devices/proofs.py",
+         [('    message = result_message(text) if stream is None else event_message(stream, text)',
+           '    message = result_message(text) if stream is None else event_message("debug", text)')]),
+        ("he3", "the envelope's ev need not be the stream it was uploaded as", "devices/proofs.py",
+         [('    if stream is not None and obj.get("ev") != stream:\n        return None\n', '')]),
+        ("he4", "result is accepted as an event's stream name", "devices/proofs.py",
+         [('    if not isinstance(stream, str) or not STREAM_NAME.fullmatch(stream) or stream == "result":',
+           '    if not isinstance(stream, str):')]),
+        ("he5", "the verifier opens an event with the result check, no stream domain", "jobs/device_ports.py",
+         [('        env = devices_api.open_signed_event(raw, node_key, stream)',
+           '        env = devices_api.open_signed_result(raw, node_key)')]),
+        ("he6", "an event whose data is not an object is opened", "jobs/device_ports.py",
+         [('        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0 or not isinstance(data, dict):',
+           '        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:')]),
+        ("he7", "the hold stores an event without opening it", "jobs/hold.py",
+         [('        result = self.verifier.open(hold.device, payload, stream)\n',
+           '        result = {"signed_by": hold.device, "stream": stream, "seq": 0, "data": {}}\n')]),
+        ("he8", "the hold stores an event another device signed", "jobs/hold.py",
+         [('        if not isinstance(result, dict) or result.get("signed_by") != hold.device or result.get("stream") != stream:',
+           '        if not isinstance(result, dict) or result.get("stream") != stream:')]),
+        ("he9", "the hold stores events before iface_relay", "jobs/hold.py",
+         [('        if not hold.armed:\n            return self._refuse("refused: not relaying")\n        payload = message.encode("utf-8")\n        result = self.verifier.open(hold.device, payload, stream)',
+           '        payload = message.encode("utf-8")\n        result = self.verifier.open(hold.device, payload, stream)')]),
+        ("he10", "the same event bytes are stored twice", "jobs/hold.py",
+         [('            if key in self.seen:\n                return "duplicate"\n            self.seen.add(key)\n        try:\n            self.events.store(',
+           '            self.seen.add(key)\n        try:\n            self.events.store(')]),
+        ("he11", "a device's events outlive its hold", "jobs/hold.py",
+         [('        self.events.clear(hold.device)\n        if hold.armed and self.sink is not None:\n            self.sink.presence(hold.device, False, "connector", HOLD_BROKER)',
+           '        if hold.armed and self.sink is not None:\n            self.sink.presence(hold.device, False, "connector", HOLD_BROKER)')]),
+        ("he12", "the broker opens an event with the result check, no stream domain", "jobs/broker.py",
+         [('        result = self.verifier.open(device, payload) if kind == "resp" else self.verifier.open(device, payload, name)',
+           '        result = self.verifier.open(device, payload)')]),
+        ("he13", "an event that names a job never reaches the store", "jobs/hold.py",
+         [('            if self.sink is not None and "job_number" in result:', '            if False:')]),
+        ("he14", "the event buffer has no bound", "jobs/hold.py",
+         [('                q = self.by_key[(device, stream)] = deque(maxlen=self.per_stream)',
+           '                q = self.by_key[(device, stream)] = deque()')]),
     ]],
 ]
 

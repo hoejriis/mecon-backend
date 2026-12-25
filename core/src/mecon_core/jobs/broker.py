@@ -237,7 +237,7 @@ class BrokerTransport:
     def envelope(self, device: str, kind: str, name: str | None, payload: bytes, retained: bool) -> str:
         if retained:
             return self.drop("retained_envelope")
-        result = self.verifier.open(device, payload)
+        result = self.verifier.open(device, payload) if kind == "resp" else self.verifier.open(device, payload, name)
         if not isinstance(result, dict) or result.get("signed_by") != device:
             return self.drop("unverified")
         epoch, seq = result.get("epoch"), result.get("seq")

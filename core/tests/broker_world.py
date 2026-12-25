@@ -237,16 +237,20 @@ class TestOnlyEnvelopes:
         return canon({**body, "tsig": hmac.new(TEST_KEY, canon(body).encode(), hashlib.sha256).hexdigest()})
 
     # Verifier
-    def open(self, device: str, payload: bytes) -> dict | None:
+    def open(self, device: str, payload: bytes, stream: str | None = None) -> dict | None:
         try:
             env = json.loads(payload)
             result, tsig = env["result"], env["tsig"]
         except (ValueError, KeyError, TypeError):
             return None
-        want = hmac.new(TEST_KEY, (device + canon(result)).encode(), hashlib.sha256).hexdigest()
+        # an event's HMAC covers its stream name, as the firmware's event signature does
+        tag = device if stream is None else device + "\x00" + stream
+        want = hmac.new(TEST_KEY, (tag + canon(result)).encode(), hashlib.sha256).hexdigest()
         if not isinstance(tsig, str) or not hmac.compare_digest(tsig, want):
             return None
-        return {**result, "signed_by": device}
+        if stream is not None and result.get("stream", stream) != stream:
+            return None
+        return {**result, "signed_by": device} if stream is None else {**result, "stream": stream, "signed_by": device}
 
     # DeviceIds
     def topic_ids(self) -> dict[str, str]:
@@ -254,8 +258,14 @@ class TestOnlyEnvelopes:
 
     @staticmethod
     def answer(device: str, result: dict, *, key: bytes = TEST_KEY) -> bytes:
-        """The envelope a device would publish on ``resp`` or ``ev``."""
+        """The envelope a device would publish on ``resp``."""
         tsig = hmac.new(key, (device + canon(result)).encode(), hashlib.sha256).hexdigest()
+        return canon({"result": result, "tsig": tsig}).encode()
+
+    @staticmethod
+    def event(device: str, stream: str, result: dict, *, key: bytes = TEST_KEY) -> bytes:
+        """The envelope a device would publish on ``ev/<stream>`` or a hold would forward as ``iface_event``."""
+        tsig = hmac.new(key, (device + "\x00" + stream + canon(result)).encode(), hashlib.sha256).hexdigest()
         return canon({"result": result, "tsig": tsig}).encode()
 
 

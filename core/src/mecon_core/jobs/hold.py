@@ -28,10 +28,19 @@ job's own deadline.
 **What it reads** (3.3, 4.3). Each upload is answered with one ``iface_ack``. ``iface_result`` is opened by the
 ``Verifier`` (the device's own signature, as for a broker ``resp``) and handed to the store once, whichever transport
 delivered it first; anything that does not verify, a malformed frame, or a hold not armed is acked ``refused: ...``,
-and nothing is recorded. ``iface_event`` is acked ``refused: events are not opened yet``: the ``Verifier`` opens no
-event (``device_ports``), as on the broker. ``iface_hello`` is the agent's own unsigned read: it proves nothing, so it is
-acked ``recorded`` once its ``node_key`` (when it carries one) matches the node key the device proved at its enrolment,
-and refused otherwise.
+and nothing is recorded. ``iface_event`` (5.1) is opened by the ``Verifier`` for the stream the agent names (the
+device signs an event over its stream name, so the frame's ``stream`` must be the envelope's ``ev``); an event that
+opens is kept in the ``EventBuffer`` (below), offered to its subscribers, handed to the store when it names a job, and
+acked ``<stream>: stored``; the same bytes again are ``duplicate`` (success, 4.3); anything that does not open is
+``refused: unverified``, and nothing is kept. ``iface_hello`` is the agent's own unsigned read: it proves nothing, so it
+is acked ``recorded`` once its ``node_key`` (when it carries one) matches the node key the device proved at its
+enrolment, and refused otherwise.
+
+**The event buffer.** Opened events are kept in memory only, per device and stream, newest last, at most
+``EVENTS_PER_STREAM`` each (the oldest dropped), with the hold they came by and the time they arrived; a device's
+buffer is cleared when its hold ends. ``EventBuffer.recent`` reads them (after an id, for paging); ``subscribe``
+registers a callback that sees each stored event once, on the uploading thread, and a callback's error is logged and
+does not refuse the event. Nothing here is persisted.
 
 Request bytes, uploads and tokens are never logged.
 """
@@ -43,6 +52,7 @@ import json
 import logging
 import re
 import threading
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -55,6 +65,7 @@ REQ_GAP_S = 8  # the next request goes when the previous is answered or this lon
 MESSAGE_MAX = 8192  # an upload's message, in characters (3.3)
 WIRE_MAX = 4096  # a request's wire, in bytes (4.1)
 STREAM = re.compile(r"[a-z][a-z_]{0,31}")
+EVENTS_PER_STREAM = 256  # opened events kept per device and stream (the oldest dropped)
 HOLD_BROKER = "hold"  # the presence rows' broker name for a device online through its hold
 ANOTHER_AGENT = "another agent holds this device"
 REVOKED = "connector token revoked"
@@ -81,10 +92,67 @@ class _Hold:
     seen_hello: bool = field(default=False)
 
 
+class EventBuffer:
+    """Opened events, per device and stream, in memory: a bounded deque each, and the subscribers."""
+
+    def __init__(self, per_stream: int = EVENTS_PER_STREAM, log: logging.Logger = LOG) -> None:
+        self.per_stream, self.log = per_stream, log
+        self.lock = threading.RLock()
+        self.by_key: dict[tuple[str, str], deque] = {}
+        self.subscribers: list[Callable[[dict], None]] = []
+        self.ids = itertools.count(1)
+
+    def store(self, device: str, stream: str, hold_id: str, at: int, result: dict) -> dict:
+        """Keeps one opened event and offers it to the subscribers. Returns the stored record."""
+        rec = {"id": next(self.ids), "device": device, "stream": stream, "hold": hold_id, "at": at,
+               "seq": result.get("seq"), "epoch": result.get("epoch"), "ts": result.get("ts"),
+               "data": result.get("data")}
+        with self.lock:
+            q = self.by_key.get((device, stream))
+            if q is None:
+                q = self.by_key[(device, stream)] = deque(maxlen=self.per_stream)
+            q.append(rec)
+            subscribers = list(self.subscribers)
+        for fn in subscribers:
+            try:
+                fn(rec)
+            except Exception:  # noqa: BLE001 - a subscriber's error never refuses the event
+                self.log.exception("an event subscriber failed")
+        return rec
+
+    def recent(self, device: str, stream: str | None = None, after: int = 0, limit: int = 100) -> list[dict]:
+        """The stored events of a device (one stream, or every stream), with ids above ``after``, oldest first, at
+        most ``limit``."""
+        with self.lock:
+            keys = [(device, stream)] if stream is not None else [k for k in self.by_key if k[0] == device]
+            out = [r for k in keys for r in self.by_key.get(k, ()) if r["id"] > after]
+        out.sort(key=lambda r: r["id"])
+        return out[:max(0, limit)]
+
+    def subscribe(self, fn: Callable[[dict], None]) -> Callable[[], None]:
+        """Registers a callback for each stored event; returns the function that removes it."""
+        with self.lock:
+            self.subscribers.append(fn)
+
+        def off() -> None:
+            with self.lock:
+                if fn in self.subscribers:
+                    self.subscribers.remove(fn)
+        return off
+
+    def clear(self, device: str) -> int:
+        """Forgets a device's events (its hold ended). Returns how many were dropped."""
+        with self.lock:
+            keys = [k for k in self.by_key if k[0] == device]
+            n = sum(len(self.by_key.pop(k)) for k in keys)
+        return n
+
+
 class HoldTransport:
     def __init__(self, verifier: Verifier, clock: Clock, node_key: Callable[[str], str | None],
-                 log: logging.Logger = LOG) -> None:
+                 log: logging.Logger = LOG, events: EventBuffer | None = None) -> None:
         self.verifier, self.clock, self.node_key, self.log = verifier, clock, node_key, log
+        self.events = events if events is not None else EventBuffer(log=log)
         self.sink: Sink | None = None
         self.lock = threading.RLock()
         self.by_device: dict[str, _Hold] = {}
@@ -136,6 +204,7 @@ class HoldTransport:
                 del self.by_device[hold.device]
             if hold.inflight is not None:
                 self.count("closed_unanswered")
+        self.events.clear(hold.device)
         if hold.armed and self.sink is not None:
             self.sink.presence(hold.device, False, "connector", HOLD_BROKER)
 
@@ -215,7 +284,7 @@ class HoldTransport:
         if kind == "iface_hello":
             outcome = self._hello(hold, frame)
         elif kind == "iface_event":
-            outcome = self._event(frame)
+            outcome = self._event(hold, frame)
         else:
             outcome = self._result(hold, frame)
         return {"type": "iface_ack", "of": kind, "ref": ref, "outcome": outcome}
@@ -233,13 +302,33 @@ class HoldTransport:
         hold.seen_hello = True
         return "recorded"
 
-    def _event(self, frame: dict) -> str:
+    def _event(self, hold: _Hold, frame: dict) -> str:
         stream, message = frame.get("stream"), frame.get("message")
         if not (isinstance(stream, str) and STREAM.fullmatch(stream) and stream != "result"):
             return self._refuse("refused: invalid stream")
         if not _message_ok(message):
             return self._refuse("refused: invalid frame")
-        return self._refuse("refused: events are not opened yet")
+        if not hold.armed:
+            return self._refuse("refused: not relaying")
+        payload = message.encode("utf-8")
+        result = self.verifier.open(hold.device, payload, stream)
+        if not isinstance(result, dict) or result.get("signed_by") != hold.device or result.get("stream") != stream:
+            return self._refuse("refused: unverified")
+        key = (hold.device, "ev", stream, hashlib.sha256(payload).hexdigest())
+        with self.lock:
+            if key in self.seen:
+                return "duplicate"
+            self.seen.add(key)
+        try:
+            self.events.store(hold.device, stream, hold.id, int(self.clock()), result)
+            if self.sink is not None and "job_number" in result:
+                self.sink.event(result)
+        except Exception:
+            with self.lock:
+                self.seen.discard(key)  # not applied: a repeat of it may still be
+            raise
+        self.count("event_stored")
+        return "%s: stored" % stream
 
     def _result(self, hold: _Hold, frame: dict) -> str:
         message = frame.get("message")

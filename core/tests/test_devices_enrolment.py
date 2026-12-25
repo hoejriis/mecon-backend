@@ -90,6 +90,51 @@ def test_the_firmware_vectors_verify_and_the_foreign_binding_does_not_bind_the_d
     assert proofs.open_signed_result(VEC_UPLINK.replace("usig", "xsig"), NODE.public) is None
 
 
+def test_an_event_opens_only_for_its_stream_and_its_device():
+    """AUTHORITY.md section 3.4: an event is signed over its stream name, so a result never opens as an event, nor an
+    event of one stream as another's."""
+    members = {"v": 1, "ev": "debug", "seq": 3, "epoch": 2, "ts": 1790001204, "data": {"sub": "wifi", "ev": "drop", "code": 201}}
+    text = json.dumps(members, separators=(",", ":"))
+    event = text[:-1] + ',"usig":"' + NODE.sign(proofs.event_message("debug", text)) + '"}'
+    assert proofs.event_message("debug", text) == b"MECON-UPLINK-v1\x00debug\x00" + text.encode()
+    assert proofs.open_signed_event(event, NODE.public, "debug")["data"]["code"] == 201
+    assert proofs.open_signed_event(event, NODE.public, "logs") is None          # another stream's domain
+    assert proofs.open_signed_event(event, INSTANCE.public, "debug") is None     # another key
+    assert proofs.open_signed_event(event.replace('"code":201', '"code":202'), NODE.public, "debug") is None
+    assert proofs.open_signed_event(event, NODE.public, "result") is None        # never a stream name
+    assert proofs.open_signed_event(event, NODE.public, "Debug") is None         # not a stream name
+    assert proofs.open_signed_result(event, NODE.public) is None                 # an event is not a result
+    as_result = NODE.result(members)
+    assert proofs.open_signed_event(as_result, NODE.public, "debug") is None     # a result is not an event
+    # the envelope's ev must be the stream it was signed and uploaded as
+    lying = json.dumps({**members, "ev": "logs"}, separators=(",", ":"))
+    signed_as_debug = lying[:-1] + ',"usig":"' + NODE.sign(proofs.event_message("debug", lying)) + '"}'
+    assert proofs.open_signed_event(signed_as_debug, NODE.public, "debug") is None
+
+
+def test_the_device_verifier_opens_an_event_into_the_stream_record():
+    from mecon_core.jobs.device_ports import DeviceVerifier
+    verifier = DeviceVerifier(lambda fn: {"node_key": NODE.public, "device_uid": "11" * 16})
+
+    def event(members: dict, stream: str = "debug") -> bytes:
+        text = json.dumps(members, separators=(",", ":"))
+        return (text[:-1] + ',"usig":"' + NODE.sign(proofs.event_message(stream, text)) + '"}').encode()
+    plain = {"v": 1, "ev": "debug", "seq": 3, "epoch": 2, "ts": None, "data": {"sub": "boot", "ev": "reset", "code": 1}}
+    out = verifier.open("dev_1", event(plain), "debug")
+    assert out == {"signed_by": "dev_1", "stream": "debug", "seq": 3, "data": {"sub": "boot", "ev": "reset", "code": 1},
+                   "epoch": 2, "ts": None}
+    assert verifier.open("dev_1", event(plain), "logs") is None
+    assert verifier.open("dev_1", event(plain)) is None                       # as a result: not one
+    assert verifier.open("dev_1", event({**plain, "seq": -1}), "debug") is None
+    assert verifier.open("dev_1", event({**plain, "data": "text"}), "debug") is None
+    assert verifier.open("dev_1", event({**plain, "v": 2}), "debug") is None
+    named = {**plain, "ev": "job", "id": "rq-7", "job_id": 7, "status": "ok", "state": "progress"}
+    out = verifier.open("dev_1", event(named, "job"), "job")
+    assert out["request_id"] == "rq-7" and out["job_number"] == 7 and out["status"] == "ok" and out["state"] == "progress"
+    half = {**plain, "ev": "job", "id": "rq-7", "status": "ok"}                # a job name needs all three
+    assert "request_id" not in verifier.open("dev_1", event(half, "job"), "job")
+
+
 def test_a_binding_verifies_only_for_its_own_id_key_and_nonce():
     nonce = "0f" * 16
     sig = MADE_UP.bind(FW_UID, nonce)

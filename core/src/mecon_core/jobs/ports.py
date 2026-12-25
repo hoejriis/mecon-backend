@@ -74,11 +74,14 @@ class Reach(Protocol):
 
 
 class Verifier(Protocol):
-    def open(self, device: str, payload: bytes) -> dict | None:
-        """A ``resp`` or ``ev`` envelope as the broker delivered it, opened: the device dispatch result it carries
-        (``result.schema.json``), with ``signed_by`` set to ``device`` only when the envelope's signature verifies
-        against that device's own key. None for anything that does not verify or does not parse. An event's result
-        keeps the envelope's ``epoch`` and ``seq`` when it has them (the broker's duplicate rule reads them)."""
+    def open(self, device: str, payload: bytes, stream: str | None = None) -> dict | None:
+        """A ``resp`` envelope (``stream`` None) or an ``ev`` envelope of ``stream`` as the broker or a hold delivered
+        it, opened: for a result the device dispatch result it carries (``result.schema.json``); for an event its
+        ``stream``, ``seq``, ``epoch``, ``ts`` and ``data``, with ``request_id``, ``job_number`` and ``status`` when the
+        event names a job. ``signed_by`` is set to ``device`` only when the envelope's signature verifies against that
+        device's own key, for the kind asked for (an event's signature covers its stream name, so a result never opens
+        as an event nor an event of one stream as another's). None for anything that does not verify or does not
+        parse. The broker's duplicate rule reads an event's ``epoch`` and ``seq``."""
         ...
 
 

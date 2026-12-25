@@ -429,20 +429,25 @@ def test_an_event_stream_moves_the_job_once_per_envelope(w):
     job = w.job()
     w.worker.step()
     root = f"mecon/{w.env.ids[w.dev]}"
-    progress = TestOnlyEnvelopes.answer(w.dev, w.result(job, status="ok", state="progress", epoch=4, seq=1))
+    progress = TestOnlyEnvelopes.event(w.dev, "job", w.result(job, status="ok", state="progress", epoch=4, seq=1))
     w.devices[w.dev].send("ev/job", progress)
     assert w.view(job)["state"] == "running"
     assert w.transport.message("proxy", f"{root}/ev/job", progress, False) == "duplicate"
     assert len(w.view(job)["events"]) == 1
     assert w.transport.message("cloud", f"{root}/ev/bad.name", progress, False) == "bad_topic"
     assert w.transport.message("cloud", f"{root}/ev/job", progress, True) == "retained_envelope"
-    done = TestOnlyEnvelopes.answer(w.dev, w.result(job, status="ok", state="applied", epoch=4, seq=2))
+    done = TestOnlyEnvelopes.event(w.dev, "job", w.result(job, status="ok", state="applied", epoch=4, seq=2))
     w.devices[w.dev].send("ev/job", done)
     v = w.view(job)
     assert v["state"] == "succeeded" and [e["state"] for e in v["events"]] == ["progress", "applied"]
     # A new epoch with the same seq is a new envelope.
-    again = TestOnlyEnvelopes.answer(w.dev, w.result(job, status="ok", state="applied", epoch=5, seq=2))
+    again = TestOnlyEnvelopes.event(w.dev, "job", w.result(job, status="ok", state="applied", epoch=5, seq=2))
     assert w.transport.message("cloud", f"{root}/ev/job", again, False) == "ev"
+    # a result envelope on an event topic, or an event of another stream, is not opened: the signature names the stream
+    as_result = TestOnlyEnvelopes.answer(w.dev, w.result(job, status="ok", state="applied", epoch=6, seq=1))
+    assert w.transport.message("cloud", f"{root}/ev/job", as_result, False) == "unverified"
+    other = TestOnlyEnvelopes.event(w.dev, "logs", w.result(job, status="ok", state="applied", epoch=6, seq=1))
+    assert w.transport.message("cloud", f"{root}/ev/job", other, False) == "unverified"
 
 
 # -- subscriptions -----------------------------------------------------------------------------------------------------

@@ -26,6 +26,7 @@ HEX32 = re.compile(r"[0-9a-f]{32}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 SIG64 = re.compile(r"[A-Za-z0-9+/]{86}==")
 NONCE = re.compile(r"[0-9a-f]{32}")
+STREAM_NAME = re.compile(r"[a-z][a-z_]{0,31}")  # connector-hold/v1 section 3.3; also the broker's ev topic names
 _USIG_TAIL = re.compile(r',"usig":"([A-Za-z0-9+/]{86}==)"\}\Z')
 
 
@@ -58,6 +59,13 @@ def binding_ok(device_uid: str, node_key: str, nonce: str, sig: str) -> bool:
     return _verify(node_key, binding_message(device_uid, node_key, nonce), sig)
 
 
+def event_message(stream: str, text: str) -> bytes:
+    """The bytes a device signs for an event of ``stream``: the domain, 0x00, the stream name, 0x00, then the object's
+    text without its ``usig`` member (AUTHORITY.md section 3.4: the stream is part of what is signed, so a result cannot
+    pass as an event, nor an event of one stream as another's)."""
+    return UPLINK_DOMAIN + b"\x00" + stream.encode("ascii") + b"\x00" + text.encode("utf-8")
+
+
 def result_message(text: str) -> bytes:
     """The bytes a device signs for a result: the domain, 0x00, ``result``, 0x00, then the object's text without its
     ``usig`` member."""
@@ -66,16 +74,33 @@ def result_message(text: str) -> bytes:
 
 def open_signed_result(raw: str, node_key: str) -> dict | None:
     """The signed result's object if ``raw`` is one ``node_key`` signed, else None."""
+    return _open_signed(raw, node_key, None)
+
+
+def open_signed_event(raw: str, node_key: str, stream: str) -> dict | None:
+    """The signed event's object if ``raw`` is an event of ``stream`` that ``node_key`` signed (its ``ev`` is
+    ``stream``), else None. ``stream`` must be a stream name (ASCII, no NUL); anything else is None."""
+    if not isinstance(stream, str) or not STREAM_NAME.fullmatch(stream) or stream == "result":
+        return None
+    return _open_signed(raw, node_key, stream)
+
+
+def _open_signed(raw: str, node_key: str, stream: str | None) -> dict | None:
     if not isinstance(raw, str):
         return None
     m = _USIG_TAIL.search(raw)
     if m is None:
         return None
     text = raw[:m.start()] + "}"
-    if not _verify(node_key, result_message(text), m.group(1)):
+    message = result_message(text) if stream is None else event_message(stream, text)
+    if not _verify(node_key, message, m.group(1)):
         return None
     try:
         obj = json.loads(text)
     except ValueError:
         return None
-    return obj if isinstance(obj, dict) else None
+    if not isinstance(obj, dict):
+        return None
+    if stream is not None and obj.get("ev") != stream:
+        return None
+    return obj

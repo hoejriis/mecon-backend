@@ -131,7 +131,7 @@ class DeviceVerifier:
     def __init__(self, read: Read) -> None:
         self.read = read
 
-    def open(self, device: str, payload: bytes) -> dict | None:
+    def open(self, device: str, payload: bytes, stream: str | None = None) -> dict | None:
         try:
             raw = payload.decode("utf-8")
         except (UnicodeDecodeError, AttributeError):
@@ -139,6 +139,8 @@ class DeviceVerifier:
         ident = self.read(lambda c: devices_api.device_identity(c, device))
         if not isinstance(ident, dict):
             return None
+        if stream is not None:
+            return self._open_event(device, raw, ident["node_key"], stream)
         env = devices_api.open_signed_result(raw, ident["node_key"])
         if env is None or "ev" in env or env.get("v") != 1 or isinstance(env.get("v"), bool):
             return None
@@ -155,4 +157,28 @@ class DeviceVerifier:
         if (status == "ok") != ("state" in out) or (status == "ok" and "error" in out):
             return None
         json.dumps(out)  # only plain values leave here
+        return out
+
+    @staticmethod
+    def _open_event(device: str, raw: str, node_key: str, stream: str) -> dict | None:
+        """An event envelope of ``stream`` (the firmware's ``{"v":1,"ev","seq","epoch","ts","data",...,"usig"}``),
+        opened with the device's node key over the stream's own signing domain."""
+        env = devices_api.open_signed_event(raw, node_key, stream)
+        if env is None or env.get("v") != 1 or isinstance(env.get("v"), bool):
+            return None
+        seq, data = env.get("seq"), env.get("data")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0 or not isinstance(data, dict):
+            return None
+        out: dict = {"signed_by": device, "stream": stream, "seq": seq, "data": data}
+        for k in ("epoch", "ts"):
+            v = env.get(k)
+            out[k] = v if isinstance(v, int) and not isinstance(v, bool) else None
+        rid, job, status = env.get("id"), env.get("job_id"), env.get("status")
+        if isinstance(rid, str) and REQUEST_ID.fullmatch(rid) and isinstance(job, int) and not isinstance(job, bool) \
+                and 1 <= job <= 0xFFFFFFFF and status in STATUSES:
+            out.update({"request_id": rid, "job_number": job, "status": status})
+            for k in FROM_RESULT:
+                if k in env and k != "data":
+                    out[k] = env[k]
+        json.dumps(out)
         return out

@@ -5,7 +5,8 @@ Covered: one agent per device, never a takeover; nothing sent before ``iface_rel
 stored bytes written as they are, one request in flight with the 8 s fallback; no resend without an explicit retry,
 and a retry sending the first send's bytes; a close after a send reporting nothing; a revoke refusing and closing 1008;
 answers verified, deduplicated and handed to the sink; forged, malformed and unarmed uploads acked ``refused``; events
-refused while no event is opened; a hello for another device refused.
+opened for their stream, stored in the bounded buffer, offered to subscribers once, acked ``<stream>: stored`` then
+``duplicate``, refused when they do not open; a hello for another device refused.
 """
 from __future__ import annotations
 
@@ -181,14 +182,99 @@ def test_another_devices_answer_is_refused():
     assert agent.upload({"type": "iface_result", "message": signed})["outcome"] == "refused: unverified"
 
 
-def test_events_refused_until_events_are_opened():
+def event_of(stream: str, seq: int, data: dict | None = None, device: str = DEV, **more) -> str:
+    from broker_world import TestOnlyEnvelopes
+    result = {"seq": seq, "epoch": 1, "ts": 1_800_000_000 + seq, "data": data or {"sub": "wifi", "ev": "drop", "code": 201}}
+    result.update(more)
+    return TestOnlyEnvelopes.event(device, stream, result).decode()
+
+
+def test_an_event_is_opened_stored_and_acked_the_same_bytes_again_are_a_duplicate():
     w = HoldWorld()
     agent = w.hold(DEV)
     assert agent.upload({"type": "iface_event", "stream": "Bad", "message": "{}"})["outcome"] == "refused: invalid stream"
     assert agent.upload({"type": "iface_event", "stream": "result", "message": "{}"})["outcome"] == "refused: invalid stream"
-    assert agent.upload({"type": "iface_event", "stream": "obs", "message": "{}"})["outcome"] == \
-        "refused: events are not opened yet"
-    assert w.sink.of("event") == []
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": ""})["outcome"] == "refused: invalid frame"
+    msg = event_of("debug", 12)
+    ack = agent.upload({"type": "iface_event", "stream": "debug", "message": msg})
+    assert ack == {"type": "iface_ack", "of": "iface_event", "ref": agent.ref, "outcome": "debug: stored"}
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": msg})["outcome"] == "duplicate"
+    kept = w.transport.events.recent(DEV, "debug")
+    assert [(r["seq"], r["stream"], r["hold"], r["data"]["code"]) for r in kept] == [(12, "debug", agent.hold_id, 201)]
+    assert kept[0]["at"] == w.clock.t and kept[0]["epoch"] == 1 and kept[0]["ts"] == 1_800_000_012
+    assert w.sink.of("event") == []  # no job named: nothing for the store
+    assert w.transport.counts["event_stored"] == 1
+
+
+def test_an_event_that_does_not_open_is_refused_and_nothing_kept():
+    w = HoldWorld()
+    agent = w.hold(DEV)
+    tampered = event_of("debug", 1).replace('"code":201', '"code":202')
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": tampered})["outcome"] == "refused: unverified"
+    another_device = event_of("debug", 1, device="dev_2")
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": another_device})["outcome"] == "refused: unverified"
+    other_stream = event_of("logs", 1)   # signed as logs, uploaded as debug
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": other_stream})["outcome"] == "refused: unverified"
+    from broker_world import TestOnlyEnvelopes
+    as_result = TestOnlyEnvelopes.answer(DEV, {"seq": 1, "epoch": 1, "data": {}}).decode()
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": as_result})["outcome"] == "refused: unverified"
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": "not json"})["outcome"] == "refused: unverified"
+    assert w.transport.events.recent(DEV) == [] and w.sink.of("event") == []
+
+
+def test_events_are_refused_before_iface_relay():
+    w = HoldWorld()
+    agent = w.hold(DEV, arm=False)
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": event_of("debug", 1)})["outcome"] == \
+        "refused: not relaying"
+    assert w.transport.events.recent(DEV) == []
+
+
+def test_the_buffer_keeps_its_bound_per_stream_pages_by_id_and_is_cleared_when_the_hold_ends():
+    from mecon_core.jobs.hold import EventBuffer
+    w = HoldWorld()
+    w.transport.events = EventBuffer(per_stream=3)
+    agent = w.hold(DEV)
+    for n in range(5):
+        assert agent.upload({"type": "iface_event", "stream": "debug", "message": event_of("debug", n)})["outcome"] == "debug: stored"
+    assert agent.upload({"type": "iface_event", "stream": "logs", "message": event_of("logs", 9)})["outcome"] == "logs: stored"
+    debug = w.transport.events.recent(DEV, "debug")
+    assert [r["seq"] for r in debug] == [2, 3, 4]  # the two oldest dropped
+    assert [r["seq"] for r in w.transport.events.recent(DEV)] == [2, 3, 4, 9]
+    assert [r["seq"] for r in w.transport.events.recent(DEV, after=debug[0]["id"])] == [3, 4, 9]
+    assert [r["seq"] for r in w.transport.events.recent(DEV, after=debug[0]["id"], limit=2)] == [3, 4]
+    assert w.transport.events.recent("dev_2") == []
+    agent.close()
+    assert w.transport.events.recent(DEV) == []
+    assert w.transport.events.recent(DEV, "logs") == []
+
+
+def test_a_subscriber_sees_each_stored_event_once_and_its_error_refuses_nothing():
+    w = HoldWorld()
+    agent = w.hold(DEV)
+    seen: list[int] = []
+    off = w.transport.events.subscribe(lambda r: seen.append(r["seq"]))
+
+    def bad(_: dict) -> None:
+        raise RuntimeError("a subscriber's bug")
+    w.transport.events.subscribe(bad)
+    msg = event_of("debug", 5)
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": msg})["outcome"] == "debug: stored"
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": msg})["outcome"] == "duplicate"
+    assert agent.upload({"type": "iface_event", "stream": "debug", "message": event_of("debug", 6)})["outcome"] == "debug: stored"
+    assert seen == [5, 6]
+    off()
+    agent.upload({"type": "iface_event", "stream": "debug", "message": event_of("debug", 7)})
+    assert seen == [5, 6] and [r["seq"] for r in w.transport.events.recent(DEV)] == [5, 6, 7]
+
+
+def test_an_event_that_names_a_job_also_reaches_the_store():
+    w = HoldWorld()
+    agent = w.hold(DEV)
+    msg = event_of("job", 1, request_id="rq-1", job_number=1, status="ok", state="progress")
+    assert agent.upload({"type": "iface_event", "stream": "job", "message": msg})["outcome"] == "job: stored"
+    assert [c[1]["request_id"] for c in w.sink.of("event")] == ["rq-1"]
+    assert [r["seq"] for r in w.transport.events.recent(DEV, "job")] == [1]
 
 
 def test_hello_recorded_for_the_enrolled_key_refused_for_another():

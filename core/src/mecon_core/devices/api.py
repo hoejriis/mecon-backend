@@ -55,7 +55,7 @@ from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
 from .fleet_reads import DeviceFacts, device_of, devices_in, fleet_accounts, owned_fleets
 from .http import enrolment_routes, routes
-from .proofs import open_signed_result
+from .proofs import open_signed_event, open_signed_result
 from .reads import read_routes
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
@@ -120,7 +120,7 @@ __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEV
            "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep", "broker_mark_login_removal",
            "broker_remove_pending_logins", "broker_login_of", "broker_retire_login",
            "record_broker_login", "devices_without_broker_login", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
-           "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
+           "generate_password", "device_identity", "topic_ids", "open_signed_result", "open_signed_event", "NAME_MAX",
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
            "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
            "fleet_accounts", "owned_fleets", "fleets_without_owner"]

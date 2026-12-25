@@ -83,8 +83,9 @@ _DM_WRITES = frozenset({
 })
 
 
-# The device-management operations this core serves: enrolment (``devices.enrolment``). The others are not yet.
-_DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read"})
+# The device-management operations this core serves: enrolment (``devices.enrolment``) and the two reads of a device
+# and of a fleet's devices (``devices.reads``). The others are not yet.
+_DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"})
 
 
 def _dm(name: str, resource: str, *allow: str) -> Capability:

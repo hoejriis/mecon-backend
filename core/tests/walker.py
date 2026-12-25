@@ -40,6 +40,10 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential"})
+# The device-management reads, walked by the contract's own cases (test_devices_reads_cases) instead: a Fleet Owner reads
+# the assignee of a device of their fleet, which this walk would count as a leak of another reader's list. Named one by
+# one, so a new route is never skipped by its source.
+CASE_WALKED = frozenset({"getDevice", "listFleetDevices"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -86,6 +90,8 @@ def classify(app) -> tuple[list[Walked], list[str]]:
         path = getattr(r, "path", repr(r))
         endpoint = getattr(r, "endpoint", None)
         op = getattr(endpoint, "core_operation", None)
+        if op is not None and op[0] in CASE_WALKED:
+            continue
         if op is not None:
             cls = OPERATIONS.get(op[0])
             if cls is None:

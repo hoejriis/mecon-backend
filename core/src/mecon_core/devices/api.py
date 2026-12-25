@@ -19,6 +19,8 @@
 - ``presence``: the last live status held for a device (its broker, its source, its receipt time and whether it
   counts the device online now), for the jobs module's broker transport, which publishes a request only on the broker
   the device was last seen online on.
+- ``read_routes``: device-management ``getDevice`` and ``listFleetDevices`` (``reads``), the caller's right decided by the
+  resolver; what the core was never told is null.
 - ``Enrolments`` and ``enrolment_routes``: enrolment (contracts/device-management/v1, ``enrolment``): open, bind,
   confirm, read and cancel, served when the app is given an ``Enrolments`` (the Deployment's record and this peer's
   id). An enrolled device's own id, node key and binding proof are stored once, at the confirmation.
@@ -50,6 +52,7 @@ from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
+from .reads import read_routes
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
                     assignment_skip, clean_name, device_exists, device_facts, devices_without_broker_login, fleets_without_owner, import_assignment,
@@ -109,7 +112,7 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 
 __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
-           "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "AdminWriterRefused",
+           "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "read_routes", "AdminWriterRefused",
            "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep",
            "record_broker_login", "devices_without_broker_login", "DynsecAdmin", "PahoTransport", "BrokerAdminTransport",
            "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",

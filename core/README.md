@@ -353,8 +353,9 @@ mecon-core [--config PATH] disable ACCOUNT
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
 operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
 caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations)),
-and enrolment from the device-management API (see [Enrolment](#enrolment)); the rest of the device-management API is
-not built yet, so its capabilities are `unavailable`.
+enrolment and the two reads of a device and of a fleet's devices from the device-management API (see
+[Enrolment](#enrolment) and [Device reads](#device-reads)); the rest of the device-management API is not built yet, so
+its capabilities are `unavailable`.
 
 - **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
   transaction, and the database refuses to remove or demote its last owner (`last_owner`). Co-owners are equal.
@@ -439,9 +440,39 @@ provisioning carries). **No config section sets one yet**, so a core started fro
   (it lives on the enrolment's row), and a config section for the Deployment's record.
 - **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 35 enrolment cases (`cases/enrol.json`)
   through the routes: 34 cases and 248 operation steps; `enr-33` (the unlock secret) is skipped, and so are the steps
-  of operations this core does not serve (`getDevice`, the job reads, `readAudit`, capabilities, previews and the
+  of operations this core does not serve (the job reads, `readAudit`, capabilities, previews and the
   reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
   guarantees below the code and the jobs ports.
+
+### Device reads
+
+`devices.reads` serves `getDevice` and `listFleetDevices` of contracts/device-management/v1, as core operations the
+facade calls (`devices/reads.py`, always served beside `listDevices`):
+
+    POST /device-management/devices/read    {caller, device_id}
+    POST /device-management/fleets/devices  {caller, fleet_id, cursor?, limit?}
+
+- **Who.** The resolver decides (`device.read`: the device's assigned user or a Fleet Owner of its fleet;
+  `fleet.inventory`: a Fleet Owner of the fleet). A caller with no relation, another fleet's owner, a device or fleet
+  that does not exist: `not_found`. A relation without the right (a member of the fleet who is not the device's
+  assignee, an Instance Admin who does not own the fleet): `forbidden`. An agent token needs the `fleet` area and, when
+  it names a fleet, reads only that fleet. A Device User reads their own device and nothing of the fleet's list.
+- **What the core holds.** A device's fleet, role, lifecycle, record revision, assignee and the last live status it
+  received. These are answered as held: `presence` is online by the presence rule (a revoked or lost device is never
+  online; `since` is the time of the last status held, since the core does not record when a state began, or the time
+  the device's record was made when it never sent one) and `last_heard_at` is the time of that status, or null. What
+  the core was never told is null and never estimated: `firmware_version`, `health`, `update`, `name`, `battery`,
+  `uptime` and `packets`; `reported` is empty. `hardware` is the placeholder `unknown` (the contract requires a name)
+  and `needs_recovery` is `false`, `identity_sync` `none`. A device whose role is `room_server` or `unknown` is shown
+  with that role, which the contract's `Role` does not list.
+- **Pages.** The inventory is in device id order (by code unit) after `cursor`, which is the last id of the page before;
+  `limit` is 1 to 200 (50 by default). A `limit` or `cursor` out of bounds is 422 `invalid_value`, answered only to an
+  owner of the fleet. A device added between two pages is on the page its id falls on, none twice and none left out.
+- **Never in an item:** message content, a key or a secret, a location or a device of another fleet; an item is
+  built from the members above and nothing else.
+- **Tests.** `tests/test_devices_reads_cases.py` replays the contract's cases that read a device or a fleet's devices
+  (`acc-01` to `acc-04`, `inv-01` to `inv-09`, `cap-05`: 14 cases) through the routes, comparing the members this core
+  holds and an expected null, and checks the rest on its own terms. The route walker does not walk these routes.
 
 ### Broker administration
 
@@ -512,7 +543,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
   never a permission, and no content row allows a Fleet Owner, a member or an Instance Admin. Each row also names
   the session-lookup area an agent token must hold to use it (none for `tokens.manage`: no token reaches it) and
   whether it writes. The three reader rows, `tokens.manage` (the caller's own account) and the three enrolment rows
-  (`enrolment.create`, `enrolment.complete`, `enrolment.read`) are served; no other device-management row is.
+  (`enrolment.create`, `enrolment.complete`, `enrolment.read`) and the two device-read rows (`device.read`,
+  `fleet.inventory`) are served; no other device-management row is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused

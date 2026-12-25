@@ -119,8 +119,9 @@ READER_ROWS = {"devices.list", "events.read", "events.device_status"}
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.
 TOKEN_ROWS = {"tokens.manage"}
-# Enrolment (contracts/device-management/v1), the device-management rows this core serves.
-ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read"}
+# Enrolment and the reads of a device and of a fleet's devices (contracts/device-management/v1), the
+# device-management rows this core serves.
+ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"}
 # Native coverage credentials (Reader API draft 22): the caller's own sources.
 COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.
@@ -654,7 +655,7 @@ def test_the_wrapper_refuses_a_session_that_ended_after_its_lookup(rig, monkeypa
 
 
 def test_the_wrapper_answers_an_unserved_capability_404_after_the_session(rig):  # noqa: F811
-    calls = probe_route(rig, capability="device.read")  # a device-management row: not served yet
+    calls = probe_route(rig, capability="releases.list")  # a device-management row: not served yet
     alice, _ = caller_of(rig, "alice@example.org")
     r = rig.post("/reader/test-probe", {"caller": alice})
     assert r.status_code == 404 and r.json() == {"code": "not_found", "retryable": False}

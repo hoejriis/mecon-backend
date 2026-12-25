@@ -6,6 +6,8 @@ API (not the native `gate / gate (pull_request)` job status).
 
 Subcommands (standard library only):
   components   print the changed components, from `git diff` and each workflow's own `paths:` filter
+  scope        a component workflow's first job: does the pull request's own diff touch this workflow's `paths:`;
+               writes `run=true|false` to $GITHUB_OUTPUT, and `run=true` whenever it cannot tell
   plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
   verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
   evaluate     a gating job's last step: re-evaluate the gate, counting this job as finished with --state
@@ -284,6 +286,39 @@ def cmd_components(a):
     print(json.dumps({"files": len(files), "components": sorted(components_for(files, paths))}))
 
 
+def scope_run(files, paths_list):
+    """Whether one workflow's `paths:` filter selects at least one of the files (the rule `components_for` applies
+    per component, so the scope check and the plan cannot drift)."""
+    compiled = compile_paths(paths_list)
+    return any(path_matches(f, compiled) for f in files)
+
+
+def cmd_scope(a):
+    """A component workflow's first job on a pull request. The forge matches `paths:` against the range from the
+    merge base recorded on the pull request, which after a rebase is stale and includes everything the base branch
+    gained meanwhile; this re-checks the pull request's own diff against the same filter. Any failure means run."""
+    run, why = True, ""
+    try:
+        with open(a.workflow_file, encoding="utf-8") as f:
+            paths = parse_paths(f.read())
+        if not paths:
+            raise PlanError(f"{a.workflow_file} has no readable pull_request paths filter")
+        if not a.base or a.base == "NOBASE":
+            raise PlanError("no base commit to diff against")
+        files = changed_files(a.base, a.head)
+        match = [f for f in files if path_matches(f, compile_paths(paths))]
+        run = bool(match)
+        why = f"{len(files)} files changed; {len(match)} match {os.path.basename(a.workflow_file)}"
+    except Exception as e:  # cannot tell: the safe default is to run
+        run, why = True, f"cannot decide ({e}): running"
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"run={'true' if run else 'false'}\n")
+    print(f"run={'true' if run else 'false'}: {why}")
+    return 0
+
+
 GATE, PLAN = "gate", "gate/plan"
 STATE_OF = {"pass": "success", "fail": "failure", "wait": "pending"}
 # A status description is stored cut to this length. The plan travels in one, so a plan longer than the cap would lose
@@ -398,6 +433,10 @@ def main(argv=None):
         s_.add_argument("--base", required=True)
         s_.add_argument("--head", required=True)
         s_.add_argument("--workflows", default=".github/workflows")
+    sc = sub.add_parser("scope")
+    sc.add_argument("--workflow-file", required=True)
+    sc.add_argument("--base", required=True)
+    sc.add_argument("--head", required=True)
     ev = sub.add_parser("evaluate")
     v = sub.add_parser("verdict")
     for s_ in (plan, ev, v):
@@ -412,7 +451,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         return {"components": lambda x: cmd_components(x) or 0, "verdict": lambda x: cmd_verdict(x) or 0,
-                "evaluate": lambda x: cmd_evaluate(x) or 0, "plan": cmd_plan}[a.cmd](a)
+                "evaluate": lambda x: cmd_evaluate(x) or 0, "scope": cmd_scope, "plan": cmd_plan}[a.cmd](a)
     except PlanError as e:
         print(f"gate: fail ({e})")
         return 1

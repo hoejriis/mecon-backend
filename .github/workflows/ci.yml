@@ -30,7 +30,7 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -38,16 +38,27 @@ jobs:
       pull-requests: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - id: scope
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ github.workflow }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = pull_request ]; then
+            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/ci.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
 
   reader:
     permissions:
@@ -55,7 +66,7 @@ jobs:
       statuses: write
     runs-on: mecon-public
     needs: scope
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     defaults:
       run:
         working-directory: reader
@@ -117,7 +128,7 @@ jobs:
   # that each install the packages, find nothing and end. Needs Node and git only: the selection reads no package.
   reader-mutation-select:
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:
@@ -181,7 +192,7 @@ jobs:
   # None start when nothing is selected (reader-mutation-select counts).
   reader-mutation-shard:
     needs: [scope, reader, reader-mutation-select]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
     permissions:
       contents: read
       pull-requests: read
@@ -270,7 +281,7 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    if: always()
+    if: ${{ always() && needs.scope.outputs.run != 'false' }}
     needs: [scope, reader, reader-mutation-select, reader-mutation-shard]
     runs-on: mecon-public
     steps:
@@ -311,7 +322,7 @@ jobs:
 
   docker:
     needs: [scope, reader]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
     runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     steps:
       - uses: actions/checkout@v4
@@ -340,8 +351,8 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: [reader-mutation-shard]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
+    needs: [reader-mutation-shard, scope]
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:

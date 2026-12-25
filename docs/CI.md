@@ -44,6 +44,11 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   to be green.
 - One run per pull request head. Every workflow's concurrency group is keyed on the pull request ref with
   cancel-in-progress, so a newer push cancels the older run.
+- Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
+  merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
+  re-checks the pull request's own diff against that workflow's paths with the gate's matcher
+  (`scripts/ci_gate.py scope`). Every other job waits for it and is skipped when the diff is outside the filter; when
+  the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main
 

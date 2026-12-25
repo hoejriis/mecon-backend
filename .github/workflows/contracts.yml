@@ -28,7 +28,7 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -36,22 +36,35 @@ jobs:
       pull-requests: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - id: scope
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ github.workflow }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = pull_request ]; then
+            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
 
   validate:
     permissions:
       contents: read
       statuses: write
     runs-on: mecon-public
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     defaults:
       run:
         working-directory: contracts
@@ -99,6 +112,8 @@ jobs:
   # full=false: one job runs every script on the changed lines only, against `base`.
   plan:
     runs-on: short
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -161,7 +176,7 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
@@ -274,7 +289,7 @@ jobs:
   # when the plan runs only some scripts whole, so the other scripts' changed lines are still mutated.
   mutation-changed:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
     # Same label and image as the matrix shards.
     runs-on: [mecon-be-ci]
     timeout-minutes: 45
@@ -322,7 +337,7 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    if: always()
+    if: ${{ always() && needs.scope.outputs.run != 'false' }}
     needs: [scope, validate, plan, mutation, mutation-changed]
     runs-on: mecon-public
     steps:
@@ -367,8 +382,8 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: [mutation]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
+    needs: [mutation, scope]
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:

@@ -23,7 +23,7 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -31,16 +31,27 @@ jobs:
       pull-requests: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - id: scope
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ github.workflow }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = pull_request ]; then
+            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/connector.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
+          fi
 
   test:
     permissions:
@@ -48,7 +59,7 @@ jobs:
       statuses: write
     runs-on: mecon-public
     needs: scope
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -111,7 +122,7 @@ jobs:
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
   mutation:
     needs: [scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
     # the image label stays first, because the runner takes its image from the first label it knows.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-public", "nightly"]') || 'mecon-public' }}
@@ -206,7 +217,7 @@ jobs:
 
   image:
     needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
     runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
     steps:
@@ -233,7 +244,7 @@ jobs:
 
   image-tar:
     needs: [scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
     runs-on: mecon-be-ci
     timeout-minutes: 30
     env:
@@ -267,7 +278,8 @@ jobs:
   deploy-static:
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
-    if: vars.VM_RUNNER == 'on'
+    needs: scope
+    if: ${{ !cancelled() && vars.VM_RUNNER == 'on' && needs.scope.outputs.run != 'false' }}
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
     runs-on: ${{ vars.VM_RUNNER == 'on' && 'ubuntu-24.04' || 'mecon-public' }}
     timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
@@ -302,7 +314,7 @@ jobs:
   # Real systemd (a VM, not a container): install, start with the hardening on, check, stop, uninstall.
   systemd-run:
     needs: [scope, test, deploy-static]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' && needs.scope.outputs.run != 'false' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
@@ -322,7 +334,7 @@ jobs:
 
   install-test:
     needs: [scope, test, deploy-static]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' && needs.scope.outputs.run != 'false' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     # Off: a served label, so a runner picks the job up and skips it (the forge checks if: only on a runner).
@@ -346,7 +358,7 @@ jobs:
   # Measurements on the runner. NOT a Pi: the label in the report says so.
   measure:
     needs: [scope, test, deploy-static]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && vars.VM_RUNNER == 'on' && needs.scope.outputs.run != 'false' }}
     # Gated off on the forge (Issue #104): this job needs a full VM runner (systemd as PID 1), which the forge's
     # container runners do not give. Set the repository variable VM_RUNNER to 'on' where such a runner exists.
     strategy:
@@ -395,8 +407,8 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: [mutation]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
+    needs: [mutation, scope]
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:

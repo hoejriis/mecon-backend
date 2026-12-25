@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -520,6 +521,110 @@ class Evaluate(unittest.TestCase):
     def test_parse_plan(self):
         self.assertEqual(g.parse_plan("none"), [])
         self.assertEqual(g.parse_plan("core,capture"), ["core", "capture"])
+
+
+class Scope(unittest.TestCase):
+    """The first job of each component workflow re-checks the pull request's own diff (`ci_gate.py scope`)."""
+
+    FILE_LISTS = lambda self, comp, paths: [  # noqa: E731
+        [],
+        ["README.md"],
+        [f"{comp}/x.py"],
+        [f"{comp}/NOTES.md"],
+        ["capture/src/a.py"],
+        ["core/src/a.py", "docs/A.md"],
+        ["contracts/raw-capture/a.json"],
+        [f".github/workflows/{g.COMPONENTS[comp][1]}"],
+    ]
+
+    def test_scope_agrees_with_plan(self):
+        paths = g.load_paths(WF)
+        for comp in g.COMPONENTS:
+            for files in self.FILE_LISTS(comp, paths):
+                self.assertEqual(g.scope_run(files, paths[comp]), comp in g.components_for(files, paths),
+                                 (comp, files))
+        self.assertFalse(g.scope_run([], paths["core"]))
+
+    @staticmethod
+    def _jobs(text):
+        """{job: block text} of a workflow, read without a YAML library (the gate runs on bare runners)."""
+        body = text.split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*$)", body)
+        return {m.group(1): b for b in parts for m in [re.match(r"  ([A-Za-z0-9_-]+):", b)] if m}
+
+    def test_every_job_waits_for_scope(self):
+        for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
+            self._check_workflow(fname)
+        self._check_workflow("images.yml")
+
+    def _check_workflow(self, fname):
+        with open(os.path.join(WF, fname), encoding="utf-8") as f:
+            jobs = self._jobs(f.read())
+        self.assertIn("scope", jobs, fname)
+        scope_if = re.search(r"(?m)^    if:(.*)$", jobs["scope"]).group(1)
+        self.assertIn("pull_request", scope_if, fname)
+        self.assertIn("steps.scope.outputs.run", jobs["scope"], fname)
+        self.assertIn("ci_gate.py scope", jobs["scope"], fname)
+        # the scope job never fails: a failed checkout or script leaves `run` unset and every job runs as before
+        self.assertEqual(jobs["scope"].count("continue-on-error: true"), 2, f"{fname}: scope steps must not fail the job")
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', jobs["scope"], f"{fname}: an empty base must not diff as HEAD...head")
+        for name, blk in jobs.items():
+            if name == "scope":
+                continue
+            needs = re.search(r"(?m)^    needs:(.*)$", blk)
+            self.assertIsNotNone(needs, f"{fname}: {name} has no needs")
+            self.assertIn("scope", re.findall(r"[A-Za-z0-9_-]+", needs.group(1)), f"{fname}: {name} needs")
+            cond = re.search(r"(?m)^    if:(.*)$", blk)
+            self.assertIsNotNone(cond, f"{fname}: {name} has no if")
+            self.assertIn("needs.scope.outputs.run != 'false'", cond.group(1), f"{fname}: {name} if")
+
+    def _run_scope(self, files, base="b"):
+        paths_file = os.path.join(WF, "capture.yml")
+        old = g.changed_files
+        if isinstance(files, Exception):
+            def fake(b, h):
+                raise files
+        else:
+            def fake(b, h):
+                return files
+        g.changed_files = fake
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out")
+            os.environ["GITHUB_OUTPUT"] = out
+            try:
+                rc = g.main(["scope", "--workflow-file", paths_file, "--base", base, "--head", "h"])
+                with open(out, encoding="utf-8") as f:
+                    return rc, f.read()
+            finally:
+                g.changed_files = old
+                del os.environ["GITHUB_OUTPUT"]
+
+    def test_scope_command_outside_filter_is_false(self):
+        self.assertEqual(self._run_scope(["core/src/a.py", "docs/A.md"]), (0, "run=false\n"))
+
+    def test_scope_command_inside_filter_is_true(self):
+        self.assertEqual(self._run_scope(["capture/src/a.py"]), (0, "run=true\n"))
+
+    def test_scope_command_markdown_inside_component_is_false(self):
+        self.assertEqual(self._run_scope(["capture/README.md"]), (0, "run=false\n"))
+
+    def test_scope_command_without_a_base_runs(self):
+        # an empty base would make git diff read `...h` as HEAD...h (an empty list): never a skip
+        self.assertEqual(self._run_scope([], base=""), (0, "run=true\n"))
+        self.assertEqual(self._run_scope([], base="NOBASE"), (0, "run=true\n"))
+
+    def test_scope_command_diff_failure_runs(self):
+        self.assertEqual(self._run_scope(RuntimeError("no such commit")), (0, "run=true\n"))
+
+    def test_scope_command_unreadable_filter_runs(self):
+        old = g.changed_files
+        g.changed_files = lambda b, h: ["core/a.py"]
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(g.main(["scope", "--workflow-file", os.path.join(d, "none.yml"), "--base", "b",
+                                         "--head", "h"]), 0)
+        finally:
+            g.changed_files = old
 
 
 if __name__ == "__main__":

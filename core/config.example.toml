@@ -79,3 +79,16 @@ port = 8080
 # catalogue_file = "/etc/mecon-core/endpoints.json"
 # instance_key_file = "/run/secrets/instance-key"   # the Ed25519 seed as 64 hex characters; mode 600, the core's user
 # instance_id = "instance-a"
+
+# Device enrolment (core/README.md, "Enrolment"). Without this table the enrolment routes answer 404. Needs [deployment]
+# and [identity]. Check what a config does with:   mecon-core --config config.toml enrolment status
+# [enrolment]
+# peer_id = "peer-a"                    # this peer on the enrolment jobs it owns
+# deployment_name = "Home"              # the name every provisioning carries (1 to 64 bytes)
+# broker_host = "broker.example.org"    # the broker profile a device is given
+# broker_port = 8883
+# broker_tls = true                     # optional (true); false is refused
+# broker_profile = 1                    # optional (1)
+# broker_role = "primary"               # optional ("primary")
+# broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
+# broker_ca = "<base64 DER, at most 1920 characters>"

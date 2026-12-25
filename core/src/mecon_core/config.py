@@ -54,6 +54,17 @@
     root_key_file = "/run/secrets/root_key"             # the root (DAK) Ed25519 seed, 64 hex characters (mode 600)
     deployment_id = "dep_<32 lowercase hex>"            # as mecon-core deployment create printed it
 
+    [enrolment]                   # optional; serves device enrolment (needs [deployment] and [identity])
+    peer_id = "peer-a"            # this peer's id on the enrolment jobs it owns
+    deployment_name = "Home"      # the name every provisioning carries (1 to 64 bytes)
+    broker_host = "broker.example.org"   # the broker profile a device is given
+    broker_port = 8883
+    broker_tls = true             # optional (true); false is refused
+    broker_profile = 1            # optional (1); the device's profile slot
+    broker_role = "primary"       # optional ("primary")
+    broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
+    broker_ca = "<base64 DER, at most 1920 characters>"
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
 it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
@@ -120,6 +131,17 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "root_key_file": (str, True, None),
         "deployment_id": (str, True, None),
     },
+    "enrolment": {
+        "peer_id": (str, True, None),
+        "deployment_name": (str, True, None),
+        "broker_host": (str, True, None),
+        "broker_port": (int, True, (1, 65535)),
+        "broker_tls": (bool, False, None),
+        "broker_profile": (int, False, (0, 255)),
+        "broker_role": (str, False, None),
+        "broker_fingerprint": (str, False, None),
+        "broker_ca": (str, False, None),
+    },
     "endpoints": {
         "catalogue_file": (str, True, None),
         "instance_key_file": (str, True, None),
@@ -135,7 +157,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "endpoints")
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "enrolment", "endpoints")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -146,6 +168,7 @@ LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
 INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # the endpoint-discovery contract's instance_id
+BROKER_HOST = re.compile(r"[A-Za-z0-9.-]+")  # a DNS name or an IPv4 literal; host:port at most 64 characters, as [broker]
 
 
 class ConfigError(Exception):
@@ -223,6 +246,15 @@ class DeploymentConfig:
 
 
 @dataclass(frozen=True)
+class EnrolmentConfig:
+    """Device enrolment is on: this peer's id, the Deployment's name and the broker part of the provisioning record
+    (the one anchor, ``fingerprint`` or ``ca``, is a public value). The rest of the record is the held authority set."""
+    peer_id: str
+    deployment_name: str
+    broker: dict
+
+
+@dataclass(frozen=True)
 class EndpointsConfig:
     """Endpoint discovery (contracts/endpoint-discovery/v1): the operator's catalogue spec, this instance's key file and
     its id in the catalogue. The Deployment's root key is ``[deployment]``'s. Both files are read at start only."""
@@ -249,6 +281,7 @@ class Config:
     signer: SignerConfig | None = None
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
+    enrolment: EnrolmentConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -403,6 +436,44 @@ def _deployment(values: dict[str, dict[str, object]], signer: SignerConfig | Non
     return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep)
 
 
+def _enrolment(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
+               identity: IdentityConfig | None) -> EnrolmentConfig | None:
+    e = values.get("enrolment")
+    if e is None:
+        return None
+    if deployment is None:
+        raise ConfigError("[enrolment] needs [deployment]: every provisioning carries the held authority set")
+    if identity is None:
+        raise ConfigError("[enrolment] needs [identity]: its routes are called with the facade's service token")
+    if not INSTANCE_ID.fullmatch(str(e["peer_id"])):
+        raise ConfigError("enrolment.peer_id is not 1 to 64 letters, digits, '_' or '-'")
+    if not 1 <= len(str(e["deployment_name"]).encode("utf-8")) <= 64:
+        raise ConfigError("enrolment.deployment_name is not 1 to 64 bytes")
+    if ("broker_ca" in e) == ("broker_fingerprint" in e):
+        raise ConfigError("[enrolment] needs exactly one of broker_ca and broker_fingerprint")
+    if "broker_ca" in e and not 1 <= len(str(e["broker_ca"])) <= 1920:
+        raise ConfigError("enrolment.broker_ca is not 1 to 1920 characters")
+    if "broker_fingerprint" in e and not 1 <= len(str(e["broker_fingerprint"])) <= 128:
+        raise ConfigError("enrolment.broker_fingerprint is not 1 to 128 characters")
+    if not 1 <= len(str(e.get("broker_role", "primary"))) <= 32:
+        raise ConfigError("enrolment.broker_role is not 1 to 32 characters")
+    if not bool(e.get("broker_tls", True)):
+        # Every device provisioned here would log in to the broker in clear. contracts/broker/v1 allows a plain transport
+        # only on the closed test profile, and a device never reaches this core's loopback, so there is no plain case.
+        raise ConfigError("enrolment.broker_tls = false is refused: devices would send their broker login in clear")
+    host = str(e["broker_host"])
+    if not BROKER_HOST.fullmatch(host) or host.startswith((".", "-")) or ".." in host:
+        raise ConfigError("enrolment.broker_host is not a host name (letters, digits, '.', '-')")
+    if len(f"{host}:{int(e['broker_port'])}") > 64:  # type: ignore[call-overload]
+        raise ConfigError("enrolment.broker_host:broker_port is longer than 64 characters")
+    broker = {"profile": int(e.get("broker_profile", 1)),  # type: ignore[call-overload]
+              "role": str(e.get("broker_role", "primary")),
+              "keys": {"host": str(e["broker_host"]), "port": int(e["broker_port"]),  # type: ignore[call-overload]
+                       "tls": bool(e.get("broker_tls", True))}}
+    broker.update({"ca": str(e["broker_ca"])} if "broker_ca" in e else {"fingerprint": str(e["broker_fingerprint"])})
+    return EnrolmentConfig(peer_id=str(e["peer_id"]), deployment_name=str(e["deployment_name"]), broker=broker)
+
+
 def _endpoints(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
                identity: IdentityConfig | None) -> EndpointsConfig | None:
     e = values.get("endpoints")
@@ -462,11 +533,12 @@ def parse(data: dict) -> Config:
     signer = _signer(tables)
     deployment = _deployment(tables, signer)
     endpoints = _endpoints(tables, deployment, identity)
+    enrolment = _enrolment(tables, deployment, identity)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     coverage = tables.get("coverage_sources")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, broker_admin=broker_admin, signer=signer,
-                  deployment=deployment, endpoints=endpoints,
+                  deployment=deployment, endpoints=endpoints, enrolment=enrolment,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 

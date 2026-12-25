@@ -40,6 +40,9 @@
                                                            a new manager key in the new file FILE (mode 600); prints
                                                            only the public key and the instance id derived from it,
                                                            whose first 6 bytes differ from --avoid's (16 tries)
+    mecon-core [--config PATH] enrolment status           whether the config turns device enrolment on: prints
+                                                           {"enrolment": "on"|"off"} (on: and the peer id), exit 0
+                                                           when on, 1 when off; reads the config only
     mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE
                                                            a new Deployment in this data directory: the root key
                                                            in the new file ROOT_KEY_FILE (mode 600) and the
@@ -188,6 +191,8 @@ def _parser() -> argparse.ArgumentParser:
     kg.add_argument("file", help="the key file to create; an existing file is never replaced")
     kg.add_argument("--avoid", action="append", default=[], metavar="INSTANCE_ID",
                     help="another member's instance id whose first 6 bytes the new one must not share")
+    en = sub.add_parser("enrolment", help="device enrolment").add_subparsers(dest="action", required=True)
+    en.add_parser("status", help="whether the config turns device enrolment on (exit 0 on, 1 off)")
     dp = sub.add_parser("deployment", help="this peer as its Deployment's authority").add_subparsers(
         dest="action", required=True)
     dc = dp.add_parser("create", help="a new Deployment: root key file, recovery file; prints only public values")
@@ -251,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "signer":
         return _signer(cfg, args)
+    if args.command == "enrolment":
+        return _enrolment(cfg)
     core = Core(cfg)
     if args.command == "deployment":
         return _deployment(core, args)
@@ -311,6 +318,17 @@ def _signer(cfg, args: argparse.Namespace) -> int:
         _say(f"signer keygen failed: the key file cannot be created ({type(e).__name__})")
         return 1
     print(json.dumps({"instance_id": key.instance_id, "public_key": key.public_key}, sort_keys=True))
+    return 0
+
+
+def _enrolment(cfg) -> int:
+    """``enrolment status``: whether the config serves the enrolment routes. Reads the config only (no database, no key
+    file); prints public values only. Exit 0 when on, 1 when off."""
+    if cfg.enrolment is None:
+        print(json.dumps({"enrolment": "off"}, sort_keys=True))
+        return 1
+    print(json.dumps({"enrolment": "on", "peer_id": cfg.enrolment.peer_id, "deployment_id": cfg.deployment.deployment_id},
+                     sort_keys=True))
     return 0
 
 

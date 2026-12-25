@@ -172,6 +172,19 @@ def build_authority(core: Core) -> "federation_api.HeldSet | None":
         raise StartRefused(f"[deployment] refused: {e}{hint}") from None
 
 
+def build_enrolments(core: Core, held: "federation_api.HeldSet | None") -> "devices_api.Enrolments | None":
+    """The enrolment operations when ``[enrolment]`` is configured, else None: this peer's id and the Deployment's
+    record built from the held authority set (``[deployment]``) and the configured broker part. Refuses the start
+    (``StartRefused``) when there is no held set. Nothing here carries a key or a path."""
+    cfg = core.cfg.enrolment
+    if cfg is None:
+        return None
+    if held is None:
+        raise StartRefused("[enrolment] needs [deployment]")
+    return devices_api.Enrolments(cfg.peer_id, federation_api.provisioning_record(
+        held, deployment_name=cfg.deployment_name, broker=cfg.broker))
+
+
 def build_discovery(core: Core) -> "federation_api.Discovery | None":
     """The endpoint-discovery service when ``[endpoints]`` is configured, else None. Refuses the start
     (``StartRefused``) on a root key file that fails its custody checks, an instance key file that does, or any check of
@@ -203,7 +216,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
-    routes; nothing configures one yet, so a core started from its config serves no enrolment. ``discovery`` defaults
+    routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
@@ -211,6 +224,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     if identity is None:
         identity = build_identity(core)
     authority = build_authority(core)
+    if enrolments is None:
+        enrolments = build_enrolments(core, authority)
     if discovery is None:
         discovery = build_discovery(core)
     if broker is None:

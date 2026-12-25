@@ -92,6 +92,9 @@ scripts:
       - group: enrolment-binding
         ids: [en1-en18, en22]
         reason: "authority: binding signature and nonce, one device id and node key, nonce read only by the enrolee, opener authority"
+      - group: enrolment-config
+        ids: [en29, en31-en34]
+        reason: "security: a second confirm of an unbound enrolment is refused; [enrolment] needs [identity], exactly one of broker_ca and broker_fingerprint, TLS to the broker and a well-formed broker_host"
       - group: device-request-signer
         ids: [sg1-sg25]
         reason: "signature and irreversible device operations: domain, NUL, target key, job number, stored bytes, key file mode"
@@ -135,6 +138,9 @@ scripts:
       - group: coverage-capability-gates
         ids: [cs15, cs16]
         reason: "capability switch for the coverage source operations; a feature gate"
+      - group: enrolment-switch
+        ids: [en25-en28, en30]
+        reason: "enrolment routes and the Enrolments built only when the config has [enrolment], and its status line; a feature gate like the coverage capability switch, the enrolment checks themselves stay guarded"
       - group: enrolment-ports
         ids: [en20, en21, en23, en24]
         reason: "revoked device in topic ids, node key ports, broker steps for the anchor profile"

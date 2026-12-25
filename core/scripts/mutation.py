@@ -113,6 +113,7 @@ NARROW = mutation_select.Narrowing("core/scripts/mutation.py", "core/tests/", _t
                                    reads={k: _repo_tests(v) for k, v in CONTRACT_READS.items()})
 
 READS_TESTS = ("tests/test_devices_reads_cases.py",)
+ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
@@ -985,6 +986,34 @@ MUTANTS = [
         ("en22", "the verifier opens an answer with no device signature check", "jobs/device_ports.py",
          [('        env = devices_api.open_signed_result(raw, ident["node_key"])',
            '        env = json.loads(raw[:raw.rindex(\',"usig":\')] + "}")')]),
+    ]],
+    # ---- enrolment turned on by the config ([enrolment]): its own tests only ----
+    *[(mid, desc, f, edits, ENABLE_TESTS) for mid, desc, f, edits in [
+        ("en25", "the enrolment routes are registered only when enrolment is off", "app.py",
+         [("        if enrolments is not None:\n            routes +=", "        if enrolments is None:\n            routes +=")]),
+        ("en26", "the enrolment routes are registered whether or not enrolment is on", "app.py",
+         [("        if enrolments is not None:\n            routes +=", "        if True:\n            routes +=")]),
+        ("en27", "the config's [enrolment] table is ignored: no Enrolments is built", "app.py",
+         [("    cfg = core.cfg.enrolment\n    if cfg is None:\n        return None",
+           "    cfg = core.cfg.enrolment\n    return None")]),
+        ("en28", "an Enrolments is built only when [enrolment] is absent", "app.py",
+         [("    cfg = core.cfg.enrolment\n    if cfg is None:\n        return None",
+           "    cfg = core.cfg.enrolment\n    if cfg is not None:\n        return None")]),
+        ("en29", "a confirmation of an enrolment that is not bound is accepted (a second confirm)",
+         "devices/enrolment.py",
+         [('        if en["state"] != "bound":\n            raise Refused("enrolment_state")',
+           '        if False:\n            raise Refused("enrolment_state")')]),
+        ("en30", "enrolment status reports the opposite of the config", "cli.py",
+         [("    if cfg.enrolment is None:\n        print", "    if cfg.enrolment is not None:\n        print")]),
+        ("en31", "[enrolment] accepts both or neither of broker_ca and broker_fingerprint", "config.py",
+         [('    if ("broker_ca" in e) == ("broker_fingerprint" in e):', "    if False:")]),
+        ("en32", "[enrolment] is accepted without [identity]", "config.py",
+         [('    if identity is None:\n        raise ConfigError("[enrolment] needs',
+           '    if False:\n        raise ConfigError("[enrolment] needs')]),
+        ("en33", "[enrolment] provisions devices onto a plain broker (broker_tls = false accepted)", "config.py",
+         [('    if not bool(e.get("broker_tls", True)):', "    if False:")]),
+        ("en34", "[enrolment] accepts any broker_host", "config.py",
+         [('    if not BROKER_HOST.fullmatch(host) or host.startswith((".", "-")) or ".." in host:', "    if False:")]),
     ]],
     # ---- the device-request signer (the firmware's authority contract, sections 3.3, 7 and 8): its own tests only ----
     *[(mid, desc, f, edits, SIGNER_TESTS) for mid, desc, f, edits in [

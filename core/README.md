@@ -164,6 +164,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   `[deployment]`'s without `dep_`.
 - The optional `[endpoints]` table serves the signed endpoint catalogue and identity answer (see
   [Endpoint discovery](#endpoint-discovery)). It needs `[deployment]` and `[identity]`.
+- The optional `[enrolment]` table turns device enrolment on (see [Enrolment](#enrolment)). It needs `[deployment]` and
+  `[identity]`. Without it the enrolment routes answer 404.
 
 ## Health
 
@@ -404,8 +406,30 @@ its capabilities are `unavailable`.
     POST /device-management/enrolments/confirm  {caller, enrolment_id, request}
     POST /device-management/enrolments/cancel   {caller, job_id}
 
-They are served when the app is given an `Enrolments` (this peer's id and the Deployment's record that every
-provisioning carries). **No config section sets one yet**, so a core started from its config serves no enrolment.
+They are served when enrolment is on, and only then: without the `[enrolment]` table every one of them answers 404.
+The table gives the app its `Enrolments` (this peer's id and the Deployment's record that every provisioning carries):
+
+```toml
+[enrolment]
+peer_id = "peer-a"                  # required; 1 to 64 letters, digits, "_" or "-": this peer on the jobs it owns
+deployment_name = "Home"            # required; 1 to 64 bytes: the name every provisioning carries
+broker_host = "broker.example.org"  # required; a host name or IPv4 literal, host:port at most 64 characters
+broker_port = 8883                  # required
+broker_tls = true                   # default true; false is refused (devices would log in in clear)
+broker_profile = 1                  # default 1; the device's profile slot, 0 to 255
+broker_role = "primary"             # default "primary"
+broker_fingerprint = "..."          # exactly one of broker_fingerprint (1 to 128 characters)
+broker_ca = "..."                   # and broker_ca (base64 DER, at most 1920 characters): the broker's anchor
+```
+
+- It needs `[deployment]` and `[identity]`: the rest of the record (`dak`, the authority epoch, the authority set and
+  its signature) is the set this peer holds, read at the start, and the routes are called with the facade's service
+  token. Without either the config is refused. A new authority revision reaches the record only on a restart.
+- The values are public: the table holds no secret, and a broker's own user name and password are not part of it.
+- **`mecon-core enrolment status`** reads the config only and prints `{"enrolment": "on", "peer_id": ..., "deployment_id":
+  ...}` with exit status 0, or `{"enrolment": "off"}` with exit status 1. It does not start the service or open a
+  database; `--check-config` still checks the file.
+- Creating the device's broker client is not part of enrolment.
 
 - **Who.** A Fleet Owner of the fleet opens an enrolment (the resolver decides: no relation is `not_found`, a relation
   without owning it `forbidden`), for a Companion of one account of the fleet (their own by default) or for a
@@ -437,12 +461,14 @@ provisioning carries). **No config section sets one yet**, so a core started fro
   `node_key`.
 - **Not in this slice:** contests of a device id another key claims (the claim is refused and nothing is opened),
   the local unlock secret, the federated assignment event, the job reads (`getJob`, `listJobs`) of an enrolment's job
-  (it lives on the enrolment's row), and a config section for the Deployment's record.
+  (it lives on the enrolment's row).
 - **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 35 enrolment cases (`cases/enrol.json`)
   through the routes: 34 cases and 248 operation steps; `enr-33` (the unlock secret) is skipped, and so are the steps
   of operations this core does not serve (the job reads, `readAudit`, capabilities, previews and the
   reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
-  guarantees below the code and the jobs ports.
+  guarantees below the code and the jobs ports. `tests/test_enrolment_enabled.py` checks the `[enrolment]` table, that
+  the routes answer 404 without it, a made-up device enrolled end to end (open, bind, confirm) through an app built from
+  a config file, that a second confirmation is refused and stores nothing more, and `enrolment status`.
 
 ### Device reads
 
@@ -1386,6 +1412,7 @@ mecon-core [--config PATH] import-backend FILE --expect-format NAME [--dry-run] 
 mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see The device-request signer
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
+mecon-core [--config PATH] enrolment status         # whether device enrolment is on (exit 0) or off (exit 1)
 mecon-core deployment new-root ROOT_KEY_FILE                               # see The Deployment authority
 mecon-core [--config PATH] deployment import-handover BUNDLE --expect-sha256 HEX [--member KEY ...]
 mecon-core [--config PATH] deployment revoke-manager MANAGER_ID   # see The Deployment authority

@@ -282,7 +282,7 @@ class DriverReplay:
              "end-session": ("end_session_ref", "session_ref"), "expire-session": ("expire_session", "session_ref"),
              "age-out-events": ("age_out_events", None), "core-degraded": ("core_degraded", None),
              "core-recovered": ("core_degraded", None), "reassign-device": ("reassign_device", None),
-             "device-status": ("device_status", "device")}
+             "device-status": ("device_status", "device"), "set-switch": ("set_switch", None)}
 
     def __init__(self, case: dict, driver):
         self.case, self.driver, self.contract = case, driver, CORE
@@ -300,6 +300,8 @@ class DriverReplay:
         fn = getattr(self.driver, hook[0])
         if name == "reassign-device":
             captured = await fn(args["device"], args["to"])
+        elif name == "set-switch":
+            captured = await fn(args["switch"], args["value"])
         elif name in ("core-degraded", "core-recovered"):
             captured = await fn(name == "core-degraded")
         elif hook[1] is None:

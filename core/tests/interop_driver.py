@@ -13,7 +13,8 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
 ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
-``device-status`` (reader-core draft 14). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
+``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
+start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
 cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
 core yet, so the cases that need them fail and say why.
@@ -84,7 +85,7 @@ def _free_port() -> int:
 
 class CoreDriver:
     def __init__(self) -> None:
-        self.core = self.identity = self.mailer = None
+        self.core = self.identity = self.mailer = self.app = self.discovery = self._stale_check = None
         self.accounts: dict[str, str] = {}  # world user name -> account id
         self.devices: dict[str, str] = {}  # world device name -> device id
         self._read = None
@@ -106,9 +107,13 @@ class CoreDriver:
             self._open_coverage(tmp, world)
             await self._seed(world)
             port = _free_port()
-            server = uvicorn.Server(uvicorn.Config(
-                create_app(self.core, close_on_shutdown=False, identity=self.identity), host="127.0.0.1", port=port,
-                log_level="warning", timeout_graceful_shutdown=2))
+            self.discovery = _Degradable(_discovery(tmp))
+            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity),
+                               create_app(self.core, close_on_shutdown=False, identity=self.identity,
+                                          discovery=self.discovery))
+            self._stale_check, self.identity.stale_check = self.identity.stale_check, None  # off: no [endpoints]
+            server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=port, log_level="warning",
+                                                   timeout_graceful_shutdown=2))
             task = asyncio.create_task(server.serve())
             for _ in range(500):
                 if server.started:
@@ -156,6 +161,11 @@ class CoreDriver:
             self.coverage = None
 
     async def set_switch(self, switch: str, value: Any) -> None:
+        if switch == "endpoint_discovery":
+            # the second app's build set the shared identity's ``ses-stale`` check; a core without discovery has none
+            self.app.discovery = value == "on"
+            self.identity.stale_check = self._stale_check if self.app.discovery else None
+            return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
         self.identity.coverage_sources = value == "on"
@@ -364,7 +374,11 @@ class CoreDriver:
         await self.identity.write(lambda c: store.disable(c, account_id, now))
 
     async def core_degraded(self, degraded: bool) -> None:
+        """The case README's ``core-degraded``, a core unable to answer anything: the session authority is down, and so
+        is the endpoint-discovery service, whose catalogue and identity answers read no session (after the service
+        token, as a real outage would be met)."""
         await self.session_authority(not degraded)
+        self.discovery.down = degraded
 
     async def session_authority(self, up: bool) -> None:
         if up:
@@ -374,6 +388,59 @@ class CoreDriver:
         def down(fn: Any):
             raise CoreUnavailable("the session authority is down (interop test hook)")
         self.identity._read = down
+
+
+def _unavailable(*_: Any) -> None:
+    raise CoreUnavailable("the core is degraded (interop test hook)")
+
+
+class _Degradable:
+    """The endpoint-discovery service as the app is given it, answering nothing while ``down``: its catalogue and
+    identity answers raise ``CoreUnavailable``, which the app answers 503 ``core_unavailable``. Everything else is the
+    service's own."""
+
+    def __init__(self, service) -> None:
+        self._service, self.down = service, False
+
+    def __getattr__(self, name: str) -> Any:
+        if self.down and name in ("catalogue", "identity"):
+            return _unavailable
+        return getattr(self._service, name)
+
+
+class _Switch:
+    """The case's one listener over two apps of the same core and identity: without endpoint discovery, as a core with
+    no ``[endpoints]`` (the world's start), and with it. The discovery routes take the service when the app is built,
+    so the ``endpoint_discovery`` switch picks the app for each request (and sets the shared identity's ``ses-stale``
+    check, which only a core with discovery has). The lifespan (the sweepers) is the first app's: the second app's
+    would start them again over the same identity, and it has no start-up work of its own here (no broker)."""
+
+    def __init__(self, off, on) -> None:
+        self.off, self.on, self.discovery = off, on, False
+
+    async def __call__(self, scope, receive, send) -> None:
+        app = self.on if self.discovery and scope["type"] == "http" else self.off
+        await app(scope, receive, send)
+
+
+def _discovery(tmp: pathlib.Path):
+    """The endpoint-discovery service of the core tests' made-up Deployment (discovery_world.Env: keys from
+    labels, this instance ``inst-cloud``), set to what the reader-core discovery cases expect of it (their README):
+    catalogue version 1; the endpoints ordered so that the first is this instance and the second another instance of
+    the Deployment; and this instance serving the two hosts the identity cases probe, ``reader.example.test`` (the
+    harness's origin) and ``other.example.test`` (its relay endpoint, renamed)."""
+    from discovery_world import Env
+    where = tmp / "endpoints"
+    where.mkdir()
+    env = Env(where)
+    env.spec["version"] = 1
+    eps = env.spec["endpoints"]
+    for e in eps:
+        if e["id"] == "relay":
+            e["origin"] = "https://other.example.test"
+    mine = [e for e in eps if e["instance_id"] == env.instance_id]
+    env.spec["endpoints"] = mine[:1] + [e for e in eps if e["instance_id"] != env.instance_id] + mine[1:]
+    return env.load()
 
 
 def make_driver() -> CoreDriver:

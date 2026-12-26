@@ -1,4 +1,4 @@
-"""Endpoint discovery (``contracts/endpoint-discovery/v1``, draft.3; Issue #177): the signed catalogue and the identity
+"""Endpoint discovery (``contracts/endpoint-discovery/v1``, draft.4; Issue #177): the signed catalogue and the identity
 answer, as the reader-core operations ``endpointCatalogue`` and ``endpointIdentity`` serve them. Internal to the
 federation module; ``api`` exposes it.
 
@@ -69,7 +69,7 @@ from ..config import ConfigError, EndpointsConfig
 from ..keyfile import read_seed_file
 from .authority import RootKey
 
-CONTRACT = "mecon-endpoint-discovery/1.0.0-draft.3"
+CONTRACT = "mecon-endpoint-discovery/1.0.0-draft.4"
 MAX_ENDPOINTS = 8
 MAX_CHAIN = 16
 MAX_PINS = 4

@@ -490,6 +490,13 @@ const SELECTED = selectChanged(MUTANTS, {
 });
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
+// MUTATION_SHARD=i/n runs only every n-th selected mutant from the i-th (1-based), so the set can run in parts under the
+// 45-minute job cap. Sharded after the selection, so every part of a pull request's run stays on its changed lines.
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
+if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
+const RUN = SELECTED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+if (RUN.length === 0) { console.log(`no selected mutant falls in shard ${shard[1]}/${shard[2]}; nothing to run`); process.exit(0); }
+
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
@@ -527,8 +534,8 @@ console.log('control passed');
 let killed = 0;
 const survivors = [];
 const inconclusive = [];
-const lines = new Array(SELECTED.length);
-const queue = SELECTED.map((m, k) => [m, k]);
+const lines = new Array(RUN.length);
+const queue = RUN.map((m, k) => [m, k]);
 const worker = async (dir) => {
   while (queue.length) {
     const [m, k] = queue.shift();
@@ -558,5 +565,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${SELECTED.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
-process.exit(killed === SELECTED.length && after.status === 0 ? 0 : 1);
+console.log(`${killed} of ${RUN.length} mutants killed${shard[2] !== '1' ? ` (shard ${shard[1]}/${shard[2]} of ${SELECTED.length} selected)` : ''}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);

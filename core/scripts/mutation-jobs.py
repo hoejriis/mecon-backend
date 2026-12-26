@@ -665,6 +665,13 @@ def main(argv):
     if count_only:
         mutation_select.report_count(len(todo))
         return 0
+    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run every n-th selected mutant from the i-th (CI splits the run)
+    if shard:
+        todo, err = mutation_select.shard_of(todo, shard)
+        if err:
+            print(f"{err}, not {shard!r}")
+            return 2
+        print(f"shard {shard}: {len(todo)} mutants")
     if not todo:
         print("no mutant selected for this run: nothing to try, no control run")
         return 0

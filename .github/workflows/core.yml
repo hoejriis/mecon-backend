@@ -68,7 +68,7 @@ jobs:
       statuses: write
       contents: read
       pull-requests: read
-    # Shared runners are loaded: the pytest run, then one more suite run per jobs mutant, take several times as long.
+    # The jobs mutants run in their own shards (jobs-mutation), after this job is green: CI rules 4 and 5.
     timeout-minutes: 45  # CI rule 5: no job over 45 min
     defaults:
       run:
@@ -118,65 +118,6 @@ jobs:
         run: |
           make check-core
           echo "$GITHUB_WORKSPACE/core/.venv/bin" >> "$GITHUB_PATH"
-      - name: Which mutants run
-        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
-        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
-        # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
-        # ('scripts/mutation_select.py'), a test fixture, conftest.py or the pytest configuration; a changed test
-        # helper module selects the mutants that run a test file importing it; a changed test file selects the mutants that name it (not those on the whole suite: a weakened guarded test needs full-ci; an added one none by itself), a changed script its changed MUTANTS entries.
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "${{ github.event_name }}" = push ]; then
-            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
-            echo "push changes since $BEFORE"
-            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
-          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
-            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
-            || labels=full-ci
-          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
-          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
-          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
-          base="$BASE_SHA"
-          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
-          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
-          echo "pull request changes since $base"
-          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
-        if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
-        working-directory: .
-        run: |
-          ids=$(python3 scripts/guarded_mutation.py ids core-jobs)
-          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
-      - name: Jobs mutation check (send safety, unknown, late answers, lease, cancel, authority, routes, broker)
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'
-        # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
-        # carry one), so the run itself turns a scheduled failure into a warning.
-        env:
-          MUTATION_TIMEOUT_S: '900'
-        run: |
-          # shellcheck disable=SC2086
-          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job test --out "$RUNNER_TEMP/mutation-outcome" -- \
-            python scripts/mutation-jobs.py $MUTATION_IDS \
-            || { [ "$GITHUB_EVENT_NAME" = schedule ] && echo "::warning::nightly mutation results are advisory: survivors above"; }
-      - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
-        with:
-          name: mutation-outcomes
-          path: ${{ runner.temp }}/mutation-outcome
-          if-no-files-found: ignore
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
@@ -208,6 +149,7 @@ jobs:
       pull-requests: read
     outputs:
       count: ${{ steps.count.outputs.count }}
+      jobs_count: ${{ steps.jobs_count.outputs.count }}
     defaults:
       run:
         working-directory: core
@@ -273,6 +215,13 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           python scripts/mutation.py --count $MUTATION_IDS
+      - name: Count the selected jobs mutants
+        id: jobs_count
+        run: |
+          ids=""
+          if [ "${{ github.event_name }}" = schedule ]; then ids=$(python3 ../scripts/guarded_mutation.py ids core-jobs); fi
+          # shellcheck disable=SC2086
+          python scripts/mutation-jobs.py --count $ids
 
   mutation:
     needs: [select, scope, test]
@@ -368,6 +317,117 @@ jobs:
           path: ${{ runner.temp }}/mutation-outcome
           if-no-files-found: ignore
 
+  # The jobs mutants (core/scripts/mutation-jobs.py), split across shards so each stays well inside the timeout (CI
+  # rule 5); they start only when the unit tests are green and something is selected (rule 4). Each shard runs its own
+  # control run with the coverage map, then its share of the selected mutants.
+  jobs-mutation:
+    needs: [select, scope, test]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.jobs_count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public  # the broker tests need mosquitto, installed with apt as in the test job
+    # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
+    continue-on-error: ${{ github.event_name == 'schedule' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    timeout-minutes: 45  # CI rule 5
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the push's previous commit is usually in reach; the selection fetches any base it lacks
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: core/requirements-dev.lock
+      - name: Install mosquitto (the jobs broker transport's and the broker administration port's integration tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients
+          # The default broker service is not wanted; the test starts its own on a free port.
+          sudo systemctl disable --now mosquitto || true
+          # On the runner image the mosquitto AppArmor profile confines /usr/sbin/mosquitto to
+          # system paths, so a config under /tmp makes it exit at once. Unload it for this job.
+          sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
+          # `mosquitto -h` prints its version and exits non-zero; only the binary's presence is checked.
+          command -v mosquitto
+          # the broker administration test needs mosquitto_ctrl and the dynamic-security plugin library
+          command -v mosquitto_ctrl
+          # The test skips without them; here their absence fails the job, so CI never passes on a skipped test.
+          # find, not `ls a b | grep`: under pipefail ls's non-zero exit for the path that is absent fails the check
+          # even when the other path holds the plugin.
+          plugin=$(find /usr/lib /usr/lib64 /usr/local/lib -name mosquitto_dynamic_security.so -print -quit 2>/dev/null || true)
+          [ -n "$plugin" ] || { echo "no mosquitto dynamic-security plugin: the broker administration test would skip"; exit 1; }
+          echo "dynamic-security plugin: $plugin"
+          { mosquitto -h 2>&1 || true; } | head -1
+      - name: Install dependencies (hash-pinned)
+        working-directory: .
+        run: |
+          make core/.venv/.ok
+          echo "$GITHUB_WORKSPACE/core/.venv/bin" >> "$GITHUB_PATH"
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
+        # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
+        # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
+        # ('scripts/mutation_select.py'), a test fixture, conftest.py or the pytest configuration; a changed test
+        # helper module selects the mutants that run a test file importing it; a changed test file selects the mutants that name it (not those on the whole suite: a weakened guarded test needs full-ci; an added one none by itself), a changed script its changed MUTANTS entries.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
+          labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
+            | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
+            || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
+          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          base="$BASE_SHA"
+          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
+      - name: Nightly run covers the guarded mutants only
+        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          ids=$(python3 scripts/guarded_mutation.py ids core-jobs)
+          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
+      - name: Jobs mutation check, shard ${{ matrix.shard }} of 4 (send safety, unknown, late answers, lease, cancel, authority, routes, broker)
+        env:
+          MUTATION_SHARD: ${{ matrix.shard }}/4
+          MUTATION_TIMEOUT_S: '900'
+        run: |
+          # shellcheck disable=SC2086
+          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "jobs-mutation (${{ matrix.shard }})" --out "$RUNNER_TEMP/mutation-outcome" -- \
+            python scripts/mutation-jobs.py $MUTATION_IDS
+      - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
+        with:
+          name: mutation-outcomes
+          path: ${{ runner.temp }}/mutation-outcome
+          if-no-files-found: ignore
+
   # One stable check name that passes only when every mutation job passed. With nothing selected the shards are skipped,
   # and only then does a skipped result count as a pass.
   mutation-all:
@@ -375,7 +435,7 @@ jobs:
       contents: read
       statuses: write
     if: ${{ always() && needs.scope.outputs.run != 'false' }}
-    needs: [scope, test, select, mutation]
+    needs: [scope, test, select, mutation, jobs-mutation]
     runs-on: mecon-public
     steps:
       - uses: actions/checkout@v4
@@ -387,11 +447,13 @@ jobs:
           # A push to main never runs mutation shards: the pull request ran the changed lines, the nightly the guarded sets.
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
             test "${{ needs.mutation.result }}" = skipped
+            test "${{ needs.jobs-mutation.result }}" = skipped
             echo "mutation shards do not run on main"; exit 0
           fi
           if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
             # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
             test "${{ needs.mutation.result }}" = skipped
+            test "${{ needs.jobs-mutation.result }}" = skipped
             echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
           fi
           test "${{ needs.select.result }}" = "success"
@@ -399,6 +461,7 @@ jobs:
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then
             # A push to main whose pull request ran the heavy jobs on the same content: the mutation shards are skipped on purpose.
             test "${{ needs.mutation.result }}" = "skipped"
+            test "${{ needs.jobs-mutation.result }}" = "skipped"
             echo "mutation shards skipped: the pull request ran them on this content"; exit 0
           fi
           test "${{ needs.test.result }}" = "success"
@@ -406,6 +469,11 @@ jobs:
             test "${{ needs.mutation.result }}" = "skipped"
           else
             test "${{ needs.mutation.result }}" = "success"
+          fi
+          if [ "${{ needs.select.outputs.jobs_count }}" = 0 ]; then
+            test "${{ needs.jobs-mutation.result }}" = "skipped"
+          else
+            test "${{ needs.jobs-mutation.result }}" = "success"
           fi
       - name: Re-evaluate the gate (the last job to finish sets its final state)
         if: always()
@@ -465,7 +533,7 @@ jobs:
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
-    needs: [test, mutation, scope]
+    needs: [test, mutation, jobs-mutation, scope]
     runs-on: mecon-public
     timeout-minutes: 10
     permissions:

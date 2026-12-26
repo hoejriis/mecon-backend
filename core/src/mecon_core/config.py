@@ -29,6 +29,9 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [custody]                     # optional; needs [endpoints] and [deployment]; without it no export is accepted
+    kek_dir = "/var/lib/mecon-custody"   # the key-encryption keys (kek-<n>.key, mode 600), outside data_dir and any backup
+
     [identity.smtp]               # optional; without it no mail is sent and links are printed by the commands
     host = "smtp.example.org"
     port = 587
@@ -147,6 +150,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "instance_key_file": (str, True, None),
         "instance_id": (str, True, None),
     },
+    "custody": {
+        "kek_dir": (str, True, None),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -157,7 +163,8 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "enrolment", "endpoints")
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "enrolment",
+                   "endpoints", "custody")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -264,6 +271,13 @@ class EndpointsConfig:
 
 
 @dataclass(frozen=True)
+class CustodyConfig:
+    """Identity custody (contracts/identity-custody/v1): the directory of the key-encryption keys, outside the data
+    directory and every backup of it. The instance key (``[endpoints]``) opens an export; a KEK wraps each copy."""
+    kek_dir: str
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -282,6 +296,7 @@ class Config:
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
     enrolment: EnrolmentConfig | None = None
+    custody: CustodyConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -489,6 +504,28 @@ def _endpoints(values: dict[str, dict[str, object]], deployment: DeploymentConfi
                            instance_id=str(e["instance_id"]))
 
 
+def _inside(path: str, root: str) -> bool:
+    """True when ``path`` is ``root`` or below it, both resolved through symlinks first."""
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _custody(values: dict[str, dict[str, object]], data_dir: str, backup_dir: str, endpoints: EndpointsConfig | None,
+             deployment: DeploymentConfig | None) -> CustodyConfig | None:
+    c = values.get("custody")
+    if c is None:
+        return None
+    if endpoints is None or deployment is None:
+        raise ConfigError("[custody] needs [endpoints] and [deployment]: an export is sealed to the instance key of "
+                          "the Deployment")
+    kek_dir = os.path.abspath(str(c["kek_dir"]))
+    if _inside(kek_dir, data_dir):
+        raise ConfigError("custody.kek_dir is inside the data directory: the KEK must not travel with the database")
+    if _inside(kek_dir, backup_dir):
+        raise ConfigError("custody.kek_dir is inside the backup directory: the KEK must not travel with a backup")
+    return CustodyConfig(kek_dir=kek_dir)
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -536,9 +573,10 @@ def parse(data: dict) -> Config:
     enrolment = _enrolment(tables, deployment, identity)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
+    custody = _custody(tables, data_dir, backup_dir, endpoints, deployment)
     coverage = tables.get("coverage_sources")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, broker_admin=broker_admin, signer=signer,
-                  deployment=deployment, endpoints=endpoints, enrolment=enrolment,
+                  deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   **values)  # type: ignore[arg-type]
 

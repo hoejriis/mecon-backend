@@ -79,6 +79,29 @@
                                                            recovery key (passphrase asked at the terminal) and is
                                                            the root it names; prints the root's public key only
 
+    mecon-core [--config PATH] custody kek-init            the first key-encryption key (generation kek-1) in
+                                                           [custody] kek_dir (mode 600, never shown)
+    mecon-core [--config PATH] custody kek-rotate          a new KEK generation; every copy that opens is re-wrapped
+                                                           in one transaction; the old generation is kept (retired)
+    mecon-core [--config PATH] custody kek-destroy N       destroy retired generation N (its file), once no retained
+                                                           backup needs it; refused while a copy is wrapped under it
+    mecon-core [--config PATH] custody kek-status          the generations (ids and states) and whether the current
+                                                           one can be read
+    mecon-core [--config PATH] custody job DEVICE [--receive-only]
+                                                           the identity job of DEVICE's assignment: custody pending,
+                                                           the job id, the recipient and the assignment's stamp
+    mecon-core [--config PATH] custody accept FILE         accept the export in FILE (JSON): prints the answer, or the
+                                                           refusal's code, which is also audited; exit 1 on a refusal
+    mecon-core [--config PATH] custody import-key-new      a one-off import key for the secrets of a Companion's
+                                                           identities sealed by the current Backend: prints only its
+                                                           public key (private half wrapped under the KEK)
+    mecon-core [--config PATH] custody import FILE         import the identity secrets in FILE (JSON) sealed to that
+                                                           key: all or nothing; the key is destroyed after a success;
+                                                           a failing row is named by index and code; exit 1 on refusal
+    mecon-core [--config PATH] custody import-key-destroy  destroy the active import key without importing
+    mecon-core [--config PATH] custody status DEVICE       the status view of DEVICE's newest custody (JSON)
+    mecon-core [--config PATH] custody audit               the custody audit log (JSON lines; ids and codes only)
+
 A passphrase is read only at the terminal (``getpass``), never from an argument or the environment.
 
 A printed link goes to stdout only when stdout is a terminal; otherwise the command is refused before it changes
@@ -101,6 +124,7 @@ from . import backend_import
 from . import backup as B
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
+from .custody import api as custody_api
 from .devices import api as devices_api
 from .errors import StartRefused
 from .federation import api as federation_api
@@ -112,6 +136,9 @@ GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
 DEVICES_COMMANDS = ("fleet", "device", "assign", "unassign", "access")
 BROKER_COMMANDS = ("broker",)
+
+MAX_EXPORT_FILE = 16384
+MAX_IMPORT_FILE = 8 * 1024 * 1024
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -190,6 +217,25 @@ def _parser() -> argparse.ArgumentParser:
     ib.add_argument("--expect-format", required=True, metavar="NAME",
                     help="the format name the file's header must carry")
     ib.add_argument("--dry-run", action="store_true", help="run everything, write nothing, print the same counts")
+    cu = sub.add_parser("custody", help="identity custody: the KEK, identity jobs and exports").add_subparsers(
+        dest="action", required=True)
+    cu.add_parser("kek-init", help="the first key-encryption key")
+    cu.add_parser("kek-rotate", help="a new KEK generation; every copy re-wrapped in one transaction")
+    kd = cu.add_parser("kek-destroy", help="destroy a retired KEK generation")
+    kd.add_argument("generation", type=int)
+    cu.add_parser("kek-status", help="the KEK generations and whether the current one is readable")
+    cj = cu.add_parser("job", help="the identity job of a device's assignment")
+    cj.add_argument("device")
+    cj.add_argument("--receive-only", action="store_true", help="the identity may not send (may_send false)")
+    ca = cu.add_parser("accept", help="accept a Companion's export from a JSON file")
+    ca.add_argument("file")
+    cu.add_parser("import-key-new", help="a one-off import key; prints only its public key")
+    ci = cu.add_parser("import", help="import identity secrets sealed to the import key, from a JSON file")
+    ci.add_argument("file")
+    cu.add_parser("import-key-destroy", help="destroy the active import key")
+    cs = cu.add_parser("status", help="the status view of a device's custody")
+    cs.add_argument("device")
+    cu.add_parser("audit", help="the custody audit log")
     sg = sub.add_parser("signer", help="the manager key that signs device requests").add_subparsers(
         dest="action", required=True)
     kg = sg.add_parser("keygen", help="a new manager key file (mode 600) and instance id; prints only public values")
@@ -299,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         return _devices(core, args)
     if args.command in BROKER_COMMANDS:
         return _broker(core, args)
+    if args.command == "custody":
+        return _custody(core, args)
     return 2
 
 
@@ -693,6 +741,98 @@ def _import_backend(core: Core, args: argparse.Namespace) -> int:
         return 1
     print(json.dumps({"dry_run": args.dry_run, "types": report}, sort_keys=True, indent=2), flush=True)
     _say(f"{name}: {'dry run, nothing written' if args.dry_run else 'done'}")
+    return 0
+
+
+def _custody(core: Core, args: argparse.Namespace) -> int:
+    """A custody command (``custody kek-init|kek-rotate|kek-destroy|kek-status|job|accept|import-key-new|import|import-key-destroy|status|audit``) on this
+    host's data directory, beside a serving process or without one. Nothing it prints carries a key."""
+    name = f"custody {args.action}"
+    if core.cfg.custody is None:
+        _say(f"{name} refused: [custody] is not configured")
+        return 1
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    try:
+        custody = custody_api.load(core.cfg)
+    except ConfigError as e:
+        _say(f"{name} refused: {e}")
+        return 1
+    assert custody is not None
+    now = int(core.clock())
+    conn = connect(core.path(custody_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        if args.action == "kek-init":
+            print(json.dumps({"kek_generation": custody.kek_init(conn, now)}))
+        elif args.action == "kek-rotate":
+            r = custody.rotate_kek(conn, now, "system")
+            print(json.dumps({"kek_generation": r.kek_generation, "retired_kek_generation": r.retired_kek_generation,
+                              "rewrapped": r.rewrapped, "unreadable": r.unreadable}))
+        elif args.action == "kek-destroy":
+            custody.destroy_kek(conn, args.generation, now)
+            print(json.dumps({"destroyed": custody_api.kek.generation_name(args.generation)}))
+        elif args.action == "kek-status":
+            print(json.dumps(custody.kek_state(conn), sort_keys=True))
+        elif args.action == "job":
+            with transaction(conn):
+                out = custody.open_identity_job(conn, args.device, now, may_send=not args.receive_only)
+            print(json.dumps(out, sort_keys=True))
+        elif args.action == "accept":
+            try:
+                with open(args.file, "rb") as f:
+                    raw = f.read(MAX_EXPORT_FILE + 1)
+                doc = json.loads(raw) if len(raw) <= MAX_EXPORT_FILE else None
+            except (OSError, ValueError, RecursionError):
+                doc = None
+            with transaction(conn):
+                out = custody.accept_export(conn, doc, now)
+            if isinstance(out, custody_api.Refused):
+                print(json.dumps({"kind": "custody_refusal", "code": out.code}))
+                return 1
+            print(json.dumps({"accepted": True, "identity_id": out.identity_id, "state": out.state}))
+        elif args.action == "import-key-new":
+            with transaction(conn):
+                public = custody.new_import_key(conn, now)
+            print(json.dumps({"import_public_key": public}))
+        elif args.action == "import-key-destroy":
+            with transaction(conn):
+                public = custody.destroy_import_key(conn, now)
+            print(json.dumps({"destroyed_import_public_key": public}))
+        elif args.action == "import":
+            try:
+                with open(args.file, "rb") as f:
+                    raw = f.read(MAX_IMPORT_FILE + 1)
+                doc = json.loads(raw) if len(raw) <= MAX_IMPORT_FILE else None
+            except (OSError, ValueError, RecursionError):
+                doc = None
+            with transaction(conn):
+                done = custody.import_identities(conn, doc, now)
+            if isinstance(done, custody_api.identity_import.RowsRefused):
+                print(json.dumps({"kind": "import_refusal", "code": "rows_refused",
+                                  "rows": [{"index": r.index, "code": r.code} for r in done.rows]}))
+                return 1
+            print(json.dumps({"imported": len(done.identity_ids), "identity_ids": list(done.identity_ids),
+                              "destroyed_import_public_key": done.import_public_key}))
+        elif args.action == "status":
+            st = custody.status(conn, args.device)
+            if st is None:
+                _say(f"{name}: no custody for this device")
+                return 1
+            if st.reason is not None:
+                _say(f"{name}: {st.reason}")
+            print(json.dumps(st.view, sort_keys=True))
+        else:
+            for entry in custody.audit(conn):
+                print(json.dumps(entry, sort_keys=True))
+    except custody_api.CustodyRefused as e:
+        _say(f"{name} refused: {e.code}")
+        return 1
+    except sqlite3.DatabaseError as e:
+        _say(f"{name} failed: {type(e).__name__}")
+        return 1
+    finally:
+        conn.close()
     return 0
 
 

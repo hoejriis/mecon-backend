@@ -259,6 +259,14 @@ def unassign(conn: sqlite3.Connection, device_id: str, now: int, actor: str = LO
     return row[0], row[1]
 
 
+def live_assignment(conn: sqlite3.Connection, device_id: str) -> dict | None:
+    """The device's live assignment: its id, its account and ``seq``, the assignment table's own increasing row number
+    (assignments are history and never deleted, so a later assignment always has a larger one), or None."""
+    row = conn.execute("SELECT assignment_id, account_id, rowid FROM devices_assignments "
+                       "WHERE device_id = ? AND ended_at IS NULL", (device_id,)).fetchone()
+    return None if row is None else {"assignment_id": row[0], "account_id": row[1], "seq": row[2]}
+
+
 # -- the audit log ---------------------------------------------------------------------------------------------------
 
 _AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",

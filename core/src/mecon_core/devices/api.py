@@ -36,6 +36,8 @@
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
+- ``live_assignment``: a device's live assignment (id, account and an increasing sequence number), read now, for the
+  custody module's identity jobs and the acceptance of an export.
 """
 from __future__ import annotations
 
@@ -60,7 +62,7 @@ from .reads import read_routes
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
                     assignment_skip, broker_login_of, clean_name, device_exists, device_facts, devices_without_broker_login, fleets_without_owner, import_assignment,
-                    import_device, import_fleet, import_revoke, import_role, live_holder, presence, record_broker_login, record_presence)
+                    import_device, import_fleet, import_revoke, import_role, live_assignment, live_holder, presence, record_broker_login, record_presence)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
 
@@ -123,4 +125,4 @@ __all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEV
            "generate_password", "device_identity", "topic_ids", "open_signed_result", "NAME_MAX",
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
            "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
-           "fleet_accounts", "owned_fleets", "fleets_without_owner"]
+           "fleet_accounts", "owned_fleets", "fleets_without_owner", "live_assignment"]

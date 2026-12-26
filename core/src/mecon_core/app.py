@@ -67,6 +67,7 @@ from starlette.routing import Route
 from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
+from .custody import api as custody_api
 from .devices import api as devices_api
 from .fleets import reads as fleet_reads
 from .federation import api as federation_api
@@ -217,6 +218,20 @@ def build_discovery(core: Core) -> "federation_api.Discovery | None":
         raise StartRefused(f"[endpoints] refused: {e}") from None
 
 
+def build_custody(core: Core) -> "custody_api.Custody | None":
+    """This peer's identity custody when ``[custody]`` is configured, else None. Refuses the start (``StartRefused``)
+    on an instance key file that fails its custody checks, or the custody module behind its head; the reason never
+    carries a key or a path."""
+    if core.cfg.custody is None:
+        return None
+    if custody_api.MODULE.name in core.at_head_missing():
+        raise StartRefused("[custody] needs the custody module at its head")
+    try:
+        return custody_api.load(core.cfg)
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
@@ -224,6 +239,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                enrolments: "devices_api.Enrolments | None" = None,
                device_password: "Callable[[str, str], str] | None" = None,
                discovery: "federation_api.Discovery | None" = None,
+               custody: "custody_api.Custody | None" = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
@@ -231,7 +247,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
-    node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
+    node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
+    ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:
         identity = build_identity(core)
@@ -248,6 +265,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             if device_password is None:
                 raise StartRefused("[broker_admin] with enrolment needs the enrolment path's device password source")
             enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
+    if custody is None:
+        custody = build_custody(core)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
@@ -366,6 +385,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
+        if custody is not None:
+            routes += custody_api.routes(identity, custody)
     if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token
         routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
         routes += endpoint_exchange.routes(identity, discovery)
@@ -379,4 +400,5 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     app.state.broker = broker
     app.state.authority = authority
     app.state.discovery = discovery
+    app.state.custody = custody
     return app

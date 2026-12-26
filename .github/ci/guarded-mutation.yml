@@ -128,6 +128,15 @@ scripts:
       - group: device-reads
         ids: [dr1-dr15]
         reason: "authority: who may read a device or a fleet's inventory (no relation or another fleet is not_found, a member or an Instance Admin forbidden), no other fleet's device in a page, a fact never reported is null and never estimated, no label, key or secret in an item"
+      - group: custody-copy-and-kek
+        ids: [ic1-ic22]
+        reason: "security: the delegated identity-key copy at rest, its wrap binding and the key-encryption key"
+      - group: custody-export
+        ids: [ie1-ie44]
+        reason: "security: acceptance of a Companion's sealed identity-key export, seal opening and its refusals"
+      - group: custody-identity-import
+        ids: [im1-im19]
+        reason: "security: import of sealed identity secrets, one-off import key, all or nothing"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]

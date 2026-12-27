@@ -86,6 +86,18 @@ def record_message(conn: sqlite3.Connection, *, device_id: str, identity_id: str
     return message_id
 
 
+def ensure_conversation(conn: sqlite3.Connection, *, device_id: str, holder: str, identity_id: str, target_kind: str,
+                        target_id: str, title: str, at: int, order: int) -> None:
+    """The conversation of this device, holder, identity and target, made if it is not there; one that is there is left
+    as it is. ``order`` (below zero, one per caller) stands for the ``last_seq`` of a conversation with no message, so
+    that no two tie in the list's order; the first message replaces it."""
+    conn.execute("INSERT INTO messaging_conversations (conversation_id, device_id, holder_id, identity_id, "
+                 "target_kind, target_id, title, last_activity_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                 "ON CONFLICT (device_id, holder_id, identity_id, target_kind, target_id) DO NOTHING",
+                 (f"cnv_{secrets.token_hex(16)}", device_id, holder, identity_id, target_kind, target_id, title, at,
+                  order))
+
+
 def conversations_page(conn: sqlite3.Connection, account_id: str, scope_sql: str, scope_params: tuple,
                        after: tuple[int, int] | None, n: int) -> list[Conversation]:
     """Up to ``n`` of the caller's conversations, newest activity first, below ``after`` (``(last_activity_at,

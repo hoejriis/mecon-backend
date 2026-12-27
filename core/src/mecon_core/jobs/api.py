@@ -18,6 +18,7 @@ then name the route and the delivery each handover went out on.
 - ``open_store`` and ``open_dispatcher``: the store and the dispatcher as the running core builds them, with the
   ``Authority`` and ``Reach`` ports read from the devices module (``device_ports``) on the same connection, so every
   check is the database's state at that moment. ``BACKEND`` is the caller id of the Backend's own jobs.
+- ``submit``: one job created in the caller's write transaction, without opening a store (the send routes).
 - ``BrokerService``: the ``direct`` route's broker transport and the worker that delivers due jobs through it
   (``[broker]`` in the config; ``broker``, ``worker``, ``mqtt``, ``service``). It needs ``Envelopes`` (the ``Signer``,
   a ``Verifier`` of device signatures and the ``DeviceIds`` on the topics). The ``DeviceIds`` and ``Verifier`` read
@@ -44,7 +45,7 @@ from .worker import WORKER_SETTINGS, BrokerWorker
 from .hold import HoldTransport
 from .holdsocket import HOLD_RECHECK_S, route as hold_route
 from .routes import ROUTE_DEFAULTS, RouteSettings
-from .store import DEFAULTS, ERRORS, STATES, TERMINAL, TRANSITIONS, Answer, JobStore, Settings
+from .store import DEFAULTS, ERRORS, STATES, TERMINAL, TRANSITIONS, Answer, JobStore, Settings, create_job
 
 MODULE = ModuleSpec("jobs", STEPS)
 
@@ -57,6 +58,11 @@ def open_store(conn, *, signer: Signer, clock: Clock = wall_clock, settings: Set
                     reach=DeviceReach(conn, clock, shuffle), routes=routes)
 
 
+def submit(conn, caller: str, body: object, idempotency_key: str, *, clock: Clock) -> Answer:
+    """``create`` for a producer beside the worker, in the caller's transaction, with the devices module's authority."""
+    return create_job(conn, caller, body, idempotency_key, clock=clock, authority=DeviceAuthority(conn, clock))
+
+
 def open_dispatcher(conn, *, signer: Signer, clock: Clock = wall_clock, routes: RouteSettings = ROUTE_DEFAULTS,
                     shuffle=None) -> Dispatcher:
     """The dispatcher over ``conn``, its route facts asked of the devices module."""
@@ -67,4 +73,4 @@ __all__ = ["HoldTransport", "HOLD_RECHECK_S", "hold_route", "MODULE", "JobStore"
            "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",
            "DeviceTopicIds", "DeviceVerifier", "DeviceSigner", "ManagerKey", "SignerRefused", "generate_key_file",
-           "load_manager_key", "KeyGenerationFailed", "device_envelopes"]
+           "load_manager_key", "KeyGenerationFailed", "device_envelopes", "submit"]

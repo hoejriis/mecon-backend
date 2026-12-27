@@ -36,7 +36,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
               "listMessages": "history", "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads",
               "getCapabilities": "fleet_reads",
-              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
+              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "createSendAttempt": "sends", "getSendAttempt": "sends"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
@@ -45,7 +46,8 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
-                         "getConversation", "markConversationRead", "listMessages"})
+                         "getConversation", "markConversationRead", "listMessages",
+                         "createSendAttempt", "getSendAttempt"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -53,8 +55,8 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "tokens", "coverage", "grant", "fleet_reads", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "tokens", "coverage", "grant", "fleet_reads", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "sends", "tokens", "coverage", "grant", "fleet_reads", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "sends", "tokens", "coverage", "grant", "fleet_reads", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -161,6 +163,15 @@ class Walker:
             if route.operation == "markConversationRead":
                 return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
             return [{"caller": ref, "conversation_id": c} for c, _ in ids]
+        if route.cls == "sends":
+            # A send as every planted identity to its own target, the caller's or not, and every planted attempt by
+            # id: an answer for what is not theirs must be the refusal and hold nothing of it.
+            if route.operation == "getSendAttempt":
+                return [{"caller": ref, "attempt_id": a["attempt_id"]} for a in w.attempts]
+            return [{"caller": ref, "request": {"client_draft_id": "walk", "client_attempt_id": f"walk-{a['key']}",
+                                                "identity_id": a["identity_id"], "content": {"kind": "text", "text": "w"},
+                                                "target": {"kind": "contact", "id": a["target_id"]}}}
+                    for a in w.attempts]
         if route.cls == "tokens":
             # An agent token, then a bridge token for each device the caller holds now (its own device id is its
             # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
@@ -314,6 +325,7 @@ def prepare(w: World) -> None:
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
         w.history_of(key)  # before dev_r moves: its history stays alice's, who then holds it no more
+        w.attempt_of(key)  # and so does its send attempt
         w.status(key)
         if w.holder(key) is not None:
             bridge(key)

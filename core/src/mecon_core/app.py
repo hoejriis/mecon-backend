@@ -240,6 +240,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                device_password: "Callable[[str, str], str] | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                custody: "custody_api.Custody | None" = None,
+               sends: "messaging_api.SendPorts | None" = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
@@ -248,6 +249,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
+    ``sends`` (the directory and packet ports) serves createSendAttempt and getSendAttempt; nothing configures it yet,
+    so without it the two paths answer 404.
     ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:
@@ -381,6 +384,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += devices_api.read_routes(identity)
         routes += messaging_api.routes(identity)
         routes += messaging_api.history_routes(identity, cursors)
+        if sends is not None:
+            routes += messaging_api.send_routes(identity, sends)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)

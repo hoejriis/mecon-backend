@@ -13,7 +13,7 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
 ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
-``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
+``device-status`` (reader-core draft 14), the switch ``sending`` (the send cases), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
 cases that use it as not applicable. The world's messages are put into the history of its Companions, and ``receive-channel`` (with a
@@ -57,6 +57,7 @@ from mecon_core.identity import store, tokens
 from mecon_core.messaging import api as messaging_api
 from mecon_core.messaging import history as mhistory
 from mecon_core.service import Core
+from send_world import ports as send_ports
 
 # The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "coverage" / "src"))
@@ -109,12 +110,14 @@ class CoreDriver:
             self.identity = identity_api.Identity(self.core, cfg, mailer=self.mailer, heartbeat_s=1.0)
             self._read = self.identity._read
             self._open_coverage(tmp, world)
+            self.sends = send_ports()
             await self._seed(world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
-            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity),
+            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity,
+                                          sends=self.sends),
                                create_app(self.core, close_on_shutdown=False, identity=self.identity,
-                                          discovery=self.discovery))
+                                          discovery=self.discovery, sends=self.sends))
             self._stale_check, self.identity.stale_check = self.identity.stale_check, None  # off: no [endpoints]
             server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=port, log_level="warning",
                                                    timeout_graceful_shutdown=2))
@@ -169,6 +172,9 @@ class CoreDriver:
             # the second app's build set the shared identity's ``ses-stale`` check; a core without discovery has none
             self.app.discovery = value == "on"
             self.identity.stale_check = self._stale_check if self.app.discovery else None
+            return
+        if switch == "sending":
+            self.sends.directory.enabled = value == "on"
             return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
@@ -227,6 +233,36 @@ class CoreDriver:
         await self.identity.write(lambda c: self._seed_fleets(c, world, self.identity.now()))
         self.world = world
         await self.identity.write(lambda c: self._seed_messages(c, self.identity.now()))
+        self._seed_directory(world)
+
+    def address_book(self, user: str) -> tuple[dict[str, str], dict[str, str]]:
+        """``(contacts, channels)`` the world's user can address, each id -> title: the contacts a device of their
+        fleet holds and the channels of their fleet, under the ids the history uses."""
+        who = self.world["users"][user]
+        fleet_devices = {d for u in self.world["users"].values() if u.get("fleet") == who.get("fleet")
+                         for d in u.get("devices", [])}
+        contacts = {f"contact_{n}": e["display_name"] for n, e in self.world.get("contacts", {}).items()
+                    if e.get("held_by") in fleet_devices}
+        channels = {f"channel_{n}": e["name"] for n, e in self.world.get("channels", {}).items()
+                    if who.get("fleet") in e.get("fleets", [])}
+        return contacts, channels
+
+    def _seed_directory(self, world: dict) -> None:
+        """The send ports' directory (``send_world``): the core holds no identities, contacts or channels of its own."""
+        directory, radio = self.sends.directory, world.get("radio", {})
+        directory.native = radio.get("native_payload_bytes", directory.native)
+        directory.framing = radio.get("framing_bytes", directory.framing)
+        directory.scope = radio.get("scope_bytes", directory.scope)
+        directory.separator = radio.get("label_separator_bytes", directory.separator)
+        for user, u in world.get("users", {}).items():
+            for name in u.get("identities", []):
+                i = world.get("identities", {}).get(name, {})
+                directory.identities[f"idn_{name}"] = (self.accounts[user], self.devices.get(i.get("device")),
+                                                       i.get("can_send", True), i.get("sender_label", ""))
+            contacts, channels = self.address_book(user)
+            for kind, book in (("contact", contacts), ("channel", channels)):
+                for target_id, title in book.items():
+                    directory.targets[(self.accounts[user], kind, target_id)] = title
 
     def _identity_user(self, identity: str) -> str:
         return next(n for n, u in self.world.get("users", {}).items() if identity in u.get("identities", []))

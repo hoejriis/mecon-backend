@@ -55,8 +55,9 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
 - `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
   and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
-  generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
-  other module's tables: the devices facts it needs come through `devices.api`.
+  generations, the identity jobs, the use counts and the custody audit log (see [Identity custody](#identity-custody)).
+  It depends on the devices step: its own trigger on the assignments table ends custody with an assignment. The devices
+  facts it reads at run time come through `devices.api`.
 - `observations` is an empty skeleton with no migration steps.
 
 ## Storage
@@ -64,7 +65,7 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
 - **Files.** The modules share one file, `<data_dir>/core.sqlite3`. A module may declare its own file instead
   (`ModuleSpec(file=...)`), which gets its own `schema_migrations` table and its own writer. No transaction spans two
   files. No module declares its own file yet.
-- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON` and a busy timeout
+- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` and a busy timeout
   (`busy_timeout_ms`, 5000 by default).
 - **Writers.** Each file has one writer: one write connection on its own thread, behind a bounded queue
   (`writer_queue`, 1000 jobs by default). A job runs inside one `BEGIN IMMEDIATE` ... `COMMIT`, and its caller gets
@@ -1501,8 +1502,49 @@ of it is built and the module's tables stay empty.
   sequence, and `custody job DEVICE` makes the identity job of that assignment: a pending record, the job number
   (`job-<n>`), this peer as the recipient and the stamp. Nothing dispatches the job to a Companion yet.
 
-Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer), the uses of a
-copy, the end of custody with the assignment, and cold recovery.
+Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer) and cold
+recovery. Nothing sends or receives messages yet, so nothing calls the use port outside the tests.
+
+### Using a copy
+
+`custody.api.UsePort` is what the messaging module gets. No method answers a key, or anything that could stand for one
+(a shared secret stays inside):
+
+| Method | Answers |
+| --- | --- |
+| `identity_of(conn, device_id)` | the identity id of the device's live assignment, or None |
+| `decrypt(conn, identity_id, user_id, peer_public_key, sealed, now)` | the payload (still zero-padded), or None when it does not open |
+| `encrypt(conn, identity_id, user_id, peer_public_key, data, now)` | `MAC \|\| ciphertext` for the peer |
+| `sign(conn, identity_id, user_id, message, now)` | the identity's Ed25519 signature |
+
+`decrypt` is the contract's `decrypt` use; `encrypt` and `sign` are its `send`. The peer encryption is MeshCore's:
+X25519 of the clamped scalar with the peer's key, AES-128-ECB, and the first 2 bytes of an HMAC-SHA256. It has not run
+against the firmware. Signing is plain integer arithmetic and not constant time. Private channel keys are not held, so
+channel messages are not decrypted.
+
+Instead of a result, a method answers `UseRefused` with the first of these that holds, in the order of the contract's
+profile: `identity_ended`, `custody_suspended`, `send_not_allowed`, `not_assigned_user`, `custody_unavailable`. (The
+contract's reference model asks about the user before suspension and the send right; its cases do not tell the two
+orders apart.) A use that succeeds is counted per identity, UTC day and use, so the methods run in the caller's write
+transaction. The audit log shows each count as one `use_counted` entry, not one entry per use. An imported record
+follows no assignment, so it cannot be used.
+
+A send attempt keeps the identity id it was made for: after an end, or a new assignment, it is refused
+`identity_ended` with nothing built.
+
+### The end of custody
+
+Custody ends with the assignment. A trigger on the assignments table does it in the statement that ends one, so every
+path is covered in that path's own transaction: `unassign`, `disable` of the account (`system_unassign`), and a
+device's removal, revocation or report of loss. Those last three also end custody explicitly, before the device
+changes, so that the entry names them (`remove`, `revoke`, `report_lost`) and so that a record with no live assignment
+(an imported one) ends too. A disabled account is how an account is removed here: the core deletes none.
+
+An end deletes the wrap, marks the record `ended` and writes a `custody_ended` audit entry, together or not at all. The
+database runs with `secure_delete`, so the deleted wrap is overwritten in the database file; the write-ahead log and
+earlier backups can still hold it, wrapped under the KEK. The entry's actor is `system`, or `usr_` followed by the
+account id, the form the contract's audit schema takes. The upgrade to custody step 4 ends the custody of assignments
+that had ended before it.
 
 ### Accepting an export
 
@@ -1529,7 +1571,8 @@ opened), `seal_failed`, `key_mismatch` and `custody_exists`.
 - **A refusal** is the contract's `custody_refusal` (a code and nothing else). No refusal, audit entry or log line holds
   an export's sealed value, nonce or signature, or any key. A body that is not JSON is refused `malformed` and, naming
   no device, is not audited.
-- `tests/test_custody_cases.py` replays the contract's `export` cases against the core with real keys. Expectations of
+- `tests/test_custody_cases.py` replays the contract's `export` cases, and `tests/test_custody_use_cases.py` its `use`
+  and `end` cases, against the core with real keys. Expectations of
   the federation of a copy (`custodian_count` above 1, `copy_sealed` entries) are left out of the replay; the test file
   says so.
 

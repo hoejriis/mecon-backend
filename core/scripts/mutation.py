@@ -97,7 +97,8 @@ CONTRACT_READS = {
     "contracts/device-dispatch/v1/": ["tests/test_jobs_dispatch_cases.py", "tests/test_jobs_lifecycle_cases.py"],
     "contracts/job-lifecycle/v1/": ["tests/test_jobs_lifecycle_cases.py"],
     "contracts/identity-custody/v1/": ["tests/schema_check.py", "tests/test_custody.py", "tests/test_custody_cases.py",
-                                       "tests/test_custody_export.py", "tests/test_custody_info_interop.py"],
+                                       "tests/test_custody_export.py", "tests/test_custody_info_interop.py",
+                                       "tests/test_custody_use.py", "tests/test_custody_use_cases.py"],
 }
 
 
@@ -138,6 +139,7 @@ DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootsea
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
+USE_TESTS = ("tests/test_custody_use.py", "tests/test_custody_use_cases.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
 MUTANTS = [
@@ -2110,6 +2112,53 @@ MUTANTS = [
            '            print(json.dumps({"imported": len(done.identity_ids), "identity_ids": list(done.identity_ids), "debug": [custody._open(conn, i).hex() for i in done.identity_ids],')]),
         ("im19", "the import info is joined with another separator than the reference's", "custody/hpke.py",
          [('    return b"|".join((IMPORT_INFO_DOMAIN,', '    return b"\\x01".join((IMPORT_INFO_DOMAIN,')]),
+    ]],
+    # ---- identity custody, Issue #135: the use port and the end of custody: its own tests only ----
+    *[(mid, desc, f, edits, USE_TESTS) for mid, desc, f, edits in [
+        ('cu1', 'a use after the end is not refused as ended', 'custody/use.py',
+         [('        if state == "ended" or live is None or live["seq"] != lamport:', '        if False:')]),
+        ('cu2', "a copy whose assignment is no longer the device's is used", 'custody/use.py',
+         [('        if state == "ended" or live is None or live["seq"] != lamport:', '        if state == "ended":')]),
+        ('cu3', 'an unassignment does not end custody', 'custody/migrations.py',
+         [('AFTER UPDATE OF ended_at ON devices_assignments\nWHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL\n', "AFTER UPDATE OF ended_at ON devices_assignments\nWHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL AND NEW.end_reason != 'unassigned'\n")]),
+        ('cu4', "an account's disable does not end custody", 'custody/migrations.py',
+         [('AFTER UPDATE OF ended_at ON devices_assignments\nWHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL\n', "AFTER UPDATE OF ended_at ON devices_assignments\nWHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL AND NEW.end_reason != 'account_disabled'\n")]),
+        ('cu5', 'a revocation does not end custody itself', 'jobs/dm.py',
+         [('            custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n', '            if change != "revoke":\n                custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n')]),
+        ('cu6', 'a report of loss does not end custody itself', 'jobs/dm.py',
+         [('            custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n', '            if change != "lost":\n                custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n')]),
+        ('cu7', 'a removal does not end custody itself', 'jobs/dm.py',
+         [('            custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n', '            if change != "remove":\n                custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)\n')]),
+        ('cu8', 'an end leaves the sealed copy', 'custody/migrations.py',
+         [("    DELETE FROM custody_wraps WHERE identity_id IN (SELECT identity_id FROM custody_records WHERE device_id = NEW.device_id AND state != 'ended' AND (NEW.lamport IS NULL OR assignment_lamport = NEW.lamport));\n", '')]),
+        ('cu9', 'a deleted copy stays in the database file', 'db.py',
+         [('PRAGMA secure_delete=ON', 'PRAGMA secure_delete=OFF')]),
+        ('cu10', 'an end is not audited', 'custody/migrations.py',
+         [("    INSERT INTO custody_audit (at, instance_id, actor, kind, identity_id, device_id, ended_by)\n        SELECT NEW.at, instance_id,\n               CASE WHEN NEW.actor GLOB 'usr_*' THEN NEW.actor WHEN NEW.actor GLOB 'acc_*' THEN 'usr_' || NEW.actor\n                    ELSE 'system' END,\n               'custody_ended', identity_id, device_id, NEW.ended_by\n          FROM custody_records WHERE device_id = NEW.device_id AND state != 'ended' AND (NEW.lamport IS NULL OR assignment_lamport = NEW.lamport);\n", '')]),
+        ('cu11', "an account's disable is audited as an unassignment", 'custody/migrations.py',
+         [("CASE NEW.end_reason WHEN 'account_disabled' THEN 'system_unassign' ELSE 'unassign' END,", "'unassign',")]),
+        ('cu12', 'an end leaves a pending record', 'custody/migrations.py',
+         [("    UPDATE custody_records SET state = 'ended', state_changed_at = NEW.at WHERE ", "    UPDATE custody_records SET state = 'ended', state_changed_at = NEW.at WHERE state = 'held' AND ")]),
+        ('cu13', 'a decrypt answers the key with the plaintext', 'custody/use.py',
+         [('        return Plaintext(data)', '        return Plaintext(data + secret)')]),
+        ('cu14', 'a signature answers the key with it', 'custody/use.py',
+         [('        return Signature(out)', '        return Signature(out + secret[:32])')]),
+        ('cu15', 'the port has a method that answers the key', 'custody/use.py',
+         [('    def _refusal(', '    def key(self, conn: sqlite3.Connection, identity_id: str) -> bytes | None:\n        return self._custody._open(conn, identity_id)\n\n    def _refusal(')]),
+        ('cu16', 'a suspended copy is refused after the send right', 'custody/use.py',
+         [('        if state == "suspended":\n            return UseRefused("custody_suspended")\n        if use == "send" and not may_send:\n            return UseRefused("send_not_allowed")\n', '        if use == "send" and not may_send:\n            return UseRefused("send_not_allowed")\n        if state == "suspended":\n            return UseRefused("custody_suspended")\n')]),
+        ('cu17', 'another user is refused before the send right', 'custody/use.py',
+         [('        if use == "send" and not may_send:\n            return UseRefused("send_not_allowed")\n        if user_id != assigned:\n            return UseRefused("not_assigned_user")\n', '        if user_id != assigned:\n            return UseRefused("not_assigned_user")\n        if use == "send" and not may_send:\n            return UseRefused("send_not_allowed")\n')]),
+        ('cu18', 'a receive-only identity sends', 'custody/use.py',
+         [('        if use == "send" and not may_send:\n            return UseRefused("send_not_allowed")\n', '')]),
+        ('cu19', 'another user uses the copy', 'custody/use.py',
+         [('        if user_id != assigned:\n            return UseRefused("not_assigned_user")\n', '')]),
+        ('cu20', 'a use is not counted', 'custody/use.py',
+         [('        conn.execute("INSERT INTO custody_use_counts', '        0 and conn.execute("INSERT INTO custody_use_counts')]),
+        ('cu21', "a packet's MAC is not checked", 'custody/meshcrypto.py',
+         [('    if not hmac.compare_digest(_mac(secret, ciphertext), mac):', '    if False:')]),
+        ('cu22', 'the upgrade keeps the copy of an assignment that had ended', 'custody/migrations.py',
+         [("     WHERE a.ended_at IS NOT NULL AND r.state != 'ended';", '     WHERE 0;')]),
     ]],
 ]
 

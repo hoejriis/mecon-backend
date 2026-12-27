@@ -137,6 +137,9 @@ scripts:
       - group: custody-identity-import
         ids: [im1-im19]
         reason: "security: import of sealed identity secrets, one-off import key, all or nothing"
+      - group: custody-use-and-end
+        ids: [cu1-cu22]
+        reason: "security and irreversible: who may use a delegated identity key and how, no key out of the port, and the end of custody with its wipe and audit"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]

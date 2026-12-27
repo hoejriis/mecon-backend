@@ -2,7 +2,7 @@
 
 The sealed plaintext is 64 bytes: the clamped Ed25519 secret scalar (little-endian), then the 32-byte prefix MeshCore
 keeps beside it. ``derive_public`` is the scalar times the Ed25519 base point, encoded as RFC 8032 encodes a point; it
-does not hash a seed. It is plain integer arithmetic, run once per accepted export, never on a hot path.
+does not hash a seed. ``sign`` signs with the expanded key. Both are plain integer arithmetic, not constant time.
 """
 from __future__ import annotations
 
@@ -79,9 +79,24 @@ def clamped(scalar: bytes) -> bool:
     return len(scalar) == 32 and scalar[0] & 7 == 0 and scalar[31] & 0x80 == 0 and scalar[31] & 0x40 != 0
 
 
+def sign(plaintext: bytes, message: bytes) -> bytes:
+    """The Ed25519 signature (RFC 8032, 64 bytes) of ``message`` with the 64-byte expanded key: the clamped scalar and
+    the prefix the nonce is made from. Integer arithmetic, not constant time."""
+    scalar, prefix = int.from_bytes(plaintext[:32], "little"), plaintext[32:]
+    public = derive_public(plaintext[:32])
+    r = int.from_bytes(hashlib.sha512(prefix + message).digest(), "little") % L
+    big_r = _encode(_mul(r, _BASE))
+    k = int.from_bytes(hashlib.sha512(big_r + public + message).digest(), "little") % L
+    return big_r + ((r + k * scalar) % L).to_bytes(32, "little")
+
+
 def derive_public(scalar: bytes) -> bytes:
     """The Ed25519 public key (32 bytes) of a clamped scalar: the scalar times the base point."""
-    x, y, z, _ = _mul(int.from_bytes(scalar, "little"), _BASE)
+    return _encode(_mul(int.from_bytes(scalar, "little"), _BASE))
+
+
+def _encode(point: tuple) -> bytes:
+    x, y, z, _ = point
     zi = pow(z, P - 2, P)
     return ((y * zi % P) | ((x * zi % P & 1) << 255)).to_bytes(32, "little")
 

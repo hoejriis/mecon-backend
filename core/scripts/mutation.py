@@ -2141,8 +2141,6 @@ MUTANTS = [
          [("    UPDATE custody_records SET state = 'ended', state_changed_at = NEW.at WHERE ", "    UPDATE custody_records SET state = 'ended', state_changed_at = NEW.at WHERE state = 'held' AND ")]),
         ('cu13', 'a decrypt answers the key with the plaintext', 'custody/use.py',
          [('        return Plaintext(data)', '        return Plaintext(data + secret)')]),
-        ('cu14', 'a signature answers the key with it', 'custody/use.py',
-         [('        return Signature(out)', '        return Signature(out + secret[:32])')]),
         ('cu15', 'the port has a method that answers the key', 'custody/use.py',
          [('    def _refusal(', '    def key(self, conn: sqlite3.Connection, identity_id: str) -> bytes | None:\n        return self._custody._open(conn, identity_id)\n\n    def _refusal(')]),
         ('cu16', 'a suspended copy is refused after the send right', 'custody/use.py',

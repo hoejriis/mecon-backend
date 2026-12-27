@@ -1,8 +1,9 @@
 """The use of a custody copy (``ic-use``): the port the messaging module is given. It performs an operation with the
 identity's key and answers the operation's result, never the key or anything that could stand for it.
 
-Only the two uses of the contract: ``decrypt`` (a packet addressed to the identity) and ``send`` (building and signing a
-packet of the assigned user's own send attempt: ``encrypt`` and ``sign``). A use is refused, with nothing decrypted and
+Only the two uses of the contract: ``decrypt`` (a packet addressed to the identity) and ``send``, which here is building
+the sealed packet of the assigned user's own send attempt (``encrypt``). The port does not sign (adverts): a
+constant-time signing path for the expanded key is a design question for the send Issue. A use is refused, with nothing decrypted and
 nothing built, by the first of ``USE_REFUSALS`` that holds, in that order (the order of the contract's profile):
 
 - ``identity_ended``: no such identity, custody has ended, or its assignment is no longer the device's;
@@ -21,7 +22,7 @@ import time
 from dataclasses import dataclass
 
 from ..devices import api as devices
-from . import keys, meshcrypto
+from . import meshcrypto
 from .service import Custody
 
 USE_REFUSALS = ("identity_ended", "custody_suspended", "send_not_allowed", "not_assigned_user", "custody_unavailable")
@@ -41,11 +42,6 @@ class Plaintext:
 @dataclass(frozen=True)
 class Sealed:
     """``MAC || ciphertext`` of a payload for one peer."""
-    data: bytes
-
-
-@dataclass(frozen=True)
-class Signature:
     data: bytes
 
 
@@ -92,19 +88,6 @@ class UsePort:
         out = meshcrypto.encrypt_then_mac(secret, peer_public_key, data)
         self._count(conn, identity_id, "send", now)
         return Sealed(out)
-
-    def sign(self, conn: sqlite3.Connection, identity_id: str, user_id: str, message: bytes,
-             now: int) -> Signature | UseRefused:
-        """The identity's signature over a packet of the user's send."""
-        refused = self._refusal(conn, identity_id, user_id, "send")
-        if refused is not None:
-            return refused
-        secret = self._custody._open(conn, identity_id)
-        if secret is None:
-            return UseRefused("custody_unavailable")
-        out = keys.sign(secret, message)
-        self._count(conn, identity_id, "send", now)
-        return Signature(out)
 
     def _refusal(self, conn: sqlite3.Connection, identity_id: str, user_id: str, use: str) -> UseRefused | None:
         row = conn.execute("SELECT device_id, user_id, assignment_lamport, may_send, state FROM custody_records "

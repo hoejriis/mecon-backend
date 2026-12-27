@@ -12,7 +12,6 @@ import types
 import typing
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 import schema_check as sc
 from custody_export_helpers import make_export_world
@@ -21,7 +20,6 @@ from custody_use_helpers import HOWS, Peer, end, lifecycle
 from devices_helpers import assign, tx, unassign
 from mecon_core import migrations as M
 from mecon_core.custody import api as custody_api
-from mecon_core.custody.keys import sign
 from mecon_core.db import transaction
 
 PROFILE = json.loads((pathlib.Path(sc.DIR) / "profile.json").read_text("utf-8"))
@@ -52,9 +50,6 @@ class Held:
     def encrypt(self, user=None, data=b"reply", now=T0):
         return tx(self.w.conn, self.port.encrypt, self.id, user or self.c.user, self.peer.public, data, now)
 
-    def sign(self, user=None, message=b"advert", now=T0):
-        return tx(self.w.conn, self.port.sign, self.id, user or self.c.user, message, now)
-
     def wrap(self):
         return self.w.conn.execute("SELECT nonce, wrapped FROM custody_wraps WHERE identity_id = ?",
                                    (self.id,)).fetchone()
@@ -80,14 +75,13 @@ def on_disk(conn) -> bytes:
 
 # -- the port's surface -----------------------------------------------------------------------------------------------
 
-def test_the_port_has_four_methods_and_none_answers_bytes():
+def test_the_port_has_three_methods_and_none_answers_bytes():
     cls = custody_api.UsePort
     public = sorted(n for n in dir(cls) if not n.startswith("_"))
-    assert public == ["decrypt", "encrypt", "identity_of", "sign"]
+    assert public == ["decrypt", "encrypt", "identity_of"]
     allowed = {"identity_of": {str, type(None)},
                "decrypt": {custody_api.Plaintext, custody_api.UseRefused, type(None)},
-               "encrypt": {custody_api.Sealed, custody_api.UseRefused},
-               "sign": {custody_api.Signature, custody_api.UseRefused}}
+               "encrypt": {custody_api.Sealed, custody_api.UseRefused}}
     for name in public:
         hint = typing.get_type_hints(getattr(cls, name))["return"]
         got = set(typing.get_args(hint)) if typing.get_origin(hint) in (types.UnionType, typing.Union) else {hint}
@@ -97,22 +91,14 @@ def test_the_port_has_four_methods_and_none_answers_bytes():
 
 def test_what_the_port_answers_is_the_operations_result_and_never_key_material(w):
     h = Held(w)
-    plain, sealed, signature = h.decrypt(), h.encrypt(), h.sign()
+    plain, sealed = h.decrypt(), h.encrypt()
     assert plain.data == b"hello" + bytes(11)
     assert h.peer.open(h.ident.public, sealed.data) == b"reply" + bytes(11)
-    Ed25519PublicKey.from_public_bytes(h.ident.public).verify(signature.data, b"advert")  # raises when wrong
     secrets_ = (h.ident.plain, h.peer.secret(h.ident.public))
-    for result in (plain, sealed, signature):
+    for result in (plain, sealed):
         assert list(vars(result)) == ["data"]
         assert not any(s[i:i + 8] in result.data for s in secrets_ for i in range(len(s) - 7))
     assert h.port.identity_of(w.conn, h.c.device_id) == h.id
-
-
-@pytest.mark.parametrize("length", [0, 1, 63, 64, 200])
-def test_the_expanded_key_signature_verifies_for_any_message(length):
-    ident = new_identity()
-    message = os.urandom(length)
-    Ed25519PublicKey.from_public_bytes(ident.public).verify(sign(ident.plain, message), message)
 
 
 def test_a_packet_that_does_not_open_answers_nothing_and_is_not_counted(w):
@@ -132,7 +118,7 @@ def test_a_packet_that_does_not_open_answers_nothing_and_is_not_counted(w):
 def test_uses_are_counted_per_identity_day_and_use_in_one_audit_entry_each(w):
     h = Held(w)
     day = 86400 * 20000
-    h.decrypt(now=day), h.encrypt(now=day), h.sign(now=day + 5), h.encrypt(now=day + 86400)
+    h.decrypt(now=day), h.encrypt(now=day), h.encrypt(now=day + 5), h.encrypt(now=day + 86400)
     assert w.custody.use_counts(w.conn, h.id) == {"decrypt": 1, "send": 3}
     used = [e for e in w.custody.audit(w.conn) if e["kind"] == "use_counted"]
     assert all(sc.valid(e, sc.load(AUDIT)) for e in used)
@@ -144,8 +130,9 @@ def test_an_identity_job_alone_is_pending_and_an_unknown_identity_is_ended(w):
     c = w.companion()
     job = w.job(c)
     port = custody_api.UsePort(w.custody)
-    assert tx(w.conn, port.sign, job["identity_id"], c.user, b"m", T0).code == "custody_unavailable"
-    assert tx(w.conn, port.sign, "idn_" + "0" * 32, c.user, b"m", T0).code == "identity_ended"
+    peer = Peer().public
+    assert tx(w.conn, port.encrypt, job["identity_id"], c.user, peer, b"m", T0).code == "custody_unavailable"
+    assert tx(w.conn, port.decrypt, "idn_" + "0" * 32, c.user, peer, bytes(18), T0).code == "identity_ended"
     assert port.identity_of(w.conn, "dev_nope") is None
 
 
@@ -186,15 +173,15 @@ def test_a_use_is_refused_by_the_first_condition_that_holds(w):
     assert w.custody.use_counts(w.conn, h.id) == {"decrypt": 0, "send": 1}
 
 
-def test_a_receive_only_identity_signs_and_encrypts_nothing(w):
+def test_a_receive_only_identity_encrypts_nothing(w):
     h = Held(w, may_send=False)
-    assert h.encrypt().code == h.sign().code == "send_not_allowed"
+    assert h.encrypt().code == "send_not_allowed"
     assert h.decrypt().data.startswith(b"hello")
 
 
 def test_another_user_gets_nothing_from_any_operation(w):
     h, bob = Held(w), w.companion("bob").user
-    assert h.decrypt(user=bob).code == h.encrypt(user=bob).code == h.sign(user=bob).code == "not_assigned_user"
+    assert h.decrypt(user=bob).code == h.encrypt(user=bob).code == "not_assigned_user"
 
 
 def test_a_copy_whose_assignment_is_no_longer_the_devices_is_not_used(w):
@@ -204,7 +191,7 @@ def test_a_copy_whose_assignment_is_no_longer_the_devices_is_not_used(w):
     unassign(w.conn, h.c.device_id)
     assert h.state() == "held" and h.decrypt().code == "identity_ended"
     assign(w.conn, h.c.device_id, h.c.user)
-    assert h.sign().code == "identity_ended" and h.port.identity_of(w.conn, h.c.device_id) is None
+    assert h.encrypt().code == "identity_ended" and h.port.identity_of(w.conn, h.c.device_id) is None
 
 
 # -- the end -----------------------------------------------------------------------------------------------------------
@@ -226,7 +213,7 @@ def test_every_end_of_an_assignment_wipes_the_copy_and_audits_it(w, how):
     assert entry == {"at": T0 + 60, "instance_id": "peer-a", "actor": actor, "kind": "custody_ended",
                      "identity_id": h.id, "device_id": h.c.device_id, "ended_by": how}
     assert sc.valid(entry, sc.load(AUDIT))
-    assert h.decrypt().code == h.encrypt().code == h.sign().code == "identity_ended"
+    assert h.decrypt().code == h.encrypt().code == "identity_ended"
     assert w.custody.status(w.conn, h.c.device_id).view["custodian_count"] == 0
     assert other.state() == "held" and other.decrypt().data.startswith(b"hello") and other.ended_entries() == []
 

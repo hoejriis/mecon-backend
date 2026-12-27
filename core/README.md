@@ -1515,12 +1515,11 @@ recovery. Nothing sends or receives messages yet, so nothing calls the use port 
 | `identity_of(conn, device_id)` | the identity id of the device's live assignment, or None |
 | `decrypt(conn, identity_id, user_id, peer_public_key, sealed, now)` | the payload (still zero-padded), or None when it does not open |
 | `encrypt(conn, identity_id, user_id, peer_public_key, data, now)` | `MAC \|\| ciphertext` for the peer |
-| `sign(conn, identity_id, user_id, message, now)` | the identity's Ed25519 signature |
 
-`decrypt` is the contract's `decrypt` use; `encrypt` and `sign` are its `send`. The peer encryption is MeshCore's:
+`decrypt` is the contract's `decrypt` use; `encrypt` builds the sealed packet of its `send`. The port does not sign
+(adverts): a constant-time signing path for the expanded key is not designed yet. The peer encryption is MeshCore's:
 X25519 of the clamped scalar with the peer's key, AES-128-ECB, and the first 2 bytes of an HMAC-SHA256. It has not run
-against the firmware. Signing is plain integer arithmetic and not constant time. Private channel keys are not held, so
-channel messages are not decrypted.
+against the firmware. Private channel keys are not held, so channel messages are not decrypted.
 
 Instead of a result, a method answers `UseRefused` with the first of these that holds, in the order of the contract's
 profile: `identity_ended`, `custody_suspended`, `send_not_allowed`, `not_assigned_user`, `custody_unavailable`. (The

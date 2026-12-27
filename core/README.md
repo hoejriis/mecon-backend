@@ -362,9 +362,10 @@ mecon-core [--config PATH] disable ACCOUNT
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
 operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
 caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations)),
-enrolment and the two reads of a device and of a fleet's devices from the device-management API (see
-[Enrolment](#enrolment) and [Device reads](#device-reads)); the rest of the device-management API is not built yet, so
-its capabilities are `unavailable`.
+enrolment, the two reads of a device and of a fleet's devices, and the removal, revocation and report of loss of a
+device from the device-management API (see [Enrolment](#enrolment), [Device reads](#device-reads) and
+[Device lifecycle](#device-lifecycle)); the rest of the device-management API is not built yet, so its capabilities are
+`unavailable`.
 
 - **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
   transaction, and the database refuses to remove or demote its last owner (`last_owner`). Co-owners are equal.
@@ -507,6 +508,38 @@ facade calls (`devices/reads.py`, always served beside `listDevices`):
   (`acc-01` to `acc-04`, `inv-01` to `inv-09`, `cap-05`: 14 cases) through the routes, comparing the members this core
   holds and an expected null, and checks the rest on its own terms. The route walker does not walk these routes.
 
+### Device lifecycle
+
+`device.remove`, `device.revoke` and `device.report_lost` are previewed and applied through the same
+`POST /dm/v1/devices/{device}/previews` and `…/apply` as the job operations, with the body `{"operation": …}` and
+nothing else. They carry no job: the apply answer is `202` with `preview_id`, `device_rev`, `audit_id` and
+`job: null`. Only an owner of the device's fleet acts; an Instance Admin, a member and an assignee act on none.
+
+- **Preview.** Its `change` names the lifecycle before and after, the assigned user before and after and the user whose
+  authorization ends; a removal also names the fleet before and after (`null`). A device that is `revoked` is
+  previewed only for `device.remove` and `device.report_lost`, any other operation is refused `device_revoked`; a
+  `lost` device is previewed for removal only.
+- **Apply.** It needs the confirmation of the preview, and a preview that is stale, expired or consumed is refused,
+  as for every operation. Everything happens in one write transaction: the device's open jobs that nothing has sent
+  end `refused` with `nothing_ran` (one `job_refused` entry each), its bridge, connector and other device tokens
+  end (`enrolment_revoked`, for a removal `device_retired`), the assignment ends, a created broker login is marked
+  `removal_pending` (the broker call is made afterwards, see [Broker administration](#broker-administration)), the
+  lifecycle becomes `revoked` (revocation), `lost` (report of loss) or, for a removal, `revoked` with the device out
+  of its fleet and out of every view and read, and one audit entry names the operation, the assignee, the
+  preview and the audit ids only. A failure at any step rolls the whole change back, so a repeat is safe. A job that
+  was already sent is left to end `unknown` at its abandon deadline.
+- **Removed.** A removed row, its identity and history are kept, the device is in no fleet, no inventory page, no
+  principals view and no read, and every operation on it is `not_found`. Enrolling it again is a new enrolment.
+  A removed or non-active device is no longer opened by the device-request verifier.
+- **Replay.** A replayed apply of these operations, and any key used for a preview of a removed device, is answered
+  with the first answer before the device or the caller's right is looked at.
+- **Not held.** This core holds no offers and no contests, so there is no pending offer to withdraw and no contest to
+  end; the audit has no contest member.
+- **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
+  step and the answers for a removed device; `tests/test_device_lifecycle_cases.py` replays the contract's lifecycle
+  cases as far as this core serves them (cases that move, update, assign, read a health or involve two peers stop at
+  the first step the core does not carry). The hand mutants are the `dl-*` ones in `scripts/mutation-jobs.py`.
+
 ### Broker administration
 
 A broker administration port lets the core create, read and delete a device's broker login and role through
@@ -539,8 +572,8 @@ writer = false                  # the default; true only on the one core that wr
 - **The device lifecycle.** With `[broker_admin]` configured and `Enrolments.broker_enrolment` set (`create_app` sets
   it from the config, given the enrolment path's `device_password(device_uid, node_key)` supplier), a completed
   enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
-  and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; the core has no device removal or
-  revocation operation yet, so nothing calls it.
+  and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; a revocation, report of loss or
+  removal (see [Device lifecycle](#device-lifecycle)) only marks the login `removal_pending`, and the call below does the rest.
 - **Repairing a login.** An enrolment is stored first and its broker client created after it, so a stop between the
   two leaves an enrolled, active device with no login. The core records each login it created or found in
   `devices_broker_logins` (state `created`). `mecon-core broker ensure-client DEVICE` repairs one device: it reads the
@@ -959,8 +992,8 @@ transaction: every check is the database's state at that moment, and nothing is 
   device's fleet as it is now, so a device moved to another fleet leaves its old owner's reach at the next delivery.
   A `revoked` or `lost` device is blocked for every caller, the Backend included.
 - **Reach.** A device's fleet, role and owners and its assigned user come from its records; its state is `active`, or
-  `revoked` for a `revoked` or `lost` record (this core has no contested or removed record: a device not in the table
-  is unknown); `online` is the presence rule above. The gateway order is the other devices of the target's fleet in a
+  `revoked` for a `revoked` or `lost` record (this core has no contested record, and a removed device is unknown, as
+  one not in the table is); `online` is the presence rule above. The gateway order is the other devices of the target's fleet in a
   random order; the route rules decide eligibility at each delivery.
 - **Not yet real.** A device's node key is the one it proved at its enrolment, but no Reader session is linked to a
   device, so `reader_bridge` is never eligible. Only the broker transport records a status (see below), so without `[broker]`

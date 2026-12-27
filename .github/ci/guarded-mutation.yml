@@ -286,7 +286,19 @@ scripts:
       - group: dm-schema-guards
         ids: [dm-s*]
         reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+      - group: dl-lifecycle-order
+        ids: [dl-r1, dl-r2, dl-a1, dl-a2]
+        reason: "authority and irreversible: a replay of a removal, revocation or report of loss is answered before the right is checked again, a key used for another preview is a conflict, ended credentials are never revoked or reported lost again"
+      - group: dl-lifecycle-cascade
+        ids: [dl-c1, dl-c2, dl-c3, dl-c4, dl-c5, dl-c6, dl-d1, dl-d2, dl-d3, dl-d4, dl-d5, dl-d6, dl-d7, dl-d8, dl-d9, dl-d10, dl-u1, dl-u2, dl-u3]
+        reason: "destructive and irreversible: the device's open jobs, tokens, assignment and broker login end with its credentials, a removal and only a removal takes it out of its fleet, a report of loss is lost, the change is made once, whole or not at all"
+      - group: dl-removed-device-in-no-answer
+        ids: [dl-v1, dl-v2, dl-v3, dl-v4, dl-v5]
+        reason: "authority: a removed device is in no principals view and no read, and nothing a revoked device says is opened"
     unsure:
+      - group: dl-lifecycle-request-form
+        ids: [dl-a3]
+        reason: "the request names no member beyond its operation: input validation (a 422), not a guard on the device"
       - group: expiry
         ids: [e1, e2]
         reason: "expiry of dispatched and undelivered jobs"

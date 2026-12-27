@@ -285,8 +285,9 @@ class Adapter:
             body["preview_id"] = made["preview_id"]
             if "idem" in st:
                 body["idempotency_key"] = st["idem"]
-            if "confirm" in st:
-                body["confirm_token"] = (self.previews.get(st["confirm"][1:]) or made)["confirm_token"]
+            if "confirm" in st:  # ``$name``: that preview's token; anything else is the literal token the case sends
+                body["confirm_token"] = (self.previews.get(st["confirm"][1:]) or made)["confirm_token"] \
+                    if st["confirm"].startswith("$") else st["confirm"]
             path = "previews/apply"
         elif do == "jobs":
             if "device" in st:
@@ -500,7 +501,7 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01"}
+REPLAYED = {"cfg-09", "upd-01", "lc-08", "lc-13"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

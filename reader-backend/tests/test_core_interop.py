@@ -1,8 +1,8 @@
 """The public core (core/ in this repository) over HTTP, through its driver `core/tests/interop_driver.py`:
 
 - the Reader API session cases through the facade (`facade_interop.py`). The core serves sign-in, sessions, the
-  session lookup and its revocation feed, `listDevices` and `readEvents`, and nothing else yet, so the session cases
-  that read conversations are expected to fail, each at the step that needs what the core does not serve;
+  session lookup and its revocation feed, `listDevices`, `readEvents`, the conversation reads and the read mark: the
+  session cases and the history cases that need only these must pass;
 - the reader-core cases the core serves, replayed raw against it (`core_replay.DriverReplay`): every one must pass.
 
 Any other outcome, a new failure or an expected failure passing, fails this test, so the lists are kept true.
@@ -28,11 +28,25 @@ interop_driver = pytest.importorskip("interop_driver")
 SESSION_CASES = [c for f, c in load_cases() if f == "session"]
 
 # The first unmet expectation of each case the core cannot pass yet, and why.
-EXPECTED = {
-    # These read conversations, which the core does not serve yet (the facade answers 503).
-    "session-17": "CaseFailed: session-17 step 2: status 503, expected 200",
-    "session-18": "CaseFailed: session-18 step 2: status 503, expected 200",
-}
+EXPECTED: dict[str, str] = {}
+
+# The Reader API cases that need only the conversation and message reads and the read mark (with sign-in, the session
+# and the arrival of a channel message): every one passes. messaging-01, -02 and -11 to -14 also read identities or
+# contacts, which the core does not serve.
+HISTORY_CASE_IDS = [*(f"messaging-{n:02d}" for n in range(3, 11)), "unread-01", "unread-02",
+                    "packethash-01", "packethash-02", "packethash-03"]
+HISTORY_CASES = [c for _, c in load_cases() if c["id"] in HISTORY_CASE_IDS]
+
+
+def test_the_listed_history_cases_exist():
+    assert {c["id"] for c in HISTORY_CASES} == set(HISTORY_CASE_IDS)
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", HISTORY_CASES, ids=[c["id"] for c in HISTORY_CASES])
+def test_the_history_cases_against_the_core(case):
+    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
+    assert r.outcome == "pass", r.detail
 
 
 @pytest.mark.interop
@@ -59,10 +73,10 @@ def test_the_native_coverage_credential_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-# The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
-# listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
+# The reader-core cases the core serves today (listDevices, readEvents and the conversation reads). reads-10 also needs
+# listContacts, which the core does not serve; its other steps are in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["reads-01", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}

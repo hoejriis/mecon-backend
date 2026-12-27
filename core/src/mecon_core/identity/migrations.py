@@ -13,6 +13,10 @@ Step 2 (endpoint discovery, ``contracts/endpoint-discovery/v1``, Issue #177): ``
 session an exchange created (0 for every earlier row and every sign-in), and ``identity_grants_seen`` is the replay
 record of accepted grants: one row per (issuer, ``jti``), kept until the grant's ``exp`` plus the clock skew has passed
 and then swept. The ``jti`` is a random identifier of the grant, not a credential, and no grant is stored.
+
+Step 3: ``identity_first_sign_ins``, when each account first got a session, kept after the session itself is swept. A
+trigger on the sessions writes it, so no way of making a session skips it; accounts with a session at the time of the
+step are filled from it. Other modules read it through ``identity_v_first_sign_ins`` (messaging: the initial read mark).
 """
 from __future__ import annotations
 
@@ -120,6 +124,28 @@ CREATE INDEX identity_grants_seen_expiry ON identity_grants_seen (expires_at);
 DROP INDEX identity_grants_seen_expiry;
 DROP TABLE identity_grants_seen;
 ALTER TABLE identity_sessions DROP COLUMN exchanged;
+""",
+    ),
+    Step(
+        3,
+        up="""
+CREATE TABLE identity_first_sign_ins (
+    account_id TEXT    PRIMARY KEY REFERENCES identity_accounts (account_id) ON DELETE CASCADE,
+    at         INTEGER NOT NULL
+) WITHOUT ROWID;
+INSERT INTO identity_first_sign_ins (account_id, at)
+    SELECT account_id, min(created_at) FROM identity_sessions GROUP BY account_id;
+CREATE TRIGGER identity_sessions_first_sign_in AFTER INSERT ON identity_sessions
+WHEN NOT EXISTS (SELECT 1 FROM identity_first_sign_ins WHERE account_id = NEW.account_id)
+BEGIN
+    INSERT INTO identity_first_sign_ins (account_id, at) VALUES (NEW.account_id, NEW.created_at);
+END;
+CREATE VIEW identity_v_first_sign_ins AS SELECT account_id, at FROM identity_first_sign_ins;
+""",
+        down="""
+DROP VIEW identity_v_first_sign_ins;
+DROP TRIGGER identity_sessions_first_sign_in;
+DROP TABLE identity_first_sign_ins;
 """,
     ),
 )

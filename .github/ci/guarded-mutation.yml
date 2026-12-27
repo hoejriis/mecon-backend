@@ -80,6 +80,9 @@ scripts:
       - group: list-and-event-scope
         ids: [g2-g4, g7-g8, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
+      - group: message-history-scope
+        ids: [mh1-mh12]
+        reason: "authority: message text is read only by the account that holds the device and held it then; read marks are per account and conversation; a capped unread count is signalled"
       - group: isolation-walk
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"

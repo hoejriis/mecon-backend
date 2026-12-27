@@ -247,6 +247,12 @@ class JobStore:
         """A gateway's own answer to a ``lora_relay`` delivery: never a device result (needs the ``Reach`` port)."""
         return self._run(lambda tx: tx.relay_answer(delivery_id, answer, wait_s, code))
 
+    def end_waiting(self, device: str) -> Answer:
+        """A device's credentials ended: every job of the device that nothing was sent for ends ``refused`` at once
+        (reason ``nothing_ran``), whoever made it. A job already sent is left to end ``unknown`` at its abandon
+        deadline (the authority check stops every delivery after this). The answer lists the ``jobs`` it ended."""
+        return self._run(lambda tx: tx.end_waiting(device))
+
     def tick(self) -> Answer:
         """Expiry and the abandon deadline at the clock's time, with nothing else."""
         return self._run(lambda tx: {"outcome": "idle"})
@@ -876,6 +882,19 @@ class _Tx:
             return {"outcome": "cancelled"}
         j.cancel_requested_at = self.now  # recorded; the job moves only when the device reports
         return {"outcome": "cancel_requested"}
+
+    def end_waiting(self, device: str) -> dict:
+        ended = []
+        for (seq,) in self.c.execute("SELECT seq FROM jobs_jobs WHERE device = ? AND state IN ('accepted', "
+                                     "'dispatched', 'running') ORDER BY seq", (device,)).fetchall():
+            j = self.load(seq)
+            if j is None or j.state in TERMINAL:
+                continue
+            cur = j.attempts[-1] if j.attempts else None
+            if j.need_attempt or cur is None or _sent(cur) == 0:
+                self.set_state(j, "refused", "nothing_ran")
+                ended.append(j.id)
+        return {"outcome": "ended", "jobs": ended}
 
 
 def _epoch(r: dict) -> int | None:

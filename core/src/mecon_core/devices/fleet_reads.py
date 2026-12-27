@@ -17,7 +17,7 @@ def owned_fleets(conn: sqlite3.Connection, account_id: str, within: str | None =
     owner_count)`` ordered by name and then id; with ``within``, that fleet only (an agent token's fleet)."""
     fleet = " AND fleet_id = ?" if within is not None else ""
     rows = conn.execute(
-        "SELECT f.fleet_id, f.name, (SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id), "
+        "SELECT f.fleet_id, f.name, (SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id AND d.removed_at IS NULL), "
         "(SELECT count(*) FROM devices_v_fleet_principals o WHERE o.fleet_id = f.fleet_id "
         "AND o.principal = 'fleet_owner') FROM devices_fleets f WHERE f.fleet_id IN (SELECT fleet_id FROM "
         "devices_v_fleet_principals WHERE account_id = ? AND principal = 'fleet_owner'" + fleet + ") "
@@ -70,10 +70,11 @@ def _facts(conn: sqlite3.Connection, account_id: str, row: tuple) -> DeviceFacts
 
 def devices_in(conn: sqlite3.Connection, account_id: str, scope_sql: str, scope_params: tuple) -> list[DeviceFacts]:
     """The devices of a scope (``access.scope``), by device id."""
-    rows = conn.execute(_COLUMNS + f"WHERE d.device_id IN ({scope_sql}) ORDER BY d.device_id", scope_params)
+    rows = conn.execute(_COLUMNS + f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) ORDER BY d.device_id",
+                        scope_params)
     return [_facts(conn, account_id, r) for r in rows.fetchall()]
 
 
 def device_of(conn: sqlite3.Connection, account_id: str, device_id: str) -> DeviceFacts | None:
-    row = conn.execute(_COLUMNS + "WHERE d.device_id = ?", (device_id,)).fetchone()
+    row = conn.execute(_COLUMNS + "WHERE d.removed_at IS NULL AND d.device_id = ?", (device_id,)).fetchone()
     return None if row is None else _facts(conn, account_id, row)

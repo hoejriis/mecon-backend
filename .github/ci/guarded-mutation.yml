@@ -289,6 +289,9 @@ scripts:
       - group: dm-write-only-arguments
         ids: [dm-w*]
         reason: "secret handling: a write-only argument is never returned by a read, kept out of the log, and an unclassified argument is refused, not shown"
+      - group: dm-write-only-removal
+        ids: [dm-k*]
+        reason: "secret handling and destructive: a write-only value is removed from every stored copy when its job closes or its preview ends, an open job keeps it for delivery, a plain argument and the first answer stay"
     unsure:
       - group: expiry
         ids: [e1, e2]

@@ -120,6 +120,9 @@ foreign key, an index and a trigger.
   `[deployment]` whose root key file fails its checks, or is not the Deployment's current root, makes no backup.
   `mecon-core deployment open-sealed-root <backup> <recovery file>` checks that the seal opens (the passphrase is asked
   at the terminal) and prints the root's public key only. The backups `migrate` takes first carry no seal.
+- **Write-only arguments of an open job are in a backup.** A job that has not ended holds its write-only values (they
+  are still to be delivered), and the copy carries them as the file does; a job that has ended carries none (see
+  [Device-management operations and write-only arguments](#device-management-operations-and-write-only-arguments)).
 - `mecon-core restore-check <file>` checks a copy without changing it:
   - the sha256 file, when there is one, must match;
   - a scratch copy must pass the full integrity check;
@@ -1386,8 +1389,25 @@ Wi-Fi secret in a change of settings). The table is closed by default:
 
 `tests/test_jobs_dm_args.py` walks the table against `contracts/device-management/v1/openapi.yaml` (every operation of
 its requests and every job operation, each argument, each member marked secret), so a change of the contract or of the
-table that leaves them apart fails there. The table does not yet remove a secret from storage when a job ends, and no
-operation that takes a write-only argument is carried yet.
+table that leaves them apart fails there. No operation that takes a write-only argument is carried yet.
+
+**Storage.** An open job holds its write-only values, because they are to be delivered: in its command and request
+body, its arguments, the signed bytes of its attempts and requests, and its preview's arguments until the apply. When
+the job reaches any terminal state (`succeeded`, `failed`, `refused`, `cancelled`, `expired`, `unknown`), the same
+transaction that ends it removes them from every one of those columns: the command, request body and arguments are
+rewritten with the write-only members left out (plain arguments stay), and signed bytes that carried them become the
+text `redacted`. The apply's first answer, the state, the outcome, the attempts' numbers and deliveries and the plain
+arguments stay, so a replay of the apply still answers the first body. A preview that expires unused, or is consumed
+by an apply, loses its arguments at the next operation (`jobs_dm_previews.scrubbed` marks it). When a job store is
+opened, the same removal runs for every job already terminal and every preview already consumed or expired, so a
+database written before the rule is cleaned at its next start; it can be repeated. Step 5 of the jobs migrations lets
+a closed job's copies shrink and nothing else. The audit holds ids only, an apply's answer is the masked view, and a
+control (`job.get`, `job.cancel`) names a job number: no other table ever held a value.
+
+**A backup of an open job carries its write-only values.** The online backup copies the file as it is, so a job that
+has not ended is in the copy with its arguments, as it is in the database (same mode, `0600`). They are not stripped,
+because a restored copy has to deliver the job it held, and a command without its argument is a different command.
+Every job that ended before the backup was taken is in it without them.
 
 ## Importing the Backend export
 

@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 
 from .. import access
 from ..devices import api as devices_api
-from . import dm_args
+from . import dm_args, scrub
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
@@ -157,6 +157,7 @@ class DeviceJobs:
         a refusal on authority), once. Run in a savepoint: when the audit cannot be written the operation goes on
         without it, and it is tried again."""
         self.store(c).tick()
+        scrub.scrub_previews(c, now)  # a preview that expired unused, or was consumed, keeps no write-only value
         c.execute("SAVEPOINT dm_sweep")
         try:
             rows = c.execute(
@@ -281,6 +282,7 @@ class DeviceJobs:
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
         c.execute("UPDATE jobs_dm_previews SET consumed = 1 WHERE seq = ?", (seq,))
+        scrub.scrub_preview_args(c, seq)  # the job holds its own copy, until it closes
         audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,
                                 job_id=job_id(job_seq))
         new_rev = devices_api.bump_revision(c, device_id, now)

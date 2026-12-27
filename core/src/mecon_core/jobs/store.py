@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from ..db import transaction
-from . import dispatch, dm_args
+from . import dispatch, dm_args, scrub
 from .ports import Authority, Clock, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
@@ -173,7 +173,7 @@ def view(j: _Job) -> dict:
         "updated_at": iso(j.updated_at), "expires_at": iso(j.expires_at),
         "cancel_requested_at": iso(j.cancel_requested_at), "redelivery_halted": j.halted,
         "attempts": [{"id": f"att_{a['seq']}", "request_id": f"rq-{a['request_seq']}", "job_number": a["job_number"],
-                      "bytes": None if dm_args.holds_secret(j.command) else a["bytes"], "deliveries": a["deliveries"],
+                      "bytes": None if dm_args.holds_secret(j.command) or a["bytes"] == scrub.REDACTED else a["bytes"], "deliveries": a["deliveries"],
                       "nothing_ran": a["nothing_ran"],
                       "dispositions": a["dispositions"]} for a in j.attempts],
         "controls": [{"id": f"ctl_{c['seq']}", "op": c["op"], "request_id": f"rq-{c['request_seq']}",
@@ -204,6 +204,8 @@ class JobStore:
         self.reach, self.routes = reach, routes
         with _unit(conn):
             self.boot = _bump(conn, "boot")
+            if scrub.ready(conn):  # a job closed before the rule held its write-only values: remove them
+                scrub.scrub_closed(conn, int(clock()))
 
     # -- the operations ---------------------------------------------------------------------------------------------
 
@@ -327,6 +329,7 @@ class _Tx:
         self.now = int(store.clock())
         self.cache: dict[int, _Job] = {}
         self.before: dict[int, str] = {}
+        self.opened: set[int] = set()  # the jobs this operation found not yet terminal
         self.out: list[dict] = []
         self.rt = None if store.reach is None else RouteTx(self.c, self.now, store.reach, store.signer, store.routes)
 
@@ -339,6 +342,8 @@ class _Tx:
         if j is not None:
             self.cache[seq] = j
             self.before[seq] = self._snap(j)
+            if j.state not in TERMINAL:
+                self.opened.add(seq)
         return j
 
     def find(self, job_id: object) -> _Job | None:
@@ -404,6 +409,9 @@ class _Tx:
             if self._snap(j) != self.before.get(seq):
                 j.updated_at = self.now  # updated_at moves when anything in the creator's view moves
         self.flush()
+        for seq in sorted(self.opened):  # a job that ended in this operation loses its write-only values with it
+            if self.cache[seq].state in TERMINAL:
+                scrub.scrub_job(self.c, seq)
 
     # -- counters, numbers, authority -------------------------------------------------------------------------------
 

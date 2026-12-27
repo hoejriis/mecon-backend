@@ -24,7 +24,7 @@ from ..devices import api as devices_api
 from .broker import BrokerTransport, Link
 from .hold import HoldTransport
 from .device_ports import DeviceTopicIds, DeviceVerifier, Read
-from .ports import Clock, Envelopes, wall_clock
+from .ports import Clock, Envelopes, JobObserver, wall_clock
 from .signer import DeviceSigner, load_manager_key
 from .worker import BrokerWorker, Write
 
@@ -59,7 +59,8 @@ class BrokerService:
     def __init__(self, cfg: BrokerConfig, write: Write, envelopes: Envelopes | None, *, clock: Clock = wall_clock,
                  link: Callable[[BrokerUrl, BrokerConfig, BrokerTransport], Link] = paho_link,
                  node_key: Callable[[str], str | None] | None = None,
-                 log: logging.Logger = LOG) -> None:
+                 log: logging.Logger = LOG, observer: JobObserver | None = None) -> None:
+        self.observer = observer
         if envelopes is None:
             raise ConfigError(NO_ENVELOPES)
         read_secret_file(cfg.credential_file, what="broker.credential_file")  # refuse now, not at the first connect
@@ -75,7 +76,8 @@ class BrokerService:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock)
+        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock,
+                                   observer=self.observer)
         if self.hold is not None:
             self.hold.sink = self.worker
         self.transport.refresh()

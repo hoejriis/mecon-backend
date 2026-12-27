@@ -229,3 +229,29 @@ def test_a_core_with_no_endpoint_discovery_is_read_as_not_found_not_as_unavailab
                 assert e.value.kind == "not_found"
 
     asyncio.run(asyncio.wait_for(go(), 60))
+
+
+# ---- the local send report cases (chat send extensions) ----
+
+REPORT_CASES = ["extensions-11", "extensions-12", "extensions-13", "extensions-15", "extensions-17"]
+
+
+def without_send_options(case: dict) -> dict:
+    """The core serves no ``getSendOptions``: its steps in a case that is about ``reportLocalSend`` too are left out."""
+    return {**case, "steps": [s for s in case["steps"]
+                              if s.get("request", {}).get("operation") != "getSendOptions"]}
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case_id", REPORT_CASES)
+def test_the_local_send_report_cases_against_the_core(case_id):
+    asyncio.run(asyncio.wait_for(SendReplay(without_send_options(BY_ID[case_id]),
+                                            interop_driver.make_driver()).run(), 60))
+
+
+@pytest.mark.interop
+def test_the_one_key_one_path_case_against_the_core():
+    """extensions-14. Every refusal in it holds. Its last step also lists the Backend send, which the case's world
+    transmits at once: no device answers here, so the core's attempt is still queued and, rightly, not listed."""
+    with pytest.raises(AssertionError, match=r"extensions-14 \[core\] step \d+: match .*sent first.* counts 0"):
+        asyncio.run(asyncio.wait_for(SendReplay(BY_ID["extensions-14"], interop_driver.make_driver()).run(), 60))

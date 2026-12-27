@@ -26,7 +26,9 @@ all three (``jobs.service``).
 """
 from __future__ import annotations
 
+import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -87,6 +89,28 @@ class DeviceIds(Protocol):
         """The Deployment's devices this Backend serves on the broker, read now: the core's device id to the device's
         own id on the topics (32 lowercase hex digits, contracts/broker/v1)."""
         ...
+
+
+@dataclass(frozen=True)
+class JobProgress:
+    """A job after an operation that changed its creator's view, as its producer needs it: who created it, under which
+    idempotency key, its op, state and outcome reason, and what the device has said about its current attempt (the
+    latest answer's state and what the attempt's dispositions hold of transmission and acknowledgement). ``at`` is the
+    operation's clock reading."""
+    caller: str
+    idempotency_key: str | None
+    op: str
+    state: str
+    reason: str | None
+    device_state: str | None
+    transmissions: int
+    first_transmitted_at: int | None
+    acked_at: int | None
+    at: int
+
+
+# Called for each changed job inside the transaction that changed it, so what it writes commits or rolls back with it.
+JobObserver = Callable[[sqlite3.Connection, JobProgress], None]
 
 
 @dataclass(frozen=True)

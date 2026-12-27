@@ -42,7 +42,7 @@ from types import SimpleNamespace
 
 from ..db import transaction
 from . import dispatch
-from .ports import Authority, Clock, Reach, Signer
+from .ports import Authority, Clock, JobObserver, JobProgress, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
 
@@ -188,6 +188,18 @@ def view(j: _Job) -> dict:
     }
 
 
+def _epoch_of(at: str | None) -> int | None:
+    return None if at is None else int(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp())
+
+
+def _progress(j: _Job, now: int) -> JobProgress:
+    d = j.attempts[-1]["dispositions"] if j.attempts else dispatch.new_dispositions()
+    answer, rf = d["device_answered"], d["rf_transmitted"]
+    return JobProgress(j.caller, j.idempotency_key, j.command["op"], j.state, j.outcome_reason,
+                       None if answer is None else answer["state"], 0 if rf is None else rf["count"],
+                       None if rf is None else _epoch_of(rf["first_at"]), _epoch_of(d["acked"]), now)
+
+
 _JOB_COLUMNS = ("seq, caller, device, command, idempotency_key, state, created_at, updated_at, expires_at, "
                 "cancel_requested_at, redelivery_halted, need_attempt, read_wanted, replay_retried, claimed_by, "
                 "lease_until, lease_boot, outcome_reason, outcome_status, outcome_at")
@@ -199,7 +211,8 @@ class JobStore:
 
     def __init__(self, conn: sqlite3.Connection, *, clock: Clock, authority: Authority, signer: Signer,
                  settings: Settings = DEFAULTS, reach: Reach | None = None,
-                 routes: RouteSettings = ROUTE_DEFAULTS) -> None:
+                 routes: RouteSettings = ROUTE_DEFAULTS, observer: JobObserver | None = None) -> None:
+        self.observer = observer
         self.conn, self.clock, self.authority, self.signer, self.settings = conn, clock, authority, signer, settings
         self.reach, self.routes = reach, routes
         with _unit(conn):
@@ -411,10 +424,15 @@ class _Tx:
             self._write(j)
 
     def commit(self) -> None:
+        changed = []
         for seq, j in self.cache.items():
             if self._snap(j) != self.before.get(seq):
                 j.updated_at = self.now  # updated_at moves when anything in the creator's view moves
+                changed.append(j)
         self.flush()
+        if self.s.observer is not None:
+            for j in changed:
+                self.s.observer(self.c, _progress(j, self.now))
 
     # -- counters, numbers, authority -------------------------------------------------------------------------------
 

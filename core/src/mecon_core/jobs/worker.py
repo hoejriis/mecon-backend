@@ -41,7 +41,7 @@ from typing import TypeVar
 from ..devices import api as devices_api
 from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
-from .ports import Clock, Signer, wall_clock
+from .ports import Clock, JobObserver, Signer, wall_clock
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .signer import SignerRefused
 from .store import Answer, JobStore, Settings
@@ -57,11 +57,11 @@ Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 class BrokerWorker:
     def __init__(self, write: Write, transport: BrokerTransport, *, signer: Signer, clock: Clock = wall_clock,
                  settings: Settings = WORKER_SETTINGS, routes: RouteSettings = ROUTE_DEFAULTS,
-                 name: str = WORKER_NAME, log: logging.Logger = LOG) -> None:
+                 name: str = WORKER_NAME, log: logging.Logger = LOG, observer: JobObserver | None = None) -> None:
         self.write, self.transport, self.clock, self.name, self.log = write, transport, clock, name, log
         self.store: JobStore = write(lambda c: JobStore(
             c, clock=clock, authority=DeviceAuthority(c, clock), signer=signer, settings=settings,
-            reach=DeviceReach(c, clock), routes=routes))
+            reach=DeviceReach(c, clock), routes=routes, observer=observer))
         self.held: dict[str, str] = {}  # job -> the reason last logged for not delivering it
         transport.sink = self
 

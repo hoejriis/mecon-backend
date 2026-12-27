@@ -58,6 +58,7 @@ ROUTES = {
     ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
     ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
     ("/reader/send-attempts/create", "POST", "sends"), ("/reader/send-attempts/get", "POST", "sends"),
+    ("/reader/local-send-reports/create", "POST", "sends"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),

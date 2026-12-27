@@ -86,6 +86,9 @@ scripts:
       - group: send-attempts
         ids: [sa1-sa19]
         reason: "authority and irreversible: one attempt and one job per caller and client_attempt_id, sends only as the caller's own identity on a device they hold, attempts read by their maker, and the order of the refusals"
+      - group: send-outcomes
+        ids: [so1-so37]
+        reason: "authority and irreversible: an outcome moves its own attempt and never sends again, only a send that went out is listed and once, one key is one path, and a report is linked on packet evidence only"
       - group: isolation-walk
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"

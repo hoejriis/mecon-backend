@@ -111,8 +111,8 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
                source="core", area="messaging", write=True),
-    # reader-core: a send as an identity carried by the caller's own device (createSendAttempt) and the state of the
-    # caller's own attempts (getSendAttempt). The assignee only; an agent token needs the ``send`` area.
+    # reader-core: a send as an identity carried by the caller's own device (createSendAttempt), the record of one the
+    # device made itself (reportLocalSend) and the state of the caller's own attempts (getSendAttempt). The assignee only; an agent token needs the ``send`` area.
     Capability("messaging.send", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
                area="send", write=True),
     Capability("messaging.send_read", "device", frozenset({"assigned_user"}), content=True, served=True,

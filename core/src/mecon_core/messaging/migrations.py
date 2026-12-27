@@ -22,6 +22,11 @@ Step 4: send attempts (reader-core "Sends"). ``messaging_send_attempts`` holds o
 ``request`` is the canonical JSON of the request, what a repeat is compared with. The row's identity, request and device
 never change, and its ``status`` moves only along the trigger's table (``sends.TRANSITIONS``); ``acked`` is for a
 contact only, a channel having no one to acknowledge it.
+
+Step 5: local send reports (reader-core "Local send reports") and, on an attempt, ``target_title``, what the history
+names its conversation by when the send goes out. ``messaging_local_sends`` holds one row per report, unique per
+(``holder_id``, ``client_attempt_id``). Only a report of a send that went out has a ``message_id``; ``matched`` says
+this core also observed that transmission.
 """
 from __future__ import annotations
 
@@ -148,6 +153,41 @@ END;
 DROP TRIGGER messaging_send_attempts_moves;
 DROP TRIGGER messaging_send_attempts_fixed;
 DROP TABLE messaging_send_attempts;
+""",
+    ),
+    Step(
+        5,
+        up="""
+ALTER TABLE messaging_send_attempts ADD COLUMN target_title TEXT;
+CREATE TABLE messaging_local_sends (
+    seq               INTEGER PRIMARY KEY,
+    report_id         TEXT    NOT NULL UNIQUE,
+    holder_id         TEXT    NOT NULL,
+    client_attempt_id TEXT    NOT NULL,
+    report            TEXT    NOT NULL,
+    device_id         TEXT    NOT NULL,
+    identity_id       TEXT    NOT NULL,
+    target_kind       TEXT    NOT NULL CHECK (target_kind IN ('contact', 'channel')),
+    target_id         TEXT    NOT NULL,
+    text              TEXT    NOT NULL,
+    packet_hash       TEXT,
+    local_path        TEXT    NOT NULL CHECK (local_path IN ('ble', 'usb')),
+    status            TEXT    NOT NULL CHECK (status IN ('transmitted', 'acked', 'timed_out', 'failed', 'unknown')),
+    sent_at           INTEGER NOT NULL,
+    message_id        TEXT,
+    matched           INTEGER NOT NULL CHECK (matched IN (0, 1)),
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL,
+    UNIQUE (holder_id, client_attempt_id),
+    CHECK (message_id IS NULL OR status IN ('transmitted', 'acked')),
+    CHECK (matched = 0 OR message_id IS NOT NULL)
+);
+CREATE INDEX messaging_local_sends_message ON messaging_local_sends (message_id);
+""",
+        down="""
+DROP INDEX messaging_local_sends_message;
+DROP TABLE messaging_local_sends;
+ALTER TABLE messaging_send_attempts DROP COLUMN target_title;
 """,
     ),
 )

@@ -14,8 +14,8 @@ The capability resolver (`mecon_core.access`) decides what a caller may do. Of t
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
 `markConversationRead` and `listMessages`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls. `createSendAttempt` and `getSendAttempt` are built but not served by a
-running core (see [Sends](#sends)); no route serves identities, contacts, channels, observations or
+operations as internal routes the facade calls. `createSendAttempt`, `getSendAttempt` and `reportLocalSend` are built but
+not served by a running core (see [Sends](#sends)); no route serves identities, contacts, channels, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It has not served production traffic or run a job on a real device. A rehearsal instance (image 0.9.51, test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) has run on the production host since about 15:32 UTC on 2026-12-24 (observed 2026-12-24, 15:20 to 15:35 UTC).
@@ -46,7 +46,7 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
   and read marks), served as the four conversation operations (see [Message history](#message-history)); and the send
-  attempts (step 4, see [Sends](#sends)).
+  attempts and local send reports (steps 4 and 5, see [Sends](#sends)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -678,8 +678,9 @@ the core's availability and the caller's session are checked first, in that orde
 
 The core serves reader-core `listConversations`, `getConversation`, `markConversationRead` and `listMessages`
 (`POST /reader/conversations/list`, `/get`, `/mark-read` and `/reader/messages/list`). Messages enter through
-`messaging.api.record_message`, in the caller's write transaction. **Nothing in the core receives messages yet**, so a
-running core's history is empty.
+`messaging.api.record_message`, in the caller's write transaction; a send's outcome and a local send report add theirs
+(see [Sends](#sends)). **Nothing in the core receives messages yet**, and a running core serves no sends, so its history
+is empty.
 
 - **Scope.** A conversation records its device and the account that held the device when the messages were recorded.
   Each query requires both: the caller is that account, and the device is assigned to them now (capability
@@ -702,9 +703,10 @@ running core's history is empty.
 
 ### Sends
 
-reader-core `createSendAttempt` and `getSendAttempt` (`POST /reader/send-attempts/create` and `/get`; capabilities
-`messaging.send` and `messaging.send_read`, the assignee only, and the `send` area for an agent token, with `write`
-access to create). **A running core does not serve them yet**, so both paths answer 404: the core holds no directory of
+reader-core `createSendAttempt`, `getSendAttempt` and `reportLocalSend` (`POST /reader/send-attempts/create` and `/get`,
+and `POST /reader/local-send-reports/create`; capabilities `messaging.send` for create and report and
+`messaging.send_read` for get, the assignee only, and the `send` area for an agent token, with `write` access to create
+or report). **A running core does not serve them yet**, so the three paths answer 404: the core holds no directory of
 identities, contacts or channels, no radio profile and no operator's send switch, and builds no radio packet.
 `create_app(..., sends=messaging.api.SendPorts(directory, packets))` serves them with those supplied through two ports:
 
@@ -727,11 +729,41 @@ device, and otherwise the same 404 as for a missing one.
 
 The status moves only along `queued` → `duty_held` → `transmitted` → `timed_out` → `acked`, where a step may be skipped,
 any status before `acked` may end `unknown`, a send not yet transmitted may end `failed`, and `acked` is for a contact
-only; the schema holds the same table. A later worker reports through `messaging.api.record_send_status`. **Nothing in
-the core calls it yet**, so an attempt stays `queued`. Also not built: `attempt_status` events, send options, local
-send reports and a send rate limit (`throttled`). `tests/test_sends.py` holds these rules (mutants `sa1` to `sa19`), and
-the published send cases are replayed in `reader-backend/tests/test_core_interop.py`, which answers their identity,
-contact and channel lists from the test's directory.
+only; the schema holds the same table.
+
+**Outcomes.** The job store tells the messaging module of every change to a send's job, in the transaction that made
+it (`jobs.api.JobObserver`; the broker worker passes `messaging.api.job_changed`). The device's `duty-held`,
+`transmitted`, `acked` and `timed-out` move the attempt. A job that ended `failed`, `refused` or `cancelled` makes it
+`failed`, and the device's own `unknown` makes it `unknown`. A job nothing settled (the abandon deadline, or a device
+that lost it) ends a `queued` or `duty_held` attempt `unknown` and leaves `transmitted` and `timed_out` as the device
+reported them. A job that expired before it was delivered makes the attempt `unknown`. No outcome creates, signs or
+delivers anything: nothing is sent again. An attempt the device transmitted or had acknowledged becomes one outbound
+message of the history, with its `attempt_id` and no `packet_hash` (this core builds no packet), unless its sender no
+longer holds the device. Expiry and the abandon deadline are applied by the broker worker's rounds, so a core without
+`[broker]` applies neither.
+
+**Local send reports.** `reportLocalSend` records a send the caller's own device made over Bluetooth or USB and
+transmits nothing. It is checked in this order: 422 `invalid` for a `report` outside `LocalSendReport`; 404
+`not_found`; the key (the account and `client_attempt_id`: 200 for the same report, 409 `conflict` for another, 409
+`path_conflict` when it holds a Backend attempt, in whatever status); 403 `identity_device_absent` or
+`identity_receive_only`. A send for a key that holds a report is 409 `path_conflict` too. The sending switch does not
+refuse a report. A `transmitted` or `acked` report is one outbound message (`source_path` `ble`, or `unknown` for USB);
+`failed`, `timed_out` and `unknown` reports add none. An `acked` report to a channel is recorded `transmitted`. The
+message is dated by the report's `sent_at`, or by this core's clock when that is later.
+
+**Observed messages.** `messaging.api.record_observed_outbound` records an outbound message the core observed; **nothing
+calls it yet**, as the core receives no messages. A report and an observation of one transmission are one message,
+whichever comes first: they are linked by the same `packet_hash`, or, for a report with none, by the same text with
+`sent_at` within 60 seconds of the observation, oldest unlinked first. The message keeps its first `message_id` and the
+record says `matched: true`. A caller that knows the observation is a Backend attempt's names it (`attempt_id`), and no
+report takes it; without the name it would be listed beside the attempt's own message, which has no hash to merge on.
+
+Not built: `attempt_status` events, send options, the relay path and a send rate limit (`throttled`).
+`tests/test_sends.py`, `tests/test_send_outcomes.py` and `tests/test_local_reports.py` hold these rules (mutants `sa1`
+to `sa19` and `so1` to `so37`). The published send cases and the local send report cases `extensions-11` to
+`extensions-15` and `extensions-17` are replayed in `reader-backend/tests/test_core_interop.py`, which answers their
+identity, contact and channel lists from the test's directory, leaves out their `getSendOptions` steps and expects
+`extensions-14` to stop where it lists a Backend send that no device has transmitted.
 
 ### Fleet reads
 
@@ -817,7 +849,7 @@ or to no one for a device no one holds.
   cannot classify. A new operation is therefore walked from its first commit, and its author adds its class and its
   requests to the walker before it can pass. Today's routes and their classes: `/healthz` and `/readyz` (health),
   `/revocations` (the service feed), `/lookup` (session lookup), the four sign-in routes, `listDevices` (a list),
-  `readEvents` (events), `createSendAttempt` and `getSendAttempt` (sends, walked with the ports supplied: a planted
+  `readEvents` (events), `createSendAttempt`, `getSendAttempt` and `reportLocalSend` (sends, walked with the ports supplied: a planted
   attempt of each held device, tried by every caller), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: each
   device holder has minted a bridge token for each device it holds before the walk; the walker mints an agent token
   and a bridge token for each device the caller holds, lists, revokes its last mint and tries every other person's

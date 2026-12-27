@@ -113,7 +113,8 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
             if signer is not None:
                 jobs_api.load_manager_key(signer.manager_key_file)  # a bad key file refuses the start all the same
             return None
-        behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name)]
+        behind = [m for m in core.at_head_missing() if m in (jobs_api.MODULE.name, devices_api.MODULE.name,
+                                                          messaging_api.MODULE.name)]
         if behind:
             raise StartRefused(f"[broker] needs the {' and '.join(behind)} module(s) at their head")
         def read(fn):
@@ -127,6 +128,7 @@ def build_broker(core: Core, envelopes: "jobs_api.Envelopes | None" = None,
         if envelopes is None and signer is not None:
             envelopes = jobs_api.device_envelopes(signer, read, clock=core.clock)
         writer = core.writers[jobs_api.MODULE.file]
+        kw.setdefault("observer", messaging_api.job_changed)  # a send's job reports its outcome to its attempt
         return jobs_api.BrokerService(cfg, lambda job: writer.call(job, timeout=60), envelopes, node_key=node_key, **kw)
     except ConfigError as e:
         raise StartRefused(str(e)) from None
@@ -249,8 +251,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
-    ``sends`` (the directory and packet ports) serves createSendAttempt and getSendAttempt; nothing configures it yet,
-    so without it the two paths answer 404.
+    ``sends`` (the directory and packet ports) serves createSendAttempt, getSendAttempt and reportLocalSend; nothing configures it yet,
+    so without it the three paths answer 404.
     ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:

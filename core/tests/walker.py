@@ -37,7 +37,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "listMessages": "history", "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads",
               "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
-              "createSendAttempt": "sends", "getSendAttempt": "sends"}
+              "createSendAttempt": "sends", "getSendAttempt": "sends",
+              "reportLocalSend": "sends"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
@@ -47,7 +48,7 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
                          "getConversation", "markConversationRead", "listMessages",
-                         "createSendAttempt", "getSendAttempt"})
+                         "createSendAttempt", "getSendAttempt", "reportLocalSend"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -168,6 +169,12 @@ class Walker:
             # id: an answer for what is not theirs must be the refusal and hold nothing of it.
             if route.operation == "getSendAttempt":
                 return [{"caller": ref, "attempt_id": a["attempt_id"]} for a in w.attempts]
+            if route.operation == "reportLocalSend":
+                return [{"caller": ref, "report": {
+                    "client_draft_id": "walk", "client_attempt_id": f"walk-report-{a['key']}",
+                    "identity_id": a["identity_id"], "content": {"kind": "text", "text": "w"},
+                    "target": {"kind": "contact", "id": a["target_id"]}, "local_path": "ble",
+                    "status": "transmitted", "sent_at": "2030-01-01T00:00:00Z"}} for a in w.attempts]
             return [{"caller": ref, "request": {"client_draft_id": "walk", "client_attempt_id": f"walk-{a['key']}",
                                                 "identity_id": a["identity_id"], "content": {"kind": "text", "text": "w"},
                                                 "target": {"kind": "contact", "id": a["target_id"]}}}

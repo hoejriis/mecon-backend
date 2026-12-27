@@ -51,16 +51,16 @@ class Message:
 def record_message(conn: sqlite3.Connection, *, device_id: str, identity_id: str, target_kind: str, target_id: str,
                    title: str, direction: str, source_path: str, text: str, observed_at: int,
                    sender_label: str | None = None, attempt_id: str | None = None,
-                   packet_hash: str | None = None) -> str | None:
+                   packet_hash: str | None = None, holder: str | None = None) -> str | None:
     """One message of ``device_id``'s ``identity_id`` with a contact or in a channel, in the caller's write
     transaction. The holder is the device's assignee now, read here and not taken from the caller; a device no one
-    holds records nothing (None), since no one could read it. A ``packet_hash`` the conversation already holds is the
+    holds records nothing (None), since no one could read it, and neither does a ``holder`` that is given and is not the
+    assignee. A ``packet_hash`` the conversation already holds is the
     same packet heard again: its message id, and nothing changes. ``title`` is the conversation's title from now on."""
-    row = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? "
-                       "AND principal = 'assigned_user'", (device_id,)).fetchone()
-    if row is None:
+    assigned = assignee(conn, device_id)
+    if assigned is None or (holder is not None and holder != assigned):
         return None
-    holder = row[0]
+    holder = assigned
     key = (device_id, holder, identity_id, target_kind, target_id)
     conn.execute("INSERT INTO messaging_conversations (conversation_id, device_id, holder_id, identity_id, "
                  "target_kind, target_id, title, last_activity_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0) "
@@ -84,6 +84,66 @@ def record_message(conn: sqlite3.Connection, *, device_id: str, identity_id: str
     conn.execute("UPDATE messaging_conversations SET title = ?, last_activity_at = max(last_activity_at, ?), "
                  "last_seq = ? WHERE conversation_id = ?", (title, observed_at, seq, conversation_id))
     return message_id
+
+
+def assignee(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """The account the device is assigned to now."""
+    row = conn.execute("SELECT account_id FROM devices_v_principals WHERE device_id = ? "
+                       "AND principal = 'assigned_user'", (device_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+@dataclass(frozen=True)
+class Key:
+    """One conversation as its producers name it."""
+    device_id: str
+    holder: str
+    identity_id: str
+    target_kind: str
+    target_id: str
+
+
+@dataclass(frozen=True)
+class Held:
+    message_id: str
+    attempt_id: str | None
+    packet_hash: str | None
+
+
+_HELD = ("SELECT m.message_id, m.attempt_id, m.packet_hash FROM messaging_messages m "
+         "JOIN messaging_conversations c USING (conversation_id) WHERE c.device_id = ? AND c.holder_id = ? "
+         "AND c.identity_id = ? AND c.target_kind = ? AND c.target_id = ?")
+
+
+def _held(conn: sqlite3.Connection, key: Key, where: str, params: tuple) -> Held | None:
+    row = conn.execute(f"{_HELD} AND {where} ORDER BY m.observed_at, m.seq LIMIT 1",
+                       (key.device_id, key.holder, key.identity_id, key.target_kind, key.target_id,
+                        *params)).fetchone()
+    return None if row is None else Held(*row)
+
+
+def by_packet(conn: sqlite3.Connection, key: Key, packet_hash: str) -> Held | None:
+    return _held(conn, key, "m.packet_hash = ?", (packet_hash,))
+
+
+def by_attempt(conn: sqlite3.Connection, key: Key, attempt_id: str) -> Held | None:
+    return _held(conn, key, "m.attempt_id = ?", (attempt_id,))
+
+
+def oldest_unlinked(conn: sqlite3.Connection, key: Key, text: str, earliest: int, latest: int) -> Held | None:
+    """The oldest outbound message of this text, observed in the window, that no attempt or report has."""
+    return _held(conn, key, "m.direction = 'outbound' AND m.attempt_id IS NULL AND m.text = ? "
+                            "AND m.observed_at BETWEEN ? AND ?", (text, earliest, latest))
+
+
+def link_attempt(conn: sqlite3.Connection, message_id: str, attempt_id: str) -> None:
+    conn.execute("UPDATE messaging_messages SET attempt_id = ? WHERE message_id = ? AND attempt_id IS NULL",
+                 (attempt_id, message_id))
+
+
+def set_packet_hash(conn: sqlite3.Connection, message_id: str, packet_hash: str) -> None:
+    conn.execute("UPDATE messaging_messages SET packet_hash = ? WHERE message_id = ? AND packet_hash IS NULL",
+                 (packet_hash, message_id))
 
 
 def ensure_conversation(conn: sqlite3.Connection, *, device_id: str, holder: str, identity_id: str, target_kind: str,

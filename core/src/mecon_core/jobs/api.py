@@ -18,6 +18,8 @@ then name the route and the delivery each handover went out on.
 - ``open_store`` and ``open_dispatcher``: the store and the dispatcher as the running core builds them, with the
   ``Authority`` and ``Reach`` ports read from the devices module (``device_ports``) on the same connection, so every
   check is the database's state at that moment. ``BACKEND`` is the caller id of the Backend's own jobs.
+- ``JobObserver`` and ``JobProgress``: the port a job's producer learns its outcome through. The store, and the
+  broker worker through it, calls it for every changed job inside the changing transaction.
 - ``submit``: one job created in the caller's write transaction, without opening a store (the send routes).
 - ``BrokerService``: the ``direct`` route's broker transport and the worker that delivers due jobs through it
   (``[broker]`` in the config; ``broker``, ``worker``, ``mqtt``, ``service``). It needs ``Envelopes`` (the ``Signer``,
@@ -38,7 +40,8 @@ from .device_ports import BACKEND, DeviceAuthority, DeviceReach, DeviceTopicIds,
 from .dispatcher import Dispatcher, Sent
 from .migrations import STEPS
 from .broker import BrokerTransport, LinkDown
-from .ports import Authority, Clock, DeviceIds, Envelopes, Reach, Signer, Verifier, wall_clock
+from .ports import (Authority, Clock, DeviceIds, Envelopes, JobObserver, JobProgress, Reach, Signer, Verifier,
+                    wall_clock)
 from .service import BrokerService, device_envelopes
 from .signer import DeviceSigner, ManagerKey, SignerRefused, KeyGenerationFailed, generate_key_file, load_manager_key
 from .worker import WORKER_SETTINGS, BrokerWorker
@@ -51,11 +54,12 @@ MODULE = ModuleSpec("jobs", STEPS)
 
 
 def open_store(conn, *, signer: Signer, clock: Clock = wall_clock, settings: Settings = DEFAULTS,
-               routes: RouteSettings = ROUTE_DEFAULTS, shuffle=None) -> JobStore:
+               routes: RouteSettings = ROUTE_DEFAULTS, shuffle=None,
+               observer: JobObserver | None = None) -> JobStore:
     """The job store over ``conn`` (the core's file, which holds the devices tables), its authority and its routes
     asked of the devices module. Opening it is a boot (``JobStore``)."""
     return JobStore(conn, clock=clock, authority=DeviceAuthority(conn, clock), signer=signer, settings=settings,
-                    reach=DeviceReach(conn, clock, shuffle), routes=routes)
+                    reach=DeviceReach(conn, clock, shuffle), routes=routes, observer=observer)
 
 
 def submit(conn, caller: str, body: object, idempotency_key: str, *, clock: Clock) -> Answer:
@@ -73,4 +77,4 @@ __all__ = ["HoldTransport", "HOLD_RECHECK_S", "hold_route", "MODULE", "JobStore"
            "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",
            "DeviceTopicIds", "DeviceVerifier", "DeviceSigner", "ManagerKey", "SignerRefused", "generate_key_file",
-           "load_manager_key", "KeyGenerationFailed", "device_envelopes", "submit"]
+           "load_manager_key", "KeyGenerationFailed", "device_envelopes", "submit", "JobObserver", "JobProgress"]

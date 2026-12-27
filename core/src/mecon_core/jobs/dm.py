@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -42,11 +43,13 @@ from dataclasses import dataclass, field
 
 from .. import access
 from ..devices import api as devices_api
+from . import dm_args
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
 from .store import JobStore, Settings
 
+LOG = logging.getLogger("mecon_core.jobs.dm")
 PREVIEW_TTL_S = 300
 JOB_TTL_S = 604800
 JOB_BASE = 1_000_000_000
@@ -212,10 +215,11 @@ class DeviceJobs:
         if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:
             raise Refused("device_revoked")
         self._available(c, op, device_id, facts)
+        args = {k: v for k, v in body.items() if k != "operation"}
+        if not dm_args.check(op, args):
+            raise Refused("invalid_value")
         if op not in CARRIED:
             raise Refused("not_enabled")
-        if set(body) != {"operation"}:
-            raise Refused("invalid_value")
         if self._busy(c, device_id):
             raise Refused("device_busy")
         change = {"consequence": "offline_until_return"}
@@ -224,7 +228,7 @@ class DeviceJobs:
         expires = now + PREVIEW_TTL_S
         seq = c.execute("INSERT INTO jobs_dm_previews (actor, device_id, operation, args, rev, change, created_at, "
                         "expires_at, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (actor, device_id, op, canon({}), rev, canon(change), now, expires, token)).lastrowid
+                        (actor, device_id, op, canon(args), rev, canon(change), now, expires, token)).lastrowid
         return 200, {"preview_id": f"prv-{seq}", "device_id": device_id, "operation": op, "device_rev": rev,
                      "expires_at": expires, "requires_confirmation": True, "confirm_token": token, "change": change}
 
@@ -273,6 +277,7 @@ class DeviceJobs:
             code = out.get("error", {}).get("code")
             raise Refused({"not_found": "not_found", "conflict": "idempotency_conflict"}.get(code, "unsupported"))
         job_seq = int(out["job_id"].split("_")[1])
+        LOG.info("%s of %s made as %s with %s", op, device_id, job_id(job_seq), dm_args.public_args(op, json.loads(args)))
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
         c.execute("UPDATE jobs_dm_previews SET consumed = 1 WHERE seq = ?", (seq,))
@@ -299,7 +304,7 @@ class DeviceJobs:
                 "created_at": created, "updated_at": updated, "expires_at": expires, "peer_id": self.peer_id,
                 "caller_id": caller,
                 "outcome": None if reason is None else {"reason": reason, "device_status": status, "at": ended},
-                "cancel_requested_at": cancel_at, "args": json.loads(args)}
+                "cancel_requested_at": cancel_at, "args": dm_args.public_args(op, json.loads(args))}
         facts = devices_api.device_facts(c, device, self.now())
         if facts is not None and caller in facts["owners"]:
             view["reboot"] = {"phase": _PHASE.get(state, "not_confirmed")}

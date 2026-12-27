@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from ..db import transaction
-from . import dispatch
+from . import dispatch, dm_args
 from .ports import Authority, Clock, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
@@ -168,12 +168,13 @@ class _Job:
 def view(j: _Job) -> dict:
     """The creator's view of a job. The lease is internal and is not in it."""
     return {
-        "id": j.id, "caller": j.caller, "device": j.device, "command": j.command,
+        "id": j.id, "caller": j.caller, "device": j.device, "command": dm_args.public_command(j.command),
         "idempotency_key": j.idempotency_key, "state": j.state, "created_at": iso(j.created_at),
         "updated_at": iso(j.updated_at), "expires_at": iso(j.expires_at),
         "cancel_requested_at": iso(j.cancel_requested_at), "redelivery_halted": j.halted,
         "attempts": [{"id": f"att_{a['seq']}", "request_id": f"rq-{a['request_seq']}", "job_number": a["job_number"],
-                      "bytes": a["bytes"], "deliveries": a["deliveries"], "nothing_ran": a["nothing_ran"],
+                      "bytes": None if dm_args.holds_secret(j.command) else a["bytes"], "deliveries": a["deliveries"],
+                      "nothing_ran": a["nothing_ran"],
                       "dispositions": a["dispositions"]} for a in j.attempts],
         "controls": [{"id": f"ctl_{c['seq']}", "op": c["op"], "request_id": f"rq-{c['request_seq']}",
                       "job_number": c["job_number"], "target_job_number": c["target_job_number"],

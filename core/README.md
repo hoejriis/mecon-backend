@@ -1368,6 +1368,27 @@ mints a session, so every rule has a test that fails when it is broken and a mut
   a blocked device halting re-delivery, the presence rule, and one job from create through signing, delivery and the
   device's answer. `scripts/mutation-jobs.py` breaks the ports and the presence rule one at a time too.
 
+### Device-management operations and write-only arguments
+
+`jobs.dm` serves the contract's job routes over the job store (`previews/create`, `previews/apply`, `jobs/read`,
+`jobs/list` and `jobs/cancel`, under `/device-management`). Every argument of every operation is classified in one
+table, `jobs.dm_args.ARGUMENTS`: **plain**, or **write-only** (a console line, and the value of a broker credential or a
+Wi-Fi secret in a change of settings). The table is closed by default:
+
+- A request names only operations and arguments the table holds. Any other member is `invalid_value`, and nothing is
+  kept. A change of settings names 1 to 16 distinct keys of the catalogue; a secret is never one of them.
+- A read (an apply's answer and its replay, `getJob`, `listJobs`, `cancelJob`, the store's own view of a job) shows
+  plain arguments and leaves a write-only one out: the member is omitted, so not even its length is shown (the contract
+  names no marker; the audit names ids, and a console line's length in a member of its own). An argument the table does
+  not name is left out of a read as well, and the signed bytes of a command that holds a write-only argument are not
+  shown.
+- No log line carries a write-only value; the apply's log line names the job with its plain arguments only.
+
+`tests/test_jobs_dm_args.py` walks the table against `contracts/device-management/v1/openapi.yaml` (every operation of
+its requests and every job operation, each argument, each member marked secret), so a change of the contract or of the
+table that leaves them apart fails there. The table does not yet remove a secret from storage when a job ends, and no
+operation that takes a write-only argument is carried yet.
+
 ## Importing the Backend export
 
 `mecon-core import-backend FILE --expect-format NAME [--dry-run]` reads the file the current Backend writes for this

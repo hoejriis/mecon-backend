@@ -57,7 +57,9 @@ B, W = "jobs/broker.py", "jobs/worker.py"
 H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
+DA = "jobs/dm_args.py"
 DM_TESTS = ["tests/test_jobs_dm_routes.py"]
+DA_TESTS = ["tests/test_jobs_dm_args.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -570,11 +572,11 @@ MUTANTS = [
      [('        if capability is not None and capability not in devices_api.device_capabilities(c, device_id):',
        '        if False:')], DM_TESTS),
     ("dm-e11", "an operation the core cannot carry is previewed as a reboot", M,
-     [('        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body)',
-       '        if set(body)')], DM_TESTS),
+     [('        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if self._busy',
+       '        if self._busy')], DM_TESTS),
     ("dm-e12", "a device whose credentials ended is previewed", M,
-     [('        facts = self._facts(c, device_id, now)\n        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:\n            raise Refused("device_revoked")\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body) != {"operation"}',
-       '        facts = self._facts(c, device_id, now)\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        if set(body) != {"operation"}')], DM_TESTS),
+     [('        facts = self._facts(c, device_id, now)\n        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:\n            raise Refused("device_revoked")\n        self._available(c, op, device_id, facts)\n        args = {',
+       '        facts = self._facts(c, device_id, now)\n        self._available(c, op, device_id, facts)\n        args = {')], DM_TESTS),
     ("dm-e13", "an apply to a device whose credentials ended is made", M,
      [('        if facts["lifecycle"] != "active" and op not in STILL_ALLOWED_WHEN_REVOKED:\n            raise Refused("device_revoked")\n        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        seen',
        '        self._available(c, op, device_id, facts)\n        if op not in CARRIED:\n            raise Refused("not_enabled")\n        seen')], DM_TESTS),
@@ -617,6 +619,33 @@ MUTANTS = [
        "CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, fleet_id, preview_seq, args ON")], DM_TESTS),
     ("dm-s5", "a job's audit mark can fall", G,
      [("WHEN NEW.audited < OLD.audited\n", "WHEN 0\n")], DM_TESTS),
+    # ---- the write-only arguments of the device-management operations (jobs/dm_args.py, jobs/dm.py) ----
+    ("dm-w1", "a job read shows the stored arguments, write-only ones too", M,
+     [('"cancel_requested_at": cancel_at, "args": dm_args.public_args(op, json.loads(args))}',
+       '"cancel_requested_at": cancel_at, "args": json.loads(args)}')], DA_TESTS),
+    ("dm-w2", "an argument the table does not name is shown by a read (the table is open)", DA,
+     [('        kind = table.get(name)\n        if kind == PLAIN:', '        kind = table.get(name, PLAIN)\n        if kind == PLAIN:')],
+     DA_TESTS),
+    ("dm-w3", "a request with an argument the table does not name is accepted", DA,
+     [('or not all(k in table for k in args):', 'or False:')], DA_TESTS),
+    ("dm-w4", "the store's own view of a job shows its command as it is", S,
+     [('"command": dm_args.public_command(j.command),', '"command": j.command,')], DA_TESTS),
+    ("dm-w5", "the store's own view shows the signed bytes of a command with a write-only argument", S,
+     [('"bytes": None if dm_args.holds_secret(j.command) else a["bytes"],', '"bytes": a["bytes"],')], DA_TESTS),
+    ("dm-w6", "the log line of an apply carries the stored arguments", M,
+     [('dm_args.public_args(op, json.loads(args)))\n        c.execute("INSERT INTO jobs_dm_jobs',
+       'json.loads(args))\n        c.execute("INSERT INTO jobs_dm_jobs')], DA_TESTS),
+    ("dm-w7", "the console line is a plain argument", DA,
+     [('"console.run": {"line": WRITE_ONLY}', '"console.run": {"line": PLAIN}')], DA_TESTS),
+    ("dm-w8", "a Wi-Fi secret is not a write-only key", DA,
+     [('re.compile(r"wifi\\.profile\\.[0-9]+\\.pwd")', 're.compile(r"wifi\\.profile\\.[0-9]+\\.ssid")')], DA_TESTS),
+    ("dm-w9", "a write-only key's value is shown in a change of settings", DA,
+     [('    return dict(entry) if key_class(entry.get("key")) == PLAIN else {"key": entry.get("key")}', '    return dict(entry)')],
+     DA_TESTS),
+    ("dm-w10", "a change of settings may name a secret as its key", DA,
+     [('or any(key_class(k) != PLAIN for k in keys)', 'or any(key_class(k) is None for k in keys)')], DA_TESTS),
+    ("dm-w11", "the preview keeps no check of its arguments", M,
+     [('        if not dm_args.check(op, args):\n            raise Refused("invalid_value")\n', '')], DA_TESTS),
 ]
 
 

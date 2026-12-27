@@ -286,6 +286,9 @@ scripts:
       - group: dm-schema-guards
         ids: [dm-s*]
         reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+      - group: dm-write-only-arguments
+        ids: [dm-w*]
+        reason: "secret handling: a write-only argument is never returned by a read, kept out of the log, and an unclassified argument is refused, not shown"
     unsure:
       - group: expiry
         ids: [e1, e2]

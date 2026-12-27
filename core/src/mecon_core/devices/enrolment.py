@@ -46,6 +46,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..jobs import dm_args
 from . import proofs
 from . import store
 
@@ -141,7 +142,8 @@ class Enrolments:
                 "fleet_id": en["fleet_id"], "state": en["job_state"], "created_at": en["created_at"],
                 "updated_at": en["updated_at"], "expires_at": en["expires_at"], "peer_id": self.peer_id,
                 "caller_id": en["created_by"], "outcome": outcome, "cancel_requested_at": None,
-                "args": {"role": en["role"], "enrolee_id": en["enrolee_id"]}, "enrolment_id": en["enrolment_id"]}
+                "args": dm_args.public_args("device.enrol", {"role": en["role"], "enrolee_id": en["enrolee_id"]}),
+                "enrolment_id": en["enrolment_id"]}
 
     def job(self, c: sqlite3.Connection, actor: str, job_id: str, now: int) -> dict | None:
         """The enrolment's job as ``getJob`` reads it: to the owner who opened the enrolment and to the account it

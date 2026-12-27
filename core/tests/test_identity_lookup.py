@@ -190,7 +190,9 @@ def test_a_wrong_or_absent_service_token_is_401_everywhere(rig):
     for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": rig.token},
                     {"Authorization": "Basic " + rig.token}, {"Authorization": f"Bearer {rig.token}x"}):
         assert rig.client.post("/lookup", json=body, headers=headers).status_code == 401
-        assert rig.client.get("/revocations", headers=headers).status_code == 401
+        # Read the status only: a feed that wrongly opens never ends, and reading its body would hang the suite.
+        with rig.client.stream("GET", "/revocations", headers=headers) as r:
+            assert r.status_code == 401
 
 
 def test_the_service_token_is_compared_in_constant_time(rig, monkeypatch):

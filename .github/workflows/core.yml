@@ -116,7 +116,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
         # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
-        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
+        # file selects the mutants that name it (not those on the whole suite: a weakened guarded test needs full-ci; an added one none by itself), a changed script its changed MUTANTS entries.
         if: needs.scope.outputs.full != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
@@ -215,7 +215,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
         # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
-        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
+        # file selects the mutants that name it (not those on the whole suite: a weakened guarded test needs full-ci; an added one none by itself), a changed script its changed MUTANTS entries.
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
@@ -308,7 +308,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to the selection helper
         # ('scripts/mutation_select.py'), a test helper or fixture, conftest.py or the pytest configuration; a changed test
-        # file selects the mutants that run it (an added one none by itself), a changed script its changed MUTANTS entries.
+        # file selects the mutants that name it (not those on the whole suite: a weakened guarded test needs full-ci; an added one none by itself), a changed script its changed MUTANTS entries.
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:

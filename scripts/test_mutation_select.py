@@ -67,21 +67,32 @@ class Parsing(unittest.TestCase):
 
 
 class TestFiles(unittest.TestCase):
-    def test_a_test_file_selects_only_the_mutants_that_run_it_and_the_default_run(self):
+    def test_a_test_file_selects_only_the_mutants_that_name_it(self):
         sel, why = run({T_A: [(5, 5)]})
-        self.assertEqual(sel, ["a1", "d1", "d2"])
-        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+        self.assertEqual(sel, ["a1"])
+        self.assertEqual(why["changed test file"], ["a1"])
+
+    def test_a_whole_suite_mutant_is_not_selected_by_a_changed_test_file_but_a_targeted_one_is(self):
+        # d1 and d2 name no tests: on the whole suite they run every test file, and a changed test file does not select
+        # them (Issue #333); when the default run is targeted at that file, it does.
+        self.assertEqual(run({T_A: "all"})[0], ["a1"])
+        self.assertTrue(NARROW.runs(MUTANTS[2], {T_A}) and not NARROW.runs(MUTANTS[0], {T_A}))
+        targeted = ms.Narrowing(SCRIPT, "core/tests/", tests_of, default=[T_A])
+        self.assertEqual(run({T_A: "all"}, narrow=targeted)[0], ["a1", "d1", "d2"])
+        self.assertTrue(targeted.runs(MUTANTS[0], {T_A}) and not targeted.runs(MUTANTS[0], {T_C}))
 
     def test_the_default_run_is_limited_by_a_targeted_run(self):
         narrow = ms.Narrowing(SCRIPT, "core/tests/", tests_of, default=[T_B])
         self.assertEqual(run({T_A: "all"}, narrow=narrow)[0], ["a1"])
         self.assertEqual(run({T_B: "all"}, narrow=narrow)[0], ["b1", "b2", "d1", "d2"])
 
-    def test_a_test_file_no_mutant_runs_selects_only_the_default_run(self):
-        self.assertEqual(run({T_C: "all"})[0], ["d1", "d2"])
+    def test_a_test_file_no_mutant_names_selects_nothing(self):
+        sel, why = run({T_C: "all"})
+        self.assertEqual((sel, why["changed test file"], why["always path"]), ([], [], []))
 
-    def test_a_nested_test_file_counts_as_a_test_file(self):
-        self.assertEqual(run({"core/tests/sub/test_x.py": "all"})[0], ["d1", "d2"])
+    def test_a_nested_test_file_counts_as_a_test_file_not_a_helper(self):
+        sel, why = run({"core/tests/sub/test_x.py": "all"})
+        self.assertEqual((sel, why["always path"]), ([], []))
 
     def test_a_helper_selects_every_mutant(self):
         sel, why = run({"core/tests/helpers.py": [(1, 1)]})
@@ -102,7 +113,7 @@ class TestFiles(unittest.TestCase):
     def test_a_changed_line_wins_the_reason(self):
         sel, why = run({T_A: "all", "core/src/g.py": "all"})
         self.assertEqual(why["changed line"], ["b2"])
-        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+        self.assertEqual(why["changed test file"], ["a1"])
 
 
 class ContractReads(unittest.TestCase):
@@ -115,14 +126,14 @@ class ContractReads(unittest.TestCase):
     def go(self, changed):
         return run(changed, narrow=self.NARROW, always=self.ALWAYS)
 
-    def test_a_fixture_under_a_read_prefix_selects_the_readers_mutants_and_the_default_run(self):
+    def test_a_fixture_under_a_read_prefix_selects_the_readers_mutants_only(self):
         sel, why = self.go({"contracts/alpha/v1/fixtures/wire.json": [(3, 3)]})
-        self.assertEqual(sel, ["a1", "d1", "d2"])
-        self.assertEqual(why["changed test file"], ["d1", "d2", "a1"])
+        self.assertEqual(sel, ["a1"])
+        self.assertEqual(why["changed test file"], ["a1"])
         self.assertEqual(why["always path"], [])
 
     def test_an_exactly_named_file_selects_its_readers(self):
-        self.assertEqual(self.go({"contracts/exact.json": "all"})[0], ["b1", "b2", "d1", "d2"])
+        self.assertEqual(self.go({"contracts/exact.json": "all"})[0], ["b1", "b2"])
         self.assertEqual(self.go({"contracts/exact.json.bak": "all"})[0], [])
 
     def test_a_contract_no_test_reads_selects_nothing(self):
@@ -157,11 +168,11 @@ class AddedTestFiles(unittest.TestCase):
         self.assertEqual(why["changed test file"], [])
 
     def test_a_modified_test_file_still_selects(self):
-        self.assertEqual(run({T_A: [(1, 1)]}, added=set())[0], ["a1", "d1", "d2"])
+        self.assertEqual(run({T_A: [(1, 1)]}, added=set())[0], ["a1"])
 
     def test_a_renamed_test_file_selects_like_a_delete(self):
         # the diff has no renames: the old name is deleted, the new one added
-        self.assertEqual(run({T_A: "all", T_C: "all"}, added={T_C})[0], ["a1", "d1", "d2"])
+        self.assertEqual(run({T_A: "all", T_C: "all"}, added={T_C})[0], ["a1"])
 
     def test_an_added_helper_still_selects_every_mutant(self):
         self.assertEqual(len(run({"core/tests/conftest.py": "all"}, added={"core/tests/conftest.py"})[0]), 5)
@@ -263,7 +274,7 @@ class Script(unittest.TestCase):
 
     def test_a_script_change_and_a_test_file_add_up(self):
         sel, why = run({SCRIPT: [(1, 1)], T_A: "all"}, new=SOURCE.replace('("q = 1", "q = 2")', '("q = 1", "q = 3")'))
-        self.assertEqual(sel, ["a1", "b1", "d1", "d2"])
+        self.assertEqual(sel, ["a1", "b1"])
 
 
 class Docs(unittest.TestCase):
@@ -365,7 +376,7 @@ class Git(unittest.TestCase):
             finally:
                 ms.REPO = old
             self.assertEqual(ids(added), [])
-            self.assertEqual(ids(both), ["a1", "d1", "d2"])
+            self.assertEqual(ids(both), ["a1"])
 
     def test_without_a_base_every_mutant_runs(self):
         self.assertEqual(len(ms.select(MUTANTS, lambda m: [], (), env={}, narrow=NARROW)), 5)
@@ -388,11 +399,11 @@ class Importers(unittest.TestCase):
 
     def test_a_changed_test_file_selects_the_mutants_of_its_importers(self):
         sel, _ = self.narrowed({T_B: [(1, 1)]}, self.SOURCES)
-        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+        self.assertEqual(sel, ["a1", "b1", "b2"])
 
     def test_without_sources_no_closure_is_made(self):
         sel, _ = self.narrowed({T_B: [(1, 1)]}, None)
-        self.assertEqual(sel, ["b1", "b2", "d1", "d2"])
+        self.assertEqual(sel, ["b1", "b2"])
 
     def test_the_closure_is_transitive(self):
         sources = {T_A: "import test_c\n", T_B: "x = 1\n", T_C: "from test_b import y\n"}

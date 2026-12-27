@@ -148,9 +148,11 @@ class Narrowing:
                    files read (a contract's fixtures, cases or profile). A change there counts as a change to those
                    test files, so it selects the mutants they run, not every mutant (Issue #237). A `.md` file under
                    a prefix is documentation and counts for nothing, as with `always`.
-    A modified or deleted `test_*.py` file under test_prefix selects the mutants that run it or a test file importing it
-    (transitively); an added one selects none by itself (a new test can only add kills; its mutants come in as changed
-    entries); any other file under test_prefix
+    A modified or deleted `test_*.py` file under test_prefix selects the mutants that name it (their own tests, or the
+    targeted default run) or that name a test file importing it (transitively); a mutant that runs the whole suite is
+    not selected by a test file, it runs nightly, by hand or with full-ci, so an author weakening a test on a guarded
+    path adds the full-ci label to the pull request; an added test file selects none by itself (a
+    new test can only add kills; its mutants come in as changed entries); any other file under test_prefix
     (a helper, a fixture, conftest.py) selects every mutant; a change to the script selects the changed MUTANTS entries."""
 
     def __init__(self, script, test_prefix, tests_of, default=None, reads=None):
@@ -169,10 +171,13 @@ class Narrowing:
         return re.fullmatch(re.escape(self.test_prefix) + r"(?:.*/)?test_[^/]+\.py", path) is not None
 
     def runs(self, m, test_files):
-        """Whether mutant m runs one of the changed test files."""
+        """Whether mutant m runs one of the changed test files by name: its own tests, or the targeted default run's.
+        A mutant that runs the whole suite (no own tests, no targeted default) is not selected by a changed test file:
+        on a changed-lines run one edit of a shared test module would otherwise select every default-run mutant of the
+        component (Issue #333); it runs nightly, by hand or with the full-ci label instead."""
         own = self.tests_of(m)
         names = own if own else self.default
-        return names is None or any(t in test_files for t in names)  # None: the default run is the whole suite
+        return names is not None and any(t in test_files for t in names)
 
 
 class _Unsupported(Exception):

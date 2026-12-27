@@ -50,7 +50,7 @@ and must pass, so a failure is never a broken invocation. Each edit must match i
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
-changed test file adds the mutants that run it, a changed entry of MUTANTS is run, and a change to a test helper, a
+changed test file adds the mutants that name it (not those on the whole suite), a changed entry of MUTANTS is run, and a change to a test helper, a
 fixture, conftest.py, the pytest configuration or this script outside MUTANTS selects every mutant. --count prints the number selected (and writes
 count=<n> to $GITHUB_OUTPUT) without running anything; a shard with nothing selected exits 0 at once.
 MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
@@ -114,8 +114,9 @@ def _tests_of(m):
     return _repo_tests(m[4]) if len(m) > 4 and m[4] else None
 
 
-# A changed `test_*.py` selects the mutants that run it: those naming it as their own tests, and those on the default run
-# (MUTATION_TESTS when set, else the whole suite). A changed helper, fixture or conftest.py under core/tests/ selects
+# A changed `test_*.py` selects the mutants that name it: those naming it as their own tests, and those on a targeted
+# default run (MUTATION_TESTS) that names it; a mutant on the whole suite is not selected by a test file (it runs nightly,
+# by hand or with full-ci). A changed helper, fixture or conftest.py under core/tests/ selects
 # every mutant. A change to this script selects the MUTANTS entries it added or changed; one outside MUTANTS and the
 # test-file constants it names selects every mutant.
 NARROW = mutation_select.Narrowing("core/scripts/mutation.py", "core/tests/", _tests_of,

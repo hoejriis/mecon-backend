@@ -59,6 +59,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   Core goes further: `CONTRACT_READS` in `core/scripts/mutation.py` maps each contract directory to the tests that read
   it, so a changed fixture or profile selects the mutants those tests run (plus the default-run mutants), as a change
   to the test file would. A contract no core test reads plans no core and selects no core mutant.
+- In the contracts scripts and the Reader's (`contracts/scripts/lib/select-changed.mjs`), a pull request whose
+  selection of every mutant comes only from a changed mutation script (a `mutation*` file in `scripts/`, its own file
+  outside the mutant list included) runs a sample: what the rest of the change selects, the list entries the change
+  touches, and one in 20 of the others, by a seed from the head commit. A changed test, helper, fixture or fixture
+  generator still selects every mutant; the selector's own set runs whole on any change under `contracts/scripts/lib`;
+  device management keeps its own sample of one in 20. `MUTATION_SAMPLE=off` turns the sample off.
 - Shared CI scaffolding has a workflow of its own, `scaffolding`. That covers the `Makefile`, `ruff.toml` and its lock, the
   mutation selection and guarded-mutation scripts and lists (with the baseline), the main-scope and release helpers and
   core's coverage helper. The workflow runs ruff over every Python component, a dry run of every Makefile target, the

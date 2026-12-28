@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedEntries, entrySpans, linesOf, listSpan, parseDiff, selectChanged, selectFrom } from './scripts/lib/select-changed.mjs';
+import {
+  SAMPLE_EVERY, changedEntries, entrySpans, isScript, linesOf, listSpan, parseDiff, sample, seeded, selectChanged, selectFrom,
+  touchedEntries, wantsSample,
+} from './scripts/lib/select-changed.mjs';
 
 const FILE = 'contracts/model.mjs';
 const CONTENT = ['line 1', 'line 2', 'const a = 1;', 'line 4', 'const b = 2;', 'line 6', 'line 7', 'line 8'].join('\n');
@@ -245,4 +248,66 @@ test('an id in the list that is not one of the script\'s mutants makes the shape
 test('selectFrom checks the list against the ids it is given: a phantom entry selects every mutant', () => {
   assert.deepEqual(ids(selectFrom(ALL4.slice(0, 3), selfOpts([[5, 5]]))), ['a1', 'a2', 'a3']);
   assert.deepEqual(ids(selectFrom(ALL4.slice(0, 3), selfOpts([[5, 5]], { allIds: ['a1', 'a2', 'a3', 'a4'] }))), ['a2']);
+});
+
+// The sample of a pull request whose every-mutant selection comes only from a changed mutation script (Issue #337).
+const S_SCRIPT = 'contracts/scripts/mutation-x.mjs';
+const S_TESTS = 'contracts/x-check.test.mjs';
+const S_SRC = 'contracts/x.mjs';
+const S_SCRIPT_TEXT = ['// x', 'const MUTANTS = [', "  M('e1', 'a'),", "  M('e2', 'b'),", '];', 'run();'].join('\n');
+const S_MUTANTS = Array.from({ length: 200 }, (_, k) => ({ id: `m${k}`, file: S_SRC, pattern: `p${k} = 1` }));
+const S_SRC_TEXT = S_MUTANTS.map((m) => m.pattern).join('\n');
+const sOpts = (changed, seed = 'abc') => ({
+  changed: new Map(Object.entries(changed)), always: [S_SCRIPT, S_TESTS], seed,
+  contentOf: (p) => (p === S_SCRIPT ? S_SCRIPT_TEXT : p === S_SRC ? S_SRC_TEXT : ''),
+  fileOf: (m) => m.file, patternsOf: (m) => [m.pattern],
+});
+const S_expected = (seed) => S_MUTANTS.filter((m) => seeded(seed, m.id) % BigInt(SAMPLE_EVERY) === 0n).map((m) => m.id);
+
+test('a script change outside its list samples one in twenty by the seed', () => {
+  const r = sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]] }));
+  assert.deepEqual(ids(r), S_expected('abc'));
+  assert.ok(r.selected.length > 0 && r.selected.length < S_MUTANTS.length / 4);
+  assert.deepEqual(r.parts, [0, 0, r.selected.length]);
+});
+
+test('the same seed gives the same sample, another seed another', () => {
+  assert.deepEqual(ids(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]] }, 'abc'))), ids(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]] }, 'abc'))));
+  assert.notDeepEqual(ids(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]] }, 'abc'))), ids(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]] }, 'def'))));
+});
+
+test('touched list entries and the rest of the change are in the sample', () => {
+  const withEntries = [{ id: 'e1', file: 'contracts/other.mjs', pattern: 'q = 1' }, ...S_MUTANTS];
+  const r = sample(withEntries, sOpts({ [S_SCRIPT]: [[3, 3], [6, 6]], [S_SRC]: [[7, 7]] }, 'no-hits-wanted'));
+  assert.ok(ids(r).includes('e1'));
+  assert.ok(ids(r).includes('m6'));
+  assert.equal(r.parts[0] >= 1, true);
+  assert.equal(r.parts[1], 1);
+});
+
+test('a changed test, helper or fixture file keeps every mutant', () => {
+  assert.equal(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]], [S_TESTS]: [[1, 1]] })), null);
+  assert.equal(sample(S_MUTANTS, sOpts({ [S_TESTS]: [[1, 1]] })), null);
+  assert.equal(sample(S_MUTANTS, sOpts({})), null);
+  // a fixture generator the set lists (device dispatch lists gen-job-dispatch-fixtures.mjs) is no mutation script
+  const gen = 'contracts/scripts/gen-x-fixtures.mjs';
+  assert.equal(sample(S_MUTANTS, { ...sOpts({ [gen]: [[1, 1]] }), always: [S_SCRIPT, gen] }), null);
+  // the rest of the change already selects every mutant (a new source file): no sample
+  assert.equal(sample(S_MUTANTS, sOpts({ [S_SCRIPT]: [[6, 6]], [S_SRC]: 'all' })), null);
+});
+
+test('script paths and touched entries', () => {
+  for (const p of ['contracts/scripts/mutation-x.mjs', 'scripts/mutation_select.py', 'reader/scripts/mutation.mjs']) assert.ok(isScript(p), p);
+  for (const p of ['contracts/scripts/lib/select-changed.mjs', 'contracts/scripts/access-tokens/world.mjs', 'contracts/scripts/gen-job-dispatch-fixtures.mjs', 'contracts/scripts/mutations.mjs', 'contracts/x-check.test.mjs', 'scripts/README.md']) assert.ok(!isScript(p), p);
+  assert.deepEqual([...touchedEntries(S_SCRIPT_TEXT, [[4, 4], [6, 6]])], ['e2']);
+  assert.deepEqual([...touchedEntries(S_SCRIPT_TEXT, 'all')], []);
+});
+
+test('only a pull request with a wide selection and no opt-out samples', () => {
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: false, count: 5 }), true);
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'push' }, { wide: true, detail: false, count: 5 }), false);
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request', MUTATION_SAMPLE: 'off' }, { wide: true, detail: false, count: 5 }), false);
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: false, detail: false, count: 5 }), false);
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: true, count: 5 }), false);
+  assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: false, count: 0 }), false);
 });

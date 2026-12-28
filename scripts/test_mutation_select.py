@@ -492,6 +492,8 @@ class Sample(unittest.TestCase):
                   "reader/scripts/mutation.mjs"):
             self.assertTrue(ms.is_script(p), p)
         for p in ("core/tests/helpers.py", "core/pyproject.toml", "contracts/scripts/lib/select-changed.mjs",
+                  "contracts/scripts/gen-job-dispatch-fixtures.mjs", "core/scripts/gen_fixtures.py", "scripts/ci_gate.py",
+                  "scripts/mutations.py",
                   "scripts/README.md", "core/src/scripts/x.py"):
             self.assertFalse(ms.is_script(p), p)
 

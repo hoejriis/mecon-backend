@@ -17,8 +17,18 @@
  *         reach map (device management). A script that cannot do that must select everything.
  * If the diff cannot be read, every mutant is selected. Selecting too much costs time; selecting too little would
  * let a pull request skip a security test.
+ *
+ * On a pull request (GITHUB_EVENT_NAME=pull_request) a selection of every mutant whose only cause is a changed
+ * mutation script (a `mutation*` .mjs or .py file directly in a `scripts/` directory, see isScript; the script's own
+ * file outside its list included) runs a sample instead (see `sample`): what the rest of the change selects, the
+ * list entries the change touches, and one in SAMPLE_EVERY of the others, chosen by a seed from the head commit
+ * (MUTATION_SEED, else HEAD), so a re-run of the same commit runs the same sample. A changed test, helper, fixture
+ * or contract file still selects every mutant, as do a full run (MUTATION_BASE unset) and MUTATION_SAMPLE=off. A
+ * script that asks for `detail` (device management) samples by its own rule. The same rule is in
+ * scripts/mutation_select.py for the Python scripts.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -178,5 +188,71 @@ export const selectChanged = (mutants, { fileOf, patternsOf, always = [], narrow
     contentOf: (file) => readFileSync(resolve(REPO, file), 'utf8'),
   });
   log(`mutation selection: ${selected.length} of ${mutants.length} mutants, ${reason} since ${base.slice(0, 12)}`);
+  if (wantsSample(env, { wide, detail, count: mutants.length })) {
+    const seed = env.MUTATION_SEED?.trim() || spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+    const got = sample(mutants, {
+      changed, fileOf, patternsOf, always, allIds, seed, contentOf: (file) => readFileSync(resolve(REPO, file), 'utf8'),
+    });
+    if (got) {
+      const [r, e, h] = got.parts;
+      log(`mutation selection: only mutation scripts changed, so a sample runs: sampled ${got.selected.length} of ${mutants.length} (rest of the change ${r}, changed entries ${e}, one in ${SAMPLE_EVERY} of the others by seed ${seed.slice(0, 12)} ${h}); full-ci or a manual run runs every mutant`);
+      return got.selected;
+    }
+  }
   return detail ? { selected, reach, wide } : selected;
+};
+
+// ---- the sample of a pull request that changes only mutation scripts (Issue #337) ----
+
+export const SAMPLE_EVERY = 20;
+
+/** Whether a selection is replaced by a sample: a pull request, every mutant selected, no `detail`, no opt-out. */
+export const wantsSample = (env, { wide, detail, count }) =>
+  Boolean(!detail && wide && count && env.GITHUB_EVENT_NAME === 'pull_request' && env.MUTATION_SAMPLE?.trim() !== 'off');
+
+/**
+ * A mutation script, by name: a `mutation.*`, `mutation-*` or `mutation_*` .mjs or .py file directly in a `scripts/`
+ * directory (a set's script, the Python selector and harness helpers). Any other file there, a fixture generator such as
+ * gen-job-dispatch-fixtures.mjs above all, makes fixtures, so a change to it keeps every mutant.
+ */
+export const isScript = (path) => /^(?:[^/]+\/)?scripts\/mutation(?:[-_][^/]*)?\.(?:mjs|py)$/.test(path);
+
+/** The ids of the list entries whose lines `ranges` touch, whatever else changed; empty when the list is not read. */
+export const touchedEntries = (content, ranges) => {
+  if (ranges === 'all' || content == null) return new Set();
+  const span = listSpan(content);
+  const spans = span && entrySpans(content, span);
+  const ids = new Set();
+  for (const [id, s] of spans ?? []) if (overlaps(ranges, s)) ids.add(id);
+  return ids;
+};
+
+/** The seeded hash of a mutant id, as a BigInt. */
+export const seeded = (seed, id) => BigInt(`0x${createHash('sha256').update(`${seed}:${id}`).digest('hex')}`);
+
+/**
+ * The sample that replaces a selection of every mutant on a pull request, or null when that selection has a cause
+ * other than a changed mutation script (then every mutant runs). The union of what the change without its script
+ * files selects, the entries a changed script's list has touched, and the mutants whose seeded hash is 0 modulo
+ * `every` (at least one, the lowest hash). Returns { selected (in list order), parts: [rest, entries, seeded] }, each
+ * part counting only mutants not counted before.
+ */
+export const sample = (mutants, { changed, contentOf, fileOf, patternsOf, always = [], allIds = null, idOf = (m) => m.id, seed = '', every = SAMPLE_EVERY }) => {
+  const covered = always.filter((p) => changed.has(p));
+  if (!covered.length) return null;
+  // The change without its script files: when it selects every mutant (a test, helper or fixture among the `always`
+  // files, or a changed line on every mutant), so does the pull request.
+  const rest = new Map([...changed].filter(([p]) => !isScript(p)));
+  const byRest = selectFrom(mutants, { changed: rest, contentOf, fileOf, patternsOf, always, allIds, idOf });
+  if (byRest.selected.length === mutants.length) return null;
+  const entries = new Set();
+  for (const p of covered) if (isScript(p)) for (const id of touchedEntries(contentOf(p), changed.get(p))) entries.add(id);
+  const chosen = new Set(byRest.selected);
+  const parts = [byRest.selected.length, 0, 0];
+  for (const m of mutants) if (!chosen.has(m) && entries.has(idOf(m))) { chosen.add(m); parts[1]++; }
+  const hash = new Map(mutants.map((m) => [m, seeded(seed, idOf(m))]));
+  const hashed = [...mutants].sort((a, b) => (hash.get(a) < hash.get(b) ? -1 : hash.get(a) > hash.get(b) ? 1 : 0));
+  for (const m of hashed) if (!chosen.has(m) && hash.get(m) % BigInt(every) === 0n) { chosen.add(m); parts[2]++; }
+  if (!chosen.size) { chosen.add(hashed[0]); parts[2] = 1; }
+  return { selected: mutants.filter((m) => chosen.has(m)), parts };
 };

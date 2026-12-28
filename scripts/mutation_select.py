@@ -16,15 +16,14 @@ If the diff cannot be read, every mutant is selected. Selecting too much costs t
 pull request skip a security test. Sharding is applied by the script after this selection, to the selected list.
 
 On a pull request (GITHUB_EVENT_NAME=pull_request) a selection of every mutant whose only cause is a changed mutation
-script (a `.py` or `.mjs` file in a `scripts/` directory: the component's script, this file, a harness helper such as
-`core/scripts/mutation_cov.py`) runs a sample instead (see `sample`): what the rest of the change selects, the MUTANTS
-entries the change adds or changes, and one in SAMPLE_EVERY of the others, chosen by a seed from the head commit, so a
-re-run of the same commit runs the same sample. A changed test helper, fixture, conftest.py, configuration or contract
-file still selects every mutant, as do the full-ci label and a manual or nightly run (MUTATION_BASE unset).
-MUTATION_SAMPLE=off turns the sample off. A full run with MUTATION_ROTATE=i/n runs every n-th selected mutant from the
-i-th (see `rotate_of`), so a nightly that moves i each night covers the set in n nights.
-
-No dependencies outside the standard library, so a job that only counts the selection needs no package install.
+script (a `mutation*` `.py` or `.mjs` file in a `scripts/` directory, see is_script: the component's script, this file,
+a harness helper such as `core/scripts/mutation_cov.py`) runs a sample instead (see `sample`): what the rest of the
+change selects, the MUTANTS entries the change adds or changes, and one in SAMPLE_EVERY of the others, chosen by a seed
+from the head commit, so a re-run of the same commit runs the same sample. A changed test helper, fixture, conftest.py,
+configuration or contract file still selects every mutant, as do the full-ci label and a manual or nightly run
+(MUTATION_BASE unset). MUTATION_SAMPLE=off turns the sample off. A full run with MUTATION_ROTATE=i/n runs every n-th
+selected mutant from the i-th (see `rotate_of`), so a nightly that moves i each night covers the set in n nights. No
+dependencies outside the standard library, so a job that only counts the selection needs no package install.
 """
 import ast
 import hashlib
@@ -470,8 +469,10 @@ SAMPLE_EVERY = 20
 
 
 def is_script(path):
-    """A mutation script, the selector or a harness helper: a `.py` or `.mjs` file directly in a `scripts/` directory."""
-    return re.fullmatch(r"(?:[^/]+/)?scripts/[^/]+\.(?:py|mjs)", path) is not None
+    """A mutation script, by name: a `mutation.*`, `mutation-*` or `mutation_*` `.py` or `.mjs` file directly in a
+    `scripts/` directory (a component's script, this selector, a harness helper such as core/scripts/mutation_cov.py).
+    Any other file there, a fixture generator above all, keeps every mutant."""
+    return re.fullmatch(r"(?:[^/]+/)?scripts/mutation(?:[-_][^/]*)?\.(?:py|mjs)", path) is not None
 
 
 def entry_diff(base_source, source):

@@ -275,9 +275,12 @@ jobs:
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
           # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.
           MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
-          # Device management on a pull request: a change to its tests or helpers runs the mutants whose tests execute a
-          # changed line (its reach map), so it gets the base. Every other set here runs whole. Empty on a full run.
-          MUTATION_BASE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.plan.outputs.base || '' }}
+          # On a pull request every set gets the base, so its selector can tell why the set was planned whole: a change to
+          # the script itself (outside its mutant list) runs a sample (scripts/lib/select-changed.mjs, `sample`), a change
+          # to its tests or helpers every mutant, and in device management the mutants whose tests execute a changed line
+          # (its reach map). The selector's own set runs whole on any change under scripts/lib, as the plan says, so it gets
+          # no base. Empty on a full run.
+          MUTATION_BASE: ${{ matrix.script != 'mutation-select-changed.mjs' && needs.plan.outputs.base || '' }}
           # Device management on a full run: the seventh of its set the plan picked by the day (a pull request that selects
           # the whole set runs a sample instead; see the script).
           MUTATION_ROTATE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.plan.outputs.rotate || '' }}

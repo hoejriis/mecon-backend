@@ -1,5 +1,5 @@
 {
- "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
  "synthetic": true,
  "group": "invitation",
  "cases": [
@@ -23,7 +23,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     },
     {
@@ -33,7 +34,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     }
    ]
@@ -58,7 +60,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      }
     },
     {
@@ -68,7 +71,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AAAAAAAAAAAAAAAAAAAAAA"
+      "invite_token": "AAAAAAAAAAAAAAAAAAAAAA",
+      "genesis_key": null
      }
     },
     {
@@ -78,7 +82,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "invite_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "genesis_key": null
      }
     },
     {
@@ -116,7 +121,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://self.example.org:8443",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     },
     {
@@ -126,7 +132,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     }
    ]
@@ -150,7 +157,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org:8443",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      }
     },
     {
@@ -160,7 +168,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      }
     },
     {
@@ -170,7 +179,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     }
    ]
@@ -217,7 +227,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -297,7 +308,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -353,7 +365,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -458,7 +471,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      },
      "control": true
     }
@@ -522,7 +536,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -578,7 +593,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -611,7 +627,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "pad_to": 2048,
      "control": true
@@ -636,7 +653,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     },
     {
@@ -646,7 +664,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     }
    ]
@@ -685,7 +704,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     },
     {
@@ -695,7 +715,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      },
      "control": true
     }
@@ -726,7 +747,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      }
     },
     {
@@ -736,7 +758,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      }
     },
     {
@@ -754,7 +777,8 @@
       "accepted": true,
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
      },
      "control": true
     }
@@ -883,7 +907,8 @@
       "mode": "invitation",
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": null
+      "invite_token": null,
+      "genesis_key": null
      }
     },
     {
@@ -902,7 +927,247 @@
       "mode": "invitation",
       "deployment_id": "dep_0123456789abcdef0123456789abcdef",
       "bootstrap_origin": "https://cloud.example.org",
-      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-"
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": null
+     },
+     "control": true
+    },
+    {
+     "do": "typed_url",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "mode": "invitation",
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-18",
+   "title": "The genesis key g is optional; it is carried through as it is, with or without an invite token, and is null when absent",
+   "rules": [
+    "inv-fields",
+    "inv-result",
+    "cat-genesis"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=AbCdEfGhIjKlMnOpQrSt_-&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": "AbCdEfGhIjKlMnOpQrSt_-",
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4&v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu%5Fj4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    },
+    {
+     "do": "scan_qr",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-19",
+   "title": "A genesis key that is not 43 base64url characters, or a broken percent-encoding of it, is refused as a bad field",
+   "rules": [
+    "inv-fields",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=O9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4A",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj=",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4=",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLO%2B/",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj%",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "inv-20",
+   "title": "A genesis key that appears twice is refused as repeated, before any of its value is judged, and a bad d or o is refused before a bad g",
+   "rules": [
+    "inv-fragment",
+    "inv-result"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4&g=x",
+     "expect": {
+      "accepted": false,
+      "reason": "repeated_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=bad&o=https%3A%2F%2Fcloud.example.org&g=x",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=http%3A%2F%2Fcloud.example.org&g=x",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_origin"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&i=bad&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_field"
+     }
+    },
+    {
+     "do": "parse_invitation",
+     "url": "https://link.example.org/join#v=1&d=dep_0123456789abcdef0123456789abcdef&o=https%3A%2F%2Fcloud.example.org&g=wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4",
+     "expect": {
+      "accepted": true,
+      "deployment_id": "dep_0123456789abcdef0123456789abcdef",
+      "bootstrap_origin": "https://cloud.example.org",
+      "invite_token": null,
+      "genesis_key": "wO9B46OLiT1MB2yJmgu_j4zBXAyJjZCkVZZ672XLOj4"
      },
      "control": true
     }

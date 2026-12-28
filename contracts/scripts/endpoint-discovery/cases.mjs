@@ -1,5 +1,6 @@
 // The cases of the endpoint discovery contract, second half, and the writing of every case file. Run by gen-endpoint-discovery.mjs.
 import { emit } from './common.mjs';
+import { pub } from '../../endpoint-discovery-reference.mjs';
 import { files, ALL, nat, web, bare, add, adv, chk, ctl, enrol, serveCat, T, grant, down } from './cases-a.mjs';
 const all = (extra = {}) => nat({ login: ALL, ...extra });
 const up = (ep) => ({ do: 'net', target: ep, mode: 'ok' });
@@ -299,7 +300,9 @@ const TOKEN = 'AbCdEfGhIjKlMnOpQrSt_-';
 const LINK = 'https://link.example.org/join';
 const inv = (fragment, base = LINK) => `${base}#${fragment}`;
 const good = `v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org`;
-const parsed = (origin, token = null, d = DEP) => ({ accepted: true, deployment_id: d, bootstrap_origin: origin, invite_token: token });
+const GENESIS = pub('key-d3-root');
+const OTHER_GENESIS = pub('key-d1-root');
+const parsed = (origin, token = null, d = DEP, genesis = null) => ({ accepted: true, deployment_id: d, bootstrap_origin: origin, invite_token: token, genesis_key: genesis });
 const parse = (url, expect, extra = {}) => ({ do: 'parse_invitation', url, expect, ...extra });
 const refused = (url, reason, extra = {}) => parse(url, { accepted: false, reason }, extra);
 const okLink = ctl(parse(inv(good), parsed('https://cloud.example.org')));
@@ -412,9 +415,36 @@ add('invitation', 'inv', [
     ctl(typed('https://self.example.org', { accepted: true, mode: 'single_endpoint', origin: 'https://self.example.org' })),
   ]),
   T('A typed URL that carries a Deployment id is read as an invitation, and is refused as one when it is malformed', ['inv-typed', 'inv-result'], bare(), [
-    typed(inv(good), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: null }),
+    typed(inv(good), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: null, genesis_key: null }),
     typed(inv(`d=${DEP}`), { accepted: false, reason: 'missing_field' }),
-    ctl(typed(inv(`${good}&i=${TOKEN}`), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: TOKEN })),
+    ctl(typed(inv(`${good}&i=${TOKEN}`), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: TOKEN, genesis_key: null })),
+    typed(inv(`${good}&g=${GENESIS}`), { accepted: true, mode: 'invitation', deployment_id: DEP, bootstrap_origin: 'https://cloud.example.org', invite_token: null, genesis_key: GENESIS }),
+  ]),
+  T('The genesis key g is optional; it is carried through as it is, with or without an invite token, and is null when absent', ['inv-fields', 'inv-result', 'cat-genesis'], bare(), [
+    parse(inv(`${good}&g=${GENESIS}`), parsed('https://cloud.example.org', null, DEP, GENESIS)),
+    parse(inv(`${good}&i=${TOKEN}&g=${GENESIS}`), parsed('https://cloud.example.org', TOKEN, DEP, GENESIS)),
+    parse(inv(`g=${GENESIS}&${good}`), parsed('https://cloud.example.org', null, DEP, GENESIS)),
+    parse(inv(`${good}&g=${GENESIS.replace('-', '%2D').replace('_', '%5F')}`), parsed('https://cloud.example.org', null, DEP, GENESIS)),
+    { do: 'scan_qr', url: inv(`${good}&g=${GENESIS}`), expect: parsed('https://cloud.example.org', null, DEP, GENESIS) },
+    ctl(parse(inv(good), parsed('https://cloud.example.org'))),
+  ]),
+  T('A genesis key that is not 43 base64url characters, or a broken percent-encoding of it, is refused as a bad field', ['inv-fields', 'inv-result'], bare(), [
+    refused(inv(`${good}&g=${GENESIS.slice(1)}`), 'bad_field'),
+    refused(inv(`${good}&g=${GENESIS}A`), 'bad_field'),
+    refused(inv(`${good}&g=${GENESIS.slice(0, 42)}=`), 'bad_field'),
+    refused(inv(`${good}&g=${GENESIS}=`), 'bad_field'),
+    refused(inv(`${good}&g=${GENESIS.slice(0, 41)}%2B/`), 'bad_field'),
+    refused(inv(`${good}&g=`), 'bad_field'),
+    refused(inv(`${good}&g=${GENESIS.slice(0, 42)}%`), 'bad_field'),
+    ctl(parse(inv(`${good}&g=${GENESIS}`), parsed('https://cloud.example.org', null, DEP, GENESIS))),
+  ]),
+  T('A genesis key that appears twice is refused as repeated, before any of its value is judged, and a bad d or o is refused before a bad g', ['inv-fragment', 'inv-result'], bare(), [
+    refused(inv(`${good}&g=${GENESIS}&g=${GENESIS}`), 'repeated_field'),
+    refused(inv(`${good}&g=${GENESIS}&g=x`), 'repeated_field'),
+    refused(inv(`v=1&d=bad&o=https%3A%2F%2Fcloud.example.org&g=x`), 'bad_field'),
+    refused(inv(`v=1&d=${DEP}&o=http%3A%2F%2Fcloud.example.org&g=x`), 'bad_origin'),
+    refused(inv(`v=1&d=${DEP}&o=https%3A%2F%2Fcloud.example.org&i=bad&g=${GENESIS}`), 'bad_field'),
+    ctl(parse(inv(`${good}&g=${GENESIS}`), parsed('https://cloud.example.org', null, DEP, GENESIS))),
   ]),
 ]);
 

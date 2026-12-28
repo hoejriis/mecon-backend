@@ -590,7 +590,7 @@ scripts:
         ids: [probe1-probe12]
         reason: "irreversible device operations: only read-only frames and CLI lines reach a device in a probe"
       - group: endpoint-discovery-trust
-        ids: [disc1-disc16, disc21]
+        ids: [disc1-disc16, disc21, disc32-disc34]
         reason: "signature and authority: catalogue signature, version, root chain, identity answers, probe allowlist"
       - group: handoff-origin
         ids: [hand1-hand6, hand9-hand13, hand28-hand32]

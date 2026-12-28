@@ -58,7 +58,7 @@ The preference is the owner's: direct trusted local, then cloud, then local thro
 
 \`GET /.well-known/mecon/endpoints/v1/catalogue\` returns one signed document, the same from every full instance of the Deployment (\`schemas/catalogue.schema.json\`, example in \`fixtures/examples.json\`).
 
-- **Identity.** \`deployment_id\` is \`dep_\` and the first 32 hex digits (128 bits) of the SHA-256 of the 32 raw bytes of the genesis public key, the base64url text decoded first. A Deployment id therefore proves its first root key, and a document that carries the right id but another key, even one with the same name, is refused. A public key is written as base64url without padding (43 characters); the document is signed over its RFC 8785 (JCS) canonical form, without the signature.
+- **Identity.** \`deployment_id\` is \`dep_\` and the first 32 hex digits (128 bits) of the SHA-256 of the 32 raw bytes of the genesis public key, the base64url text decoded first. A derived Deployment id therefore proves its first root key, and a document that carries the right id but another key, even one with the same name, is refused. A Deployment taken over from another peer has a given id instead, and its invitation carries the genesis key (see [Invitations](#invitations)). A public key is written as base64url without padding (43 characters); the document is signed over its RFC 8785 (JCS) canonical form, without the signature.
 - **Signed by the root key.** The signature covers every other field. Where the document came from is irrelevant: an endpoint that answers a catalogue is not thereby trusted, and a catalogue served by a cloud instance for a local one is as good as one served by the local one.
 - **Instances.** Each entry has a stable \`instance_id\` and the public key that instance signs with. A \`local\` and a \`proxy\` entry of one Local Backend carry the same \`instance_id\` and key.
 - **Version and expiry.** \`version\` only rises; a lower one is a rollback and is refused; the same version is accepted again only if its canonical form is identical to the held one of the same form, and a different document under the same version is refused as a version conflict (it may be a mistake, or a key holder showing different endpoints to different clients). An identity answer names the catalogue version the instance serves: a client that sees a higher version than it holds fetches it from that endpoint at once, before any credential goes anywhere in that round, so a client that was offline during a revocation learns of it on its first contact with any honest endpoint; an endpoint that advertises a version it cannot show is refused. The validity is at most 30 days. Past its expiry a catalogue is stale and its endpoints are still used (a Reader that has been offline is not locked out); 90 days after that it is dead and nothing is used until the client is enrolled again.
@@ -68,7 +68,7 @@ The preference is the owner's: direct trusted local, then cloud, then local thro
 
 ## Bootstrap and enrolment
 
-A client starts with an invitation that carries the Deployment id and one bootstrap origin, in the format of [Invitations](#invitations) (rules \`inv-format\` to \`inv-result\`). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key the id does not prove, is refused. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
+A client starts with an invitation that carries the Deployment id and one bootstrap origin, in the format of [Invitations](#invitations) (rules \`inv-format\` to \`inv-result\`). It fetches the catalogue from the bootstrap origin and accepts it only if the document names that Deployment id, its genesis key is the one the invitation carries (field \`g\`) or, when the invitation carries none, the id is the hash of the genesis key, the chain leads to the root key and the signature verifies. The origin's own TLS certificate is checked as for any web request, but the catalogue does not depend on it. There is no trust on first use: a catalogue that merely answers, or is signed by a key neither the invitation nor the id proves, is refused. A Reader enrolled from an invitation without \`g\` keeps refusing the catalogue of a Deployment whose id is given, not derived, and needs a new invitation that carries \`g\`. After enrolment the client signs in at the endpoint it reached (the existing Reader API login), and then the exchange below obtains the rest.
 
 ## Invitations
 
@@ -82,12 +82,13 @@ An invitation is how a client learns which Deployment to enrol in and where to f
 | \`d\` | required | The Deployment id, \`dep_\` and 32 lowercase hex digits. |
 | \`o\` | required | The bootstrap origin, percent-encoded. Decoded it is \`https://\`, a lowercase host and an optional port, nothing else. It is validated on its own and need not equal the origin of the link. |
 | \`i\` | optional | An opaque invite token, base64url without padding, 22 to 86 characters. |
+| \`g\` | optional | The genesis public key of the Deployment, base64url without padding, 43 characters. A Reader enrolls a catalogue whose genesis key equals it, whatever the id is; with no \`g\` the id must be the hash of the genesis key. |
 
 - **Repeats and unknown names.** A known field that appears twice is refused as \`repeated_field\`; a name that is not known is ignored.
 - **The invite token.** A client presents \`i\` only on the bootstrap catalogue fetch, in the \`${P.invitation.token_header}\` request header, and never logs it. It is what entitles that fetch to the full form of the catalogue.
 - **The QR code.** Its payload is exactly the invitation URL as text. A client that scans a code inside the app parses the fragment of any https URL in the same way, whatever the host of the link.
 - **A typed URL.** An https URL with no \`d\` field in its fragment is not an invitation: the client treats its origin as one self-hosted Deployment with a single endpoint, outside the signed-catalogue flow. A typed URL with a \`d\` field is read as an invitation. A typed http URL is refused.
-- **The result** is the Deployment id, the bootstrap origin and the invite token (or null), or one refusal of: ${P.invitation.refusals.map((x) => '`' + x + '`').join(', ')} (\`schemas/invitation.schema.json\`). The checks run in the order https, length, version, repeats, \`d\`, \`o\`, \`i\`.
+- **The result** is the Deployment id, the bootstrap origin, the invite token (or null) and the genesis key (or null), or one refusal of: ${P.invitation.refusals.map((x) => '`' + x + '`').join(', ')} (\`schemas/invitation.schema.json\`). The checks run in the order https, length, version, repeats, \`d\`, \`o\`, \`i\`, \`g\`.
 
 ## Wire details
 
@@ -213,7 +214,7 @@ The validator refuses a case that could pass without proving anything: a step th
 
 ## Decided
 
-${P.decisions.length} decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02 and one on 2026-12-10, and one of the 2026-12-02 answers was revised by the owner on 2026-12-13; ${P.decisions.length - 4} were the contract's author's to make under the technical design of session and origin trust and switching and of the invitation. Changing one is a new version. No question is open.
+${P.decisions.length} decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02, one on 2026-12-10 and one on 2026-12-25, and one of the 2026-12-02 answers was revised by the owner on 2026-12-13; ${P.decisions.length - 5} were the contract's author's to make under the technical design of session and origin trust and switching and of the invitation. Changing one is a new version. No question is open.
 
 ${P.decisions.map((d) => `- **${d.id}** (${d.by}). ${d.decision} (rules: ${d.rules.map((x) => '`' + x + '`').join(', ')})`).join('\n')}
 

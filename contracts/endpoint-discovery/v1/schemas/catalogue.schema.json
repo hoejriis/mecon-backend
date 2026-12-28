@@ -10,7 +10,7 @@
     "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
     "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
     "form": {"enum": ["public", "full"], "description": "public: no pinned key and no address literal; given to anyone who asks. full: given with a session of the instance or an invitation."},
-    "genesis_key": {"$ref": "#/$defs/publicKey", "description": "The first root public key. deployment_id is the first 32 hex digits of the SHA-256 of its 32 raw bytes."},
+    "genesis_key": {"$ref": "#/$defs/publicKey", "description": "The first root public key. deployment_id is the first 32 hex digits of the SHA-256 of its 32 raw bytes, unless the Deployment has a given id: then the invitation carries this key (g) and a Reader enrolling from it requires it (cat-genesis)."},
     "root_key": {"$ref": "#/$defs/publicKey", "description": "The root public key that signed this document."},
     "root_chain": {
       "type": "array",

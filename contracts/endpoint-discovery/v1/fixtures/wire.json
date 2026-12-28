@@ -1,5 +1,5 @@
 {
- "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
  "synthetic": true,
  "note": "Real Ed25519 and SPKI-pin vectors made with node:crypto from fixed synthetic seeds, and the request and answer shapes of the wire details. Nothing here is secret: every seed is derived from a made-up label, every host is a reserved example name. The validator verifies each vector with node:crypto.",
  "seed_rule": "The seed of a label is the SHA-256 (32 bytes) of the UTF-8 text mecon-test-seed:<label>, used as the Ed25519 private key seed. The P-256 scalar of a label is the same 32 bytes.",
@@ -63,7 +63,7 @@
    "title": "A full-form catalogue, with a pinned endpoint, signed by the second root key",
    "schema": "catalogue",
    "document": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
     "form": "full",
     "genesis_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
@@ -114,12 +114,12 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "SABVgKhZs5f9hYDYBCIotQ8T1PnvvQdapvRW0RfC9ZQNOW6amYzZwTZ8k9Kq_sJi59nRohuOkfThaKyqSu4YAA"
+    "signature": "rtKjvlMo_S5fNQNvgd6wdxb1wTrkgJqhGjXce_eshXlAdoqgpXWU5hZLLTfOXjtOF-oxvsCFQd32NWTFS_KHCA"
    },
    "signed_by": "root-2",
    "public_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
-   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.4\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-lan\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://192.168.1.20:8443\",\"tls\":{\"mode\":\"pinned_spki\",\"pins\":[\"J_bl_7N4oiJzyWf3o0nar2yvI72MKs_C8wt1TB_uPRk\"]}}],\"expires_at\":1802592000,\"form\":\"full\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
-   "signature": "SABVgKhZs5f9hYDYBCIotQ8T1PnvvQdapvRW0RfC9ZQNOW6amYzZwTZ8k9Kq_sJi59nRohuOkfThaKyqSu4YAA"
+   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.5\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-lan\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://192.168.1.20:8443\",\"tls\":{\"mode\":\"pinned_spki\",\"pins\":[\"J_bl_7N4oiJzyWf3o0nar2yvI72MKs_C8wt1TB_uPRk\"]}}],\"expires_at\":1802592000,\"form\":\"full\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
+   "signature": "rtKjvlMo_S5fNQNvgd6wdxb1wTrkgJqhGjXce_eshXlAdoqgpXWU5hZLLTfOXjtOF-oxvsCFQd32NWTFS_KHCA"
   },
   {
    "id": "w-04",
@@ -128,7 +128,7 @@
    "title": "A public-form catalogue signed by the second root key",
    "schema": "catalogue",
    "document": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
     "form": "public",
     "genesis_key": "qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs",
@@ -166,12 +166,12 @@
      }
     ],
     "revoked_instances": [],
-    "signature": "OIejibhvO3mFAckgaUpyGWOsLxbbCV2rNfUT_7IYZE4Px4RSt5RAtOKfe881nntT33jU3d4EbK7_HjS2_tmxBg"
+    "signature": "pBCyEyDVlWzaQJAu3SNxNvWv12Ql_37eBLw2KC1TBVUMfcIyDL5_n737Xk63W4B8QFU8GYctuRFaYQvR_YqhCQ"
    },
    "signed_by": "root-2",
    "public_key": "mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504",
-   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.4\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}}],\"expires_at\":1802592000,\"form\":\"public\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
-   "signature": "OIejibhvO3mFAckgaUpyGWOsLxbbCV2rNfUT_7IYZE4Px4RSt5RAtOKfe881nntT33jU3d4EbK7_HjS2_tmxBg"
+   "jcs": "{\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.5\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"endpoints\":[{\"id\":\"ep-local\",\"instance_id\":\"L1\",\"instance_key\":\"twfqre1TplgYu4I1a1DNYOnExxl_4iagtFPU5-1iGb0\",\"kind\":\"local\",\"origin\":\"https://local.example.org\",\"tls\":{\"mode\":\"public_ca\"}},{\"id\":\"ep-cloud\",\"instance_id\":\"C1\",\"instance_key\":\"aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y\",\"kind\":\"cloud\",\"origin\":\"https://cloud.example.org\",\"tls\":{\"mode\":\"public_ca\"}}],\"expires_at\":1802592000,\"form\":\"public\",\"genesis_key\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"issued_at\":1800000000,\"revoked_instances\":[],\"root_chain\":[{\"from\":\"qoofztg17fldh62yNctddSlWd6HG32ZjwINGCwY4JFs\",\"signature\":\"Ps6uBMEfLI0PTA_LChkHRtR8QlN4t09pJ4N_MhAu7GKsGfNDCTb7WJSsZgwlEvhAo9rGK9zSZ7vTSM1nT_FPBw\",\"to\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\"}],\"root_key\":\"mg1_KN19uy2qBgTKeIZlY_EbFRH_-TIBgyKn4AAL504\",\"version\":7}",
+   "signature": "pBCyEyDVlWzaQJAu3SNxNvWv12Ql_37eBLw2KC1TBVUMfcIyDL5_n737Xk63W4B8QFU8GYctuRFaYQvR_YqhCQ"
   },
   {
    "id": "w-05",
@@ -180,7 +180,7 @@
    "title": "An identity answer signed by an instance key",
    "schema": "identity",
    "document": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_7e787bd0707fc8de12024f16d5a37f9a",
     "instance_id": "C1",
     "host": "cloud.example.org",
@@ -188,12 +188,12 @@
     "authz_age_s": 0,
     "id_scope": "deployment",
     "catalogue_version": 7,
-    "signature": "ce_c2hXtkREDg5iXN93fDdxKx4UDWOK4TQg5EyKXR2v_XP5Uu6vFeV_R0HiRI4bftW0FQODY2VXZXnZCianrBA"
+    "signature": "yAUQXvkCg92Ow6wqqgpDiJM6w7k69jcgvNeHLtsXFqNBu77OalsqrHaQGuTzc3RPXU_mvIU6-uE--BlJY9eKCQ"
    },
    "signed_by": "instance-cloud",
    "public_key": "aUScz9IJbyvmEUp1ZGq4IgzGM-MilfL3W3gyKMyve1Y",
-   "jcs": "{\"authz_age_s\":0,\"catalogue_version\":7,\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.4\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"host\":\"cloud.example.org\",\"id_scope\":\"deployment\",\"instance_id\":\"C1\",\"nonce\":\"n1-wire-vector\"}",
-   "signature": "ce_c2hXtkREDg5iXN93fDdxKx4UDWOK4TQg5EyKXR2v_XP5Uu6vFeV_R0HiRI4bftW0FQODY2VXZXnZCianrBA"
+   "jcs": "{\"authz_age_s\":0,\"catalogue_version\":7,\"contract\":\"mecon-endpoint-discovery/1.0.0-draft.5\",\"deployment_id\":\"dep_7e787bd0707fc8de12024f16d5a37f9a\",\"host\":\"cloud.example.org\",\"id_scope\":\"deployment\",\"instance_id\":\"C1\",\"nonce\":\"n1-wire-vector\"}",
+   "signature": "yAUQXvkCg92Ow6wqqgpDiJM6w7k69jcgvNeHLtsXFqNBu77OalsqrHaQGuTzc3RPXU_mvIU6-uE--BlJY9eKCQ"
   },
   {
    "id": "w-06",

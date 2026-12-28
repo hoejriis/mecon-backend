@@ -23,7 +23,7 @@ export interface DiscoveryValue {
   registerDraftSource(fn: () => HandoffDraft[]): () => void;
   runtime: DiscoveryRuntime | null;
   /** First catalogue from an invitation; primes each other cloud and proxy origin if accepted. */
-  enrol(doc: unknown, invitedDeployment: string): Promise<{ result: AcceptResult; primed: string[] }>;
+  enrol(doc: unknown, invitedDeployment: string, invitedGenesis?: string | null): Promise<{ result: AcceptResult; primed: string[] }>;
 }
 
 const noopUnregister = () => () => undefined;
@@ -158,13 +158,14 @@ export function DiscoveryProvider({ children }: { children: ReactNode }) {
 
 /** Takes effect when the Reader next starts: the runtime of this page is made once, from what was held at start. */
 function enrolWith(): DiscoveryValue['enrol'] {
-  return async (doc, invitedDeployment) => {
+  return async (doc, invitedDeployment, invitedGenesis = null) => {
     const store = await openIdbStore(DISCOVERY_DB);
     return enrolEndpoints({
       kv: store,
       nowS: () => Math.floor(Date.now() / 1000),
       doc,
       invitedDeployment,
+      invitedGenesis,
       ownOrigin: window.location.origin,
       prime: (eps: readonly CatalogueEndpoint[], own: string) => primeOrigins({ document, setTimeout: (fn, ms) => window.setTimeout(fn, ms) }, eps, own),
     });

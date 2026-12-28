@@ -1,5 +1,5 @@
 {
- "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
  "synthetic": true,
  "group": "catalogue",
  "cases": [
@@ -1215,6 +1215,138 @@
        ]
       }
      }
+    }
+   ]
+  },
+  {
+   "id": "cat-23",
+   "title": "A Deployment with a given id, not derived from its genesis key, is enrolled when the invitation names its genesis key; another genesis key, or none, refuses it",
+   "rules": [
+    "cat-genesis",
+    "cat-deployment"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-given-id"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     },
+     "invitation_genesis": "key-d1-root"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     },
+     "invitation_genesis": "key-d2-root"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D3",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "invitation_genesis": "key-d3-root",
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-24",
+   "title": "An invitation that names the genesis key does not excuse a catalogue of another Deployment id, and a derived id is accepted with or without the key",
+   "rules": [
+    "cat-genesis",
+    "cat-deployment"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-v1"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D3",
+     "expect": {
+      "accepted": false,
+      "reason": "deployment_mismatch"
+     },
+     "invitation_genesis": "key-d1-root"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     },
+     "invitation_genesis": "key-d2-root"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "invitation_genesis": "key-d1-root"
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-rot-new"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 5
+     },
+     "invitation_genesis": "key-d1-root"
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
     }
    ]
   }

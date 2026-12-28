@@ -130,6 +130,8 @@ export interface CheckContext {
   now: number;
   /** At enrolment: the Deployment id the invitation carries. */
   invitedDeployment?: string;
+  /** At enrolment: the genesis public key the invitation carries (field g), or null/absent when it carries none. */
+  invitedGenesis?: string | null;
   /** After enrolment: what is held. Exactly one of `invitedDeployment` and `pinned` is given. */
   pinned?: Pinned | null;
 }
@@ -148,8 +150,12 @@ export async function checkCatalogue(raw: unknown, ctx: CheckContext): Promise<C
   const expected = pinned ? pinned.deployment_id : ctx.invitedDeployment;
   // Never accept a catalogue of another Deployment, signed or not (cat-deployment, neg-cross-deployment).
   if (!expected || doc.deployment_id !== expected) return { ok: false, reason: 'deployment_mismatch' };
-  // The id proves the genesis key (cat-genesis); a right id with another key, whatever it is called, is refused.
-  if ((await deploymentIdOf(doc.genesis_key)) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+  // cat-genesis. At enrolment an invitation that names the genesis key ties the document to it, whatever the id is (a Deployment
+  // with a given id); one that does not leaves the id to prove the key, and a right id with another key is refused. An enrolled
+  // Reader (pinned) has judged the genesis at enrolment and holds the root instead.
+  if (!pinned) {
+    if (ctx.invitedGenesis ? doc.genesis_key !== ctx.invitedGenesis : (await deploymentIdOf(doc.genesis_key)) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+  }
   if (!(await ed25519Available())) return { ok: false, reason: 'unsupported_crypto' };
 
   const links = doc.root_chain;

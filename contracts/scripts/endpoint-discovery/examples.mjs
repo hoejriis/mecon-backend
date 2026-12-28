@@ -7,7 +7,7 @@ const idBody = { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deplo
 const gBody = { iss: 'L1', aud: 'C1', user: 'u1', jti: 'L1-j1', exp: 60, session_exp: 604800, deployment_id: dep };
 const grant = { ...gBody, signature: sign('key-l1', gBody) };
 const cat = signCatalogue(w.catalogues['cat-v1']);
-const inv = { deployment_id: dep, bootstrap_origin: 'https://local.example.org', invite_token: 'AbCdEfGhIjKlMnOpQrSt_-' };
+const inv = { deployment_id: dep, bootstrap_origin: 'https://local.example.org', invite_token: 'AbCdEfGhIjKlMnOpQrSt_-', genesis_key: pub('key-d1-root') };
 const ex = {
   note: 'Golden examples of each document, and documents each schema must refuse. The signed ones are what the reference produces for the made-up world.',
   catalogue: cat,
@@ -21,6 +21,9 @@ const ex = {
     invitation_short_token: { ...inv, invite_token: 'abcdefghijklmnopqrstu' },
     invitation_padded_token: { ...inv, invite_token: 'abcdefghijklmnopqrstuv==' },
     invitation_without_token_field: (({ invite_token, ...r }) => r)(inv),
+    invitation_without_genesis_key_field: (({ genesis_key, ...r }) => r)(inv),
+    invitation_short_genesis_key: { ...inv, genesis_key: inv.genesis_key.slice(0, 42) },
+    invitation_padded_genesis_key: { ...inv, genesis_key: `${inv.genesis_key.slice(0, 42)}=` },
     catalogue_http_origin: { ...cat, endpoints: [{ ...cat.endpoints[0], origin: 'http://local.example.org' }] },
     catalogue_origin_with_path: { ...cat, endpoints: [{ ...cat.endpoints[0], origin: 'https://local.example.org/api/session-lookup/v1' }] },
     catalogue_unknown_kind: { ...cat, endpoints: [{ ...cat.endpoints[0], kind: 'satellite' }] },

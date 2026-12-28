@@ -13,6 +13,8 @@ const body = (version, eps, extra = {}) => ({
   contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: deploymentIdOf(pub('key-d1-root')), genesis_label: 'key-d1-root', root_label: 'key-d1-root',
   form: eps.some(isPrivateEntry) ? 'full' : 'public', version, issued_at: 0, expires_at: 2592000, endpoints: eps, revoked_instances: [], ...extra,
 });
+// The id of a Deployment taken over from another peer: given, not derived from its genesis key.
+const GIVEN_ID = 'dep_c0ffee00c0ffee00c0ffee00c0ffee03';
 const cats = {
   'cat-v1': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud, E.proxy]) },
   'cat-v2': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy, E.lan]) },
@@ -21,6 +23,7 @@ const cats = {
   'cat-v1-tampered': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud, E.proxy]), tamper_after: { version: 9 } },
   'cat-foreign': { signed_by: 'key-d2-root', body: { ...body(1, [E.foreign]), genesis_label: 'key-d2-root', root_label: 'key-d2-root', deployment_id: deploymentIdOf(pub('key-d2-root')) } },
   'cat-forged-id': { signed_by: 'key-d2-root', body: { ...body(1, [E.local]), genesis_label: 'key-d2-root', root_label: 'key-d2-root' } },
+  'cat-given-id': { signed_by: 'key-d3-root', body: { ...body(1, [E.local, E.cloud, E.proxy]), genesis_label: 'key-d3-root', root_label: 'key-d3-root', deployment_id: GIVEN_ID } },
   'cat-http': { signed_by: 'key-d1-root', body: body(1, [{ ...E.local, origin: 'http://local.example.org' }, E.cloud]) },
   'cat-path': { signed_by: 'key-d1-root', body: body(1, [{ ...E.local, origin: 'https://local.example.org/api/session-lookup/v1' }, E.cloud]) },
   'cat-duplicate': { signed_by: 'key-d1-root', body: body(1, [E.local, E.local]) },
@@ -44,8 +47,8 @@ const cats = {
 };
 const world = {
   contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, synthetic: true,
-  note: 'A made-up world: two Deployments, three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.',
-  deployments: { D1: { genesis_key: 'key-d1-root' }, D2: { genesis_key: 'key-d2-root' } },
+  note: 'A made-up world: three Deployments (the third with a given id, not derived from its genesis key), three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.',
+  deployments: { D1: { genesis_key: 'key-d1-root' }, D2: { genesis_key: 'key-d2-root' }, D3: { genesis_key: 'key-d3-root', id: GIVEN_ID } },
   instances: { L1: { deployment: 'D1', key: 'key-l1', id_scope: 'deployment' }, C1: { deployment: 'D1', key: 'key-c1', id_scope: 'deployment' }, X2: { deployment: 'D2', key: 'key-x2', id_scope: 'deployment' } },
   endpoints: {
     'ep-local': { origin: E.local.origin, instance: 'L1', via: 'direct', spki: pinOf('l1') },

@@ -72,6 +72,49 @@ describe('verifying a catalogue', () => {
     expect(await checkCatalogue(doc, { now: T0, invitedDeployment: w.deploymentId })).toEqual({ ok: false, reason: 'genesis_mismatch' });
   });
 
+  describe('a Deployment with a given id and an invitation that carries its genesis key (cat-genesis)', () => {
+    const GIVEN = `dep_${'c0ffee00'.repeat(4)}`;
+
+    it('accepts a catalogue whose genesis key is the invitation\'s, whatever its id', async () => {
+      const w = await makeWorld();
+      const doc = await w.catalogue({ deployment_id: GIVEN });
+      expect(w.deploymentId).not.toBe(GIVEN);
+      expect(await checkCatalogue(doc, { now: T0, invitedDeployment: GIVEN, invitedGenesis: w.genesisKey })).toEqual({ ok: true });
+      const store = new CatalogueStore(new MemoryKv(), () => T0);
+      expect((await store.enrol(doc, GIVEN, w.genesisKey)).ok).toBe(true);
+      // Enrolled, a later catalogue of the same id is judged by the root held, not by the id.
+      expect((await store.accept(await w.catalogue({ deployment_id: GIVEN, version: 2 }))).ok).toBe(true);
+      expect(store.deploymentId).toBe(GIVEN);
+    });
+
+    it('refuses another genesis key, and a given id when the invitation names no genesis key', async () => {
+      const w = await makeWorld();
+      const other = await makeWorld('other-genesis');
+      const doc = await w.catalogue({ deployment_id: GIVEN });
+      expect(await checkCatalogue(doc, { now: T0, invitedDeployment: GIVEN, invitedGenesis: other.genesisKey })).toEqual({ ok: false, reason: 'genesis_mismatch' });
+      expect(await checkCatalogue(doc, { now: T0, invitedDeployment: GIVEN })).toEqual({ ok: false, reason: 'genesis_mismatch' });
+      expect(await checkCatalogue(doc, { now: T0, invitedDeployment: GIVEN, invitedGenesis: null })).toEqual({ ok: false, reason: 'genesis_mismatch' });
+      const store = new CatalogueStore(new MemoryKv(), () => T0);
+      expect(await store.enrol(doc, GIVEN)).toEqual({ ok: false, reason: 'genesis_mismatch' });
+      expect(store.version).toBe(0);
+    });
+
+    it('still needs the Deployment id of the invitation, the chain and the signature', async () => {
+      const w = await makeWorld();
+      const doc = await w.catalogue({ deployment_id: GIVEN });
+      expect(await checkCatalogue(doc, { now: T0, invitedDeployment: w.deploymentId, invitedGenesis: w.genesisKey })).toEqual({ ok: false, reason: 'deployment_mismatch' });
+      expect(await checkCatalogue(await w.catalogue({ deployment_id: GIVEN }, 'root-2'), { now: T0, invitedDeployment: GIVEN, invitedGenesis: w.genesisKey })).toEqual({ ok: false, reason: 'bad_chain' });
+      expect(await checkCatalogue({ ...doc, version: 9 }, { now: T0, invitedDeployment: GIVEN, invitedGenesis: w.genesisKey })).toEqual({ ok: false, reason: 'bad_signature' });
+    });
+
+    it('a derived id is accepted with the genesis key, and refused with another one', async () => {
+      const w = await makeWorld();
+      const other = await makeWorld('other-genesis');
+      expect(await checkCatalogue(await w.catalogue(), { now: T0, invitedDeployment: w.deploymentId, invitedGenesis: w.genesisKey })).toEqual({ ok: true });
+      expect(await checkCatalogue(await w.catalogue(), { now: T0, invitedDeployment: w.deploymentId, invitedGenesis: other.genesisKey })).toEqual({ ok: false, reason: 'genesis_mismatch' });
+    });
+  });
+
   it('refuses a signature that does not verify, a tampered body and a missing signature (cat-signed)', async () => {
     const w = await makeWorld();
     const doc = await w.catalogue();

@@ -1,6 +1,6 @@
 {
  "contract": "mecon-endpoint-discovery",
- "version": "1.0.0-draft.4",
+ "version": "1.0.0-draft.5",
  "status": "Draft, interface only; target, not built. No client, Backend or Proxy implements it.",
  "builds_on": {
   "reader_api": "mecon-reader-api/1.0.0-draft.27",
@@ -95,17 +95,18 @@
   ]
  },
  "invitation": {
-  "form": "An https URL whose fields sit in the fragment: v=1, d=<deployment id>, o=<percent-encoded bootstrap origin> and, optionally, i=<invite token>. The same URL is the text of a QR code.",
+  "form": "An https URL whose fields sit in the fragment: v=1, d=<deployment id>, o=<percent-encoded bootstrap origin> and, optionally, i=<invite token> and g=<genesis public key>. The same URL is the text of a QR code.",
   "max_length": 2048,
   "format_version": "1",
   "fields": [
    "v",
    "d",
    "o",
-   "i"
+   "i",
+   "g"
   ],
   "token_header": "Mecon-Invite",
-  "result": "deployment_id, bootstrap_origin and invite_token (a string, or null when the invitation carries none).",
+  "result": "deployment_id, bootstrap_origin, invite_token and genesis_key (each of the last two a string, or null when the invitation carries none).",
   "refusals": [
    "not_https",
    "missing_field",
@@ -312,7 +313,7 @@
   },
   {
    "id": "cat-genesis",
-   "text": "At enrolment the client holds only a Deployment id from the invitation (dep_ and 32 hex digits). The catalogue must name that id, and the id must be the first 32 hex digits of the SHA-256 of the raw bytes of the catalogue's genesis public key; a document that carries the right id but another key, whatever that key is called, is refused. The root chain must lead from the genesis key to the root key that signed the document."
+   "text": "At enrolment the client holds a Deployment id from the invitation (dep_ and 32 hex digits) and, when the invitation carries g, the genesis public key. The catalogue must name that id. When the invitation carries a genesis key, the catalogue's genesis key must equal it and the id need not be derived from it, so a Deployment with a given id (one taken over from another peer) can enrol; otherwise the id must be the first 32 hex digits of the SHA-256 of the raw bytes of the catalogue's genesis public key. A document whose genesis key fails either test, whatever that key is called, is refused as genesis_mismatch; an invitation without g never enrols a given id. The root chain must lead from the genesis key to the root key that signed the document."
   },
   {
    "id": "cat-chain",
@@ -352,11 +353,11 @@
   },
   {
    "id": "inv-fragment",
-   "text": "The fields of an invitation sit in the fragment, never in the query, so that they never reach the link host and stay out of its logs. The fragment is & separated name=value pairs, the values percent-encoded as RFC 3986 says. The query is ignored: a field found only there is missing. A known field (v, d, o, i) that appears twice is refused as repeated_field; a name that is not known is ignored, for forward compatibility."
+   "text": "The fields of an invitation sit in the fragment, never in the query, so that they never reach the link host and stay out of its logs. The fragment is & separated name=value pairs, the values percent-encoded as RFC 3986 says. The query is ignored: a field found only there is missing. A known field (v, d, o, i, g) that appears twice is refused as repeated_field; a name that is not known is ignored, for forward compatibility."
   },
   {
    "id": "inv-fields",
-   "text": "v=1 is the format version and is required: another value is refused as unsupported_version, and a missing one as missing_field. d is required and is the Deployment id, dep_ and 32 lowercase hex digits; a missing d is missing_field, and one that does not match is bad_field. o is required (see inv-origin). i is optional (see inv-token); a malformed i, or a value that is not valid percent-encoding, is bad_field."
+   "text": "v=1 is the format version and is required: another value is refused as unsupported_version, and a missing one as missing_field. d is required and is the Deployment id, dep_ and 32 lowercase hex digits; a missing d is missing_field, and one that does not match is bad_field. o is required (see inv-origin). i is optional (see inv-token); a malformed i, or a value that is not valid percent-encoding, is bad_field. g is optional: the genesis public key of the Deployment, base64url without padding, 43 characters (the key text of wire-key); a malformed g, or one that is not valid percent-encoding, is bad_field."
   },
   {
    "id": "inv-origin",
@@ -376,7 +377,7 @@
   },
   {
    "id": "inv-result",
-   "text": "A parser returns deployment_id, bootstrap_origin and invite_token (a string or null), or exactly one refusal code of this closed list: not_https, missing_field, bad_field, repeated_field, unsupported_version, too_long, bad_origin. The checks run in this order: https, length, version, repeats, d, o, i."
+   "text": "A parser returns deployment_id, bootstrap_origin, invite_token and genesis_key (the last two a string or null), or exactly one refusal code of this closed list: not_https, missing_field, bad_field, repeated_field, unsupported_version, too_long, bad_origin. The checks run in this order: https, length, version, repeats, d, o, i, g."
   },
   {
    "id": "cat-origin",
@@ -721,7 +722,7 @@
   {
    "id": "dc-invite-fields",
    "by": "the contract's author",
-   "decision": "An invitation has the version v=1, the Deployment id d, the percent-encoded bootstrap origin o and an optional invite token i, as & separated pairs. A repeated known field is refused, an unknown name is ignored, the whole is at most 2048 characters, and the refusal is one code of a closed list of seven.",
+   "decision": "An invitation has the version v=1, the Deployment id d, the percent-encoded bootstrap origin o, an optional invite token i and an optional genesis public key g, as & separated pairs. A repeated known field is refused, an unknown name is ignored, the whole is at most 2048 characters, and the refusal is one code of a closed list of seven.",
    "rules": [
     "inv-fields",
     "inv-result"
@@ -763,6 +764,15 @@
    "rules": [
     "inv-qr",
     "inv-typed"
+   ]
+  },
+  {
+   "id": "dc-given-id",
+   "by": "owner, 2026-12-25",
+   "decision": "A Deployment taken over from another peer keeps the id its devices already pinned, which is not the hash of its genesis key. The invitation carries the genesis key (g), and a Reader enrolling from it accepts a catalogue whose genesis key equals g whatever the id is; a Reader enrolling from an invitation without g keeps the derived-id rule and refuses such a catalogue until it is given a new invitation. An enrolled Reader is unchanged.",
+   "rules": [
+    "inv-fields",
+    "cat-genesis"
    ]
   }
  ],

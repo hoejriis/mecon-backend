@@ -46,10 +46,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 104 cases', () => {
+test('the endpoint discovery contract validates, with 109 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 104);
+  assert.equal(r.cases, 109);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -206,7 +206,7 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.9'; w('profile.json', p); }, /version 1.0.0-draft.9/, 'a version that is not the reference');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');
-  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.4`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
+  refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.5`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
 });
 
 test('the validator refuses a world, an example or a case that the schemas must refuse', () => {
@@ -228,8 +228,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'invitation', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 104);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 104);
+  assert.equal(cases.length, 109);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 109);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -254,7 +254,7 @@ const D = 'dep_0123456789abcdef0123456789abcdef';
 const TK = 'AbCdEfGhIjKlMnOpQrSt_-';
 const L = 'https://link.example.org/join';
 const O = 'https%3A%2F%2Fcloud.example.org';
-const OK = { accepted: true, deployment_id: D, bootstrap_origin: 'https://cloud.example.org', invite_token: null };
+const OK = { accepted: true, deployment_id: D, bootstrap_origin: 'https://cloud.example.org', invite_token: null, genesis_key: null };
 const why = (t) => parseInvitation(t).reason;
 
 test('an invitation is read from its fragment: the fields, the origin apart from the link, the token', () => {
@@ -266,6 +266,43 @@ test('an invitation is read from its fragment: the fields, the origin apart from
   assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=https://cloud.example.org`).accepted, true, 'an origin that was not encoded');
   assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(22)}`).accepted, true);
   assert.equal(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${'A'.repeat(86)}`).accepted, true);
+});
+
+test('the genesis key g is optional, read as it is, and refused when malformed or repeated, after d, o and i', () => {
+  const G = pub('key-d3-root');
+  assert.deepEqual(parseInvitation(`${L}#v=1&d=${D}&o=${O}&g=${G}`), { ...OK, genesis_key: G });
+  assert.deepEqual(parseInvitation(`${L}#v=1&d=${D}&o=${O}&i=${TK}&g=${G}`), { ...OK, invite_token: TK, genesis_key: G });
+  assert.equal(typedUrl(`${L}#v=1&d=${D}&o=${O}&g=${G}`).genesis_key, G);
+  assert.equal(typedUrl(`${L}#v=1&d=${D}&o=${O}`).genesis_key, null);
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G}&g=${G}`), 'repeated_field');
+  assert.equal(why(`${L}#v=1&d=bad&d=bad&o=${O}&g=${G}&g=${G}`), 'repeated_field', 'the repeats are checked before the values');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G.slice(1)}`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G}A`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G.slice(0, 42)}=`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G}=`), 'bad_field', 'padding after 43 characters');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&g=${G.slice(0, 42)}%`), 'bad_field');
+  assert.equal(why(`${L}#v=1&d=${D}&o=http%3A%2F%2Fcloud.example.org&g=bad`), 'bad_origin', 'o is checked before g');
+  assert.equal(why(`${L}#v=1&d=${D}&o=${O}&i=bad&g=${G}`), 'bad_field', 'i is checked before g');
+});
+
+test('the catalogue check at enrolment: an invitation that names the genesis key admits a given id, one that does not keeps the derived id', () => {
+  const given = cat('cat-given-id');
+  const gid = given.deployment_id;
+  assert.notEqual(gid, deploymentIdOf(given.genesis_key));
+  const ctx = (g, d = gid) => ({ pinned: null, invitation: { deployment_id: d, genesis_key: g }, now: 100 });
+  assert.deepEqual(checkCatalogue(given, ctx(pub('key-d3-root'))), { ok: true });
+  assert.deepEqual(checkCatalogue(given, ctx(pub('key-d1-root'))), { ok: false, reason: 'genesis_mismatch' });
+  assert.deepEqual(checkCatalogue(given, ctx(null)), { ok: false, reason: 'genesis_mismatch' });
+  assert.deepEqual(checkCatalogue(given, ctx(undefined)), { ok: false, reason: 'genesis_mismatch' });
+  assert.deepEqual(checkCatalogue(given, ctx(pub('key-d3-root'), DEP)), { ok: false, reason: 'deployment_mismatch' });
+  assert.deepEqual(checkCatalogue(cat('cat-v1'), ctx(pub('key-d1-root'), DEP)), { ok: true });
+  assert.deepEqual(checkCatalogue(cat('cat-v1'), ctx(null, DEP)), { ok: true });
+  assert.deepEqual(checkCatalogue(cat('cat-v1'), ctx(pub('key-d3-root'), DEP)), { ok: false, reason: 'genesis_mismatch' });
+  assert.deepEqual(checkCatalogue(cat('cat-forged-id'), ctx(pub('key-d1-root'), DEP)), { ok: false, reason: 'genesis_mismatch' });
+  const bad = { ...given, root_chain: [{ from: given.genesis_key, to: pub('zz'), signature: 'A'.repeat(86) }] };
+  assert.deepEqual(checkCatalogue(bad, ctx(pub('key-d3-root'))), { ok: false, reason: 'bad_chain' }, 'the chain and the signature are still checked');
+  assert.deepEqual(checkCatalogue({ ...given, signature: 'A'.repeat(86) }, ctx(pub('key-d3-root'))), { ok: false, reason: 'bad_signature' });
 });
 
 test('every refusal of the invitation is its own code, in the stated order', () => {

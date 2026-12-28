@@ -10,7 +10,7 @@
 // Nothing here talks to a network.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = '1.0.0-draft.4';
+export const CONTRACT_VERSION = '1.0.0-draft.5';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
 /** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
 export const WEB_KINDS = ['cloud', 'proxy'];
@@ -49,12 +49,14 @@ export const INVITATION = {
   format_version: '1',
   max_length: 2048,
   token_header: 'Mecon-Invite',
-  fields: ['v', 'd', 'o', 'i'],
+  fields: ['v', 'd', 'o', 'i', 'g'],
   refusals: ['not_https', 'missing_field', 'bad_field', 'repeated_field', 'unsupported_version', 'too_long', 'bad_origin'],
 };
 export const DEPLOYMENT_ID_PATTERN = /^dep_[0-9a-f]{32}$/;
 export const INVITE_ORIGIN_PATTERN = /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
 export const INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,86}$/;
+/** A public key as a document carries it: 32 raw bytes as base64url without padding, 43 characters. */
+export const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const refuseInvitation = (reason) => ({ accepted: false, reason });
 const decode = (v) => { try { return decodeURIComponent(v); } catch { return null; } };
@@ -71,7 +73,7 @@ export function parseInvitation(text) {
   if (!seen.v) return refuseInvitation('missing_field');
   if (seen.v.length > 1) return refuseInvitation('repeated_field');
   if (decode(seen.v[0]) !== INVITATION.format_version) return refuseInvitation('unsupported_version');
-  for (const k of ['d', 'o', 'i']) if ((seen[k]?.length ?? 0) > 1) return refuseInvitation('repeated_field');
+  for (const k of ['d', 'o', 'i', 'g']) if ((seen[k]?.length ?? 0) > 1) return refuseInvitation('repeated_field');
   if (!seen.d) return refuseInvitation('missing_field');
   const d = decode(seen.d[0]);
   if (d === null || !DEPLOYMENT_ID_PATTERN.test(d)) return refuseInvitation('bad_field');
@@ -84,7 +86,12 @@ export function parseInvitation(text) {
     token = decode(seen.i[0]);
     if (token === null || !INVITE_TOKEN_PATTERN.test(token)) return refuseInvitation('bad_field');
   }
-  return { accepted: true, deployment_id: d, bootstrap_origin: o, invite_token: token };
+  let genesisKey = null;
+  if (seen.g) {
+    genesisKey = decode(seen.g[0]);
+    if (genesisKey === null || !PUBLIC_KEY_PATTERN.test(genesisKey)) return refuseInvitation('bad_field');
+  }
+  return { accepted: true, deployment_id: d, bootstrap_origin: o, invite_token: token, genesis_key: genesisKey };
 }
 
 /** The payload of a QR code for an invitation: the invitation URL itself, as text. */
@@ -157,7 +164,8 @@ export function checkCatalogue(doc, ctx) {
   if (doc.expires_at - doc.issued_at > p.catalogue_max_validity_s) return { ok: false, reason: 'validity_too_long' };
   if (!pinned) {
     if (doc.deployment_id !== invitation.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
-    if (deploymentIdOf(doc.genesis_key) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+    // An invitation that names the genesis key ties the document to it, whatever the id is; one that does not leaves the id to prove the key.
+    if (invitation.genesis_key ? doc.genesis_key !== invitation.genesis_key : deploymentIdOf(doc.genesis_key) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
     let at = doc.genesis_key;
     for (const l of doc.root_chain ?? []) {
       if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return { ok: false, reason: 'bad_chain' };
@@ -261,7 +269,8 @@ export class FakeWorld {
     return { body: doc };
   }
 
-  deploymentIdOf(d) { return deploymentIdOf(pub(this.spec.deployments[d].genesis_key)); }
+  /** The id of a Deployment: derived from its genesis key, or the id it was given when the spec names one (a Deployment taken over from another peer). */
+  deploymentIdOf(d) { const dep = this.spec.deployments[d]; return dep.id ?? deploymentIdOf(pub(dep.genesis_key)); }
 
   /** Pinned-key TLS check input for native clients: the key the endpoint presents. */
   presentedPin(epId) { return this.endpoints[epId].spki; }
@@ -392,11 +401,11 @@ export class FakeClient {
   get now() { return this.world.now; }
 
   // ---- catalogue
-  enrol({ via, deployment }) {
+  enrol({ via, deployment, invitation_genesis }) {
     this.persist.pinned = null;
     const r = this.world.serve(via, this.reach, { op: 'catalogue', invitation: true });
     if (!r.doc) return { accepted: false, reason: 'unreachable' };
-    const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment) }, now: this.now });
+    const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment), genesis_key: invitation_genesis ? pub(invitation_genesis) : null }, now: this.now });
     if (!c.ok) return { accepted: false, reason: c.reason };
     this.persist.pinned = { deployment_id: r.doc.deployment_id, root_key: r.doc.root_key, version: r.doc.version, digests: { [r.doc.form]: digestOf(r.doc) } };
     this.state = 'probing';

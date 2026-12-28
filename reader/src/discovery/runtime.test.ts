@@ -140,7 +140,7 @@ describe('discovery at run time: leaving by handoff', () => {
     await t.A.monitor.round();
     await t.A.ledger.bind('a1', 'd1', 'C1'); // phase: posting
     // A handoff carrying it as posting (not yet marked lost) is what a sender in the middle of a post would send.
-    const handoff = { contract: 'mecon-endpoint-discovery/1.0.0-draft.4', deployment_id: t.w.deploymentId, from: 'ep-cloud', to: 'ep-proxy', drafts: [], attempts: { a1: { state: 'posting', instance: 'C1' } } };
+    const handoff = { contract: 'mecon-endpoint-discovery/1.0.0-draft.5', deployment_id: t.w.deploymentId, from: 'ep-cloud', to: 'ep-proxy', drafts: [], attempts: { a1: { state: 'posting', instance: 'C1' } } };
     t.B.start();
     for (const h of [...t.handlersB]) h({ origin: CLOUD, source: t.openerOfB, data: { type: 'mecon-endpoint-handoff', handoff } });
     await flush();
@@ -155,7 +155,7 @@ describe('discovery at run time: leaving by handoff', () => {
 
   it('refuses a handoff of another Deployment: nothing is imported', async () => {
     const t = await twoWindows();
-    const handoff = { contract: 'mecon-endpoint-discovery/1.0.0-draft.4', deployment_id: `dep_${'a'.repeat(32)}`, from: 'ep-cloud', to: 'ep-proxy', drafts: [{ id: 'd', text: 'x' }], attempts: { a9: { state: 'ambiguous', instance: 'C1' } } };
+    const handoff = { contract: 'mecon-endpoint-discovery/1.0.0-draft.5', deployment_id: `dep_${'a'.repeat(32)}`, from: 'ep-cloud', to: 'ep-proxy', drafts: [{ id: 'd', text: 'x' }], attempts: { a9: { state: 'ambiguous', instance: 'C1' } } };
     t.B.start();
     for (const h of [...t.handlersB]) h({ origin: CLOUD, source: t.openerOfB, data: { type: 'mecon-endpoint-handoff', handoff } });
     await flush();

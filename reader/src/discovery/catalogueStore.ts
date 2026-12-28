@@ -74,9 +74,9 @@ export class CatalogueStore {
     return h ? { deployment_id: h.doc.deployment_id, root_key: h.doc.root_key, version: h.doc.version, canonical: h.canonical } : null;
   }
 
-  /** First catalogue, from the bootstrap origin, judged against the Deployment id of the invitation. */
-  async enrol(doc: unknown, invitedDeployment: string): Promise<AcceptResult> {
-    const c = await checkCatalogue(doc, { now: this.clock(), invitedDeployment });
+  /** First catalogue, from the bootstrap origin, judged against the Deployment id of the invitation and, when it carries one, its genesis key. */
+  async enrol(doc: unknown, invitedDeployment: string, invitedGenesis: string | null = null): Promise<AcceptResult> {
+    const c = await checkCatalogue(doc, { now: this.clock(), invitedDeployment, invitedGenesis });
     if (!c.ok) return c;
     return this.adopt(doc as Catalogue, true);
   }

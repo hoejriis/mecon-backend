@@ -1,13 +1,17 @@
 {
- "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
  "synthetic": true,
- "note": "A made-up world: two Deployments, three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.",
+ "note": "A made-up world: three Deployments (the third with a given id, not derived from its genesis key), three instances, five endpoints and the signed catalogues they may serve. Every name uses the reserved example.org domain or a reserved address; every key is a label for a stand-in signature; the real Ed25519 vectors are in wire.json.",
  "deployments": {
   "D1": {
    "genesis_key": "key-d1-root"
   },
   "D2": {
    "genesis_key": "key-d2-root"
+  },
+  "D3": {
+   "genesis_key": "key-d3-root",
+   "id": "dep_c0ffee00c0ffee00c0ffee00c0ffee03"
   }
  },
  "instances": {
@@ -64,7 +68,7 @@
   "cat-v1": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -110,7 +114,7 @@
   "cat-v2": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -169,7 +173,7 @@
   "cat-v3-no-proxy": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -205,7 +209,7 @@
   "cat-v3-revoked-cloud": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -253,7 +257,7 @@
   "cat-v1-tampered": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -302,7 +306,7 @@
   "cat-foreign": {
    "signed_by": "key-d2-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_5c6ba9ad5693351c9d1be024c553526b",
     "genesis_label": "key-d2-root",
     "root_label": "key-d2-root",
@@ -328,7 +332,7 @@
   "cat-forged-id": {
    "signed_by": "key-d2-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d2-root",
     "root_label": "key-d2-root",
@@ -351,10 +355,56 @@
     "revoked_instances": []
    }
   },
+  "cat-given-id": {
+   "signed_by": "key-d3-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
+    "deployment_id": "dep_c0ffee00c0ffee00c0ffee00c0ffee03",
+    "genesis_label": "key-d3-root",
+    "root_label": "key-d3-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-proxy",
+      "kind": "proxy",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://proxy.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": []
+   }
+  },
   "cat-http": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -390,7 +440,7 @@
   "cat-path": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -426,7 +476,7 @@
   "cat-duplicate": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -462,7 +512,7 @@
   "cat-too-long": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -498,7 +548,7 @@
   "cat-with-foreign-endpoint": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -560,7 +610,7 @@
     ]
    ],
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-n1",
@@ -606,7 +656,7 @@
   "cat-rot-unannounced": {
    "signed_by": "key-d1-x",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-x",
@@ -652,7 +702,7 @@
   "cat-v4-old-root": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -698,7 +748,7 @@
   "cat-short": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -744,7 +794,7 @@
   "cat-nine": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -850,7 +900,7 @@
   "cat-kind": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -876,7 +926,7 @@
   "cat-late": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -928,7 +978,7 @@
     ]
    ],
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-n1",
@@ -973,7 +1023,7 @@
   "cat-v2-rtt": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1034,7 +1084,7 @@
   "cat-bad-public": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1073,7 +1123,7 @@
   "cat-v3-revoked-local": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1101,7 +1151,7 @@
   "cat-v1-alt": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1137,7 +1187,7 @@
   "cat-v1-ext-same": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1183,7 +1233,7 @@
   "cat-v2-ext": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",
@@ -1229,7 +1279,7 @@
   "cat-fresh": {
    "signed_by": "key-d1-root",
    "body": {
-    "contract": "mecon-endpoint-discovery/1.0.0-draft.4",
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.5",
     "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
     "genesis_label": "key-d1-root",
     "root_label": "key-d1-root",

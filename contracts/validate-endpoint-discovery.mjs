@@ -42,7 +42,7 @@ export function replayCase(c, spec) {
   c.steps.forEach((st, i) => {
     let r;
     switch (st.do) {
-      case 'enrol': r = client.enrol({ via: st.via, deployment: st.deployment }); break;
+      case 'enrol': r = client.enrol({ via: st.via, deployment: st.deployment, invitation_genesis: st.invitation_genesis }); break;
       case 'advance': client.advance(st.s); r = client.view(); break;
       case 'advance_until': r = client.advanceUntil(st.active, st.max_s ?? 2000); break;
       case 'request': r = client.request(st.endpoint, st.path); break;
@@ -265,6 +265,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
     ['catalogue', examples.invalid.catalogue_pinned_without_pins, false], ['catalogue', examples.invalid.catalogue_nine_endpoints, false],
     ['invitation', examples.invalid.invitation_http_origin, false], ['invitation', examples.invalid.invitation_origin_with_path, false], ['invitation', examples.invalid.invitation_short_token, false],
     ['invitation', examples.invalid.invitation_padded_token, false], ['invitation', examples.invalid.invitation_without_token_field, false],
+    ['invitation', examples.invalid.invitation_without_genesis_key_field, false], ['invitation', examples.invalid.invitation_short_genesis_key, false], ['invitation', examples.invalid.invitation_padded_genesis_key, false],
     ['identity', examples.invalid.identity_without_nonce, false], ['identity', examples.invalid.identity_bad_scope, false],
     ['grant', { ...examples.grant_documents, grant: examples.invalid.grant_without_audience, exchange_request: { grant: examples.invalid.grant_without_audience } }, false],
     ['catalogue', examples.invalid.catalogue_short_signature, false], ['catalogue', examples.invalid.catalogue_padded_signature, false], ['catalogue', examples.invalid.catalogue_old_chain_signature, false],
@@ -281,7 +282,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (JSON.stringify(golden) !== JSON.stringify(examples.catalogue)) fail('fixtures/examples.json: the catalogue is not what the reference signs for the world');
   for (const [name, c] of Object.entries(world.catalogues)) {
     if (c.body.deployment_id !== deploymentIdOf(pub(c.body.genesis_label))) {
-      if (name !== 'cat-forged-id') fail(`fixtures/world.json: catalogue ${name} has a deployment id that is not its genesis key's`);
+      if (name !== 'cat-forged-id' && name !== 'cat-given-id') fail(`fixtures/world.json: catalogue ${name} has a deployment id that is not its genesis key's`);
     }
     for (const e of c.body.endpoints) if (e.origin.startsWith('https://') && !world.endpoints[e.id] && !/^ep-x\d$/.test(e.id)) fail(`fixtures/world.json: catalogue ${name} lists ${e.id}, which is not in the world`);
   }

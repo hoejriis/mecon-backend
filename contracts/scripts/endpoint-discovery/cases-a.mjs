@@ -160,6 +160,21 @@ add('catalogue', 'cat', [
     { do: 'refresh_catalogue', expect: { version: 2, error: null } },
     chk({ catalogue: { endpoints: ['ep-cloud', 'ep-lan', 'ep-local', 'ep-proxy'] } }),
   ]),
+  T('A Deployment with a given id, not derived from its genesis key, is enrolled when the invitation names its genesis key; another genesis key, or none, refuses it', ['cat-genesis', 'cat-deployment'], bare({ catalogue_at: { 'ep-local': 'cat-given-id' } }), [
+    enrol('ep-local', { accepted: false, reason: 'genesis_mismatch' }, { deployment: 'D3' }),
+    enrol('ep-local', { accepted: false, reason: 'genesis_mismatch' }, { deployment: 'D3', invitation_genesis: 'key-d1-root' }),
+    enrol('ep-local', { accepted: false, reason: 'genesis_mismatch' }, { deployment: 'D3', invitation_genesis: 'key-d2-root' }),
+    ctl(enrol('ep-local', { accepted: true, version: 1 }, { deployment: 'D3', invitation_genesis: 'key-d3-root' })),
+  ]),
+  T('An invitation that names the genesis key does not excuse a catalogue of another Deployment id, and a derived id is accepted with or without the key', ['cat-genesis', 'cat-deployment'], bare({ catalogue_at: { 'ep-local': 'cat-v1' } }), [
+    enrol('ep-local', { accepted: false, reason: 'deployment_mismatch' }, { deployment: 'D3', invitation_genesis: 'key-d1-root' }),
+    enrol('ep-local', { accepted: false, reason: 'genesis_mismatch' }, { invitation_genesis: 'key-d2-root' }),
+    enrol('ep-local', { accepted: true, version: 1 }, { invitation_genesis: 'key-d1-root' }),
+    serveCat('ep-local', 'cat-rot-new'),
+    enrol('ep-local', { accepted: true, version: 5 }, { invitation_genesis: 'key-d1-root' }),
+    serveCat('ep-local', 'cat-v1'),
+    ctl(enrol('ep-local', { accepted: true, version: 1 })),
+  ]),
 ]);
 
 // ---------------------------------------------------------------- identity and trust

@@ -13,11 +13,13 @@ export async function enrolEndpoints(i: {
   nowS: () => number;
   doc: unknown;
   invitedDeployment: string;
+  /** The genesis public key of the invitation (its g field), or null when it carries none. */
+  invitedGenesis?: string | null;
   ownOrigin: string;
   prime: (endpoints: readonly CatalogueEndpoint[], ownOrigin: string) => string[];
 }): Promise<{ result: AcceptResult; primed: string[] }> {
   const store = new CatalogueStore(i.kv, i.nowS);
   await store.load();
-  const result = await store.enrol(i.doc, i.invitedDeployment);
+  const result = await store.enrol(i.doc, i.invitedDeployment, i.invitedGenesis ?? null);
   return { result, primed: result.ok ? i.prime(store.endpoints(), i.ownOrigin) : [] };
 }

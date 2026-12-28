@@ -9,7 +9,7 @@ import type { CatalogueEndpoint } from './catalogue';
 import { webMayUse } from './identity';
 import type { LedgerEntry } from './attempts';
 
-export const HANDOFF_CONTRACT = 'mecon-endpoint-discovery/1.0.0-draft.4';
+export const HANDOFF_CONTRACT = 'mecon-endpoint-discovery/1.0.0-draft.5';
 /** The fragment of the address the new window is opened at. It carries nothing: a fragment never reaches a server. */
 export const HANDOFF_FRAGMENT = '#mecon-handoff';
 /** The fragment of a hidden frame that only primes an origin's shell and service worker. */

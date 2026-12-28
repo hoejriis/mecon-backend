@@ -40,6 +40,8 @@ COMPONENTS = {
     "capture": ("capture", "capture.yml", "test", []),
     "coverage": ("coverage", "coverage.yml", "test", []),
     "processing": ("processing", "processing.yml", "test", []),
+    # The shared CI scaffolding (Makefile, ruff, mutation selection and guarded lists, release helpers; Issue #342).
+    "scaffolding": ("scaffolding", "scaffolding.yml", "test", []),
 }
 BAD = {"failure", "error", "warning"}
 
@@ -227,8 +229,14 @@ def decide(changed, statuses):
 
 # ---------------------------------------------------------------- plumbing
 
+# Python unittest's summary: "Ran N tests in Xs", a blank line, then "OK" with an optional "(skipped=K, ...)". A run that
+# ends FAILED counts nothing.
+UNITTEST_SUMMARY = re.compile(r"^Ran (\d+) tests? in [0-9.]+s\n\nOK(?: \(([^)]*)\))?\s*$", re.M)
+
+
 def count_tests(junit_files=(), logs=()):
-    """Tests that ran and did not skip: junit `tests - skipped` summed, else the runner's own summary line in a log."""
+    """Tests that ran and did not skip: junit `tests - skipped` summed, else the runner's own summary line in a log
+    (vitest, node's test runner, or Python unittest's `Ran N tests` with `OK`)."""
     total = 0
     for p in junit_files:
         root = ET.parse(p).getroot()
@@ -242,6 +250,9 @@ def count_tests(junit_files=(), logs=()):
             text = re.sub(r"\x1b\[[0-9;]*m", "", f.read())
         for rx in (r"^\s*Tests\s+(?:\d+ failed \| )?(\d+) passed", r"^(?:#|ℹ)\s*pass\s+(\d+)\s*$"):
             total += sum(int(x) for x in re.findall(rx, text, re.M))
+        for m in UNITTEST_SUMMARY.finditer(text):
+            skipped = re.search(r"\bskipped=(\d+)", m.group(2) or "")
+            total += int(m.group(1)) - (int(skipped.group(1)) if skipped else 0)
     return total
 
 

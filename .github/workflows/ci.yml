@@ -5,10 +5,10 @@ on:
   # its Docker build copies besides those, and this file. The nightly run covers everything else. The trailing `!`
   # patterns drop Markdown and docs/ (the last pattern that matches a file decides; a change of nothing else starts nothing).
   pull_request:
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/ci.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
   # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:

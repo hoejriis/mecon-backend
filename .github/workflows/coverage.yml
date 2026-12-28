@@ -1,10 +1,10 @@
 name: coverage
 on:
   pull_request:
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/coverage.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/coverage.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:

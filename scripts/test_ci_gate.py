@@ -258,6 +258,19 @@ class Counting(unittest.TestCase):
             self.assertEqual(g.count_tests(logs=[s]), 8)
             self.assertEqual(g.count_tests(logs=[self._w(d, "e.log", "no summary\n")]), 0)
 
+    def test_unittest_logs_count_only_runs_that_end_ok(self):
+        with tempfile.TemporaryDirectory() as d:
+            ok = self._w(d, "u.log", "....\n----------------------------------------------------------------------\nRan 83 tests in 1.204s\n\nOK\n")
+            skip = self._w(d, "k.log", "Ran 10 tests in 0.5s\n\nOK (skipped=3)\n")
+            one = self._w(d, "o.log", "Ran 1 test in 0.001s\n\nOK\n")
+            bad = self._w(d, "f.log", "Ran 12 tests in 0.3s\n\nFAILED (failures=1)\n")
+            two = self._w(d, "t.log", "Ran 4 tests in 0.1s\n\nOK\nRan 5 tests in 0.2s\n\nOK (skipped=1, expected failures=1)\n")
+            self.assertEqual(g.count_tests(logs=[ok]), 83)
+            self.assertEqual(g.count_tests(logs=[skip]), 7)
+            self.assertEqual(g.count_tests(logs=[one]), 1)
+            self.assertEqual(g.count_tests(logs=[bad]), 0)
+            self.assertEqual(g.count_tests(logs=[two]), 8)
+
 
 class Statuses(unittest.TestCase):
     def test_newest_per_context_and_paging(self):

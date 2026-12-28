@@ -1,4 +1,7 @@
 name: capture
+# capture is the representative component for the shared CI scaffolding (Issue #342): besides its own sources and
+# contracts it lists the Makefile, the ruff configuration and the mutation selection and guarded-mutation files, so a
+# scaffolding change runs this full workflow once beside scaffolding.yml (scripts/test_trigger_paths.py pins this).
 on:
   pull_request:
     paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/capture.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']

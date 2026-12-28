@@ -1,10 +1,10 @@
 name: processing
 on:
   pull_request:
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/processing.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', '.github/workflows/processing.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:

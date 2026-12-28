@@ -1,0 +1,96 @@
+name: scaffolding
+# The shared CI scaffolding: the Makefile, the ruff configuration and its lock, the mutation selection and guarded-mutation
+# scripts and lists, and the release and main-scope helpers (Issue #342). A change to any of them runs this workflow,
+# plus one representative component's full workflow (capture, which lists the same files: its job runs `make`, ruff, the
+# guarded-mutation check and the mutation selection end to end), instead of every component workflow. The other component
+# workflows list only their own sources, their contracts and their own workflow file. Where a scaffolding change can alter
+# another component's selection (the guarded-mutation list or its baseline, the selection helper), the check and the
+# selection scripts' own tests below cover it: core's coverage helper is also imported by the connector's and the
+# facade's mutation scripts, so their narrowing tests (standard library only) run here too. scripts/test_trigger_paths.py pins these lists.
+on:
+  pull_request:
+    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
+  push:
+    branches: [main]
+    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scaffolding-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # On a pull request, re-checks the pull request's own diff against this file's `paths:` (the forge's merge base can be
+  # stale after a rebase); elsewhere it is skipped and the test job runs.
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: short
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true  # the scope job never fails: with no answer the test job runs
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - id: scope
+        continue-on-error: true
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci_gate.py scope --workflow-file .github/workflows/scaffolding.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: mecon-public
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
+    timeout-minutes: 20
+    permissions:
+      statuses: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component scaffolding --job test --state pending
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Lint of every Python component with the shared ruff configuration
+        env:
+          PYTHON: python
+        run: |
+          make ruff-setup
+          .venv-ruff/bin/ruff check --config ruff.toml core capture coverage processing connector reader-backend
+      - name: Every Makefile target still parses
+        # A dry run expands every component's recipe without running it, so a broken rule or variable fails here.
+        run: make -n check >/dev/null
+      - name: The guarded-mutation list is current for every mutation script
+        run: python3 scripts/guarded_mutation.py check
+      - name: The scaffolding's own unit tests
+        env:
+          # unbuffered, so no test's own output lands inside the `Ran N tests ... OK` summary the verdict counts
+          PYTHONUNBUFFERED: '1'
+          PYTHONDONTWRITEBYTECODE: '1'  # as connector's own run of its narrowing tests
+        run: |
+          set -o pipefail
+          python3 -m unittest scripts/test_mutation_select.py scripts/test_guarded_mutation.py scripts/test_ci_main_scope.py \
+            scripts/test_release_next.py core/scripts/test_mutation_cov.py \
+            connector/scripts/test_mutation_narrow.py reader-backend/scripts/test_mutation_narrow.py 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py verdict --component scaffolding --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log "$RUNNER_TEMP/unittest.log"

@@ -4,6 +4,11 @@ A mutation script's ALWAYS list names the files whose change selects every mutan
 contract directories its tests read. A workflow that does not start on such a change never runs those tests, so the
 break shows up only on a later pull request or on main. This test reads each Python component's script and checks
 every entry against the component's `paths:` filter, through the same matcher the gate uses. Standard library only.
+Shared CI scaffolding (Issue #342): the Makefile, ruff, the mutation selection and guarded lists and the release helpers
+run the `scaffolding` workflow plus one representative component (capture), not every component workflow. An ALWAYS
+entry that is scaffolding is covered by the scaffolding workflow, whose tests and guarded-mutation check run on it; the
+lists themselves are pinned below.
+
 Run from the repository root:   python3 -m unittest scripts/test_trigger_paths.py"""
 import ast
 import re
@@ -26,6 +31,13 @@ SCRIPTS = {
     "coverage": ["coverage/scripts/mutation.py"],
     "processing": ["processing/scripts/mutation.py"],
 }
+
+# The representative component: the one workflow besides scaffolding that a scaffolding change starts, and the shared
+# files it lists so that its full job (make, ruff, the guarded check, the mutation selection) runs on them.
+REPRESENTATIVE = "capture"
+REPRESENTATIVE_SHARED = ["Makefile", "ruff.toml", "requirements-ruff.lock", "scripts/mutation_select.py",
+                         "scripts/guarded_mutation.py", ".github/ci/guarded-mutation.yml",
+                         ".github/ci/guarded-mutation-baseline.txt"]
 
 
 def literal(path, name):
@@ -67,9 +79,15 @@ def sample(entry):
     return entry + "x/sample.json" if entry.endswith("/") else entry
 
 
+def scaffolding(paths):
+    """The scaffolding workflow's own files: its positive patterns, without its workflow file."""
+    return [p for p in paths["scaffolding"] if not p.startswith("!") and p != ".github/workflows/scaffolding.yml"]
+
+
 class TriggerPaths(unittest.TestCase):
     def setUp(self):
         self.paths = g.load_paths(WF)
+        self.shared = scaffolding(self.paths)
 
     def covered(self, component, entry):
         return g.path_matches(sample(entry), g.compile_paths(self.paths[component]))
@@ -82,6 +100,8 @@ class TriggerPaths(unittest.TestCase):
                 self.assertIsInstance(always, list, script)
                 for entry in always:
                     checked += 1
+                    if entry in self.shared:
+                        continue  # scaffolding: the scaffolding workflow runs on it (pinned below)
                     self.assertTrue(self.covered(component, entry), f"{script}: {entry!r} is not in {component}'s paths")
         self.assertGreaterEqual(checked, 30)
 
@@ -122,6 +142,62 @@ class TriggerPaths(unittest.TestCase):
         self.assertNotIn("core", g.components_for(["contracts/endpoint-discovery/v1/README.md"], self.paths))
         # the contracts component itself still runs on any of them
         self.assertIn("contracts", g.components_for(["contracts/raw-capture/v1/fixtures/a.json"], self.paths))
+
+
+class Scaffolding(unittest.TestCase):
+    """Issue #342: a scaffolding change runs the scaffolding workflow and one representative component, not all."""
+
+    def setUp(self):
+        self.paths = g.load_paths(WF)
+        self.shared = scaffolding(self.paths)
+
+    def test_the_scaffolding_list(self):
+        self.assertEqual(sorted(self.shared), sorted([
+            "Makefile", "ruff.toml", "requirements-ruff.lock",
+            "scripts/mutation_select.py", "scripts/test_mutation_select.py",
+            "scripts/guarded_mutation.py", "scripts/test_guarded_mutation.py",
+            ".github/ci/guarded-mutation.yml", ".github/ci/guarded-mutation-baseline.txt",
+            "scripts/ci_main_scope.py", "scripts/test_ci_main_scope.py",
+            "scripts/release_next.py", "scripts/test_release_next.py",
+            "core/scripts/mutation_cov.py", "core/scripts/test_mutation_cov.py"]))
+        for f in self.shared:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, f)), f)
+
+    def test_a_ruff_only_change_starts_scaffolding_and_one_component(self):
+        self.assertEqual(g.components_for(["ruff.toml"], self.paths), {"scaffolding", REPRESENTATIVE})
+        self.assertEqual(g.components_for(["Makefile", "requirements-ruff.lock"], self.paths), {"scaffolding", REPRESENTATIVE})
+
+    def test_every_scaffolding_file_starts_scaffolding_and_at_most_its_owner_and_the_representative(self):
+        for f in self.shared:
+            hit = g.components_for([f], self.paths)
+            self.assertIn("scaffolding", hit, f)
+            allowed = {"scaffolding", REPRESENTATIVE} | ({"core"} if f.startswith("core/") else set())
+            self.assertLessEqual(hit, allowed, f)
+
+    def test_the_representative_lists_the_shared_files_and_no_other_component_does(self):
+        for f in REPRESENTATIVE_SHARED:
+            self.assertIn(f, self.shared, f)
+            self.assertIn(f, self.paths[REPRESENTATIVE], f)
+        for component, pats in self.paths.items():
+            if component in ("scaffolding", REPRESENTATIVE):
+                continue
+            listed = [p for p in pats if p in self.shared]
+            self.assertEqual(listed, [], f"{component} lists scaffolding files {listed}")
+
+    def test_the_scaffolding_job_runs_each_listed_test_and_checks_every_guarded_list(self):
+        with open(os.path.join(WF, "scaffolding.yml"), encoding="utf-8") as f:
+            text = f.read()
+        tests = [f for f in self.shared if os.path.basename(f).startswith("test_")]
+        # core/scripts/mutation_cov.py is imported by connector's and reader-backend's mutation scripts too, and those two
+        # workflows no longer start on it: their narrowing tests run in the scaffolding job instead.
+        tests += ["connector/scripts/test_mutation_narrow.py", "reader-backend/scripts/test_mutation_narrow.py"]
+        self.assertGreaterEqual(len(tests), 7)
+        step = re.search(r"- name: The scaffolding's own unit tests\n(.*?)(?=\n      - name:)", text, re.S)
+        self.assertIsNotNone(step, "scaffolding.yml has no unit-test step")
+        for t in tests:
+            self.assertIn(t, step.group(1), f"scaffolding.yml's unit-test step does not run {t}")
+        self.assertIn("python3 scripts/guarded_mutation.py check\n", text)
+        self.assertIn("ruff check --config ruff.toml core capture coverage processing connector reader-backend", text)
 
 
 if __name__ == "__main__":

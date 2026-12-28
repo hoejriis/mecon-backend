@@ -1,6 +1,25 @@
-# Components and interface ownership — target
+# Components and interface ownership
 
-**Only the Device User Reader GUI is MVP1.** This document describes the complete future system and ownership of contracts. The migration of Backend blocks into this repository is staged; see [migration status](MIGRATION_STATUS.md) for what exists.
+This page has two parts: the eight components that exist in this repository today (below), and the target roles and interface ownership of the complete system (from [Target roles](#target-roles)). What is in production is stated once, in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means); the status column here repeats none of it, and the dated evidence is in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability). The migration of Backend blocks into this repository is staged; see [migration status](MIGRATION_STATUS.md).
+
+## The eight components
+
+| Component | Directory | Role | Contracts consumed | Contracts published | Status |
+|---|---|---|---|---|---|
+| core | [`core/`](../core/README.md) | The public Backend core: one Starlette process with ten modules (messaging, identity, devices, observations, federation, operations, tokens, jobs, coverage sources, custody), SQLite storage, migrations, backup and internal health routes | [`broker`](../contracts/broker/v1/README.md) (the jobs module's transport) | [`session-lookup`](../contracts/session-lookup/v1/openapi.yaml), [`reader-core`](../contracts/reader-core/v1/openapi.yaml) (in part), [`access-tokens`](../contracts/access-tokens/v1/README.md) (in part), [`endpoint-discovery`](../contracts/endpoint-discovery/v1/README.md) (in part), [`device-management`](../contracts/device-management/v1/README.md) (enrolment), [`connector-hold`](../contracts/connector-hold/v1/README.md) (the hold socket), and the stores of [`job-lifecycle`](../contracts/job-lifecycle/v1/README.md), [`device-dispatch`](../contracts/device-dispatch/v1/README.md) and [`identity-custody`](../contracts/identity-custody/v1/README.md) | Rehearsal only |
+| reader-backend | [`reader-backend/`](../reader-backend/README.md) | The Reader API facade (REST and SSE), the anonymous public map feed as a separate app, and the app test endpoint | Through four adapters: [`session-lookup`](../contracts/session-lookup/v1/openapi.yaml) (`HttpSessionLookup`), [`reader-core`](../contracts/reader-core/v1/openapi.yaml) (`HttpReaderCore`), [`access-tokens`](../contracts/access-tokens/v1/README.md) (`HttpTokenCore`) and the native coverage credential operations of the Reader API (`HttpCoverageCore`) | [`reader-api`](../contracts/reader-api/v1/openapi.yaml), [`observations`](../contracts/observations/v1/openapi.yaml), [`public-map`](../contracts/public-map/v1/openapi.yaml), the access-token and endpoint-discovery routes | Facade and map feed in production |
+| reader | [`reader/`](../reader/README.md) | The web Reader: GUI, direct BLE and USB, offline cache | [`reader-api`](../contracts/reader-api/v1/openapi.yaml), [`observations`](../contracts/observations/v1/openapi.yaml), [`device-management`](../contracts/device-management/v1/README.md), [`endpoint-discovery`](../contracts/endpoint-discovery/v1/README.md) | None | Served as the restricted Reader |
+| connector | [`connector/`](../connector/README.md) | The transparent USB serial-to-MQTT (or hold socket) bridge | [`broker`](../contracts/broker/v1/README.md), [`connector-hold`](../contracts/connector-hold/v1/README.md) | [`connector`](../contracts/connector/v1/README.md) | Implemented; no user deployment recorded |
+| capture | [`capture/`](../capture/README.md) | The receive-only observation capture: subscribes to brokers and archives every message unchanged | [`observation-subscription`](../contracts/observation-subscription/v1/README.md) | [`raw-capture`](../contracts/raw-capture/v1/README.md) | In production |
+| processing | [`processing/`](../processing/README.md) | Turns the capture archive into deduplicated packets, receptions and hourly aggregates | [`raw-capture`](../contracts/raw-capture/v1/README.md) | [`observation-processing`](../contracts/observation-processing/v1/README.md) | In production |
+| coverage | [`coverage/`](../coverage/README.md) | The coverage ingestion service: native and forwarded uploads, catch-up between peers, a store of its own | The credential and consent records of the core (off by default) | [`coverage-ingestion`](../contracts/coverage-ingestion/v1/README.md) | Implemented; no deployment recorded |
+| deploy | [`deploy/`](../deploy/README.md) | Caddy configuration, security headers and the compose files of the deployments | None | None | Not a service |
+
+The contracts are in [`contracts/`](../contracts/), with their synthetic fixtures; the version, status and open gaps of each are in the [contract inventory](CONTRACT_INVENTORY.md).
+
+## Target roles
+
+**Only the Device User Reader GUI was MVP1.** The rest of this page describes the complete future system and the ownership of its contracts.
 
 | Component | Responsibility | Must not do |
 |---|---|---|
@@ -74,12 +93,14 @@ Versioned HTTPS REST and server-sent events (SSE, not WebSocket) for account/ses
 
 ## Facade and core (staged migration)
 
-The public Reader facade (`reader-backend/`, merged and not deployed) serves the Reader API and the authorized observation projection. It reaches a core only through two contracts, each with synthetic conformance cases in this repository:
+The public Reader facade (`reader-backend/`) serves the Reader API and the authorized observation projection; what is deployed is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). It reaches a core only through four adapters, each with synthetic conformance cases or a stub in this repository:
 
 - [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml): who a session is, and the revocation feed (adapter: `HttpSessionLookup`).
 - [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml): one operation per core-owned capability, such as conversations, send attempts, the event feed and leases (adapter: `HttpReaderCore`).
+- [`access-tokens/v1`](../contracts/access-tokens/v1/README.md): mint, list and revoke of access tokens (adapter: `HttpTokenCore`).
+- The native coverage credential operations of the [Reader API](../contracts/reader-api/v1/openapi.yaml) (adapter: `HttpCoverageCore`).
 
-These are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. The public core in [`core/`](../core/README.md) serves the session lookup, the reader-core login and logout operations, `listDevices` (the caller's assigned devices) and `readEvents` (the caller's own events); the facade runs against it for the Reader API session cases, the reader-core cases it serves and an isolation suite over HTTP and server-sent events, and against fakes and a stub for everything else. See [migration status](MIGRATION_STATUS.md).
+These four are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. The public core in [`core/`](../core/README.md) serves the session lookup, the reader-core login and logout operations, `listDevices` (the caller's assigned devices) and `readEvents` (the caller's own events); the facade runs against it for the Reader API session cases, the reader-core cases it serves and an isolation suite over HTTP and server-sent events, and against fakes and a stub for everything else. See [migration status](MIGRATION_STATUS.md).
 
 ## Backend / broker / device
 
@@ -108,7 +129,7 @@ While the Backend moves in blocks, the existing hosted Backend implements Backen
 
 ## Framework note
 
-The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` is one process with nine modules (messaging, identity, devices, observations, federation, operations, tokens, coverage sources and jobs), its storage, migrations, integrity checks, backup, config and internal health routes. Of the domain, the `identity` module has accounts by invitation, magic-link sign-in bound to the asking Reader by a typed confirmation code, sessions and their revocation, and the operator commands with their audit entries (see [`core/README.md`](../core/README.md)). The `devices` module holds fleets, their owners and members, device records and their assignment to accounts, made by operator commands, and one capability resolver decides every caller-scoped answer. Of the lookup's capabilities, `devices` and `events` read `available` (the core serves `listDevices` and `readEvents`) and every other area reads `unavailable`.
+The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` is one process with ten modules (messaging, identity, devices, observations, federation, operations, tokens, jobs, coverage sources and custody), its storage, migrations, integrity checks, backup, config and internal health routes. Of the domain, the `identity` module has accounts by invitation, magic-link sign-in bound to the asking Reader by a typed confirmation code, sessions and their revocation, and the operator commands with their audit entries (see [`core/README.md`](../core/README.md)). The `devices` module holds fleets, their owners and members, device records and their assignment to accounts, made by operator commands, and one capability resolver decides every caller-scoped answer. Of the lookup's capabilities, `devices` and `events` read `available` (the core serves `listDevices` and `readEvents`) and every other area reads `unavailable`.
 
 ## Native app
 

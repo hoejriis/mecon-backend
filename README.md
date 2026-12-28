@@ -8,6 +8,31 @@ The application combines a familiar MeshCore Reader, fleet operations, observati
 
 Documentation and source are mirrored on GitHub at [hoejriis/mecon-backend](https://github.com/hoejriis/mecon-backend), and links to documentation point there. Development happens on the project's forge: [Issues](https://git.deimos.dk/hoejriis/mecon-backend/issues), [pull requests](https://git.deimos.dk/hoejriis/mecon-backend/pulls), CI ([actions](https://git.deimos.dk/hoejriis/mecon-backend/actions)) and [releases](https://git.deimos.dk/hoejriis/mecon-backend/releases) with their assets live there and are not mirrored. Without a forge account, send problems, questions and beta interest as [GitHub Issues](https://github.com/hoejriis/mecon-backend/issues) on the mirror; anything actionable is refiled on the forge and the GitHub Issue is closed with a pointer. Security reports go through [private vulnerability reporting](https://github.com/hoejriis/mecon-backend/security/advisories/new), as described in [SECURITY.md](SECURITY.md).
 
+## The eight components
+
+This repository holds eight components. Each directory has a README (the Reader's and the deployment files' are short).
+
+| Component | Directory | Role | Status |
+|---|---|---|---|
+| core | [`core/`](core/README.md) | The public Backend core: accounts and sessions, devices, tokens, jobs, coverage sources, identity custody, storage | Rehearsal only: runs on the production host for a test fleet, with no public route |
+| reader-backend | [`reader-backend/`](reader-backend/README.md) | The Reader API facade, the anonymous public map feed and the app test endpoint | The facade and the map feed are in production |
+| reader | [`reader/`](reader/README.md) | The web Reader (React, TypeScript) | Served as the restricted Reader to existing hosted-Backend users |
+| connector | [`connector/`](connector/README.md) | The standalone USB serial-to-MQTT Connector | Implemented; no user deployment recorded |
+| capture | [`capture/`](capture/README.md) | The receive-only observation capture service | In production (first block) |
+| processing | [`processing/`](processing/README.md) | Turns the capture archive into receptions | In production (first block) |
+| coverage | [`coverage/`](coverage/README.md) | The coverage ingestion service | Implemented; no deployment recorded |
+| deploy | [`deploy/`](deploy/README.md) | Caddy configuration, security headers and the compose files of the deployments | Not a service; the files the deployments use |
+
+Contracts, with their synthetic fixtures, are in [`contracts/`](contracts/) and are not a component; what each component consumes and publishes is in [components](docs/COMPONENTS.md).
+
+## What is in production, what is rehearsed and what go-live means
+
+- **In production today:** the Reader facade (`reader-backend/`), with the existing hosted Backend behind it as the core, and the capture, processing and anonymous public map feed path.
+- **Rehearsed:** the public core runs as a rehearsal on the production host, for a test fleet only, with no public route and no production user.
+- **Go-live** is the current programme: the facade serving production Device Users through the public core, then the cutover from the hosted Backend. Until then the hosted Backend remains the only production Backend.
+
+Every other document links here or to the [dated deployment record](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability) instead of restating this.
+
 ## Start with the product
 
 - [Overall target architecture](docs/TARGET_ARCHITECTURE.md)
@@ -32,12 +57,11 @@ A native Apple app is developed in the separate public repository [mecon-app](ht
 
 **Current availability.** One dated source: [restricted deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability) (each row dated by its own evidence; the latest check is 2026-12-24). It separates *released* (a tagged release exists; the latest is v0.9.51, tagged 2026-12-24), *merged* (code is in this repository), *deployed* (served somewhere, with the evidence recorded) and *accepted* (a physical or release acceptance check passed). A release tag is not a deployment. In short:
 
-- **Public production Backend: none.** No Backend (core) from this repository serves users. The existing hosted Backend remains the only production Backend; the one part of this repository in its production path is the Reader API facade, below.
+- **Production Backend:** the existing hosted Backend is the only production Backend; the state is stated once, in [what is in production](#what-is-in-production-what-is-rehearsed-and-what-go-live-means).
 - **Reader:** the restricted Reader, for existing hosted-Backend users only, served release v0.9.49 (tagged 2026-12-21) when last checked against its `version.json` on 2026-12-24; the later releases are not recorded as deployed.
-- **Reader API facade:** since 2026-12-18 the restricted Reader's API goes through the facade from this repository, with the hosted Backend still behind it as the core ([availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability)).
-- **First block, deployed:** observation capture, processing and the anonymous public map feed have run as three containers on the shared production host since 2026-12-08 (the same host also runs the hosted Backend, the Reader API facade, the app test endpoint, the coverage stand-in and, since 2026-12-24, a rehearsal core; disk growth measured on 2026-12-18). That is separate from the Backend blocks that remain to be migrated, and no switch of the hosted Backend's own capture to it is recorded.
+- **Reader API facade and first block:** in production as stated above; their dated evidence is in the [availability source](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
 - **Everything else** (the USB Connector, coverage ingestion): implemented in this repository to the extent stated in the availability source; this repository records no deployment of them beyond what that source states, and where it says "not recorded" nothing is claimed.
-- **Public core:** partly built (sign-in and sessions, devices and access, access tokens, native coverage credentials, a jobs module, device enrolment, endpoint discovery, device-request signing with a manager key, a single peer as its Deployment's authority (the authority set, manager revocation, root rotation, the take-over of a running Deployment and the import-handover) and the connector-hold socket, a broker administration port, the import of the live Backend's export, and the session lookup's `fleet` and `admin` role facts), tested in CI and not deployed (release v0.9.51). Nothing in the config enables device enrolment, the import of a sealed root on a new peer is not yet merged, and the join, retirement and cold recovery of a Deployment are not built.
+- **Public core:** partly built (sign-in and sessions, devices and access, access tokens, native coverage credentials, a jobs module, device enrolment, endpoint discovery, device-request signing with a manager key, a single peer as its Deployment's authority (the authority set, manager revocation, root rotation, the take-over of a running Deployment and the import-handover) and the connector-hold socket, a broker administration port, the import of the live Backend's export, and the session lookup's `fleet` and `admin` role facts), tested in CI and run only as a rehearsal on the production host, for a test fleet, with no public route (release v0.9.51). Nothing in the config enables device enrolment, the import of a sealed root on a new peer is not yet merged, and the join, retirement and cold recovery of a Deployment are not built.
 - **Native app:** the app pins Reader API draft.26 (the contract on main is draft.28). The native coverage credentials (draft.22) are implemented in the public core, the facade and the coverage service and released since v0.9.35, but they are off by default and no deployment runs the core and the coverage service together. The app is checked only against a synthetic Backend: none of its Backend features is accepted against a deployed Backend. The gaps for a native client (credentials, endpoint wire details, push) are listed in [native app compatibility](docs/NATIVE_APP_COMPATIBILITY.md).
 - **Delivery:** no delivery guarantee is stated or implied; from broker contract draft.3 (released in v0.9.44) a device publishes answers and events at QoS 0, as the firmware does.
 - **Target:** contacts and the staged public Backend, described in the [target architecture](docs/TARGET_ARCHITECTURE.md).

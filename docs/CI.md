@@ -135,6 +135,13 @@ tag's X.Y and a higher third number sets it instead. The annotated tag `vX.Y.Z` 
 because a push made with a workflow's own token starts no workflow on this forge. With no key configured the job only
 reports its decision. `.github/workflows/release.yml` publishes on the tag.
 
+## Other workflows
+
+- `coverage.yml` is the `coverage` component's workflow (its verdict gates, see above). Like the other component workflows it has a nightly schedule for the guarded mutants.
+- `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
+- `dependency-audit.yml` runs weekly (and on demand) and audits the locked Python and npm dependencies; a finding files or updates one Issue on the forge. It blocks nothing.
+- `gate.yml` also runs the documentation link check (`python3 -m unittest scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py --anchors`) on every run.
+
 ## Running the targeted tests locally
 
 From the repository root, the checks for the scripts in `scripts/`:
@@ -146,6 +153,9 @@ python3 -m unittest scripts/test_ci_main_scope.py
 python3 -m unittest scripts/test_mutation_select.py
 python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py
+python3 -m unittest scripts/test_check_doc_links.py
+python3 -m unittest scripts/test_image_tar_check.py
+python3 scripts/check_doc_links.py --anchors
 ```
 
 The contract tests (Node 22):

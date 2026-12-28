@@ -206,9 +206,9 @@ Each entry says what exists in part and where. None of these has a file under `c
 
 ### Persistence and runner boundaries (in-process ports)
 
-- **Exists in part:** the facade already reaches the core only through two ports with published contracts (session lookup and reader-core, each also an optional HTTP service). Capture and processing have a store boundary in [`raw-capture/v1`](../contracts/raw-capture/v1/README.md) and [`observation-processing/v1`](../contracts/observation-processing/v1/README.md). Job lifecycle names a worker claiming a job and a transport receiving a delivery.
+- **Exists in part:** the facade already reaches the core only through four adapters (`HttpSessionLookup`, `HttpReaderCore`, `HttpTokenCore` and `HttpCoverageCore`; the session lookup and reader-core have published contracts of their own, each also an optional HTTP service). Capture and processing have a store boundary in [`raw-capture/v1`](../contracts/raw-capture/v1/README.md) and [`observation-processing/v1`](../contracts/observation-processing/v1/README.md). Job lifecycle names a worker claiming a job and a transport receiving a delivery.
 - **Missing:** a statement, as ports rather than network services, of the persistence interface for the core's domain state (accounts, memberships, assignments, messages, jobs, audit), the runner or worker boundary (claim, lease, heartbeat, restart behaviour), and the transactional guarantees each port must give so that two implementations can be tested with the same port-level cases. Network exposure stays optional.
-- **Level reached:** two ports are published; the remainder is implicit in the reference Backend and not written down.
+- **Level reached:** the session lookup and reader-core ports are published; the remainder is implicit in the reference Backend and not written down.
 
 
 ## Public documentation hygiene

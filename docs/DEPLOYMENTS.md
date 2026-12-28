@@ -1,6 +1,6 @@
 # Deployment models and lifecycle — target
 
-**Post-MVP architecture.** Four deployment profiles are the canonical models (below). MVP1 reuses the existing MECON Backend; these models describe the eventual public application, not a released installer. The only current deployment of this repository is the restricted Reader described at the end of this document; there is no public production service. The capture shadow trial that ran beside the hosted Backend is recorded under [availability](#restricted-reader-deployment-and-availability).
+**Post-MVP architecture.** Four deployment profiles are the canonical models (below). MVP1 reuses the existing MECON Backend; these models describe the eventual public application, not a released installer. What is in production, what is rehearsed and what go-live means is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means); this document holds the dated evidence, row by row, in the [availability record](#restricted-reader-deployment-and-availability) at its end. The public core does not yet serve production users. The capture shadow trial that ran beside the hosted Backend is recorded under [availability](#restricted-reader-deployment-and-availability).
 
 ## Vocabulary
 

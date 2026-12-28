@@ -25,6 +25,11 @@
 # jobs (images, connector mutation and VM jobs, nightly and manual sets, release) never gate. A pull request from a
 # fork cannot post statuses, so its `gate` stays pending.
 #
+# Mutation label (Issue #338). On a pull request the mutation jobs run only while it carries the `mutation` (or
+# `full-ci`) label, and a skipped job reports success. Each test job's verdict therefore ends `mutation=on|off|na`
+# (`off`: a pull request without the label); a verdict that says `off` fails the gate with "mutation not run (no
+# `mutation` label)", and only a labelled run of the same head posts a newer verdict that clears it.
+#
 # Assumptions that need the first CI run to confirm are listed in the pull request.
 name: gate
 on:

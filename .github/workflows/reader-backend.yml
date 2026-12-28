@@ -2,6 +2,7 @@ name: reader-backend
 on:
   pull_request:
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
@@ -32,6 +33,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
+      mutation: ${{ steps.scope.outputs.mutation }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -46,9 +48,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # the labels at the time of the event: the fallback when the API cannot be read
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/reader-backend.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/reader-backend.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
+              --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -100,6 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component reader-backend --state "${{ job.status }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml
 
@@ -174,7 +182,7 @@ jobs:
   # pytest configuration, selects every mutant.
   select:
     # Only the mutation jobs use it, and they never run on main.
-    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' && needs.scope.outputs.mutation != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: mecon-public
     needs: scope
     timeout-minutes: 10
@@ -248,7 +256,7 @@ jobs:
   # The shards split the selected mutants; none start when nothing is selected.
   mutation:
     needs: [select, scope, test]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
@@ -360,6 +368,11 @@ jobs:
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
             test "${{ needs.mutation.result }}" = skipped
             echo "mutation shards do not run on main"; exit 0
+          fi
+          if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
+            # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
+            test "${{ needs.mutation.result }}" = skipped
+            echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
           fi
           test "${{ needs.select.result }}" = "success"
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac

@@ -2,6 +2,7 @@ name: contracts
 on:
   pull_request:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
     paths: ['contracts/**', '.github/workflows/contracts.yml']
@@ -37,6 +38,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
+      mutation: ${{ steps.scope.outputs.mutation }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -51,9 +53,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # the labels at the time of the event: the fallback when the API cannot be read
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+            python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
+              --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -102,6 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log
 
@@ -176,7 +184,7 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
@@ -294,7 +302,7 @@ jobs:
   # when the plan runs only some scripts whole, so the other scripts' changed lines are still mutated.
   mutation-changed:
     needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.run != 'false' }}
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
     # Same label and image as the matrix shards.
     runs-on: [mecon-be-ci]
     timeout-minutes: 45
@@ -358,6 +366,12 @@ jobs:
             test "${{ needs.mutation.result }}" = skipped
             test "${{ needs.mutation-changed.result }}" = skipped
             echo "mutation shards do not run on main"; exit 0
+          fi
+          if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
+            # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
+            test "${{ needs.mutation.result }}" = skipped
+            test "${{ needs.mutation-changed.result }}" = skipped
+            echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
           fi
           test "${{ needs.plan.result }}" = success
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac

@@ -642,3 +642,149 @@ class Scope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MutationLabel(unittest.TestCase):
+    """Issue #338: a pull request's mutation jobs run only with the `mutation` (or `full-ci`) label; a skipped job
+    reports success, so the verdict carries `mutation=on|off|na` and the gate reads it."""
+
+    REASON = "mutation not run (no `mutation` label)"
+
+    @staticmethod
+    def verdict(mutation, n=5):
+        return {"verdict/core": ("success", f"tests={n}" + ("" if mutation is None else f" mutation={mutation}")),
+                "core / test (pull_request)": ("success", ""), "core / mutation-all (pull_request)": ("success", "")}
+
+    def test_unlabelled_pull_request_is_red_with_the_reason(self):
+        v, why = g.decide({"core"}, self.verdict("off"))
+        self.assertEqual(v, "fail")
+        self.assertIn(self.REASON, why[0])
+
+    def test_labelled_pull_request_with_a_green_summary_is_green(self):
+        self.assertEqual(g.decide({"core"}, self.verdict("on"))[0], "pass")
+
+    def test_labelled_pull_request_with_a_red_summary_is_red(self):
+        st = self.verdict("on")
+        st["core / mutation-all (pull_request)"] = ("failure", "")
+        v, why = g.decide({"core"}, st)
+        self.assertEqual(v, "fail")
+        self.assertNotIn(self.REASON, why[0])
+
+    def test_labelled_run_pending_after_an_unlabelled_one_waits(self):
+        # the label was added: the new run's test job is pending again, newer than the old `off` verdict
+        st = g.Statuses(self.verdict("off"), ids={"verdict/core": 5, "core / test (pull_request)": 9,
+                                                  "core / mutation-all (pull_request)": 6})
+        st["core / test (pull_request)"] = ("pending", "")
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+
+    def test_push_schedule_and_dispatch_are_unchanged(self):
+        for marker in ("na", None):  # a push to main posts `na`; an older verdict has no marker
+            self.assertEqual(g.decide({"core"}, self.verdict(marker))[0], "pass", marker)
+
+    def test_any_component_without_the_label_holds_the_gate(self):
+        st = {**self.verdict("on"), **{"verdict/capture": ("success", "tests=4 mutation=off")},
+              "capture / test (pull_request)": ("success", "")}
+        v, why = g.decide({"core", "capture"}, st)
+        self.assertEqual(v, "fail")
+        self.assertIn(self.REASON, why[0])
+        self.assertIn("capture", why[0])
+
+    def test_docs_only_pull_request_needs_no_label(self):
+        self.assertEqual(g.decide(set(), {})[0], "pass")
+
+    def test_label_rule(self):
+        self.assertTrue(g.mutation_wanted(["mutation"]))
+        self.assertTrue(g.mutation_wanted(["P3", "full-ci"]))  # full-ci counts as the mutation label
+        self.assertFalse(g.mutation_wanted([]))
+        self.assertFalse(g.mutation_wanted(["bug", "mutation-later"]))
+        self.assertTrue(g.mutation_wanted(None))  # labels unknown: run
+
+    def test_read_labels_prefers_the_api_then_the_payload(self):
+        self.assertEqual(g.read_labels(lambda m, p, b=None: [{"name": "mutation"}], "o/r", 3, ["x"]), ["mutation"])
+
+        def boom(m, p, b=None):
+            raise OSError("down")
+        self.assertEqual(g.read_labels(boom, "o/r", 3, ["full-ci"]), ["full-ci"])
+        self.assertIsNone(g.read_labels(boom, "o/r", 3, None))
+
+    def _scope(self, labels_api, payload=None):
+        old_api, old_files = g.make_api, g.changed_files
+        g.changed_files = lambda b, h: ["capture/src/a.py"]
+        g.make_api = lambda base, tok: labels_api
+        os.environ["GH_TOKEN"] = "x"
+        if payload is not None:
+            os.environ["PR_LABELS"] = payload
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "out")
+                os.environ["GITHUB_OUTPUT"] = out
+                rc = g.main(["scope", "--workflow-file", os.path.join(WF, "capture.yml"), "--base", "b", "--head", "h",
+                             "--pr", "7", "--api", "u", "--repo", "o/r"])
+                with open(out, encoding="utf-8") as f:
+                    return rc, f.read()
+        finally:
+            g.make_api, g.changed_files = old_api, old_files
+            for k in ("GITHUB_OUTPUT", "PR_LABELS"):
+                os.environ.pop(k, None)
+
+    def test_scope_writes_the_mutation_output(self):
+        self.assertEqual(self._scope(lambda m, p, b=None: []), (0, "run=true\nmutation=false\n"))
+        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "mutation"}]), (0, "run=true\nmutation=true\n"))
+        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "full-ci"}]), (0, "run=true\nmutation=true\n"))
+
+    def test_scope_falls_back_to_the_payload_then_to_running(self):
+        def boom(m, p, b=None):
+            raise OSError("down")
+        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\n")
+        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\n")
+        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\n")
+
+    def test_scope_without_a_pull_request_writes_no_mutation_output(self):
+        # the main-push path never passes --pr: the output stays unset and every mutation job's `!= 'false'` holds
+        self.assertEqual(Scope._run_scope(Scope(), ["capture/src/a.py"]), (0, "run=true\n"))
+
+    def test_verdict_command_posts_the_marker(self):
+        f = forge_with_plan("connector")
+        old = g.make_api
+        g.make_api = lambda base, tok: f
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                xml = os.path.join(d, "r.xml")
+                open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
+                f.put("connector / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "off", "--api", "u",
+                        "--repo", "o/r", "--sha", "s", "--junit", xml])
+                self.assertEqual(f.gate(), "failure")
+                self.assertIn(self.REASON, [r for r in f.rows if r["context"] == "gate"][-1]["description"])
+                f.put("connector / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "on", "--api", "u",
+                        "--repo", "o/r", "--sha", "s", "--junit", xml])
+                self.assertEqual(f.gate(), "success")
+        finally:
+            g.make_api = old
+
+    def test_every_workflow_passes_the_marker_and_gates_its_mutation_jobs(self):
+        for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            if comp == "scaffolding":
+                # No mutation jobs: a label change has nothing to re-run, and its verdict carries `mutation=na`.
+                self.assertNotRegex(text, r"(?m)^  mutation[\w-]*:", fname)
+                self.assertNotIn("labeled", text, fname)
+                self.assertNotIn("--mutation", text, fname)
+                continue
+            self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
+            self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+            self.assertIn("--pr \"$PR\"", text, fname)
+            self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
+            # parse_paths must still read the filter with `types:` beside it
+            self.assertTrue(g.parse_paths(text), fname)
+        for fname, jobs in {"core.yml": ["select", "mutation"], "reader-backend.yml": ["select", "mutation"],
+                            "ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
+                            "contracts.yml": ["mutation", "mutation-changed"], "connector.yml": ["mutation"]}.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                blocks = Scope._jobs(f.read())
+            for j in jobs:
+                cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
+                self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")

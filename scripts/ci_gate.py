@@ -7,7 +7,8 @@ API (not the native `gate / gate (pull_request)` job status).
 Subcommands (standard library only):
   components   print the changed components, from `git diff` and each workflow's own `paths:` filter
   scope        a component workflow's first job: does the pull request's own diff touch this workflow's `paths:`;
-               writes `run=true|false` to $GITHUB_OUTPUT, and `run=true` whenever it cannot tell
+               writes `run=true|false` to $GITHUB_OUTPUT, and `run=true` whenever it cannot tell. With --pr it also
+               writes `mutation=true|false`: whether the pull request carries the `mutation` (or `full-ci`) label
   plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
   verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
   evaluate     a gating job's last step: re-evaluate the gate, counting this job as finished with --state
@@ -44,6 +45,10 @@ COMPONENTS = {
     "scaffolding": ("scaffolding", "scaffolding.yml", "test", []),
 }
 BAD = {"failure", "error", "warning"}
+# A pull request's mutation jobs run only while it carries one of these labels (Issue #338); `full-ci` also selects
+# every mutant, which the workflows read themselves.
+MUTATION_LABELS = ("mutation", "full-ci")
+NO_MUTATION_REASON = "mutation not run (no `mutation` label)"
 
 
 class PlanError(Exception):
@@ -170,6 +175,30 @@ def tests_of(description):
     return int(m.group(1)) if m else None
 
 
+def mutation_of(description):
+    """`on`, `off` or `na` from a verdict's `mutation=` marker; None when the verdict carries none."""
+    m = re.search(r"\bmutation=(on|off|na)\b", description or "")
+    return m.group(1) if m else None
+
+
+def mutation_wanted(labels):
+    """Whether a pull request's mutation jobs run: it carries the `mutation` or the `full-ci` label. None (labels
+    unknown) counts as wanted: when in doubt the jobs run."""
+    return True if labels is None else any(l in MUTATION_LABELS for l in labels)
+
+
+def read_labels(api, repo, pr, payload=None):
+    """The pull request's label names from the API (current, so a re-run after a label change sees it); the event
+    payload's list when the API fails; None when neither is available."""
+    try:
+        rows = api("GET", f"/repos/{repo}/issues/{pr}/labels")
+        if isinstance(rows, list):
+            return [r.get("name", "") for r in rows if isinstance(r, dict)]
+    except Exception:
+        pass
+    return payload
+
+
 def decide(changed, statuses):
     """-> (verdict, reasons) with verdict 'pass', 'fail' or 'wait'.
 
@@ -210,6 +239,11 @@ def decide(changed, statuses):
             n = tests_of(desc)
             if n is None or n <= 0:
                 fails.append(f"{name}: verdict reports no tests ({desc!r})")
+                continue
+            if mutation_of(desc) == "off":
+                # The mutation jobs were skipped (a skipped job reports success), so green here would be a claim
+                # about a set that did not run. Only a run of the labelled pull request on this head clears it.
+                fails.append(f"{name}: {NO_MUTATION_REASON}")
                 continue
             open_ = [j for j, s in extras.items() if s in (None, "pending")]
             if open_:
@@ -322,10 +356,23 @@ def cmd_scope(a):
         why = f"{len(files)} files changed; {len(match)} match {os.path.basename(a.workflow_file)}"
     except Exception as e:  # cannot tell: the safe default is to run
         run, why = True, f"cannot decide ({e}): running"
+    lines = [f"run={'true' if run else 'false'}"]
+    if a.pr:
+        try:
+            payload = json.loads(os.environ.get("PR_LABELS") or "null")
+            if not isinstance(payload, list):
+                payload = None
+            labels = read_labels(make_api(a.api, os.environ["GH_TOKEN"]), a.repo, a.pr, payload)
+        except Exception:
+            labels = None
+        want = mutation_wanted(labels)
+        lines.append(f"mutation={'true' if want else 'false'}")
+        print(f"mutation={'true' if want else 'false'}: labels {'unknown' if labels is None else sorted(labels)}"
+              + ("" if want else f"; {NO_MUTATION_REASON}: add the label when the branch is ready for review"))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"run={'true' if run else 'false'}\n")
+            f.write("".join(l + "\n" for l in lines))
     print(f"run={'true' if run else 'false'}: {why}")
     return 0
 
@@ -397,8 +444,8 @@ def cmd_verdict(a):
     if state == "success" and n <= 0:
         state = "failure"
     api = make_api(a.api, os.environ["GH_TOKEN"])
-    post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, f"tests={n}")
-    print(f"verdict/{a.component}: {state} tests={n}")
+    post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, f"tests={n} mutation={a.mutation}")
+    print(f"verdict/{a.component}: {state} tests={n} mutation={a.mutation}")
     # This job's own native status is still pending while this step runs: count the job as finished with this state,
     # else a component with no aggregate job would leave the gate pending for good.
     print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, COMPONENTS[a.component][2], state)))
@@ -448,6 +495,8 @@ def main(argv=None):
     sc.add_argument("--workflow-file", required=True)
     sc.add_argument("--base", required=True)
     sc.add_argument("--head", required=True)
+    for k in ("--pr", "--api", "--repo"):  # given together: also decide `mutation` from the pull request's labels
+        sc.add_argument(k)
     ev = sub.add_parser("evaluate")
     v = sub.add_parser("verdict")
     for s_ in (plan, ev, v):
@@ -457,6 +506,8 @@ def main(argv=None):
         v.add_argument(k, required=True)
         ev.add_argument(k, required=True)
     ev.add_argument("--job", required=True)
+    # `off`: a pull request without the label, whose mutation jobs were skipped; `on`: it ran them; `na`: not a pull request
+    v.add_argument("--mutation", choices=["on", "off", "na"], default="na")
     v.add_argument("--junit", action="append", default=[])
     v.add_argument("--log", action="append", default=[])
     a = p.parse_args(argv)

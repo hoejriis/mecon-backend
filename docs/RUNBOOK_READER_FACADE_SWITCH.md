@@ -6,7 +6,7 @@ In this runbook, **the core** is the hosted Backend that serves the production R
 
 Only `/api/reader/v1/*` moves. The core keeps answering every other route it serves today (observations, device management, and so on) until those routes have switches of their own. The facade holds no state: sessions, devices, messages and events stay the core's, and the facade reaches them through the core's session lookup and reader core. So the switch changes nothing but the HTTP hop, in both directions.
 
-This runbook was run against the production Reader (mecon.cloud) on 2026-12-18, after its rehearsal; the result and the 24-hour watch after it are recorded in [Deployments](DEPLOYMENTS.md). The way back below stays in place.
+This runbook was run against the production Reader (mecon.cloud), after its rehearsal; the result and the 24-hour watch after it are recorded in [Deployments](DEPLOYMENTS.md). The way back below stays in place.
 
 ## The two states
 

@@ -10,7 +10,14 @@ Two more rules cover absolute links, in every tracked Markdown file and *.servic
 documentation lives on the GitHub mirror, tracker and CI on the forge. A link to the forge host (git.deimos.dk) is
 allowed only under /<owner>/<repo>/issues, /pulls, /actions or /releases; a link to
 github.com/hoejriis/mecon-backend/blob|tree/main/<path> must name a path that exists in the tree (and, with
---anchors, a heading for a fragment on a Markdown file). Standard library only. Exit 0 when nothing is broken,
+--anchors, a heading for a fragment on a Markdown file).
+
+Two more rules keep numbers that go stale out of the prose, so they cannot creep back. A contract draft number
+(`draft.<n>`, as in `1.0.0-draft.4`) may appear in a Markdown file only under contracts/: elsewhere a document links
+the contract and says draft or frozen. A date written as 2026-12-24 may not appear in a Markdown file under docs/,
+except in a file that declares itself a historical record with a line starting `**Historical record.**` or in a
+CHANGELOG; a release number and what a host serves are read from the releases page and the host, not kept in prose.
+Standard library only. Exit 0 when nothing is broken,
 1 otherwise.
 
     python3 scripts/check_doc_links.py [--anchors]
@@ -29,6 +36,9 @@ FORGE_HOST = "git.deimos.dk"
 FORGE = re.compile(r"git\.deimos\.dk(/[^\s)>\]\"'`]*)?")
 FORGE_ALLOWED = re.compile(r"^/[^/]+/[^/]+/(issues|pulls|actions|releases)(/|\?|#|$)")
 SELF = re.compile(r"https?://github\.com/hoejriis/mecon-backend/(blob|tree)/main/([^\s)>\]\"'`]*)")
+DRAFT_NUMBER = re.compile(r"\bdraft\.[0-9]", re.IGNORECASE)
+ISO_DATE = re.compile(r"(?<![0-9])20[0-9][0-9]-[0-9][0-9]-[0-9][0-9](?![0-9])")
+HISTORICAL = re.compile(r"^\*\*Historical record\.\*\*", re.MULTILINE)
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 
 
@@ -96,6 +106,22 @@ def absolute_problems(text: str, root: Path, check_anchors: bool = False) -> lis
     return found
 
 
+def number_problems(text: str, rel: str) -> list[tuple[int, str]]:
+    """Draft numbers outside contracts/ and dates in docs/, for the Markdown file at repository-relative path `rel`."""
+    parts = rel.split("/")
+    found: list[tuple[int, str]] = []
+    if not rel.endswith(".md"):
+        return found
+    check_drafts = parts[0] != "contracts"
+    check_dates = parts[0] == "docs" and not parts[-1].upper().startswith("CHANGELOG") and not HISTORICAL.search(text)
+    for n, line in enumerate(text.splitlines(), 1):
+        if check_drafts and DRAFT_NUMBER.search(line):
+            found.append((n, "contract draft number outside contracts/: link the contract and say draft or frozen"))
+        if check_dates and ISO_DATE.search(line):
+            found.append((n, "date in docs/: it goes stale; link the releases page, or mark the file as a historical record"))
+    return found
+
+
 def main(argv: list[str]) -> int:
     check_anchors = "--anchors" in argv
     broken: list[str] = []
@@ -119,7 +145,12 @@ def main(argv: list[str]) -> int:
         for n, msg in absolute_problems(f.read_text(encoding="utf8"), ROOT, check_anchors):
             broken.append(f"{f.relative_to(ROOT)}:{n}: {msg}")
             absolute += 1
-    print(f"{checked} relative links checked, {len(broken)} broken ({absolute} absolute-link problems)")
+    numbers = 0
+    for md in markdown_files():
+        for n, msg in number_problems(md.read_text(encoding="utf8"), md.relative_to(ROOT).as_posix()):
+            broken.append(f"{md.relative_to(ROOT)}:{n}: {msg}")
+            numbers += 1
+    print(f"{checked} relative links checked, {len(broken)} broken ({absolute} absolute-link problems, {numbers} number problems)")
     for b in broken:
         print(b)
     return 1 if broken else 0

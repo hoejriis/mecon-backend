@@ -6,7 +6,7 @@
 
 ## What this page offers
 
-The current target screens are described in words in the [Reader interaction specification](READER_UX.md), which also records what the Reader source implements in release v0.9.20. The running Reader and its own synthetic test data are the only first-hand reference for how a screen looks: the Reader's automated browser tests exercise each screen against fictitious fixtures (`reader/e2e/`, `contracts/*/fixtures/`), with fictitious names and counts. Versioned example images for website use do not exist in this repository yet (a gap: see below); a website must not present any image as an implemented or approved screen unless it is captured from the running Reader.
+The current target screens are described in words in the [Reader interaction specification](READER_UX.md), which also records what the Reader source implements. The running Reader and its own synthetic test data are the only first-hand reference for how a screen looks: the Reader's automated browser tests exercise each screen against fictitious fixtures (`reader/e2e/`, `contracts/*/fixtures/`), with fictitious names and counts. Versioned example images for website use do not exist in this repository yet (a gap: see below); a website must not present any image as an implemented or approved screen unless it is captured from the running Reader.
 
 ## Design constraints
 

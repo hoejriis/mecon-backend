@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_doc_links import absolute_problems
+from check_doc_links import absolute_problems, number_problems
 
 MIRROR = "https://github.com/hoejriis/mecon-backend"
 FORGE = "https://git.deimos.dk/hoejriis/mecon-backend"
@@ -67,6 +67,40 @@ class AbsoluteLinks(unittest.TestCase):
     def test_trailing_punctuation_ignored(self):
         self.assertEqual(self.check(f"See {MIRROR}/blob/main/docs/A.md."), [])
         self.assertEqual(self.check(f"See {FORGE}/issues."), [])
+
+
+class NumbersInProse(unittest.TestCase):
+    def test_draft_number_refused_outside_contracts(self):
+        for rel in ("README.md", "docs/A.md", "core/README.md", "reader-backend/README.md"):
+            for text in ("version `1.0.0-draft.4`", "see draft.3", "Draft.12 adds", "at DRAFT.7"):
+                found = number_problems(f"ok\n{text}\n", rel)
+                self.assertEqual([n for n, _ in found], [2], (rel, text))
+
+    def test_draft_number_allowed_under_contracts(self):
+        self.assertEqual(number_problems("Version `1.0.0-draft.4`", "contracts/broker/v1/README.md"), [])
+
+    def test_draft_word_without_number_allowed(self):
+        self.assertEqual(number_problems("A published draft, one draft behind; drafts: a draft. 2 more.", "docs/A.md"), [])
+
+    def test_date_refused_in_docs(self):
+        self.assertEqual(len(number_problems("As of 2026-12-24 it ran.", "docs/A.md")), 1)
+        self.assertEqual(len(number_problems("a\nb 2027-01-01", "docs/sub/B.md")), 1)
+
+    def test_date_allowed_outside_docs_and_in_changelog(self):
+        self.assertEqual(number_problems("2026-12-24", "README.md"), [])
+        self.assertEqual(number_problems("2026-12-24", "capture/README.md"), [])
+        self.assertEqual(number_problems("2026-12-24", "docs/CHANGELOG.md"), [])
+
+    def test_date_allowed_in_declared_historical_record(self):
+        self.assertEqual(number_problems("# T\n\n**Historical record.** Dates are evidence.\n\nPassed on 2026-11-19.", "docs/OLD.md"), [])
+        # the marker must open a line; a mention inside a sentence does not exempt the file
+        self.assertEqual(len(number_problems("It is not a **Historical record.** 2026-11-19", "docs/OLD.md")), 1)
+
+    def test_longer_digit_runs_are_not_dates(self):
+        self.assertEqual(number_problems("id 12026-12-241 and 2026-12-2412", "docs/A.md"), [])
+
+    def test_only_markdown_files(self):
+        self.assertEqual(number_problems("draft.4 2026-12-24", "docs/x.service"), [])
 
 
 if __name__ == "__main__":

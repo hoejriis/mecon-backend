@@ -52,6 +52,6 @@ Normative sources: this document, the [Reader API contract](READER_API_CONTRACT.
 
 Deferred: public Backend replacement, desktop/tablet Admin GUI design, broad offline history, delegated receive identity completion, full BLE/Backend history reconciliation, advanced analytics, and public beta/GA. Do not silently promote deferred work into MVP1.
 
-**Availability:** see the dated record in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability); the Reader is deployed to existing users only, and BLE is simulated only.
+**Availability:** see the record in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability); the Reader is deployed to existing users only, and BLE is simulated only.
 
 **Implementation unknowns to resolve in code/contract tests rather than new product decisions:** exact cross-origin session mechanism, deployed DNS/TLS/proxy wiring, API readiness, Bluefy hardware support, feed rights/latency, and map projection details. Record evidence before marking functionality implemented.

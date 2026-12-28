@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.27`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -84,7 +84,7 @@ Clock rule. A lease is expired when the effective time reaches `expires_at`, wit
 
 Lease states in the Reader: `valid`, `expired`, `missing`, `invalid-signature` (bad signature, unknown or out-of-validity `key_id`, a lifetime over 7 days, another user's lease, a malformed payload) and `unsupported` (no Ed25519). Only `valid` permits anything, and only the identities, operations and devices it lists.
 
-Unlock for the cache that holds a lease is a passkey through the WebAuthn PRF extension only (decision, 2026-11-18). There is no PIN: a browser without PRF has no offline cache, and so no stored lease, and works online only.
+Unlock for the cache that holds a lease is a passkey through the WebAuthn PRF extension only (decision). There is no PIN: a browser without PRF has no offline cache, and so no stored lease, and works online only.
 
 Fixtures: `lease-issued.json` and `lease-keys.json` are synthetic and signed with a **test-only** keypair (`contracts/reader-api/v1/test-only/lease-test-keypair.json`, regenerate with `contracts/scripts/gen-lease-fixtures.mjs`). That key protects nothing and no Reader or Backend may trust it.
 
@@ -104,7 +104,7 @@ For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel 
 
 ## Chat send extensions (M4 draft)
 
-**Draft, additive, target, not built.** Introduced in version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 95 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 95 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
 
 What it adds, for the chat composer (and, when the user's own Companion is offline, a relay through a repeater of their own fleet): which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
 
@@ -145,7 +145,7 @@ Every addition is optional or new, and nothing is renamed, removed or made requi
 
 ### Region scope
 
-A send may name `scope_id`, one of the ids `GET /send-options` lists for that identity and target (`breadth` orders them narrowest first; exactly one is `default`, and `wider_than_default` marks every scope broader than it). Omitted, the **default scope is used: the fleet's configured default scope for that kind of target when the fleet has one and it is offered for the target, and otherwise the narrowest scope offered** (decided 2026-12-03; the default may therefore be wider than the narrowest scope). The attempt reports the `scope_id` it was accepted in.
+A send may name `scope_id`, one of the ids `GET /send-options` lists for that identity and target (`breadth` orders them narrowest first; exactly one is `default`, and `wider_than_default` marks every scope broader than it). Omitted, the **default scope is used: the fleet's configured default scope for that kind of target when the fleet has one and it is offered for the target, and otherwise the narrowest scope offered** (decided; the default may therefore be wider than the narrowest scope). The attempt reports the `scope_id` it was accepted in.
 
 - **Never widened.** The Backend sends in exactly that scope or refuses with **422 `scope_not_available`** (`retryable: false`, nothing recorded or sent): never in a wider scope, and never in the default scope in place of one that was named. A scope the target cannot use, and an id that was never offered, are the same refusal. A scope wider than the default is used only when it is named.
 - **One scope per attempt.** The scope in force is part of the logical attempt and is the same for every origin the Backend sequences for it (see automatic Backend-origin coordination above): a later gateway origin never transmits in another scope.
@@ -177,7 +177,7 @@ Compatible: both members are optional and a client that does not know them ignor
 
 The Backend path has a second way to reach the air. When the sending identity's own Companion cannot send (the Backend judges that for itself and how it does is not specified here, so no case pins a timeout or an interval), the Backend builds the packet with that identity's key and transmits it through **a repeater of the caller's own fleet**. It is the same Backend-path send, carried by another gateway, and it is automatic: the client asks for nothing, adds nothing to the request and confirms nothing. Everything here is gated by `capabilities.send_extensions` (design choice: the relay is part of the same extension and a separate capability would only let a client advertise the extension without the path it needs to show; a Backend that serves the extensions without the relay path simply does not state `paths.relay` or `relay_origin`, and the client treats an absent member as "no relay").
 
-**Decided 2026-12-03:**
+**Decided:**
 
 1. **Origins: only repeaters of the user's own fleet.** No repeater of another fleet is ever chosen, whatever its state.
 2. **Who may use it: any user with an identity**, any sendable identity of the user, the primary or not (an identity that may not send is refused as always, relay or not).
@@ -232,13 +232,13 @@ All are `retryable: false`, and a refused request records nothing.
 - **An identity is resolved before the sending switch is read**, so an identity of another user is a 404 whatever the switch says.
 - **An uncertain local send is not listed**: only `transmitted` and `acked` reports join the history.
 
-### Decided 2026-12-03
+### Decided: chat send
 
-The three choices that were open are decided (relayed verbatim at 13:24Z), and so are the safeguards that go with the third (13:26Z):
+The three choices that were open are decided, and so are the safeguards that go with the third:
 
 1. **Default scope when the user names none: the fleet default scope.** The send uses the fleet's configured default scope, which may be wider than the narrowest scope. Where the fleet configures none for that kind of target, **the narrowest scope offered is the default** (design choice: it is the only choice that cannot widen a send nobody configured, and a scope the Backend picked for a fleet that never asked for one should not be the widest).
 2. **Confirmation before a scope wider than the default: once per conversation.** The Reader asks the first time in a conversation that the user names a scope with `wider_than_default: true`, and remembers the answer for that conversation only; it is never remembered across conversations, and a new conversation asks again. This is a Reader rule: the contract carries what it needs (`wider_than_default` on each scope, so the Reader never compares breadths itself) and the Backend does not enforce a confirmation, because naming the scope in the send is the user's choice.
-3. **Reporting a direct Bluetooth or USB send: automatic when signed in.** The Reader reports a direct send automatically whenever it is signed in and online, and after any later reconnection for a send made while it was not. With the safeguards, **also decided by the owner, 2026-12-03:**
+3. **Reporting a direct Bluetooth or USB send: automatic when signed in.** The Reader reports a direct send automatically whenever it is signed in and online, and after any later reconnection for a send made while it was not. With the safeguards, **also decided by the owner:**
    - a report goes only to the user's own Backend, over their authenticated session (401 without one), and is never forwarded, with its text, to a federated peer that did not observe it (only the key and a digest of the body, no text, travel);
    - it is stored under the same retention and access rules as a message the Backend observed, readable only by those who could read that conversation;
    - nothing is reported while signed out, and nothing queued while signed out is sent later without the user seeing it first;
@@ -263,7 +263,7 @@ The three choices that were open are decided (relayed verbatim at 13:24Z), and s
 
 ## Contact and channel writes (M5 draft)
 
-**Draft, additive, target, not built.** Version `1.0.0-draft.13` of the OpenAPI document (reader-core `1.0.0-draft.5` and later mirror the optional members it adds to `Contact` and `Channel`). No Backend serves any of it. A reference model in `contracts/` executes the 66 new cases (`reader-writes-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves the eight routes by forwarding each to the core (reader-core draft.10), and only for a caller whose session lookup reports `contact_channel_writes` as `available`: for any other state, or none, the routes answer 404 after the session and the core is not called. The facade adds no behaviour of its own; it validates the body against this document, checks the Idempotency-Key where it is required, forwards and relays the core's status and code. Its fake core passes all 66 cases; no real core serves them yet.
+**Draft, additive, target, not built.** An extension of the OpenAPI document (reader-core mirrors the optional members it adds to `Contact` and `Channel`). No Backend serves any of it. A reference model in `contracts/` executes the 66 new cases (`reader-writes-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves the eight routes by forwarding each to the core (reader-core), and only for a caller whose session lookup reports `contact_channel_writes` as `available`: for any other state, or none, the routes answer 404 after the session and the core is not called. The facade adds no behaviour of its own; it validates the body against this document, checks the Idempotency-Key where it is required, forwards and relays the core's status and code. Its fake core passes all 66 cases; no real core serves them yet.
 
 What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. The Reader's Contacts page uses the contact writes, and its Channels page the channel writes, over the Backend path.
 
@@ -323,7 +323,7 @@ The contact link is `mecon-contact:v1?key=<64 lowercase hex digits>&name=<percen
 
 **Share** (`POST /channels/{channel_id}/invites`) mints an invite for a channel the caller may share, the link `mecon-channel:v1?invite=<token>` (an opaque token of 22 to 128 URL-safe characters, so at least 128 bits when random; a QR code encodes the same string) with `expires_at` and `max_uses`. **The invite carries no key**: it is a bearer reference the Backend resolves when someone redeems it, and the Backend puts the channel on the redeemer's Companion itself, so the key never leaves the Backend after it was entered (design choice: the alternative, an invite that holds the key, would put the key into every chat and screenshot the invite is shared in). **Who may share is the Backend's grant, not a consequence of reading the channel**: `Channel.can_share` is `true` for the one who added the channel by key and for whoever the Backend grants it; another caller who can see the channel is **403 `channel_not_shareable`** (and so is the public channel, which needs no invite); a channel the caller cannot see is 404. A link that is not an invite link is 422 `invalid_link`. Redeeming grants that channel and nothing else, to whoever holds the invite whatever their fleet, and does not make them a sharer.
 
-**An invite is limited** (decided 2026-12-05). The answer carries `expires_at` and `max_uses`, which the Backend chooses: an invite lives **at most 7 days** (the Backend may choose less) and the Backend's default `max_uses` is **1**, a single use. A request body (optional) may ask for a shorter life (`expires_in_s`, 1 to 604800) or fewer uses (`max_uses`), and never gets more than the Backend allows; the answer states what it got, and a request for more than 7 days is 422 `invalid`. Each **successful** redemption, by a user whose Companion did not carry the channel, uses one. The same user redeeming again while still a member is **409 `already_member`** and uses nothing, as does any other refused redemption (403, 422) and a repeat of an accepted one under its `Idempotency-Key`. After `expires_at`, or once `max_uses` redemptions have been made, **any further redemption is 404, the same as for an unknown invite** (so a user who is already a member, redeeming an exhausted invite, is told 404, not 409). Revoking an invite before then is **not specified yet**: until it is, these limits are all that bounds a bearer link. A Backend may answer **429 `throttled`** with `Retry-After` when a session mints invites too fast; nothing is minted then.
+**An invite is limited** (decided). The answer carries `expires_at` and `max_uses`, which the Backend chooses: an invite lives **at most 7 days** (the Backend may choose less) and the Backend's default `max_uses` is **1**, a single use. A request body (optional) may ask for a shorter life (`expires_in_s`, 1 to 604800) or fewer uses (`max_uses`), and never gets more than the Backend allows; the answer states what it got, and a request for more than 7 days is 422 `invalid`. Each **successful** redemption, by a user whose Companion did not carry the channel, uses one. The same user redeeming again while still a member is **409 `already_member`** and uses nothing, as does any other refused redemption (403, 422) and a repeat of an accepted one under its `Idempotency-Key`. After `expires_at`, or once `max_uses` redemptions have been made, **any further redemption is 404, the same as for an unknown invite** (so a user who is already a member, redeeming an exhausted invite, is told 404, not 409). Revoking an invite before then is **not specified yet**: until it is, these limits are all that bounds a bearer link. A Backend may answer **429 `throttled`** with `Retry-After` when a session mints invites too fast; nothing is minted then.
 
 **Leave** (`DELETE /channels/{channel_id}?identity_id=`, `Idempotency-Key`) takes the channel off that identity's Companion by a device write. The public channel is **403 `public_channel_fixed`**; a channel that Companion does not carry is **409 `not_member`**; a channel the caller cannot see is 404. Leaving does not revoke invites already given and does not delete the channel's history.
 
@@ -372,7 +372,7 @@ Direct writes over Bluetooth or USB are the Reader's own, made on its connected 
 - **`queue_expired`, how long an invite lives within the 7-day maximum and how the Backend learns a Companion is offline are the Backend's own,** and no case pins a duration.
 - **No event kind is added.** A Reader reads the device write it was given.
 
-### Decided 2026-12-05
+### Decided: contact and channel writes
 
 1. **Who may share a channel: the adder and granted sharers.** Sharing is allowed for the user who added the channel by key, plus anyone the Backend grants (`can_share`); reading a channel is not enough.
 2. **Removing a contact removes it only from the Companion of the named identity.** The Backend never hides a contact the Companion would still hold, and removes it from no other Companion.
@@ -399,7 +399,7 @@ All three are design choices of this draft.
 
 ## Web Push (M6 draft)
 
-**Draft, additive, target, not built.** Added in version `1.0.0-draft.14` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
 
 What it adds, so the Reader can notify a user of a new message while it is closed: the Backend's VAPID public key, registering and unregistering a browser's push subscription, listing the user's subscriptions, a test push, the user's preferences (direct messages, channel messages, muted conversations), and what one push carries (`PushPayload`).
 
@@ -426,7 +426,7 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 ### What a push carries
 
-**The message text is shown** (decided 2026-12-05). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
+**The message text is shown** (decided). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
 **Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28); the sender is not in this contract and not built.
 
@@ -461,7 +461,7 @@ The Reader's service worker shows a notification for a `message` push, unless a 
 
 The operations also use `invalid` (422: bad keys, including a `p256dh` that is not an uncompressed P-256 point, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
 
-### Decided 2026-12-05
+### Decided: Web Push
 
 - **Pushes show the message text** ("Show the text"), with the trade-off above stated in the contract. The payload is otherwise minimal.
 
@@ -481,7 +481,7 @@ The operations also use `invalid` (422: bad keys, including a `p256dh` that is n
 
 ## Session roles (M7 draft)
 
-**Draft, additive.** Version `1.0.0-draft.15` adds two optional members to `Session.capabilities`, mirrored as optional members of the session lookup's `Caller.capabilities` (session lookup `1.0.0-draft.4`):
+**Draft, additive.** The Reader API adds two optional members to `Session.capabilities`, mirrored as optional members of the session lookup's `Caller.capabilities`:
 
 - `fleet`: `available` when the account owns at least one fleet, an empty one included; `unavailable` otherwise.
 - `admin`: `available` for an Instance Admin; `unavailable` otherwise.
@@ -495,7 +495,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Sign-in links (M9 draft)
 
-**Draft.** Version `1.0.0-draft.18` added the link page and its confirmation; `1.0.0-draft.19` binds the approval to the client that asked, with a typed confirmation code, and **changes M1's login**: no poll sets the cookie any more. Reader-core `1.0.0-draft.12` and `1.0.0-draft.13` carry the same steps (`approveLogin`, `confirmLogin`).
+**Draft.** The Reader API has a link page and its confirmation, which binds the approval to the client that asked, with a typed confirmation code, and **changes M1's login**: no poll sets the cookie any more. Reader-core carries the same steps (`approveLogin`, `confirmLogin`).
 
 - **Why a code.** Without it, whoever holds a `request_id` receives the session once the mail's recipient approves: an attacker could start a login for someone else's address, keep polling, and wait for the victim to press the button in a genuine mail. Now the approval only shows a code; the session goes to the client the code is typed into.
 - **The flow.** `POST /login` starts a request (its `request_id` holds 128 or more random bits) and mails a link; the mail never carries the code. The link opens `GET /login/link#token=...`: the token is in the URL fragment, which no server or log sees; the page's script (`GET /login/link/script.js`, same origin, no inline script) moves it into the page's form. Opening the page approves nothing, so a mail scanner or link preview changes nothing; the page says "if you did not ask for this, close the page". `POST /login/link` confirms it; the page that answers shows the **confirmation code** and when the login was started. The Reader that asked sees `approved` on its poll, asks its user for the code, and sends it to `POST /login/{request_id}/confirm`; the correct code answers 204 with the session cookie, once, and later polls read `delivered`.
@@ -508,7 +508,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Agent tokens (draft 20)
 
-**Draft, additive.** Version `1.0.0-draft.20`. A script or agent may present an agent token, minted through the access-tokens API ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/openapi.yaml)), as `Authorization: Bearer <token>` on any operation that takes the session, instead of the cookie. A browser never holds one, and a Reader that signs in with the cookie sees no change.
+**Draft, additive.** A script or agent may present an agent token, minted through the access-tokens API ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/openapi.yaml)), as `Authorization: Bearer <token>` on any operation that takes the session, instead of the cookie. A browser never holds one, and a Reader that signs in with the cookie sees no change.
 
 - **One credential.** A request with both a cookie and an agent token is 401 `unauthenticated`. A token that is unknown, expired or revoked is 401 `unauthenticated`; the Backend sets and clears no cookie for a token request and never logs the token.
 - **No CSRF or Origin check.** A request with a token carries no `X-CSRF-Token` and is not judged by its `Origin`: a token is not sent by a browser on its own, so the cross-site attacks those checks stop do not apply.
@@ -519,7 +519,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Device assignment offers (M8 draft)
 
-**Draft, additive, target, not built.** Added in version `1.0.0-draft.16` of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
 
 A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
 
@@ -590,7 +590,7 @@ All five are `retryable: false`. The operations also use `conflict` (409, the ke
 
 ## Native coverage credentials (M10 draft)
 
-**Draft, additive, target, not built.** Added in version `1.0.0-draft.22` of the OpenAPI document. A reference model in `contracts/` executes the 29 new cases (`reader-native-reference.mjs`), which proves that the written rules and the cases agree. The public core (`core/`, module `coverage_sources`) and the public facade (`reader-backend/`) serve it and replay the 29 cases: in process, over HTTP against a stub core and over HTTP against the core, where the coverage service reads the core's own records for the uploads; no deployment serves it.
+**Draft, additive, target, not built.** Part of the OpenAPI document. A reference model in `contracts/` executes the 29 new cases (`reader-native-reference.mjs`), which proves that the written rules and the cases agree. The public core (`core/`, module `coverage_sources`) and the public facade (`reader-backend/`) serve it and replay the 29 cases: in process, over HTTP against a stub core and over HTTP against the core, where the coverage service reads the core's own records for the uploads; no deployment serves it.
 
 The coverage ingestion contract defines a credential of kind `native` for a source, the route it uploads to and the consent that route checks, and says nobody has defined how a person's app gets either. This section does: a signed-in person's own app install is given a source and its `native` credential, records and withdraws the consent the upload route checks, lists, rotates and revokes it. The credential's value is the bearer secret of `POST /api/coverage/v1/observations`; every other word about that route stays in its own contract.
 
@@ -646,7 +646,7 @@ Both are `retryable: false`. The operations also use `conflict` (409, the key wi
 
 `native.json`, 29 cases in the `native-coverage` world (Ada and Ben are ordinary accounts and Dora an Instance Admin; the world holds no source, and each case creates what it needs). The world adds two actions, `native-upload` (the runner uploads one valid observation to coverage ingestion's route with the credential it is given and records the answer in the observable `native-uploads`) and `delete-account`, the observable `retired-sources`, and the switch `coverage_sources`. The cases cover the capability, the session, CSRF and origin on each write; the issue and what a list shows; the value that never comes again (a replay, a list, a get); the key's replay and conflict, per caller; a body that asks for a fleet or global source; consent before and after, repeated, malformed, withdrawn with and without deletion and recorded again; another account's source on every operation; a revocation at once, repeated, and its reach; rotation, its replay and its order; a sign-out, a revoked session and the app that revokes first; an account's deletion; an agent token; and the order of the list. The reference model checks after every step that a source has at most one active credential and a retired source none, that a revoked credential stays revoked, that nothing is stored unless the credential was active and consent granted at that moment, that a credential's value is in exactly one answer, and that a list or get shows the caller's own sources only.
 
-### Decided by the coder, 2026-12-12, not asked of the owner
+### Decided by the coder, not asked of the owner
 
 Each follows the Issue's request and settles what it left open, and each can be reversed by a later draft.
 
@@ -672,7 +672,7 @@ Each follows the Issue's request and settles what it left open, and each can be 
 
 ## Packet hash of an inbound message (draft 26)
 
-**Draft, additive.** Version `1.0.0-draft.26`. `Message.packet_hash`, which a [chat send extension](#a-transmitted-send-is-in-the-history) Backend already gave an outbound message it transmitted or observed, is now also given on an **inbound** message, and its computation is defined here with golden vectors, so that every Backend, and any other source of packets, names one packet by one hash.
+**Draft, additive.** `Message.packet_hash`, which a [chat send extension](#a-transmitted-send-is-in-the-history) Backend already gave an outbound message it transmitted or observed, is now also given on an **inbound** message, and its computation is defined here with golden vectors, so that every Backend, and any other source of packets, names one packet by one hash.
 
 ### Compatible with every older client and server
 
@@ -752,7 +752,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.28`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of the published contract.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

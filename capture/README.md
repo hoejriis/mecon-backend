@@ -8,10 +8,10 @@ broker(s)  --MQTT 3.1.1, subscribe only-->  ingester  --receive bound, bounded b
 
 It is the public implementation of two published contracts:
 
-- [`contracts/observation-subscription/v1`](../contracts/observation-subscription/v1/README.md): the receive-only subscription profile (draft.2);
-- [`contracts/raw-capture/v1`](../contracts/raw-capture/v1/README.md): the raw capture append (this service implements draft.3; the published contract is draft.4).
+- [`contracts/observation-subscription/v1`](../contracts/observation-subscription/v1/README.md): the receive-only subscription profile (draft);
+- [`contracts/raw-capture/v1`](../contracts/raw-capture/v1/README.md): the raw capture append (draft; the published contract can be ahead of what this service implements, see its README).
 
-**Status.** It passes the fixtures of both contracts and an integration test against a real mosquitto, in its own CI job (`.github/workflows/capture.yml`). From 2026-11-25 release v0.9.2 ran as a bounded 7-day subscribe-only shadow trial beside the hosted Backend; the 7 days ended on 2026-12-02. At the last recorded check (2026-11-27) it was connected and subscribed but had received no observation traffic. The trial's outcome is not recorded in this repository. Separately, capture has run with processing and the public map feed on the shared production host since 2026-12-08 (disk growth measured on 2026-12-18; observed running v0.9.22 on 2026-12-24; see deployments). The only parity evidence recorded is a replay-parity run on 9,314 real captures (2026-12-02); there is no live-network test and it has not been measured under load. No cutover of the hosted Backend's capture is recorded. Current availability is in [deployments](../docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability). Nothing downstream of the archive (parsing, normalization, deduplication) is here.
+**Status.** It passes the fixtures of both contracts and an integration test against a real mosquitto, in its own CI job (`.github/workflows/capture.yml`). A bounded subscribe-only shadow trial ran beside the hosted Backend; its outcome is not recorded in this repository. Separately, capture runs with processing and the public map feed on the shared production host (see deployments). The only parity evidence recorded is a replay-parity run on real captures; there is no live-network test and it has not been measured under load. No cutover of the hosted Backend's capture is recorded. Current availability is in [deployments](../docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability). Nothing downstream of the archive (parsing, normalization, deduplication) is here.
 
 ## Run
 
@@ -34,7 +34,7 @@ Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && pytho
 
 | Fact | Value | Public source |
 | --- | --- | --- |
-| Broker | `mqtt.meshat.se`, port 8883, MQTT over TCP with TLS, for a subscriber account; it carries the `meshcore/` topics. The MeshCore WebSocket endpoint (`meshcore-mqtt.meshat.se`, port 443, path `/mqtt`) refused a subscriber account in a live connect on 2026-12-08 (CONNACK 135). | [Meshat.se, Anslut till MQTT-servern](https://meshat.se/mqtt/connect-to-mqtt/) and [MeshCore till MQTT](https://meshat.se/mqtt/meshcore-till-mqtt/) (the path is the one the broker's documentation gives) |
+| Broker | `mqtt.meshat.se`, port 8883, MQTT over TCP with TLS, for a subscriber account; it carries the `meshcore/` topics. The MeshCore WebSocket endpoint (`meshcore-mqtt.meshat.se`, port 443, path `/mqtt`) refused a subscriber account in a live connect (CONNACK 135). | [Meshat.se, Anslut till MQTT-servern](https://meshat.se/mqtt/connect-to-mqtt/) and [MeshCore till MQTT](https://meshat.se/mqtt/meshcore-till-mqtt/) (the path is the one the broker's documentation gives) |
 | Topics | `meshcore/<area code>/<observer public key, 64 hex>/<subtopic>`; packets on `packets` | [the broker's protocol document](https://github.com/Bjorkan/meshcore-mqtt-broker/blob/main/docs/protocol.md) |
 | Payload | a JSON envelope with `origin_id`, `direction`, `raw` (packet bytes in hex), `SNR`, `RSSI` | [meshcoretomqtt, example messages](https://github.com/Cisien/meshcoretomqtt) |
 | Access | **no anonymous access**; a subscriber needs an account the broker's operator assigns | the broker's protocol document ("no anonymous access"); confirmed for the general broker `mqtt.meshat.se` by a refused anonymous CONNECT (return code 5) on ports 1883 and 8883 |

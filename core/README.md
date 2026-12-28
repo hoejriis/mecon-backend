@@ -16,7 +16,7 @@ serves the login and logout operations, `listDevices` and `readEvents`; of the a
 operations as internal routes the facade calls; no route serves messages, sends, identities, observations or federation
 yet.
 
-**Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (image 0.9.51, test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) has run on the production host since about 15:32 UTC on 2026-12-24 (observed 2026-12-24, 15:20 to 15:35 UTC).
+**Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
 
 ## Modules
 
@@ -1126,7 +1126,7 @@ authority_revision = 1                          # the authority-set revision thi
 
 ### The Deployment authority
 
-A single core peer can be its Deployment's authority, as the join-recovery contract (draft.2) has it: its root key is
+A single core peer can be its Deployment's authority, as the [join-recovery contract](../contracts/join-recovery/v1/README.md) has it: its root key is
 the firmware's Deployment authority key (DAK), and it signs the authority set the devices follow. The multi-peer
 parts (a join, retiring a peer, a cold recovery, and the import of a sealed root on a new peer, which hands the root
 over) are not built here.
@@ -1259,7 +1259,7 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
 ### Endpoint discovery
 
 With `[endpoints]` the core serves the two reader-core operations of
-[`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) (draft.5), which the Reader API facade calls
+[`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) (draft), which the Reader API facade calls
 for `GET /.well-known/mecon/endpoints/v1/catalogue` and `.../identity`. Without the table (and with `[identity]`) the two paths are still routes:
 each answers 401 `service_unauthorized` without the service token, then 404 `{"code":"not_found","retryable":false}`,
 which the facade's adapter reads as "not configured".

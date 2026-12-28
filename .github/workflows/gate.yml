@@ -49,6 +49,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: The gate's own tests
         run: python3 -m unittest scripts/test_ci_gate.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
+      # Documentation links (docs-only changes start no component workflow, so the link check runs here): relative links,
+      # forge links only under issues/pulls/actions/releases, GitHub mirror links naming a path in the tree (Issue #352).
+      - name: Documentation links
+        run: |
+          python3 -m unittest scripts/test_check_doc_links.py
+          python3 scripts/check_doc_links.py --anchors
       - name: Plan and first gate status
         env:
           GH_TOKEN: ${{ github.token }}

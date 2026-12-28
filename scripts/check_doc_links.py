@@ -4,7 +4,14 @@
 A link is checked when it is relative (no scheme, not a mailto, not only a fragment): its path must exist,
 resolved from the file that holds it. With --anchors, a fragment on a Markdown target must also match a heading
 there (the forge's slug rule: lower case, punctuation dropped, spaces to hyphens). Links inside code spans and
-fenced blocks are ignored. Standard library only. Exit 0 when nothing is broken, 1 otherwise.
+fenced blocks are ignored.
+
+Two more rules cover absolute links, in every tracked Markdown file and *.service file, code blocks included:
+documentation lives on the GitHub mirror, tracker and CI on the forge. A link to the forge host (git.deimos.dk) is
+allowed only under /<owner>/<repo>/issues, /pulls, /actions or /releases; a link to
+github.com/hoejriis/mecon-backend/blob|tree/main/<path> must name a path that exists in the tree (and, with
+--anchors, a heading for a fragment on a Markdown file). Standard library only. Exit 0 when nothing is broken,
+1 otherwise.
 
     python3 scripts/check_doc_links.py [--anchors]
 """
@@ -18,6 +25,10 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|\!\[[^\]]*\]\(([^)\s]+)\)")
+FORGE_HOST = "git.deimos.dk"
+FORGE = re.compile(r"git\.deimos\.dk(/[^\s)>\]\"'`]*)?")
+FORGE_ALLOWED = re.compile(r"^/[^/]+/[^/]+/(issues|pulls|actions|releases)(/|\?|#|$)")
+SELF = re.compile(r"https?://github\.com/hoejriis/mecon-backend/(blob|tree)/main/([^\s)>\]\"'`]*)")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 
 
@@ -58,6 +69,33 @@ def anchors_of(path: Path) -> set[str]:
     return _anchors[path]
 
 
+def text_files() -> list[Path]:
+    out = subprocess.run(["git", "ls-files", "*.md", "*.service"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [ROOT / p for p in out.splitlines() if (ROOT / p).is_file()]
+
+
+def absolute_problems(text: str, root: Path, check_anchors: bool = False) -> list[tuple[int, str]]:
+    """Problems with the forge links and the links into this repository's GitHub mirror, as (line, message)."""
+    found: list[tuple[int, str]] = []
+    for n, line in enumerate(text.splitlines(), 1):
+        for m in FORGE.finditer(line):
+            path = (m.group(1) or "").rstrip(".,;:")
+            if not FORGE_ALLOWED.match(path):
+                found.append((n, f"forge link outside /issues, /pulls, /actions, /releases: {FORGE_HOST}{path}"))
+        for m in SELF.finditer(line):
+            kind, rest = m.group(1), m.group(2).rstrip(".,;:")
+            path_part, _, frag = rest.partition("#")
+            path_part = unquote(path_part.partition("?")[0]).rstrip("/")
+            target = (root / path_part).resolve()
+            if not target.is_relative_to(root.resolve()) or not target.exists():
+                found.append((n, f"mirror link names a path not in the tree: {m.group(0)}"))
+            elif kind == "blob" and target.is_dir() or kind == "tree" and target.is_file():
+                found.append((n, f"mirror link uses {kind} for a {'folder' if target.is_dir() else 'file'}: {m.group(0)}"))
+            elif check_anchors and frag and target.suffix == ".md" and slug(unquote(frag)) not in anchors_of(target):
+                found.append((n, f"mirror link has no heading for #{frag} in {path_part}"))
+    return found
+
+
 def main(argv: list[str]) -> int:
     check_anchors = "--anchors" in argv
     broken: list[str] = []
@@ -76,7 +114,12 @@ def main(argv: list[str]) -> int:
                     broken.append(f"{rel}:{n}: missing target {target}")
                 elif check_anchors and frag and resolved.suffix == ".md" and slug(unquote(frag)) not in anchors_of(resolved):
                     broken.append(f"{rel}:{n}: no heading for #{frag} in {resolved.relative_to(ROOT)}")
-    print(f"{checked} relative links checked, {len(broken)} broken")
+    absolute = 0
+    for f in text_files():
+        for n, msg in absolute_problems(f.read_text(encoding="utf8"), ROOT, check_anchors):
+            broken.append(f"{f.relative_to(ROOT)}:{n}: {msg}")
+            absolute += 1
+    print(f"{checked} relative links checked, {len(broken)} broken ({absolute} absolute-link problems)")
     for b in broken:
         print(b)
     return 1 if broken else 0

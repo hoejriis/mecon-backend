@@ -79,7 +79,7 @@ These have no version, no file in `contracts/`, no tests, no implementation and 
 |---|---|---|
 | Coverage ingestion and convergence | The contract is published as a draft above and the `coverage/` service implements its ingest and catch-up routes (not deployed). The public core's `coverage_sources` module now holds a person's own native credentials and consent (v0.9.35, 2026-12-12; off by default, not deployed). Still to do: the federation of credentials and consent, whose records and revocation rules are in the federation draft, the reading surface for raw records, and the credential and consent interfaces | Planned: federation port |
 
-Contracts owned elsewhere: the firmware wire contracts belong to the [mecon-firmware](https://git.deimos.dk/hoejriis/mecon-firmware) project. The connector contracts here depend on them.
+Contracts owned elsewhere: the firmware wire contracts belong to the [mecon-firmware](https://github.com/hoejriis/mecon-firmware) project. The connector contracts here depend on them.
 
 ### Dependencies and stages
 

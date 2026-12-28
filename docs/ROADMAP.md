@@ -16,7 +16,7 @@ The [Reader architecture](MVP1_ARCHITECTURE.md), [experience design](READER_UX.m
 
 ## Native Apple app
 
-The native iOS/iPadOS app is developed in the separate public repository [mecon-app](https://git.deimos.dk/hoejriis/mecon-app), which has a pinned import of the upstream [MeshCore One](https://github.com/Avi0n/MeshCoreOne) code (GPLv3) and a tested Swift adapter for this repository's Reader API (`MECONReaderAPI`). Its design, licensing and release work are kept in that repository, not here, and nothing in this repository states that its GUI is identical to, or approved as the same as, the web Reader's. The React web Reader remains mandatory; Fleet Owner and Instance Admin GUI use cases remain **web-only**.
+The native iOS/iPadOS app is developed in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app), which has a pinned import of the upstream [MeshCore One](https://github.com/Avi0n/MeshCoreOne) code (GPLv3) and a tested Swift adapter for this repository's Reader API (`MECONReaderAPI`). Its design, licensing and release work are kept in that repository, not here, and nothing in this repository states that its GUI is identical to, or approved as the same as, the web Reader's. The React web Reader remains mandatory; Fleet Owner and Instance Admin GUI use cases remain **web-only**.
 
 As of 2026-12-24 the app pins Reader API draft.26 (the contract on `main` is draft.27), coverage ingestion draft.2 and endpoint discovery draft.3. The native coverage credentials (draft.22) are implemented by the public core, the facade and the coverage service (release v0.9.35); they are off by default and no deployment runs them together. The app has a coverage upload client and an endpoint discovery client, both checked only against fakes, fixtures and a synthetic Backend, and none of its Backend features is accepted against a deployed Backend. The [compatibility page](NATIVE_APP_COMPATIBILITY.md) keeps the pin, the published contract, the implementation, the deployment and acceptance apart. Two decisions about how the app uses this Backend are made: sign-in is the web Reader's flow, which the app implements (simulated only), and push is **not built** on either side:
 
@@ -47,7 +47,7 @@ The public Backend is planned as four composable profiles: Cloud Only, Local Onl
 
 ## Availability
 
-The roadmap describes intended capabilities, not a claim that they are implemented. See the [public availability statement](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/CAPABILITIES.md) for current software and hardware evidence.
+The roadmap describes intended capabilities, not a claim that they are implemented. See the [public availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) for current software and hardware evidence.
 
 ## Reader MVP2 offline continuity and desktop USB (approved target)
 

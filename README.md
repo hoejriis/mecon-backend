@@ -1,8 +1,12 @@
 # MECON Backend & Reader
 
-The public application architecture for [MeshContinuum (MECON)](https://git.deimos.dk/hoejriis/MeshContinuum): a familiar MeshCore messaging Reader, fleet operations, observation history and a self-hostable Backend for individuals and small communities.
+The public application architecture for [MeshContinuum (MECON)](https://github.com/hoejriis/MeshContinuum): a familiar MeshCore messaging Reader, fleet operations, observation history and a self-hostable Backend for individuals and small communities.
 
-The application combines a familiar MeshCore Reader, fleet operations, observation history and a self-hostable Backend. Explore the intended product below; the MeshContinuum repository's [availability statement](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/CAPABILITIES.md) separately explains what is ready to use, and this repository's own dated record is [deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
+The application combines a familiar MeshCore Reader, fleet operations, observation history and a self-hostable Backend. Explore the intended product below; the MeshContinuum repository's [availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) separately explains what is ready to use, and this repository's own dated record is [deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
+
+## Where things live
+
+Documentation and source are mirrored on GitHub at [hoejriis/mecon-backend](https://github.com/hoejriis/mecon-backend), and links to documentation point there. Development happens on the project's forge: [Issues](https://git.deimos.dk/hoejriis/mecon-backend/issues), [pull requests](https://git.deimos.dk/hoejriis/mecon-backend/pulls), CI ([actions](https://git.deimos.dk/hoejriis/mecon-backend/actions)) and [releases](https://git.deimos.dk/hoejriis/mecon-backend/releases) with their assets live there and are not mirrored. Without a forge account, send problems, questions and beta interest as [GitHub Issues](https://github.com/hoejriis/mecon-backend/issues) on the mirror; anything actionable is refiled on the forge and the GitHub Issue is closed with a pointer. Security reports go through [private vulnerability reporting](https://github.com/hoejriis/mecon-backend/security/advisories/new), as described in [SECURITY.md](SECURITY.md).
 
 ## Start with the product
 
@@ -22,9 +26,9 @@ The application combines a familiar MeshCore Reader, fleet operations, observati
 
 ## The Reader experience
 
-A web Reader for Device Users, targeting Bluefy on iPhone/iPad, with **Chats / Map / Fleet / Settings** bottom navigation (Channels inside Chats; the Fleet tab only for Fleet Owners and Instance Admins, so an ordinary user has none), a connectivity and identity header, dense split panes whose list and detail scroll independently, and a composer that shows the sender and the actual send path. MECON's original colors/mark, BLE connection to a supported Companion and authorized online history/messaging through an authorized MECON Backend. The GUI is inspired by [MeshCore One](https://github.com/Avi0n/MeshCoreOne) but is original React/TypeScript work under Apache-2.0; no GPLv3 MC1 code or artwork is copied. The Reader source implements this navigation, including a Fleet workspace and a role-aware Settings; which parts a user sees depends on the Backend's session capabilities, and Fleet and admin screens need Backend routes that no deployment is recorded as serving. See the [Reader interaction specification](docs/READER_UX.md) for what is implemented and what is target. Browser and hardware support vary; consult the [availability record](https://git.deimos.dk/hoejriis/MeshContinuum/src/branch/main/docs/CAPABILITIES.md).
+A web Reader for Device Users, targeting Bluefy on iPhone/iPad, with **Chats / Map / Fleet / Settings** bottom navigation (Channels inside Chats; the Fleet tab only for Fleet Owners and Instance Admins, so an ordinary user has none), a connectivity and identity header, dense split panes whose list and detail scroll independently, and a composer that shows the sender and the actual send path. MECON's original colors/mark, BLE connection to a supported Companion and authorized online history/messaging through an authorized MECON Backend. The GUI is inspired by [MeshCore One](https://github.com/Avi0n/MeshCoreOne) but is original React/TypeScript work under Apache-2.0; no GPLv3 MC1 code or artwork is copied. The Reader source implements this navigation, including a Fleet workspace and a role-aware Settings; which parts a user sees depends on the Backend's session capabilities, and Fleet and admin screens need Backend routes that no deployment is recorded as serving. See the [Reader interaction specification](docs/READER_UX.md) for what is implemented and what is target. Browser and hardware support vary; consult the [availability record](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md).
 
-A native Apple app is developed in the separate public repository [mecon-app](https://git.deimos.dk/hoejriis/mecon-app); its design stays there. How it is planned to sign in to and use this Backend is in the [roadmap](docs/ROADMAP.md#native-apple-app).
+A native Apple app is developed in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app); its design stays there. How it is planned to sign in to and use this Backend is in the [roadmap](docs/ROADMAP.md#native-apple-app).
 
 **Current availability.** One dated source: [restricted deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability) (each row dated by its own evidence; the latest check is 2026-12-24). It separates *released* (a tagged release exists; the latest is v0.9.51, tagged 2026-12-24), *merged* (code is in this repository), *deployed* (served somewhere, with the evidence recorded) and *accepted* (a physical or release acceptance check passed). A release tag is not a deployment. In short:
 
@@ -52,8 +56,8 @@ This is not a public release.
 
 ## Related public repositories
 
-- [MeshContinuum](https://git.deimos.dk/hoejriis/MeshContinuum) — product story, branding, roadmap, hosted-beta context and public-facing documentation.
-- [mecon-firmware](https://git.deimos.dk/hoejriis/mecon-firmware) — independent managed-device firmware and contracts, hardware evidence and releases.
+- [MeshContinuum](https://github.com/hoejriis/MeshContinuum) — product story, branding, roadmap, hosted-beta context and public-facing documentation.
+- [mecon-firmware](https://github.com/hoejriis/mecon-firmware) — independent managed-device firmware and contracts, hardware evidence and releases.
 
 MECON is independent of [MeshCore](https://github.com/meshcore-dev/MeshCore); no official affiliation is implied. Protect private messages, device keys, credentials and sensitive deployment information.
 

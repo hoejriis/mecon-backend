@@ -1,6 +1,6 @@
 # Native app compatibility
 
-The contracts a native MECON client uses, the version it pins, how far each has got, and what is missing for a client that is not a browser. The native client is the [mecon-app](https://git.deimos.dk/hoejriis/mecon-app) repository. Its implementation, import and distribution are tracked there. This page records only the Backend side of the boundary.
+The contracts a native MECON client uses, the version it pins, how far each has got, and what is missing for a client that is not a browser. The native client is the [mecon-app](https://github.com/hoejriis/mecon-app) repository. Its implementation, import and distribution are tracked there. This page records only the Backend side of the boundary.
 
 The app's pins are read from the pin files and the README of that repository on 2026-12-24 (its `main` then); the Backend rows are checked against this repository's `main` at `5263082` and the latest release, v0.9.51 (tagged 2026-12-24). The levels are those of the [contract inventory](CONTRACT_INVENTORY.md#three-levels-of-done-never-mixed), and the status columns repeat the [migration status](MIGRATION_STATUS.md): re-check there before relying on a figure here.
 

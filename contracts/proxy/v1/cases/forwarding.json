@@ -550,6 +550,64 @@
     {
      "do": "request",
      "public_name": "site-a",
+     "method": "PUT",
+     "target": "/api/reader/v1/push/native",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.registerNativePush",
+      "upstream_saw": {
+       "method": "PUT",
+       "path": "/api/reader/v1/push/native",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/push/native",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.deregisterNativePush",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/push/native",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
      "method": "GET",
      "target": "/api/reader/v1/assignment-offers",
      "headers": {

@@ -3,6 +3,7 @@
 - ``MODULE``: its schema steps.
 - ``Identity`` and ``routes``: the service and its HTTP routes (session lookup, the revocation feed, and the
   reader-core session operations), built by the app when ``[identity]`` is configured.
+- ``native_push_routes``: the two native push token operations (Reader API draft 28), built with the service.
 - ``commands``: the operator commands ``bootstrap-admin``, ``invite``, ``recover`` and ``disable``.
 - ``IdentityRefused``: what a command raises when it cannot do what it was asked.
 - ``find_account``: an account id from an id or an address, for another module's operator commands.
@@ -18,6 +19,7 @@ import sqlite3
 from ..migrations import ModuleSpec
 from . import commands
 from .http import routes
+from .nativepush import routes as native_push_routes
 from .limits import RateLimit
 from .migrations import STEPS
 from .service import Identity, Limits
@@ -75,6 +77,6 @@ def address(conn: sqlite3.Connection, account_id: str) -> str | None:
     return None if acct is None else acct.address
 
 
-__all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "commands", "IdentityRefused", "find_account",
+__all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "native_push_routes", "commands", "IdentityRefused", "find_account",
            "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
            "announce_revocation", "display_name", "address"]

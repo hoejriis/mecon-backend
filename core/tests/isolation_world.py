@@ -113,6 +113,8 @@ class World:
             out[self.label[key]] = who
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
+        for n, token in getattr(self, "native", {}).items():  # a registered native push token
+            out[token] = n
         return out
 
     def _owned_fleets(self, who: str | None) -> list[str]:

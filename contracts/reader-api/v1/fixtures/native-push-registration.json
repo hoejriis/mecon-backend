@@ -1,0 +1,6 @@
+{
+  "platform": "apns",
+  "app_id": "com.example.reader",
+  "environment": "production",
+  "registered_at": "2030-01-01T00:00:00Z"
+}

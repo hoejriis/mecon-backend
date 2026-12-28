@@ -37,6 +37,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /conversations/{id}/messages?cursor=&limit=` | Authorized messages, source provenance and paging |
 | `GET /contacts` | Authorized contacts |
 | `POST /reports` | (draft 27) Report a message or a contact the caller can read; one report per caller and target; see [Reports](#reports-draft-27) |
+| `PUT /push/native`, `DELETE /push/native` | (draft 28) Register or remove the native app's push token for the signed-in session; see [Native push tokens](#native-push-tokens-draft-28) |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
@@ -427,7 +428,7 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 **The message text is shown** (decided 2026-12-05). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
-**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token and the sender are not in this contract and not built.
+**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28); the sender is not in this contract and not built.
 
 **The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
 
@@ -455,6 +456,8 @@ The Reader's service worker shows a notification for a `message` push, unless a 
 | Code | Status | Where | Meaning |
 |---|---|---|---|
 | `push_endpoint_rejected` | 422 | register a subscription | The endpoint is not one the Backend may send to (scheme, host, port, user information, fragment or length) |
+| `unsupported_platform` | 422 | register or remove a native push token | (draft 28) The `platform` is not `apns` |
+| `invalid_token_shape` | 422 | register or remove a native push token | (draft 28) The `token` is not an APNs device token (lowercase hexadecimal, 64 to 200 characters) |
 
 The operations also use `invalid` (422: bad keys, including a `p256dh` that is not an uncompressed P-256 point, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
 
@@ -697,6 +700,29 @@ The member is the one that already exists, optional and `null` or absent where t
 - **Collisions.** 8 bytes of SHA-256 are not collision-free; the firmware's own identity has the same width, and a Backend that merges by hash alone accepts that risk. Nothing here makes a merge safe against a deliberate collision.
 - **Not run against hardware.** The vectors are computed from the written rule; they have not been compared with hashes logged by a device.
 
+## Native push tokens (draft 28)
+
+`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. Only the registration is in this contract: the sender of pushes, and what a push carries, are not. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
+
+**Request (both operations).** `{platform, token, app_id, environment}`. `platform` is `apns`; `token` is the device token as lowercase hexadecimal, 64 to 200 characters; `app_id` is the app's bundle identifier (letters, digits, `.` and `-`, 1 to 155 characters); `environment` is `production` or `sandbox`. Both operations need the session cookie and the CSRF token.
+
+**Answer.** A registration answers the `NativePushRegistration`: `platform`, `app_id`, `environment` and `registered_at`. It never carries the token. A removal answers 204 with no body.
+
+**Rules.**
+- The order of refusals is the session (401, 403 for CSRF or Origin), then the capability (404), then the shape of the body (422 `invalid`), then a `platform` other than `apns` (422 `unsupported_platform`), then a `token` that is not an APNs device token (422 `invalid_token_shape`).
+- An installation is the `platform`, `app_id` and `environment`. A session holds one token per installation: the first registration is **201**; the same token again is **200**, unchanged; another token for the same installation replaces the first (**200**).
+- A token belongs to one account. A token another account holds is **409 `conflict`** and nothing moves. The same account registering a token it holds on another of its sessions moves it to the asking session (200).
+- A removal of a token the session's account does not hold, or holds not at all, is 204 and removes nothing: another account's token is never removed and the answer does not tell the cases apart.
+- A session's tokens end with it: logout, revocation and expiry remove them. A removed account's tokens are removed with it.
+- The token appears in no answer and no log line of the facade or the core.
+
+**Cases.** `nativepush-01` to `nativepush-19` (`cases/nativepush.json`, world `native-push`, which has the switch `push_native` and the observable `native-push-tokens`): the capability and its switch, a registration (201), a repeat, a replacement, another installation, a removal and the removal of an unknown token (204), another account's token (409, and its removal that changes nothing), the same token on two installations, logout, the end of one session and a move between sessions, both refusal codes, a schema-invalid body, CSRF and Origin, and an agent token.
+
+### Not established
+
+- **No sender.** Nothing here sends a push, and the token is held for a sender that does not exist yet.
+- **Not run against a device.** No app has registered a token with a real core; the cases run against the facade's fake core, the stub core and the public core only.
+
 ## Reports (draft 27)
 
 `POST /reports` lets a signed-in user report a message or a contact. It is an optional capability: the session says `capabilities.reports` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found` on the route.
@@ -726,7 +752,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.27`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.28`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (implemented in part and not deployed: see [migration status](MIGRATION_STATUS.md)); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

@@ -128,10 +128,13 @@ COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.
 CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
+# Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
+PUSH_NATIVE_ROWS = {"push_native.manage"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
-    served = READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS | CUSTODY_ROWS
+    served = READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS | CUSTODY_ROWS \
+        | PUSH_NATIVE_ROWS
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):
@@ -565,12 +568,13 @@ def test_lookup_reports_the_areas_and_never_break_glass(rig, monkeypatch):  # no
                 body = rig.lookup(cred, purpose).json()
                 assert body["break_glass"] is False, (role, purpose)
                 with rig.core.read() as conn:
-                    assert body["capabilities"] == access.areas(conn, acc)
+                    assert body["capabilities"] == {**access.areas(conn, acc), "push_native": "available"}
             caps = rig.lookup(cred).json()["capabilities"]
             assert caps["fleet"] == ("available" if role == "owner" else "unavailable"), (state, role)
             assert caps["admin"] == ("available" if role == "admin" else "unavailable"), (state, role)
             if state == "as built":
-                assert {a: v for a, v in caps.items() if a not in ("fleet", "admin")} == {
+                assert caps["push_native"] == "available"  # the native push token capability, not an area
+                assert {a: v for a, v in caps.items() if a not in ("fleet", "admin", "push_native")} == {
                     **{a: "unavailable" for a in AREAS - {"fleet", "admin"}}, "devices": "available",
                     "events": "available"}
             else:

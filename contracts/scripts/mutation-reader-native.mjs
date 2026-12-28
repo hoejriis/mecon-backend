@@ -149,7 +149,7 @@ const MUTANTS = [
   m('u18', 'the validator ignores a reference that models another version', V, ['!== CONTRACT_VERSION) fail(`the reference models', '!== CONTRACT_VERSION && false) fail(`the reference models']),
   m('u19', 'the validator does not require the accepted upload', V, ["if (!uploads.has(null)) fail(", 'if (false) fail(']),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.27', 'version: 1.0.0-draft.28']),
+  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.28', 'version: 1.0.0-draft.29']),
   m('d2', 'a credential may carry any member', API, ['      required: [id, kind, created_at, expires_at, state, revoked_at]\n      additionalProperties: false\n', '      required: [id, kind, created_at, expires_at, state, revoked_at]\n']),
   m('d3', 'the issuing answer need not carry the value', API, ['          required: [id, kind, created_at, expires_at, value]\n', '          required: [id, kind, created_at, expires_at]\n']),
   m('d4', 'a replay may carry any member', API, ["      required: [source_id, credential]\n      additionalProperties: false\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }", "      required: [source_id, credential]\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }"]),
@@ -164,7 +164,7 @@ const MUTANTS = [
   m('d13', 'a credential may be of another kind', API, ['        kind: { type: string, const: native }\n        created_at: { $ref: \'#/components/schemas/Timestamp\' }\n        expires_at:\n          type: [string, \'null\']\n          format: date-time\n          description: When the credential stops', '        kind: { type: string }\n        created_at: { $ref: \'#/components/schemas/Timestamp\' }\n        expires_at:\n          type: [string, \'null\']\n          format: date-time\n          description: When the credential stops']),
   m('d14', 'the Proxy does not forward the rotation', 'proxy/v1/routes.json', ['reader-api.rotateCoverageCredential', 'reader-api.rotateCoverageCredentialX']),
   m('d15', 'the source list takes a CSRF token', API, ["      operationId: listCoverageSources\n", "      operationId: listCoverageSources\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n"]),
-  m('d16', 'the error codes omit source_retired', API, ['rate_limited, source_retired, consent_not_recorded]', 'rate_limited, consent_not_recorded]']),
+  m('d16', 'the error codes omit source_retired', API, ['rate_limited, source_retired, consent_not_recorded,', 'rate_limited, consent_not_recorded,']),
   // the world and the cases
   m('e1', 'Dora is not an Instance Admin', WORLDS, ['"identities": [],\n          "role": "instance_admin"\n        }\n      },\n      "switches": {\n        "coverage_sources"', '"identities": []\n        }\n      },\n      "switches": {\n        "coverage_sources"']),
   m('e2', 'the capability starts off in the world', WORLDS, ['"switches": {\n        "coverage_sources": "on"', '"switches": {\n        "coverage_sources": "off"']),

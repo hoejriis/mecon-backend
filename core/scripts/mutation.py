@@ -128,6 +128,7 @@ READS_TESTS = ("tests/test_devices_reads_cases.py",)
 ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
+NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
@@ -884,6 +885,47 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")]),
+    # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
+    *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
+        ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",
+         [('    if held is not None and held[1] != account_id:\n        raise Refusal("conflict")',
+           '    if False:\n        raise Refusal("conflict")')]),
+        ("np2", "a deregistration removes the token whoever holds it", "identity/nativepush.py",
+         [('    n = conn.execute("DELETE FROM identity_native_push WHERE account_id = ? AND platform = ? AND app_id = ? "',
+           '    n = conn.execute("DELETE FROM identity_native_push WHERE ? IS NOT NULL AND platform = ? AND app_id = ? "')]),
+        ("np3", "a logout (and a revocation) leaves the session's tokens", "identity/migrations.py",
+         [("WHEN NEW.ended_at IS NOT NULL\nBEGIN\n    DELETE FROM identity_native_push",
+           "WHEN NEW.ended_at IS NOT NULL AND NEW.end_reason = 'expired'\nBEGIN\n    DELETE FROM identity_native_push")]),
+        ("np4", "an expired session leaves its tokens", "identity/migrations.py",
+         [("WHEN NEW.ended_at IS NOT NULL\nBEGIN\n    DELETE FROM identity_native_push",
+           "WHEN NEW.ended_at IS NOT NULL AND NEW.end_reason = 'revoked'\nBEGIN\n    DELETE FROM identity_native_push")]),
+        # The token row cascades from both its account and its session, and an account's removal removes its sessions,
+        # so dropping only the account cascade changes nothing: the mutant drops both.
+        ("np5", "an account's removal leaves its tokens (no cascade from the account or the session)",
+         "identity/migrations.py",
+         [("account_id      TEXT    NOT NULL REFERENCES identity_accounts (account_id) ON DELETE CASCADE,\n"
+           "    session_id      TEXT    NOT NULL REFERENCES identity_sessions (session_id) ON DELETE CASCADE,\n"
+           "    platform",
+           "account_id      TEXT    NOT NULL,\n    session_id      TEXT    NOT NULL,\n    platform")]),
+        ("np6", "the token reaches the registration's log line", "identity/nativepush.py",
+         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"])',
+           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"])')]),
+        ("np7", "the token reaches the deregistration's log line", "identity/nativepush.py",
+         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n)',
+           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n)')]),
+        ("np8", "the answer to a registration echoes the token", "identity/nativepush.py",
+         [('            "registered_at": iso(registered_at)}', '            "registered_at": iso(registered_at), "token": b["token"]}')]),
+        ("np9", "an agent token with the devices area may call the registration", "access.py",
+         [('    Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),',
+           '    Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core",\n               area="devices"),')]),
+        ("np10", "a session's earlier token for the installation is kept beside the new one", "identity/nativepush.py",
+         [('    conn.execute("DELETE FROM identity_native_push WHERE session_id = ? AND platform = ? AND app_id = ? "\n                 "AND environment = ?", (sid, *install))\n',
+           '')]),
+        ("np11", "the capability off is still served", "identity/nativepush.py",
+         [("        return None if identity.push_native else", "        return None if True else")]),
+        ("np12", "a token moved from the account's other session stays held by that session's end", "identity/nativepush.py",
+         [('    if held is not None:\n        conn.execute("DELETE FROM identity_native_push WHERE registration_id = ?", (held[0],))\n', '')]),
+    ]],
     # ---- coverage sources (Reader API draft 22, native coverage credentials): its own tests only ----
     *[(mid, desc, f, edits, COVERAGE_TESTS) for mid, desc, f, edits in [
         ("cs1", "an Idempotency-Key is not remembered, so a replay issues a second credential and shows its value again",

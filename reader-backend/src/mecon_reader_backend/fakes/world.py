@@ -203,6 +203,8 @@ class World:
     push_log: list[dict] = field(default_factory=list)  # what the push service accepted, oldest first
     # Native coverage credentials (Reader API draft 22): a world that lists the `coverage_sources` switch serves them.
     coverage: bool = False
+    # Native push tokens (Reader API draft 28): a world that lists the `push_native` switch serves them.
+    native_push: bool = False
     # Reports (Reader API draft 27): a world that lists the `reports` switch serves them. A report is kept by (user, target
     # kind, target id): one per user and target, with the note beside the answer it never appears in.
     reporting: bool = False
@@ -256,6 +258,7 @@ class World:
         w.invite_limits = dict(desc.get("invite_limits", {}))
         w.push = "push_hosts" in desc
         w.coverage = "coverage_sources" in desc.get("switches", {})
+        w.native_push = "push_native" in desc.get("switches", {})
         w.reporting = "reports" in desc.get("switches", {})
         w.push_hosts = tuple(desc.get("push_hosts", ()))
         w.push_key_id = "vapid_" + secrets.token_hex(6)

@@ -23,9 +23,10 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # draft 7, Reader API draft 14) gates seven: the key, the subscriptions and the preferences of Web Push.
 # `coverage_sources` (session lookup draft 10, Reader API draft 22) gates seven: the native coverage credential operations
 # are served only while the lookup says `available`. `reports` (session lookup draft 12, Reader API draft 27) gates one:
-# `POST /reports` is served only while the lookup says `available`.
+# `POST /reports` is served only while the lookup says `available`. `push_native` (session lookup draft 13, Reader API
+# draft 28) gates two: `PUT` and `DELETE /push/native` are served only while the lookup says `available`.
 OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push", "coverage_sources",
-                             "reports")
+                             "reports", "push_native")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -486,3 +487,26 @@ class CoverageCore(Protocol):
     async def rotate_credential(self, caller: Caller, source_id: str, key: str | None) -> CoverageResult: ...
 
     async def revoke_credential(self, caller: Caller, source_id: str, credential_id: str) -> CoverageResult: ...
+
+
+@dataclass(frozen=True)
+class NativePushResult:
+    """One answer of the core's native push token operations: the status (201 for a first registration, 200 for one the
+    session already held, and for a removal) and the Reader API's own body (`NativePushRegistration`; `{}` for a removal)."""
+    status: int
+    body: dict[str, Any]
+
+
+@runtime_checkable
+class NativePushCore(Protocol):
+    """The core's two native push token operations (Reader API draft 28), which the facade calls for the caller's
+    session. The facade passes the body as it arrived once its shape has been checked: the core judges the rest (the
+    platform, the token's shape, who holds the token) and the session. A refusal raises CoreError with the contract's
+    code: `invalid`, `unsupported_platform` or `invalid_token_shape` (422), `conflict` (409, a token another account
+    holds), `not_found` (404, the capability off or an agent token), `session_ended`, `rate_limited` or
+    `core_unavailable`. The token is write-only: no answer, message or log line of either side carries it.
+    """
+
+    async def register(self, caller: Caller, body: dict[str, Any]) -> NativePushResult: ...
+
+    async def deregister(self, caller: Caller, body: dict[str, Any]) -> NativePushResult: ...

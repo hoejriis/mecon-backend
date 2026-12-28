@@ -37,7 +37,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   [Importing the Backend export](#importing-the-backend-export)). Its `instance_id` (`ins_` and 32 hex digits) is created at the first start
   and kept across restarts.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
-  [Identity](#identity)).
+  [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
+  [Native push tokens](#native-push-tokens)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
@@ -904,6 +905,37 @@ for one); the `Idempotency-Key` of a rotation is scoped to the caller and names 
 source is 409 `conflict`; a creation's body accepts only `label` (1 to 64 characters); a credential never expires
 (`expires_at: null`) though the schema and the authority honour an expiry; a source retired by a withdrawal keeps its
 records for the account's own list (the coverage service deletes the uploaded observations, not the core).
+
+## Native push tokens
+
+The core stores the platform push token a signed-in app registers (Reader API draft 28, `PUT` and `DELETE
+/push/native`), so a later sender can push to it. This is storage only: nothing is sent, and no message, sender or
+conversation is stored beside the token. They live in the identity module (`identity_native_push`, step 3), because a
+registration is bound to a session. Two operations of the facade's calls for a signed-in caller, behind the service
+token and declared through `access.core_operation` with the capability `push_native.manage` (an account's own, no
+area: an agent token has no session and is refused 404):
+
+    POST /push-native/put      registerNativePush    {caller, body}
+    POST /push-native/delete   deregisterNativePush  {caller, body}
+
+`body` is the request's JSON as it arrived. The order of checks: the service token (401), the envelope (422
+`malformed_request`), the capability (404 `not_found` while `identity.push_native` is off), the session (403
+`session_ended`), then the body (422 `invalid`, then `unsupported_platform`, then `invalid_token_shape`), then the rules.
+The capability is on whenever `[identity]` is configured; there is no configuration for it, and the session lookup
+reports it `available` (`forbidden` to an agent token).
+
+- **Installation.** The contract's body has no installation id, so an installation is the `platform`, `app_id` and
+  `environment`: a session holds one token per installation. A different token for the same installation replaces the
+  earlier one (200); the same token again changes nothing (200); a first one is 201.
+- **One holder.** A token another account holds is 409 `conflict` and nothing moves. The same account's token held by
+  its other session moves to the asking session. A deregistration removes the caller's own registration of the token;
+  an unknown token and another account's token are the same answer (200 `{}`, which the facade turns into 204), so
+  neither is an oracle.
+- **Removal.** A trigger on `identity_sessions.ended_at` deletes the session's tokens, so logout, revocation, expiry
+  and an account's disabling all remove them whatever code path ended the session; the account's row cascades. Nothing
+  keeps a token for a session that has ended.
+- **The token is never shown.** It is stored in clear (the sender reads it back) and is in no answer, no log line (the
+  two log lines name the platform, `app_id` and `environment` only) and no audit entry.
 
 ## Jobs
 

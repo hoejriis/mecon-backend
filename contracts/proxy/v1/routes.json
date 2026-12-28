@@ -325,6 +325,22 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.registerNativePush",
+   "contract": "reader-api/v1",
+   "method": "PUT",
+   "path_template": "/api/reader/v1/push/native",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.deregisterNativePush",
+   "contract": "reader-api/v1",
+   "method": "DELETE",
+   "path_template": "/api/reader/v1/push/native",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "reader-api.listAssignmentOffers",
    "contract": "reader-api/v1",
    "method": "GET",

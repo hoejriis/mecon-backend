@@ -137,6 +137,9 @@ scripts:
       - group: custody-identity-import
         ids: [im1-im19]
         reason: "security: import of sealed identity secrets, one-off import key, all or nothing"
+      - group: native-push-tokens
+        ids: [np1-np12]
+        reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]
@@ -363,8 +366,11 @@ scripts:
         ids: [pm1, pm4, pm33-pm35, pm37-pm38, pm44-pm45, pm56-pm59, pm85]
         reason: "irreversible: which nodes and positions become public (eligibility, off switch, revocation of a node, a node removed from the eligibility file, a read error fails closed); a publication cannot be undone"
       - group: push-log-privacy
-        ids: [wp17]
-        reason: "security: a push endpoint (a capability URL) is never logged"
+        ids: [wp17, nf3]
+        reason: "security: a push endpoint (a capability URL) or a native push token is never logged"
+      - group: native-push-authority
+        ids: [nf7, nf10-nf12]
+        reason: "authority: one account's native push token is not taken, removed or kept by another's, nor kept past its session, and no answer carries a token (the relay check and the fake core the facade cases run against)"
       - group: lookup-adapter-auth-detail
         ids: [hl1-hl3, hl7, hl12, hl20]
         reason: "auth: a 503 or 401 never becomes a caller or a session denial, a 403 is final, the token file is re-read, CSRF only on writes and well formed, a refused service token is reported and not leaked"
@@ -391,7 +397,7 @@ scripts:
         ids: [ed3, ed4, ed23]
         reason: "discovery session resolution and flag"
       - group: capability-gates
-        ids: [ex1-ex3, cw1-cw6, wp1-wp8, rp1-rp3]
+        ids: [ex1-ex3, cw1-cw6, wp1-wp8, rp1-rp3, nf1, nf2, nf5]
         reason: "routes gated on optional capabilities (send extensions, contact and channel writes, web push, reports); the core enforces authority again"
       - group: report-detail
         ids: [rp4-rp10, rp12, rp13]
@@ -430,6 +436,9 @@ scripts:
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
     not_guarded:
+      - group: native-push-relay-detail
+        ids: [nf4, nf6, nf8, nf9]
+        reason: "relay of a native push token's answer and capability (status of a repeat and of a removal, the conflict code, the capability name); the core enforces authority again"
       - group: fake-lookup-error-names
         ids: [a5-a6]
         reason: "error names answered by the fake lookup (unavailable versus forbidden, unknown versus out_of_scope); test double text"

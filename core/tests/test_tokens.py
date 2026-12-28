@@ -291,7 +291,7 @@ def test_an_agent_token_looks_up_as_its_minter_with_every_other_area_forbidden(w
                      "display_name": "Root", "expires_at": c["expires_at"], "credential": "agent_token",
                      "capabilities": {"devices": "available", "events": "available", "messaging": "forbidden",
                                       "send": "forbidden", "observations": "forbidden", "fleet": "forbidden",
-                                      "admin": "forbidden"}}
+                                      "admin": "forbidden", "push_native": "forbidden"}}
         assert "csrf_token" not in c and t["secret"] not in r.text
     # a role area reports the minter's role only when the token holds that area (Issue #217): root is an Instance Admin
     # who owns no fleet, so a token with the ``admin`` area reports it and one without it is forbidden

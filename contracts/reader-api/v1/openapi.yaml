@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.27
+  version: 1.0.0-draft.28
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -90,6 +90,18 @@ info:
       cannot read is 404, never 403. A client that knows none of it keeps
       working; a client uses none of it unless the session advertises it. See
       the "Reports" section of docs/READER_API_CONTRACT.md.
+    * **Draft 28** (native push tokens) is additive: `PUT` and `DELETE
+      /push/native`, the `NativePushRequest` and `NativePushRegistration`
+      schemas, the 422 codes `invalid_token_shape` and `unsupported_platform`
+      and `capabilities.push_native`. A signed-in native app registers the
+      platform push token of its install (platform `apns`), one per session
+      and installation, and removes it; logout and every other end of the
+      session remove the session's tokens. Only the token is stored: no
+      message content, and nothing is sent by this contract (the push
+      itself, content-free, is a later piece). A client that knows none of
+      it keeps working; a client uses none of it unless the session
+      advertises it. See the "Native push tokens" section of
+      docs/READER_API_CONTRACT.md.
     * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
       mailed or handed-over link opens (its token in the URL fragment),
       `POST /login/link`, the confirmation from that page, and `POST
@@ -1359,6 +1371,96 @@ paths:
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /push/native:
+    put:
+      tags: [push]
+      operationId: registerNativePush
+      summary: (Draft 28) Register this app install's native push token
+      description: |
+        Served only when `capabilities.push_native` is `available`;
+        otherwise 404. For an agent token (which has no session to bind a
+        token to) the capability is `forbidden` and the operation is 404.
+
+        Registers the platform push token of the signed-in app (`platform`
+        `apns`) for the caller, for the installation named by `app_id` and
+        `environment`. **Bound to the session** that registers it: it lives
+        while that session lives and is removed when the session ends by
+        logout, by revocation, or by expiry, and when the account is removed.
+        So signing out stops pushes to that install even when the app's own
+        `DELETE` never arrives. **One token per session and installation**
+        (the platform, `app_id` and `environment`; the body carries no
+        installation id): a different token for the same installation
+        replaces the session's earlier one (200); the same registration again
+        is the same registration (200, nothing changes); a first one is 201.
+
+        **A token belongs to one user.** A token another user holds is 409
+        `conflict` and nothing changes: one account never takes over another's
+        registration. The same user's token held by another of their sessions
+        moves to the asking session (200). The answer never carries the token.
+
+        **Checks, in this order** (the first that applies answers; nothing is
+        recorded): a body that is not an object with exactly the four
+        members as strings, an `app_id` outside the pattern, or an
+        `environment` that is not `production` or `sandbox` is 422 `invalid`;
+        a `platform` other than `apns` is 422 `unsupported_platform`; a
+        `token` that is not 64 to 200 lower-case hexadecimal digits (an APNs
+        device token) is 422 `invalid_token_shape`. The token is write-only:
+        it is in no answer, log line or error.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NativePushRequest' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePushRegistration' }
+              examples:
+                registration: { externalValue: fixtures/native-push-registration.json }
+        '200':
+          description: The session's registration for this installation, now holding this token (or unchanged when it already did)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePushRegistration' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/NativePushConflict' }
+        '422': { $ref: '#/components/responses/NativePushInvalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      tags: [push]
+      operationId: deregisterNativePush
+      summary: (Draft 28) Remove this app install's native push token
+      description: |
+        Served only when `capabilities.push_native` is `available`;
+        otherwise 404. Takes the body of `PUT`, checked the same way.
+        Removes the caller's own registration of that token; nothing is
+        pushed to it afterwards. **A token that is unknown, already removed,
+        or another user's is the same 204 and removes nothing**, so the call
+        is idempotent and discloses nothing. The app calls it on sign-out
+        before the logout.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NativePushRequest' }
+      responses:
+        '204': { description: 'Removed, or there was nothing to remove' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/NativePushInvalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /push/subscriptions/{subscription_id}:
     delete:
       tags: [push]
@@ -2472,6 +2574,18 @@ components:
         (the `Idempotency-Key` was used for another request). Always
         `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NativePushConflict:
+      description: |
+        The token is held by another user, and nothing changed: `conflict`.
+        Always `retryable: false`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NativePushInvalid:
+      description: |
+        The request was refused and nothing was recorded: `invalid` (the body
+        breaks its schema), `unsupported_platform` (the platform is not
+        `apns`) or `invalid_token_shape` (the token is not an APNs device
+        token). Always `retryable: false`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Gone:
       description: Cursor expired or outside retention
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -2533,7 +2647,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded, invalid_token_shape, unsupported_platform] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
@@ -2700,6 +2814,16 @@ components:
                 client reads an absent member as `unavailable`. A client calls
                 these operations only when this is `available`; otherwise they
                 answer 404.
+            push_native:
+              allOf:
+                - $ref: '#/components/schemas/CapabilityState'
+              description: |
+                Native push tokens (draft 28): `PUT` and `DELETE
+                /push/native`. A Backend that does not serve them omits this
+                member, and a client reads an absent member as `unavailable`.
+                A client calls these operations only when this is
+                `available`; otherwise they answer 404. For an agent token it
+                is `forbidden`.
             reports:
               allOf:
                 - $ref: '#/components/schemas/CapabilityState'
@@ -3343,6 +3467,49 @@ components:
           allOf:
             - $ref: '#/components/schemas/OpaqueId'
           description: The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again.
+
+    NativePushRequest:
+      description: |
+        A native app install's push token (draft 28), for `PUT` and `DELETE
+        /push/native`. The schema checks the shape of each member; the rest
+        (a `platform` other than `apns`, a `token` that is not an APNs device
+        token) is the Backend's: 422 `unsupported_platform` and
+        `invalid_token_shape`.
+      type: object
+      required: [platform, token, app_id, environment]
+      additionalProperties: false
+      properties:
+        platform:
+          type: string
+          maxLength: 32
+          description: The push platform. Only `apns` is supported; any other is 422 `unsupported_platform`.
+        token:
+          type: string
+          maxLength: 512
+          writeOnly: true
+          description: The device token the platform gave the app, as 64 to 200 lower-case hexadecimal digits for `apns`. Any other is 422 `invalid_token_shape`. Write-only.
+        app_id:
+          type: string
+          minLength: 1
+          maxLength: 155
+          pattern: '^[A-Za-z0-9.-]+$'
+          description: The app's bundle identifier, which with `environment` names the installation.
+        environment:
+          type: string
+          enum: [production, sandbox]
+          description: The platform's push environment the token was issued for.
+
+    NativePushRegistration:
+      description: |
+        A registered native push token as its owner sees it: never the token.
+      type: object
+      required: [platform, app_id, environment, registered_at]
+      additionalProperties: false
+      properties:
+        platform: { type: string, enum: [apns] }
+        app_id: { type: string, minLength: 1, maxLength: 155, pattern: '^[A-Za-z0-9.-]+$' }
+        environment: { type: string, enum: [production, sandbox] }
+        registered_at: { $ref: '#/components/schemas/Timestamp' }
 
     PushSubscription:
       description: |

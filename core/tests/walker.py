@@ -17,6 +17,7 @@ caller (health, the feed) may hold none. Cursors and other base64url values are 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 
@@ -24,6 +25,7 @@ from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.coverage_sources import store as cstore
+from mecon_core.identity import nativepush as nstore
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
@@ -32,7 +34,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeToken": "tokens", "listCoverageSources": "coverage", "createCoverageSource": "coverage",
               "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
-              "revokeCoverageCredential": "coverage", "issueEndpointGrant": "grant",
+              "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
+              "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
@@ -50,8 +53,10 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "fleet_reads", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "grant", "fleet_reads", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+         "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+                           "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -184,6 +189,16 @@ class Walker:
                     "withdrawCoverageConsent": {"with_deletion": False}}.get(op)
             return [{"caller": ref, "source_id": m["source_id"], **({} if body is None else {"body": body})}
                     for m in (mine, *others)]
+        if route.cls == "native_push":
+            # Each caller's own token (made by ``prepare``), then every other caller's token: a registration of a token
+            # another account holds is the same 409 and a deregistration of it the same 200, each holding none of it,
+            # and the other caller's registration stays. The caller's own token is registered, never deregistered, here
+            # (the walk of the next caller registers it as another account's).
+            mine = self.w.native[who]
+            others = [t for owner, t in self.w.native.items() if owner != who]
+            tokens = [mine, *others] if route.operation == "registerNativePush" else others
+            return [{"caller": ref, "body": {"platform": "apns", "token": t, "app_id": "com.example.walk",
+                                             "environment": "sandbox"}} for t in tokens]
         if route.cls == "grant":
             return [{"caller": ref, "audience_instance_id": "walk-instance"}]
         if route.cls == "fleet_reads":
@@ -289,9 +304,14 @@ def prepare(w: World) -> None:
     w.tokens = {}
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
     w.coverage = {}
+    w.native = {}  # each caller's registered push token (a canary)
     for who in CALLERS:
         _, made = tx(w.c, cstore.create, w.id[who], f"prep-{who}", {"label": "world"}, int(w.rig.clock()))
         w.coverage[who] = made
+        w.native[who] = hashlib.sha256(f"walk-push-{who}".encode()).hexdigest()
+        tx(w.c, nstore.register, w.id[who], w.ref[who]["session_ref"], {
+            "platform": "apns", "token": w.native[who], "app_id": "com.example.walk", "environment": "sandbox"},
+           int(w.rig.clock()))
 
     def bridge(key: str) -> None:
         who = w.holder(key)

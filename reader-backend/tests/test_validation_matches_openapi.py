@@ -132,6 +132,15 @@ REPORT_REQ_EXTRA = [REPORT_CON, dict(REPORT_MSG, note="x"), dict(REPORT_MSG, not
        dict(REPORT_MSG, message_id=""), dict(REPORT_MSG, message_id="x" * 128), dict(REPORT_MSG, message_id="x" * 129),
        dict(REPORT_MSG, conversation_id=5), dict(REPORT_CON, contact_id=None), {}]
 
+NATIVE = {"platform": "apns", "token": "a1" * 32, "app_id": "com.example.reader", "environment": "production"}
+NATIVE_EXTRA = [dict(NATIVE, environment="sandbox"), dict(NATIVE, environment="staging"), dict(NATIVE, environment=""),
+                dict(NATIVE, platform="fcm"), dict(NATIVE, platform="x" * 32), dict(NATIVE, platform="x" * 33),
+                dict(NATIVE, token="x" * 512), dict(NATIVE, token="x" * 513), dict(NATIVE, token="short"),
+                dict(NATIVE, app_id="a"), dict(NATIVE, app_id="a" * 155), dict(NATIVE, app_id="a" * 156),
+                dict(NATIVE, app_id="com.example reader"), dict(NATIVE, app_id="com.example/reader"),
+                dict(NATIVE, app_id="com_example"),
+                dict(NATIVE, extra="x")]
+
 BATTERIES = [
     ("ReportRequest", v.report_request, _variants(REPORT_MSG) + REPORT_REQ_EXTRA),
     ("LoginRequest", v.login_request, _variants({"email": "a@example.test"})
@@ -145,6 +154,7 @@ BATTERIES = [
     ("ChannelInviteRequest", v.channel_invite_request, _variants(INVITE_REQUEST) + INVITE_EXTRA),
     ("PushSubscriptionCreate", v.push_subscription_create, _variants(PUSH_CREATE) + PUSH_CREATE_EXTRA),
     ("PushPreferencesUpdate", v.push_preferences_update, _variants(PUSH_PREFS) + PUSH_PREFS_EXTRA),
+    ("NativePushRequest", v.native_push_request, _variants(NATIVE) + NATIVE_EXTRA),
 ]
 
 
@@ -217,3 +227,10 @@ def test_a_p256dh_must_be_an_uncompressed_p256_point_which_the_document_pattern_
         with pytest.raises(v.Invalid) as e:  # ... and the facade refuses it, naming the field and never the key
             v.push_subscription_create(body)
         assert e.value.where == "body.keys.p256dh" and key not in str(e.value), why
+
+
+def test_an_app_id_with_a_trailing_newline_is_refused_though_python_jsonschema_lets_a_dollar_match_before_it():
+    body = dict(NATIVE, app_id="com.example.reader\n")
+    assert schema_validator("NativePushRequest").is_valid(body)  # the python library's reading of `$`
+    with pytest.raises(v.Invalid):
+        v.native_push_request(body)

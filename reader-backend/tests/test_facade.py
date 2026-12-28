@@ -1650,3 +1650,74 @@ def test_the_facade_delivers_no_push_and_calls_no_push_service(monkeypatch):
             assert (await c.post(PREFIX + f"/push/subscriptions/{sid}/test", headers=hdr)).status_code == 202
             assert len(rig.world.push_log) == 1  # the stand-in push service behind the core took it, not the facade
     run(go())
+
+
+NATIVE_TOKEN = "d3adb33f" * 8
+NATIVE_BODY = {"platform": "apns", "token": NATIVE_TOKEN, "app_id": "com.example.reader", "environment": "production"}
+
+
+class NativeRig(Rig):
+    """The native-push world: the fake lookup says `push_native` is `available`; the fake native push core, or one that
+    raises `core_raises`."""
+
+    def __init__(self, core_raises=None, **cfg):
+        from mecon_reader_backend.fakes import FakeNativePushCore
+        self.world, self.lookup, self.core = build(WORLDS["worlds"]["native-push"])
+        self.world.reader_origins = (SAME_ORIGIN,)
+        self.port = self.lookup
+        npc = FakeNativePushCore(self.world)
+        if core_raises is not None:
+            async def refuse(*a, **k):
+                raise core_raises
+            npc.register = npc.deregister = refuse
+        self.native = npc
+        cfg.setdefault("reader_origins", (SAME_ORIGIN,))
+        self.app = create_app(self.port, self.core, FacadeConfig(**cfg), native_push_core=npc)
+
+
+@pytest.mark.parametrize("exc", [
+    None, CoreError("unavailable", "core_unavailable"), CoreError("invalid", "invalid_token_shape"),
+    CoreError("invalid", "unsupported_platform"), CoreError("conflict", "conflict"), CoreError("not_found"),
+    CoreError("forbidden", "session_ended"),
+])
+def test_no_answer_the_facade_composes_and_no_log_line_carries_a_native_push_token(exc, caplog):
+    """A token is write-only: whatever the facade answers or logs by itself, never the token, whether the request is
+    refused by the facade's own validation, by the core, or served."""
+    async def go():
+        rig = NativeRig(core_raises=exc)
+        async with rig.client("ada") as c:
+            token = await rig.csrf(c)
+            hdr = {"X-CSRF-Token": token}
+            answers = []
+            for method in ("put", "delete"):
+                send = getattr(c, method) if method == "put" else (lambda u, **k: c.request("DELETE", u, **k))
+                answers += [
+                    await send(PREFIX + "/push/native", headers=hdr, json=NATIVE_BODY),
+                    await send(PREFIX + "/push/native", headers=hdr, json=dict(NATIVE_BODY, extra=NATIVE_TOKEN)),
+                    await send(PREFIX + "/push/native", headers=hdr, json=dict(NATIVE_BODY, environment=NATIVE_TOKEN)),
+                    await send(PREFIX + "/push/native", headers=hdr, json=dict(NATIVE_BODY, app_id=NATIVE_TOKEN + "/")),
+                    await send(PREFIX + "/push/native", headers={}, json=NATIVE_BODY),
+                    await send(PREFIX + "/push/native", headers=hdr, content=NATIVE_TOKEN.encode()),
+                ]
+            for r in answers:
+                assert NATIVE_TOKEN not in r.text and NATIVE_TOKEN not in json.dumps(dict(r.headers)), (r.status_code, r.text)
+            if exc is None:
+                assert answers[0].status_code in (200, 201) and NATIVE_TOKEN not in answers[0].text
+    with caplog.at_level("DEBUG"):
+        run(go())
+    assert NATIVE_TOKEN not in caplog.text
+
+
+@pytest.mark.parametrize("state", ["unavailable", "forbidden", None])
+def test_the_native_push_routes_answer_404_unless_the_capability_is_available(state):
+    async def go():
+        rig = NativeRig()
+        rig.port = _write_caps(state, "push_native")(rig.lookup)
+        rig.app = create_app(rig.port, rig.core, FacadeConfig(reader_origins=(SAME_ORIGIN,)), native_push_core=rig.native)
+        async with rig.client("ada") as c:
+            token = await rig.csrf(c)
+            for m in ("PUT", "DELETE"):
+                r = await c.request(m, PREFIX + "/push/native", headers={"X-CSRF-Token": token}, json=NATIVE_BODY)
+                assert_error(r, 404, "not_found", False)
+        assert rig.native.calls == []
+    run(go())

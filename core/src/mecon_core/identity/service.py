@@ -96,6 +96,9 @@ class Identity:
         # The native coverage credential capability: None when not configured (omitted from a lookup, every operation
         # 404), else its switch. A test or an operator hook may flip it while the core runs.
         self.coverage_sources: bool | None = getattr(core.cfg, "coverage_sources", None)
+        # The native push token capability (Reader API draft 28): served while [identity] is, with no configuration. A
+        # test or an operator hook may flip it while the core runs; off, every operation is 404 and the lookup says so.
+        self.push_native = True
         # Endpoint discovery (``ses-stale``): ``stale_check(now)`` is set by the app when the core has discovery. A write
         # on an exchanged session is denied ``authorization_stale`` while it is True; a core without it is never stale.
         self.stale_check: Callable[[int], bool] | None = None
@@ -159,6 +162,8 @@ class Identity:
         view, capabilities = await self.read(read)
         if capabilities is not None and self.coverage_sources is not None:
             capabilities = {**capabilities, "coverage_sources": "available" if self.coverage_sources else "unavailable"}
+        if capabilities is not None:
+            capabilities = {**capabilities, "push_native": "available" if self.push_native else "unavailable"}
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}
@@ -210,6 +215,7 @@ class Identity:
             capabilities = {**capabilities, "coverage_sources": (
                 "forbidden" if "observations" not in grant.areas else "available" if self.coverage_sources
                 else "unavailable")}
+        capabilities = {**capabilities, "push_native": "forbidden"}  # a token has no session to bind a push token to
         if body["purpose"] == "write" and grant.access != "write":
             return 403, {"reason": "out_of_scope", "retryable": False}
         if grant.stale:

@@ -13,6 +13,13 @@ Step 2 (endpoint discovery, ``contracts/endpoint-discovery/v1``, Issue #177): ``
 session an exchange created (0 for every earlier row and every sign-in), and ``identity_grants_seen`` is the replay
 record of accepted grants: one row per (issuer, ``jti``), kept until the grant's ``exp`` plus the clock skew has passed
 and then swept. The ``jti`` is a random identifier of the grant, not a credential, and no grant is stored.
+
+Step 3 (native push tokens, Reader API draft 28, Issue #197): ``identity_native_push`` holds the platform push tokens
+a signed-in app registered, one per session and installation (the ``app_id`` and ``environment`` of the registration)
+and one holder per token. A row is bound to its session and its account: it goes with the session (a trigger on the
+session's ``ended_at``, so logout, revocation, expiry and an account's disabling all remove it, whatever code path
+ended the session) and with the account (``ON DELETE CASCADE``). It holds no message content: only the token, the
+installation and the time. The token is the one column the sender (a later piece of work) must read back.
 """
 from __future__ import annotations
 
@@ -120,6 +127,34 @@ CREATE INDEX identity_grants_seen_expiry ON identity_grants_seen (expires_at);
 DROP INDEX identity_grants_seen_expiry;
 DROP TABLE identity_grants_seen;
 ALTER TABLE identity_sessions DROP COLUMN exchanged;
+""",
+    ),
+    Step(
+        3,
+        up="""
+CREATE TABLE identity_native_push (
+    registration_id INTEGER PRIMARY KEY,
+    account_id      TEXT    NOT NULL REFERENCES identity_accounts (account_id) ON DELETE CASCADE,
+    session_id      TEXT    NOT NULL REFERENCES identity_sessions (session_id) ON DELETE CASCADE,
+    platform        TEXT    NOT NULL CHECK (platform = 'apns'),
+    app_id          TEXT    NOT NULL CHECK (length(app_id) BETWEEN 1 AND 155),
+    environment     TEXT    NOT NULL CHECK (environment IN ('production', 'sandbox')),
+    token           TEXT    NOT NULL CHECK (length(token) BETWEEN 64 AND 200),
+    registered_at   INTEGER NOT NULL,
+    UNIQUE (session_id, platform, app_id, environment),
+    UNIQUE (platform, app_id, environment, token)
+);
+CREATE INDEX identity_native_push_account ON identity_native_push (account_id);
+CREATE TRIGGER identity_native_push_session_end AFTER UPDATE OF ended_at ON identity_sessions
+WHEN NEW.ended_at IS NOT NULL
+BEGIN
+    DELETE FROM identity_native_push WHERE session_id = NEW.session_id;
+END;
+""",
+        down="""
+DROP TRIGGER identity_native_push_session_end;
+DROP INDEX identity_native_push_account;
+DROP TABLE identity_native_push;
 """,
     ),
 )

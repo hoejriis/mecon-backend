@@ -59,6 +59,18 @@ def test_the_native_coverage_credential_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
+NATIVE_PUSH_CASES = [c for f, c in load_cases() if f == "nativepush"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", NATIVE_PUSH_CASES, ids=[c["id"] for c in NATIVE_PUSH_CASES])
+def test_the_native_push_token_cases_against_the_core(case):
+    """Draft 28: registerNativePush and deregisterNativePush through the facade against the core; the tokens the core
+    holds are read from its own database. The wait after `end-session` is the same as for the native cases."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.

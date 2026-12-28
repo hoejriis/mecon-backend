@@ -393,6 +393,7 @@ class StubReaderCore:
         self.served: list[tuple[str, int]] = []
         self.requests: list[dict[str, Any]] = []  # every routed request: operation, parsed body, token accepted
         self.coverage = None  # a FakeCoverageCore, to serve the native coverage credential operations
+        self.native_push = None  # a FakeNativePushCore, to serve the native push token operations
 
     def _send_envelope_ok(self, body: Any, member: str = "request") -> bool:
         """createSendAttempt's body is `{caller, request}` and reportLocalSend's `{caller, report}`, each with a valid
@@ -410,6 +411,8 @@ class StubReaderCore:
         raw = await read_body(receive)
         if self.coverage is not None and scope["path"].startswith("/coverage-sources/"):
             return await self._coverage(scope, raw, send)
+        if self.native_push is not None and scope["path"].startswith("/push-native/"):
+            return await self._native_push(scope, raw, send)
         op = self.routes.get((scope["method"], scope["path"]))
         if op is None:
             return await respond(send, 404, json.dumps({"code": "not_found", "retryable": False}).encode())
@@ -469,6 +472,30 @@ class StubReaderCore:
                 res = await fake.rotate_credential(c, b["source_id"], b.get("key"))
             else:
                 res = await fake.revoke_credential(c, b["source_id"], b["credential_id"])
+        except CoreError as e:
+            status = {"not_found": 404, "forbidden": 403, "invalid": 422, "conflict": 409, "throttled": 429}.get(
+                e.kind, 503)
+            return await respond(send, status, json.dumps({"code": e.code, "retryable": e.retryable}).encode())
+        await respond(send, res.status, json.dumps(res.body).encode())
+
+
+    async def _native_push(self, scope, raw: bytes, send) -> None:
+        """The core's two native push token operations, over the fake (the facade's `HttpNativePushCore`)."""
+        op = {"/push-native/put": "put", "/push-native/delete": "delete"}.get(scope["path"]) \
+            if scope["method"] == "POST" else None
+        if op is None:
+            return await respond(send, 404, json.dumps({"code": "not_found", "retryable": False}).encode())
+        if not self._authorized(dict(scope["headers"])):
+            return await respond(send, 401, json.dumps(SERVICE_UNAUTHORIZED).encode())
+        try:
+            b = json.loads(raw)
+            c = caller_from(b["caller"])
+            body = b["body"]
+        except (ValueError, KeyError, TypeError):
+            return await respond(send, 422, json.dumps(MALFORMED).encode())
+        fake = self.native_push
+        try:
+            res = await (fake.register(c, body) if op == "put" else fake.deregister(c, body))
         except CoreError as e:
             status = {"not_found": 404, "forbidden": 403, "invalid": 422, "conflict": 409, "throttled": 429}.get(
                 e.kind, 503)

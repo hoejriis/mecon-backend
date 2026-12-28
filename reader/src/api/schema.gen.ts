@@ -851,6 +851,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/push/native": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * (Draft 28) Register this app install's native push token
+         * @description Served only when `capabilities.push_native` is `available`;
+         *     otherwise 404. For an agent token (which has no session to bind a
+         *     token to) the capability is `forbidden` and the operation is 404.
+         *
+         *     Registers the platform push token of the signed-in app (`platform`
+         *     `apns`) for the caller, for the installation named by `app_id` and
+         *     `environment`. **Bound to the session** that registers it: it lives
+         *     while that session lives and is removed when the session ends by
+         *     logout, by revocation, or by expiry, and when the account is removed.
+         *     So signing out stops pushes to that install even when the app's own
+         *     `DELETE` never arrives. **One token per session and installation**
+         *     (the platform, `app_id` and `environment`; the body carries no
+         *     installation id): a different token for the same installation
+         *     replaces the session's earlier one (200); the same registration again
+         *     is the same registration (200, nothing changes); a first one is 201.
+         *
+         *     **A token belongs to one user.** A token another user holds is 409
+         *     `conflict` and nothing changes: one account never takes over another's
+         *     registration. The same user's token held by another of their sessions
+         *     moves to the asking session (200). The answer never carries the token.
+         *
+         *     **Checks, in this order** (the first that applies answers; nothing is
+         *     recorded): a body that is not an object with exactly the four
+         *     members as strings, an `app_id` outside the pattern, or an
+         *     `environment` that is not `production` or `sandbox` is 422 `invalid`;
+         *     a `platform` other than `apns` is 422 `unsupported_platform`; a
+         *     `token` that is not 64 to 200 lower-case hexadecimal digits (an APNs
+         *     device token) is 422 `invalid_token_shape`. The token is write-only:
+         *     it is in no answer, log line or error.
+         */
+        put: operations["registerNativePush"];
+        post?: never;
+        /**
+         * (Draft 28) Remove this app install's native push token
+         * @description Served only when `capabilities.push_native` is `available`;
+         *     otherwise 404. Takes the body of `PUT`, checked the same way.
+         *     Removes the caller's own registration of that token; nothing is
+         *     pushed to it afterwards. **A token that is unknown, already removed,
+         *     or another user's is the same 204 and removes nothing**, so the call
+         *     is idempotent and discloses nothing. The app calls it on sign-out
+         *     before the logout.
+         */
+        delete: operations["deregisterNativePush"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/push/subscriptions/{subscription_id}": {
         parameters: {
             query?: never;
@@ -1711,6 +1769,8 @@ export interface components {
              * @example rate_limited
              * @example source_retired
              * @example consent_not_recorded
+             * @example invalid_token_shape
+             * @example unsupported_platform
              */
             code: string;
             message: string;
@@ -1840,6 +1900,15 @@ export interface components {
                  *     answer 404.
                  */
                 assignment_offers?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Native push tokens (draft 28): `PUT` and `DELETE
+                 *     /push/native`. A Backend that does not serve them omits this
+                 *     member, and a client reads an absent member as `unavailable`.
+                 *     A client calls these operations only when this is
+                 *     `available`; otherwise they answer 404. For an agent token it
+                 *     is `forbidden`.
+                 */
+                push_native?: components["schemas"]["CapabilityState"];
                 /**
                  * @description Reports (draft 27): `POST /reports`. A Backend that does not
                  *     serve it omits this member, and a client reads an absent
@@ -2336,6 +2405,35 @@ export interface components {
             expiration_time?: number | null;
             /** @description The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again. */
             key_id?: components["schemas"]["OpaqueId"];
+        };
+        /**
+         * @description A native app install's push token (draft 28), for `PUT` and `DELETE
+         *     /push/native`. The schema checks the shape of each member; the rest
+         *     (a `platform` other than `apns`, a `token` that is not an APNs device
+         *     token) is the Backend's: 422 `unsupported_platform` and
+         *     `invalid_token_shape`.
+         */
+        NativePushRequest: {
+            /** @description The push platform. Only `apns` is supported; any other is 422 `unsupported_platform`. */
+            platform: string;
+            /** @description The device token the platform gave the app, as 64 to 200 lower-case hexadecimal digits for `apns`. Any other is 422 `invalid_token_shape`. Write-only. */
+            token: string;
+            /** @description The app's bundle identifier, which with `environment` names the installation. */
+            app_id: string;
+            /**
+             * @description The platform's push environment the token was issued for.
+             * @enum {string}
+             */
+            environment: "production" | "sandbox";
+        };
+        /** @description A registered native push token as its owner sees it: never the token. */
+        NativePushRegistration: {
+            /** @enum {string} */
+            platform: "apns";
+            app_id: string;
+            /** @enum {string} */
+            environment: "production" | "sandbox";
+            registered_at: components["schemas"]["Timestamp"];
         };
         /**
          * @description A registered subscription as its owner sees it. Never carries the
@@ -3096,6 +3194,32 @@ export interface components {
          *     `retryable: false`.
          */
         CoverageConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The token is held by another user, and nothing changed: `conflict`.
+         *     Always `retryable: false`.
+         */
+        NativePushConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The request was refused and nothing was recorded: `invalid` (the body
+         *     breaks its schema), `unsupported_platform` (the platform is not
+         *     `apns`) or `invalid_token_shape` (the token is not an APNs device
+         *     token). Always `retryable: false`.
+         */
+        NativePushInvalid: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4216,6 +4340,80 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    registerNativePush: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativePushRequest"];
+            };
+        };
+        responses: {
+            /** @description The session's registration for this installation, now holding this token (or unchanged when it already did) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NativePushRegistration"];
+                };
+            };
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NativePushRegistration"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["NativePushConflict"];
+            422: components["responses"]["NativePushInvalid"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deregisterNativePush: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NativePushRequest"];
+            };
+        };
+        responses: {
+            /** @description Removed, or there was nothing to remove */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["NativePushInvalid"];
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };

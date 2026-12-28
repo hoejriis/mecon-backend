@@ -37,6 +37,7 @@ ROUTES = {
     ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),
     ("/coverage-sources/withdraw", "POST", "coverage"), ("/coverage-sources/rotate", "POST", "coverage"),
     ("/coverage-sources/revoke", "POST", "coverage"),
+    ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
@@ -77,6 +78,16 @@ def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_calle
         assert [c.status for c in by[("/coverage-sources/get", who)]][0] == 200, who
         assert [c.status for c in by[("/coverage-sources/rotate", who)]] == [201] + [404] * n_others, who
         assert [c.status for c in by[("/coverage-sources/revoke", who)]] == [200] + [404] * n_others, who
+    # native push tokens: each caller's own token is its own (200, the repeat of its registration). Another caller's is
+    # 409 conflict while its holder's session lives; the walk signs each caller out in turn, which removes that
+    # caller's tokens, so a later caller may then take one (200: it replaces its own, as one token per installation).
+    # A deregistration of another's is always 200.
+    for who in CALLERS:
+        puts = [c.status for c in by[("/push-native/put", who)]]
+        assert puts[0] == 200 and set(puts[1:]) <= {200, 201, 409}, (who, puts)
+        assert [c.status for c in by[("/push-native/delete", who)]] == [200] * n_others, who
+    first = CALLERS[0]  # nobody has signed out when the first caller walks: every other token is held, so 409
+    assert [c.status for c in by[("/push-native/put", first)]] == [200] + [409] * n_others
     # Each holder's list shows its own device tokens; no one else's list shows them.
     assert w.dev["a"] in "".join(c.text for c in by[("/tokens/list", "alice")])
     assert w.dev["r"] in "".join(c.text for c in by[("/tokens/list", "dora")])
@@ -193,7 +204,7 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage)  # a source's id, credential id, value
+    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)  # a source's id, credential id, value; a push token
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -214,7 +225,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if op is not None:
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
-                    "coverage_sources.write", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
+                    "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:

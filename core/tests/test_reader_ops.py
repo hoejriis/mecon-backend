@@ -394,4 +394,4 @@ def test_lookup_reports_devices_and_events_available(w):
     cred = tx(w.c, istore.create_session, w.id["dora"], w.now).credential
     caps = w.rig.lookup(cred).json()["capabilities"]
     assert caps["devices"] == caps["events"] == "available"
-    assert len(caps) == 7 and json.dumps(caps).count('"unavailable"') == 5
+    assert len(caps) == 8 and json.dumps(caps).count('"unavailable"') == 5 and caps["push_native"] == "available"

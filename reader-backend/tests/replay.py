@@ -28,7 +28,7 @@ from referencing.jsonschema import DRAFT202012
 
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.app import COOKIE, PREFIX
-from mecon_reader_backend.fakes import FakeCoverageCore, build, build_observations
+from mecon_reader_backend.fakes import FakeCoverageCore, FakeNativePushCore, build, build_observations
 from mecon_reader_backend.fakes.push import receive_message, renew_session, rotate_push_key
 from mecon_reader_backend.observations import PREFIX as OBS_PREFIX
 
@@ -109,13 +109,14 @@ def _reader_world(desc: dict):
     """The Reader API world: the fake adapters, plus the coverage core where the world serves native coverage
     credentials (its description lists the `coverage_sources` switch)."""
     world, lookup, core = build(desc)
-    return world, lookup, core, ({"coverage_core": FakeCoverageCore(world)} if world.coverage else {})
+    return world, lookup, core, {**({"coverage_core": FakeCoverageCore(world)} if world.coverage else {}),
+                                 **({"native_push_core": FakeNativePushCore(world)} if world.native_push else {})}
 
 
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
-                   "contacts", "channels", "push", "offers", "native", "unread", "packethash", "reports"), PREFIX,
+                   "contacts", "channels", "push", "offers", "native", "unread", "packethash", "reports", "nativepush"), PREFIX,
                   ("sign-in", "agent-token", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
@@ -138,6 +139,7 @@ load_cases, case_files_on_disk = READER.load_cases, READER.case_files_on_disk
 WRITE_SWITCHES = ("contact_channel_writes", "invite_max_uses", "invite_throttle")
 PUSH_SWITCHES = ("web_push", "push_throttle")
 COVERAGE_SWITCHES = ("coverage_sources",)
+NATIVE_PUSH_SWITCHES = ("push_native",)
 REPORT_SWITCHES = ("reports",)
 
 
@@ -146,7 +148,7 @@ def set_switch(w, switch: str, value: str) -> None:
     `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
     if (switch in ("sending", "lease_signing", "endpoint_discovery") or (switch in WRITE_SWITCHES and w.writes)
             or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)
-            or (switch in REPORT_SWITCHES and w.reporting)):
+            or (switch in REPORT_SWITCHES and w.reporting) or (switch in NATIVE_PUSH_SWITCHES and w.native_push)):
         w.switches[switch] = value
         return
     raise NotApplicable(f"unknown switch {switch}")
@@ -210,6 +212,7 @@ class Replay:
         desc = contract.worlds["worlds"][case["world"]]
         self.world, self.lookup, self.core, ports = contract.build(desc)
         self.coverage = ports.get("coverage_core")
+        self.native_push = ports.get("native_push_core")
         self.world.reader_origins = (SAME_ORIGIN,)
         self.app = create_app(self.lookup, self.core, config or FacadeConfig(reader_origins=(SAME_ORIGIN,)), **ports)
         self.captures: dict[str, Any] = {}
@@ -350,6 +353,8 @@ class Replay:
         if step["observe"] in ("native-uploads", "retired-sources") and self.coverage is not None:
             records = [dict(r) for r in (self.coverage.uploads if step["observe"] == "native-uploads"
                                          else self.coverage.retired)]
+        elif step["observe"] == "native-push-tokens" and self.native_push is not None:
+            records = self.native_push.tokens()
         elif step["observe"] != "pushes" or not self.world.push:
             raise NotApplicable(f"observe {step['observe']} is not mapped for {self.contract.name}")
         else:

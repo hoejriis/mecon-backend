@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.27",
+  "contract": "mecon-reader-api/1.0.0-draft.28",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1597,6 +1597,42 @@
         "lease_signing": "on",
         "reports": "on"
       }
+    },
+    "native-push": {
+      "description": "Native push tokens (draft 28). Three accounts, ordinary members of one fleet that none of them owns, and with no device: Ada and Ben each have an app install, and Dora is an Instance Admin, who may be given an agent token (the `agent-token` action). The world holds no registration: each case registers what it needs through the API. The capability is on at the start of every case. The synthetic party the cases observe is the Backend's own record of the tokens it holds, read by the observable `native-push-tokens`. Every name, address and token is made up.",
+      "fleets": [
+        "north"
+      ],
+      "users": {
+        "ada": {
+          "email": "ada@example.test",
+          "display_name": "Ada (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        },
+        "ben": {
+          "email": "ben@example.test",
+          "display_name": "Ben (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": [],
+          "role": "instance_admin"
+        }
+      },
+      "switches": {
+        "push_native": "on"
+      },
+      "observables": [
+        "native-push-tokens"
+      ]
     }
   },
   "actions": {
@@ -1625,7 +1661,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off. `assignment_offers`: on, or off (the Backend does not serve device assignment offers: the session reports the capability `unavailable` and every offer operation answers 404). `coverage_sources`: on, or off (the Backend does not serve native coverage credentials: the session reports the capability `unavailable` and every coverage source operation answers 404). `reports`: on, or off (the Backend does not serve reports: the session reports the capability `unavailable` and `createReport` answers 404)."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off. `assignment_offers`: on, or off (the Backend does not serve device assignment offers: the session reports the capability `unavailable` and every offer operation answers 404). `coverage_sources`: on, or off (the Backend does not serve native coverage credentials: the session reports the capability `unavailable` and every coverage source operation answers 404). `reports`: on, or off (the Backend does not serve reports: the session reports the capability `unavailable` and `createReport` answers 404). `push_native`: on, or off (the Backend does not serve native push tokens: the session reports the capability `unavailable` and `registerNativePush` and `deregisterNativePush` answer 404)."
     },
     "events-checkpoint": {
       "args": [],
@@ -1867,6 +1903,16 @@
         "/source_id"
       ],
       "description": "The source ids whose records were deleted and which accept nothing more, one record each: a source whose consent was withdrawn with deletion, or whose account was deleted."
+    },
+    "native-push-tokens": {
+      "fields": [
+        "/user",
+        "/platform",
+        "/app_id",
+        "/environment",
+        "/token"
+      ],
+      "description": "The native push tokens the Backend holds, one record per registration, in registration order: `user` (the world user's name), `platform`, `app_id`, `environment` and `token` (the value registered). An implementation observes it from its own store; a runner that cannot read it reports the case as not applicable, never as passed."
     }
   }
 }

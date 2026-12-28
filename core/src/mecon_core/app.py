@@ -12,8 +12,8 @@ With ``[identity]`` configured, the identity module's routes are served too (``m
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
 the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
 access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), and, with
-``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), each declared
-through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
+``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), and the two
+native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
@@ -382,6 +382,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += messaging_api.routes(identity)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
+        routes += identity_api.native_push_routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)

@@ -47,10 +47,11 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from mecon_reader_backend import FacadeConfig, create_app  # noqa: E402
 from mecon_reader_backend.app import COOKIE  # noqa: E402
-from mecon_reader_backend.fakes import FakeCoverageCore, build  # noqa: E402
+from mecon_reader_backend.fakes import FakeCoverageCore, FakeNativePushCore, build  # noqa: E402
 from mecon_reader_backend.http_coverage import HttpCoverageCore  # noqa: E402
 from mecon_reader_backend.http_core import HttpReaderCore  # noqa: E402
 from mecon_reader_backend.http_lookup import HttpSessionLookup  # noqa: E402
+from mecon_reader_backend.http_nativepush import HttpNativePushCore  # noqa: E402
 from mecon_reader_backend.http_tokens import HttpTokenCore  # noqa: E402
 from mecon_reader_backend.tokens import PREFIX as TOKENS_PREFIX  # noqa: E402
 from replay import (BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay, apply_write_action,  # noqa: E402
@@ -146,6 +147,8 @@ class StubDriver:
         self.core_stub = StubReaderCore(self.world, token)
         if self.world.coverage:
             self.core_stub.coverage = FakeCoverageCore(self.world)
+        if self.world.native_push:
+            self.core_stub.native_push = FakeNativePushCore(self.world)
         async with serve(self.lookup_stub) as lookup_url, serve(self.core_stub) as core_url:
             yield Endpoint(core_url=core_url, lookup_url=lookup_url, token_file=token_file)
 
@@ -202,6 +205,8 @@ class StubDriver:
         self.core_stub.coverage.delete_account(self.world.users[user].id)
 
     async def native_observations(self, name: str) -> list[dict]:
+        if name == "native-push-tokens":
+            return self.core_stub.native_push.tokens()
         cov = self.core_stub.coverage
         return [dict(r) for r in (cov.uploads if name == "native-uploads" else cov.retired)]
 
@@ -389,9 +394,10 @@ class InteropReplay(Replay):
             return r.json()["secret"]
 
     async def observe_async(self, i: int, step: dict) -> None:
-        """The native coverage credential observables, read from the driver (the core's side); no other is mapped."""
+        """The native coverage credential observables and the native push tokens the core holds, read from the driver
+        (the core's side); no other is mapped."""
         hook = getattr(self.driver, "native_observations", None)
-        if step["observe"] not in ("native-uploads", "retired-sources") or not callable(hook):
+        if step["observe"] not in ("native-uploads", "retired-sources", "native-push-tokens") or not callable(hook):
             raise NotApplicable(f"observe {step['observe']} is not mapped for reader-api")
         records = await hook(step["observe"])
         expect = step["expect"]
@@ -408,7 +414,9 @@ class InteropReplay(Replay):
             cfg = FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0)
             tokens = HttpTokenCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
             coverage = HttpCoverageCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
-            self.app = create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage)
+            native_push = HttpNativePushCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
+            self.app = create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage,
+                                  native_push_core=native_push)
             async with serve(self.app) as url:
                 self.socket_url = url
                 try:

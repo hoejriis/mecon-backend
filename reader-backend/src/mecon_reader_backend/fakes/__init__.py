@@ -2,11 +2,12 @@
 from .core import FakeReaderCore
 from .coverage import FakeCoverageCore
 from .lookup import FakeSessionLookup
+from .nativepush import FakeNativePushCore
 from .observations import FakeObservationScope, FakeReceptionStore
 from .tokens import FakeTokenCore
 from .world import World
 
-__all__ = ["FakeCoverageCore", "FakeObservationScope", "FakeReaderCore", "FakeReceptionStore", "FakeSessionLookup", "FakeTokenCore", "World", "build",
+__all__ = ["FakeCoverageCore", "FakeNativePushCore", "FakeObservationScope", "FakeReaderCore", "FakeReceptionStore", "FakeSessionLookup", "FakeTokenCore", "World", "build",
            "build_observations"]
 
 

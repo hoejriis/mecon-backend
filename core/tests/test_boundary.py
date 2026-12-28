@@ -124,6 +124,8 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/coverage-sources/withdraw": ("withdrawCoverageConsent", "coverage_sources.write"),
                       "/coverage-sources/rotate": ("rotateCoverageCredential", "coverage_sources.write"),
                       "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write"),
+                      "/push-native/put": ("registerNativePush", "push_native.manage"),
+                      "/push-native/delete": ("deregisterNativePush", "push_native.manage"),
                       "/device-management/devices/read": ("getDevice", "device.read"),
                       "/device-management/fleets/devices": ("listFleetDevices", "fleet.inventory"),
                       "/reader/endpoint-discovery/grant": ("issueEndpointGrant", "endpoints.grant"),

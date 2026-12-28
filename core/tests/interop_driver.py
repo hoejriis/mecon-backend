@@ -105,6 +105,8 @@ class CoreDriver:
             self.identity = identity_api.Identity(self.core, cfg, mailer=self.mailer, heartbeat_s=1.0)
             self._read = self.identity._read
             self._open_coverage(tmp, world)
+            if "push_native" in world.get("switches", {}):
+                self.identity.push_native = world["switches"]["push_native"] == "on"
             await self._seed(world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
@@ -166,6 +168,9 @@ class CoreDriver:
             self.app.discovery = value == "on"
             self.identity.stale_check = self._stale_check if self.app.discovery else None
             return
+        if switch == "push_native":
+            self.identity.push_native = value == "on"
+            return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
         self.identity.coverage_sources = value == "on"
@@ -196,6 +201,12 @@ class CoreDriver:
         await self.identity.write(lambda c: cs_api.retire_account(c, account_id, now))
 
     async def native_observations(self, name: str) -> list[dict]:
+        if name == "native-push-tokens":
+            names = {account_id: user for user, account_id in self.accounts.items()}
+            rows = await self.identity.read(lambda c: c.execute(
+                "SELECT account_id, platform, app_id, environment, token FROM identity_native_push").fetchall())
+            return [{"user": names.get(r[0], r[0]), "platform": r[1], "app_id": r[2], "environment": r[3],
+                     "token": r[4]} for r in rows]
         if self.coverage is None:
             raise NotApplicable("this world serves no native coverage credentials")
         store, authority, _ = self.coverage

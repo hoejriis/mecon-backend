@@ -36,6 +36,9 @@ class FakeSessionLookup:
                 # native coverage credentials, only where the world serves them and the switch is on
                 **({"coverage_sources": "available" if w.switches.get("coverage_sources", "on") == "on"
                     else "unavailable"} if w.coverage else {}),
+                # native push tokens, only where the world serves them and the switch is on
+                **({"push_native": "available" if w.switches.get("push_native", "on") == "on"
+                    else "unavailable"} if w.native_push else {}),
                 # reports, only where the world serves them and the switch is on
                 **({"reports": "available" if w.switches.get("reports", "on") == "on"
                     else "unavailable"} if w.reporting else {})}
@@ -85,6 +88,8 @@ class FakeSessionLookup:
             caps.setdefault(name, "forbidden")
         if "reports" in caps:  # a report is a person's own act (session lookup draft 12)
             caps["reports"] = "forbidden"
+        if "push_native" in caps:  # a push token is bound to a session, which a token does not have (draft 13)
+            caps["push_native"] = "forbidden"
         if "coverage_sources" in caps:  # the sources are read through the `observations` area (session lookup draft 10)
             caps["coverage_sources"] = self.capabilities(u)["coverage_sources"] if "observations" in t.areas else "forbidden"
         return Caller(session_ref=t.id, user_id=u.id, display_name=u.display_name,

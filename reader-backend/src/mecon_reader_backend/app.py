@@ -24,7 +24,7 @@ from starlette.routing import Route
 from .bodies import scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore)
+                    SessionLookup, TokenCore, CoverageCore, NativePushCore)
 from .sessions import SessionResolver
 from .sse import event_stream
 
@@ -78,6 +78,8 @@ DECLARED: dict[str, frozenset[int]] = {
     "testPushSubscription": frozenset({202, 401, 403, 404, 429, 503}),
     "getPushPreferences": frozenset({200, 401, 404, 429, 503}),
     "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
+    "registerNativePush": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "deregisterNativePush": frozenset({204, 401, 403, 404, 422, 429, 503}),
     "createReport": frozenset({200, 201, 401, 403, 404, 422, 429, 503}),
     "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
     "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
@@ -298,7 +300,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
                token_core: TokenCore | None = None,
-               coverage_core: CoverageCore | None = None) -> Starlette:
+               coverage_core: CoverageCore | None = None,
+               native_push_core: NativePushCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
     the access-token routes of contracts/access-tokens/v1."""
     cfg = config or FacadeConfig()
@@ -835,6 +838,32 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         body = v.push_preferences_update(await json_body(request))
         return ok(await call_core("updatePushPreferences", core.update_push_preferences(c, body)))
 
+    # ---- native push tokens ----
+    # Served only while the session's lookup says `capabilities.push_native` is `available` (and a core is wired);
+    # otherwise 404 `not_found` after the session, before the body is read. The facade checks the body's shape against
+    # the Reader API's schema and forwards it; the platform, the token's shape, who holds the token and the binding to
+    # the session are the core's. The facade sends nothing. The token is passed to the core and nowhere else: no message,
+    # log line or answer of the facade carries it.
+
+    def require_native_push(c: Caller) -> NativePushCore:
+        if native_push_core is None or c.capabilities.get("push_native") != "available":
+            raise Refusal(404, "not_found", "native push tokens are not served")
+        return native_push_core
+
+    async def register_native_push(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        npc = require_native_push(c)
+        body = v.native_push_request(await json_body(request))
+        res = await call_core("registerNativePush", npc.register(c, body))
+        return ok(res.body, res.status)
+
+    async def deregister_native_push(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        npc = require_native_push(c)
+        body = v.native_push_request(await json_body(request))
+        await call_core("deregisterNativePush", npc.deregister(c, body))
+        return Response(status_code=204)
+
     # ---- native coverage credentials ----
     # Served only while the session's lookup says `capabilities.coverage_sources` is `available` (and a core is wired);
     # otherwise 404 `not_found` after the session, before anything else is read. The core judges the rest in the
@@ -998,6 +1027,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/push/subscriptions/{subscription_id}/test", "POST", "testPushSubscription", test_push_subscription),
         ("/push/preferences", "GET", "getPushPreferences", get_push_preferences),
         ("/push/preferences", "PATCH", "updatePushPreferences", update_push_preferences),
+        ("/push/native", "PUT", "registerNativePush", register_native_push),
+        ("/push/native", "DELETE", "deregisterNativePush", deregister_native_push),
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),

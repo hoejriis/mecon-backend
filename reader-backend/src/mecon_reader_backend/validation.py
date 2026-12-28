@@ -248,6 +248,28 @@ def push_subscription_create(body: Any) -> dict:
     return out
 
 
+_NATIVE_APP_ID = re.compile(r"[A-Za-z0-9.-]{1,155}\Z")
+NATIVE_PUSH_ENVIRONMENTS = ("production", "sandbox")
+
+
+def native_push_request(body: Any) -> dict:
+    """PUT and DELETE /push/native: NativePushRequest. The shape only (an object of exactly the four members, each a
+    string within its bound, an `app_id` of the allowed characters, an `environment` of the two): a platform other than
+    `apns` and a token that is not an APNs device token are the core's (`unsupported_platform`, `invalid_token_shape`).
+    Every `where` names a field, never its value: the token is never put in a message or a log."""
+    _require_object(body, "body", ("platform", "token", "app_id", "environment"),
+                    ("platform", "token", "app_id", "environment"))
+    if not _is_str(body["platform"]) or len(body["platform"]) > 32:
+        raise Invalid("body.platform")
+    if not _is_str(body["token"]) or len(body["token"]) > 512:
+        raise Invalid("body.token")
+    if not _is_str(body["app_id"]) or not _NATIVE_APP_ID.match(body["app_id"]):
+        raise Invalid("body.app_id")
+    if body["environment"] not in NATIVE_PUSH_ENVIRONMENTS:
+        raise Invalid("body.environment")
+    return dict(body)
+
+
 def is_p256_point(p256dh: str) -> bool:
     """True when `p256dh`, 87 base64url characters, is a key a push service can encrypt to (RFC 8291): an uncompressed
     P-256 point, 65 bytes with the prefix 0x04, both coordinates below the field prime, on the curve. Three checks, each

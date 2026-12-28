@@ -152,8 +152,11 @@ class Narrowing:
     targeted default run) or that name a test file importing it (transitively); a mutant that runs the whole suite is
     not selected by a test file, it runs nightly, by hand or with full-ci, so an author weakening a test on a guarded
     path adds the full-ci label to the pull request; an added test file selects none by itself (a
-    new test can only add kills; its mutants come in as changed entries); any other file under test_prefix
-    (a helper, a fixture, conftest.py) selects every mutant; a change to the script selects the changed MUTANTS entries."""
+    new test can only add kills; its mutants come in as changed entries); a changed helper module (a `.py` file under
+    test_prefix that is not a test file, conftest.py or __init__.py) counts as a change to the test files that import it,
+    directly or through other helpers, and selects the mutants that run those files; any other file under test_prefix
+    (a fixture or data file, conftest.py, a helper that conftest.py reaches) selects every mutant; a change to the
+    script selects the changed MUTANTS entries."""
 
     def __init__(self, script, test_prefix, tests_of, default=None, reads=None):
         self.script, self.test_prefix, self.tests_of, self.default = script, test_prefix, tests_of, default
@@ -169,6 +172,13 @@ class Narrowing:
 
     def is_test_file(self, path):
         return re.fullmatch(re.escape(self.test_prefix) + r"(?:.*/)?test_[^/]+\.py", path) is not None
+
+    def is_helper_module(self, path):
+        """A Python module under test_prefix that is not a test file and not conftest.py or __init__.py: code that test
+        files import. Fixtures and data files, conftest.py and the pytest configuration are not helper modules."""
+        base = path.rsplit("/", 1)[-1]
+        return path.startswith(self.test_prefix) and base.endswith(".py") and not base.startswith("test_") \
+            and base not in ("conftest.py", "__init__.py")
 
     def runs(self, m, test_files):
         """Whether mutant m runs one of the changed test files by name: its own tests, or the targeted default run's.
@@ -302,19 +312,23 @@ def changed_entries(base_source, source):
     return {i for i, m in _entries(new).items() if base.get(i) != m}, None
 
 
-def importers(test_files, sources):
-    """The closure of test_files over the files in `sources` ({path: text}) that name one of them: a test file that
-    imports another test file's helpers runs that code too. A file names a test file when the file's module name
-    appears in it as a word (an import or anything else, so a miss errs towards running more). Returns (closure, None),
-    or (None, reason) when a non-test file names one (a helper importing a test file reaches every mutant)."""
-    closure, todo = set(test_files), list(test_files)
+def importers(test_files, sources, helpers=()):
+    """The closure of test_files and helpers over the files in `sources` ({path: text}) that name one of them: a test
+    file that imports another test file's, or a helper's, code runs that code too. A file names another when its module
+    name appears in it as a word (an import or anything else, so a miss errs towards running more). A non-test file
+    that names a changed helper (a helper importing a helper) joins the closure, so the test files that import it
+    count too. Returns (closure, None), or (None, reason) when a file that reaches every test names one: conftest.py
+    (it configures every test), or a non-test file naming a changed test file (a helper importing a test file)."""
+    closure, todo = set(test_files) | set(helpers), list(test_files) + list(helpers)
     while todo:
-        stem = pathlib.PurePosixPath(todo.pop()).stem
+        name = todo.pop().rsplit("/", 1)[-1]
+        stem = pathlib.PurePosixPath(name).stem
         word = re.compile(r"\b" + re.escape(stem) + r"\b")
         for path, text in sorted(sources.items()):
             if path in closure or pathlib.PurePosixPath(path).stem == stem or not word.search(text):
                 continue
-            if not path.rsplit("/", 1)[-1].startswith("test_"):
+            base = path.rsplit("/", 1)[-1]
+            if not base.startswith("test_") and (name.startswith("test_") or base in ("conftest.py", "__init__.py")):
                 return None, f"{path} names {stem}"
             closure.add(path)
             todo.append(path)
@@ -332,18 +346,21 @@ def select_narrowed(mutants, changed, spans_of, content_of, always, narrow, base
     hit = always_hit(changed, always)
     if hit:
         return everything(f"{hit} changed")
-    test_files, entries = set(), set()
+    test_files, entries, helpers = set(), set(), set()
     for p in sorted(changed):
         test_files.update(narrow.readers_of(p))  # a contract file a test reads counts as that test file changing
         if p.startswith(narrow.test_prefix):
-            if not narrow.is_test_file(p) and not is_doc(p):
-                return everything(f"{p} is a test helper, fixture or configuration")
             if is_doc(p):
                 continue
+            if not narrow.is_test_file(p):
+                if test_sources is not None and narrow.is_helper_module(p):
+                    helpers.add(p)  # a helper module: the mutants whose tests import it (below)
+                    continue
+                return everything(f"{p} is a test helper, fixture or configuration")
             if p not in added:  # a new test file only adds kills: its mutants are entries, its sources changed lines
                 test_files.add(p)
-    if test_files and test_sources is not None:
-        test_files, why = importers(test_files, test_sources)
+    if (test_files or helpers) and test_sources is not None:
+        test_files, why = importers(test_files, test_sources, helpers)
         if test_files is None:
             return everything(why)
     if narrow.script in changed:

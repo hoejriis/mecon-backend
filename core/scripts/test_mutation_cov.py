@@ -53,6 +53,78 @@ class Select(unittest.TestCase):
         self.assertEqual(mc.select_tests(None, [("a.py", 10, 10)]), (None, "fallback: no coverage map"))
 
 
+class ImportTime(unittest.TestCase):
+    """An edit on a line that ran only at import time takes the tests that run the same file (Issue #332)."""
+
+    def cmap(self):
+        c = mc.CovMap({"a.py": {10: {"t::one", "t::two"}, 20: {"t::three"}}, "data.py": {}})
+        c.imported = {"a.py": {1, 2, 3}, "data.py": {1, 2}}
+        return c
+
+    def test_an_import_time_line_takes_every_test_that_runs_its_file(self):
+        self.assertEqual(mc.select_tests(self.cmap(), [("a.py", 2, 2)]), (["t::one", "t::three", "t::two"], None))
+
+    def test_a_line_that_no_test_and_no_import_ran_still_falls_back(self):
+        tests, note = mc.select_tests(self.cmap(), [("a.py", 5, 5)])
+        self.assertEqual((tests, note), (None, "fallback: no coverage for a.py:5"))
+
+    def test_a_file_no_test_runs_a_line_of_keeps_the_fallback(self):
+        # a module of data only: its import-time lines name no test, so there is nothing to narrow to
+        self.assertIsNone(mc.select_tests(self.cmap(), [("data.py", 1, 1)])[0])
+
+    def test_a_per_test_line_wins_over_the_file_set(self):
+        self.assertEqual(mc.select_tests(self.cmap(), [("a.py", 20, 20)]), (["t::three"], None))
+
+    def test_one_import_time_edit_among_mapped_ones_joins_the_union(self):
+        self.assertEqual(mc.select_tests(self.cmap(), [("a.py", 20, 20), ("a.py", 1, 1)])[0], ["t::one", "t::three", "t::two"])
+
+    def test_a_plain_dict_map_has_no_import_lines(self):
+        self.assertIsNone(mc.select_tests({"a.py": {10: {"t"}}}, [("a.py", 1, 1)])[0])
+
+
+class StatementLines(unittest.TestCase):
+    TEXT = textwrap.dedent("""\
+        X = 1
+        SQL = \"\"\"
+        CREATE TABLE t (
+            a INTEGER
+        );
+        \"\"\"
+
+
+        @deco(
+            1)
+        def f(a,
+              b=2):
+            y = (a +
+                 b)
+            return y
+        """)
+
+    def test_a_line_inside_a_multi_line_statement_looks_up_its_first_line(self):
+        self.assertEqual(mc.statement_lines(self.TEXT, 3, 4), [2, 3, 4])
+        self.assertIn(2, mc.statement_lines(self.TEXT, 4, 4))
+
+    def test_a_decorator_and_a_header_line_look_up_the_def_and_the_decorator(self):
+        got = mc.statement_lines(self.TEXT, 12, 12)  # the second line of the signature
+        self.assertIn(11, got)
+        self.assertIn(9, got)
+
+    def test_a_body_line_does_not_look_up_the_def(self):
+        got = mc.statement_lines(self.TEXT, 14, 14)  # the continuation of `y = (a + b)`
+        self.assertIn(13, got)
+        self.assertNotIn(11, got)
+
+    def test_text_that_does_not_parse_gives_the_lines_alone(self):
+        self.assertEqual(mc.statement_lines("def (:\n", 1, 1), [1])
+
+    def test_the_continuation_of_a_statement_is_selected_through_its_first_line(self):
+        cmap = {"a.py": {2: {"t::sql"}}}
+        loc = ("a.py", 4, 4, mc.statement_lines(self.TEXT, 4, 4))
+        self.assertEqual(mc.select_tests(cmap, [loc]), (["t::sql"], None))
+        self.assertIsNone(mc.select_tests(cmap, [("a.py", 4, 4)])[0])  # without the lookup it falls back
+
+
 class Locate(unittest.TestCase):
     def test_lines_of_an_edit(self):
         text = "a\nb\nc d\ne\n"
@@ -135,6 +207,18 @@ class ControlRunMap(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIsNone(why)
             self.assertEqual(cmap["m.py"][2], {"test_m.py::test_a", "test_m.py::test_b", "test_m.py::test_c"})
+
+    def test_an_import_time_line_is_recorded_without_a_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "m.py").write_text("LIMIT = 3\n\n\ndef f(x):\n    return x + LIMIT\n")
+            (root / "test_m.py").write_text("import sys\nsys.path.insert(0, 'src')\nfrom m import f\n\n\ndef test_a():\n    assert f(1) == 4\n")
+            code, out, cmap, why = mc.control_run(root, root / "src", ["test_m.py"], 120, tmp)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn(1, cmap["m.py"])  # LIMIT = 3 ran at import: no test owns it
+            self.assertIn(1, cmap.imported["m.py"])
+            self.assertEqual(mc.select_tests(cmap, [("m.py", 1, 1)]), (["test_m.py::test_a"], None))
 
 
 if __name__ == "__main__":

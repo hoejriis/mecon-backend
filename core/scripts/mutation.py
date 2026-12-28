@@ -50,8 +50,9 @@ and must pass, so a failure is never a broken invocation. Each edit must match i
 compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
 Run from core/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_BASE=<commit> runs only the mutants on lines changed since that commit (see scripts/mutation_select.py); a
-changed test file adds the mutants that name it (not those on the whole suite), a changed entry of MUTANTS is run, and a change to a test helper, a
-fixture, conftest.py, the pytest configuration or this script outside MUTANTS selects every mutant. --count prints the number selected (and writes
+changed test file adds the mutants that name it (not those on the whole suite), a changed helper module under tests/ adds the
+mutants that run a test file importing it (directly or through other helpers), a changed entry of MUTANTS is run, and a change to a
+fixture or data file, conftest.py, the pytest configuration or this script outside MUTANTS selects every mutant. --count prints the number selected (and writes
 count=<n> to $GITHUB_OUTPUT) without running anything; a shard with nothing selected exits 0 at once.
 MUTATION_TESTS="tests/a.py tests/b.py" runs those test files instead of the whole suite (a targeted run). A mutant
 with a fifth member runs those test files (and the control run includes them).
@@ -2147,7 +2148,7 @@ def mutant_tests(m, cmap, own):
         if text.count(e[0]) != 1:
             return None, f"fallback: the text to replace is not found once in {f}"
         first, last = mutation_cov.locate(text, e[0])
-        locations.append((mutation_cov.rel_key(f), first, last))
+        locations.append((mutation_cov.rel_key(f), first, last, mutation_cov.statement_lines(text, first, last)))
     tests, note = mutation_cov.select_tests(cmap, locations)
     if tests is not None and own:  # a mutant with its own test files keeps to them: the mapped tests inside them
         tests = [t for t in tests if t.split("::")[0] in own]

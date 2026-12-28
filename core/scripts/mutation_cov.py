@@ -4,9 +4,24 @@ Once per run, the control run (the unmutated suite, which has to pass anyway) is
 plugin (``-p mutation_cov``): it records, with coverage.py, which test node ids execute which lines of the core's source.
 The result is a map ``{path relative to src/mecon_core: {line: {node id, ...}}}``. A mutant then runs only the node ids
 that reach the lines its edits replace (``locate`` finds them; ``select_tests`` takes the union over the lines and the
-edits). Nothing is guessed: when any edit has no line in the map (an import-time line, a file the map does not know, a
-line only a subprocess or a thread reaches, an edit outside the source tree) the mutant falls back to the test selection it
+edits). Nothing is guessed: when any edit has no line in the map (a file the map does not know, a line only a subprocess
+or a thread reaches, a line no test runs, an edit outside the source tree) the mutant falls back to the test selection it
 had before, and the fallback is printed. ``--all-tests`` or MUTATION_ALL_TESTS=1 turns the narrowing off.
+
+Two kinds of edit have no per-test line and still get a bounded set (Issue #332), each with the tests that can see it:
+  * An edit inside a multi-line statement (a SQL string, a tuple of constants, a call split over lines): coverage.py
+    records only the first line of a statement, so the edit's own lines are never in the map. The edit is looked up
+    under the first line of the statement (and of the decorators and header of a def or class) that holds it. The edit
+    changes that statement and nothing else, so the tests that run the statement are the ones that can see it.
+  * An edit on a line that runs at import time (a module-level constant, a def or class line, a decorator): it runs once,
+    when the first test file imports the module, before any test's context starts, so it is recorded under the empty
+    context, which ``read_map`` keeps in ``CovMap.imported``. The edit changes a module-level value that only code of that
+    module, or code that reads the module's names, can observe; it is looked up as the tests that run any line of the same
+    file. This is a bounded set, not a proof that no other test reads the value (a constant a test reads through another
+    module without running a line of this one is missed), and that is why a narrowed survivor is never final: ``settle``
+    re-runs it on the mutant's whole selection before it counts, so the narrowing can cost a second run but cannot hide a
+    survivor, and a kill by the narrowed set is a kill. A file with no per-test line at all (a module of data only, such
+    as a migration list read by the database layer) has no such set and keeps the fallback.
 
 The pure helpers import nothing outside the standard library; coverage is imported only inside the plugin and the reader.
 """
@@ -68,24 +83,38 @@ def pytest_unconfigure(config):
 
 # ---- the control run that builds the map ----
 
+class CovMap(dict):
+    """{relative path: {line: {node id}}}, with ``imported`` = {relative path: {line}}: the lines that ran outside any
+    test (at import time, in the empty context). Those lines name no test; ``select_tests`` resolves them to the tests
+    that run the same file."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.imported = {}
+
+
 def read_map(data_file, src):
-    """{relative path: {line: {node id}}} from a coverage data file; the empty context (import time) is left out."""
+    """A CovMap from a coverage data file: per line the test node ids that ran it, and in ``imported`` the lines that
+    ran in the empty context (import time), which belong to no test."""
     import coverage
     data = coverage.CoverageData(basename=str(data_file))
     data.read()
     src = pathlib.Path(src).resolve()
-    out = {}
+    out = CovMap()
     for f in data.measured_files():
         try:
             rel = str(pathlib.Path(f).resolve().relative_to(src))
         except ValueError:
             continue
-        lines = {}
+        lines, imported = {}, set()
         for line, ctxs in data.contexts_by_lineno(f).items():
             ids = {c for c in ctxs if c}
             if ids:
                 lines[line] = ids
+            if "" in ctxs:
+                imported.add(line)
         out[rel] = lines
+        out.imported[rel] = imported
     return out
 
 
@@ -124,18 +153,47 @@ def rel_key(f):
     return os.path.normpath(f).replace(os.sep, "/")
 
 
+def statement_lines(text, first, last):
+    """The lines to look up for an edit on lines ``first``..``last`` of ``text``: those lines, and the first line of every
+    statement they fall in (coverage.py records a multi-line statement under its first line only; a def or class is
+    recorded under its decorator or its own line, so those are included when the edit is in its header). The text
+    that does not parse gives just the lines."""
+    import ast
+    lines = set(range(first, last + 1))
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return sorted(lines)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.stmt):
+            continue
+        body = getattr(node, "body", None)
+        # a compound statement's own lines end where its body begins; a simple statement's at its last line
+        end = body[0].lineno - 1 if isinstance(body, list) and body else node.end_lineno
+        start = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", ())])
+        if any(start <= n <= end for n in range(first, last + 1)):
+            lines.add(node.lineno)
+            lines.update(d.lineno for d in getattr(node, "decorator_list", ()))
+    return sorted(lines)
+
+
 def select_tests(cmap, locations):
-    """The node ids to run for edits at ``locations`` [(file key, first line, last line)], as (sorted ids, None); or
-    (None, 'fallback: no coverage for <file>:<lines>') when any edit has no covered line, or there is no map. The ids of
-    every line of an edit, and of every edit, are joined (a union)."""
+    """The node ids to run for edits at ``locations`` [(file key, first line, last line[, lines to look up])], as (sorted
+    ids, None); or (None, 'fallback: no coverage for <file>:<lines>') when any edit has no covered line and no import-time
+    line of a file some test runs, or there is no map. The ids of every line of an edit, and of every edit, are joined (a
+    union). An edit with no per-test line that runs at import time takes the ids of every line of its file (see the
+    module's docstring for why that is bounded and why the re-run in ``settle`` keeps it sound)."""
     if cmap is None:
         return None, "fallback: no coverage map"
     chosen = set()
-    for f, first, last in locations:
+    for f, first, last, *more in locations:
         lines = cmap.get(f, {})
+        look = set(range(first, last + 1)) | set(more[0] if more else ())
         hit = set()
-        for n in range(first, last + 1):
+        for n in look:
             hit |= lines.get(n, set())
+        if not hit and look & getattr(cmap, "imported", {}).get(f, set()):
+            hit = {t for ids in lines.values() for t in ids}
         if not hit:
             return None, f"fallback: no coverage for {f}:{first}-{last}" if last > first else f"fallback: no coverage for {f}:{first}"
         chosen |= hit

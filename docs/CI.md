@@ -31,8 +31,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 ## Pull requests
 
 - Mutation testing runs only the mutants whose edit overlaps a line the pull request changed. A change to a mutation
-  script's tests, helpers, fixtures or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
-  script it affects. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
+  script's fixtures, `conftest.py` or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
+  script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or
+  `conftest.py`) selects only the mutants that run a test file importing it, directly or through another helper, in the
+  same way a changed test file selects the mutants that name it. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
   If nothing is selected, no mutation shards start.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those

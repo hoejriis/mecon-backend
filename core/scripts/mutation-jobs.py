@@ -534,7 +534,7 @@ def mutant_tests(m, cmap):
         if text.count(e[0]) != 1:
             return None, f"fallback: the text to replace is not found once in {f}"
         first, last = mutation_cov.locate(text, e[0])
-        locations.append((mutation_cov.rel_key(f), first, last))
+        locations.append((mutation_cov.rel_key(f), first, last, mutation_cov.statement_lines(text, first, last)))
     return mutation_cov.select_tests(cmap, locations)
 
 

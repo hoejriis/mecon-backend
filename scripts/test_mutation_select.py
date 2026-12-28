@@ -11,6 +11,7 @@ import mutation_select as ms  # noqa: E402
 
 SCRIPT = "core/scripts/mutation.py"
 T_A, T_B, T_C = "core/tests/test_a.py", "core/tests/test_b.py", "core/tests/test_c.py"
+HELPERS = "core/tests/helpers.py"
 
 SOURCE = '''"""doc"""
 import os
@@ -48,10 +49,11 @@ def ids(selected):
     return sorted(m[0] for m in selected)
 
 
-def run(changed, new=SOURCE, base=SOURCE, narrow=NARROW, added=(), always=("scripts/mutation_select.py", "contracts/", "core/pyproject.toml")):
+def run(changed, new=SOURCE, base=SOURCE, narrow=NARROW, added=(), always=("scripts/mutation_select.py", "contracts/", "core/pyproject.toml"),
+        sources=None):
     mutants = ms.parse_mutants(new)
     spans = lambda m: [("core/src/" + (e[2] if len(e) > 2 else m[2]), e[0]) for e in m[3]]  # noqa: E731
-    sel, reasons = ms.select_narrowed(mutants, changed, spans, lambda p: new if p == SCRIPT else None, always, narrow, base, added)
+    sel, reasons = ms.select_narrowed(mutants, changed, spans, lambda p: new if p == SCRIPT else None, always, narrow, base, added, sources)
     return ids(sel), dict(reasons)
 
 
@@ -94,10 +96,48 @@ class TestFiles(unittest.TestCase):
         sel, why = run({"core/tests/sub/test_x.py": "all"})
         self.assertEqual((sel, why["always path"]), ([], []))
 
-    def test_a_helper_selects_every_mutant(self):
+    def test_a_helper_without_the_test_sources_selects_every_mutant(self):
+        # with no source text to find its importers in, a helper cannot be narrowed
         sel, why = run({"core/tests/helpers.py": [(1, 1)]})
         self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
         self.assertIn("always path (core/tests/helpers.py is a test helper, fixture or configuration)", why)
+
+    def test_a_helper_selects_only_the_mutants_that_run_a_test_file_importing_it(self):
+        sources = {T_A: "from helpers import make\n", T_B: "x = 1\n", T_C: "import os\n", HELPERS: "def make(): pass\n"}
+        sel, why = run({HELPERS: [(1, 1)]}, sources=sources)
+        self.assertEqual(sel, ["a1"])  # not b1/b2 (test_b does not import it), not the whole-suite d1/d2
+        self.assertEqual(why["changed test file"], ["a1"])
+        self.assertEqual(why["always path"], [])
+
+    def test_a_helper_no_test_imports_selects_nothing(self):
+        sources = {T_A: "x = 1\n", T_B: "y = 2\n", HELPERS: "def make(): pass\n"}
+        self.assertEqual(run({HELPERS: "all"}, sources=sources)[0], [])
+
+    def test_a_helper_is_followed_through_another_helper(self):
+        # test_b imports mid_helpers, which imports helpers: a change to helpers reaches test_b's mutants
+        sources = {T_A: "x = 1\n", T_B: "import mid_helpers\n", "core/tests/mid_helpers.py": "from helpers import make\n",
+                   HELPERS: "def make(): pass\n"}
+        sel, _ = run({HELPERS: [(1, 1)]}, sources=sources)
+        self.assertEqual(sel, ["b1", "b2"])
+
+    def test_a_helper_that_conftest_imports_selects_every_mutant(self):
+        sources = {T_A: "x = 1\n", "core/tests/conftest.py": "from helpers import make\n", HELPERS: "def make(): pass\n"}
+        sel, why = run({HELPERS: [(1, 1)]}, sources=sources)
+        self.assertEqual(sel, ["a1", "b1", "b2", "d1", "d2"])
+        self.assertTrue(any("conftest.py names helpers" in k for k in why))
+
+    def test_a_helper_beside_a_changed_test_file_adds_to_it(self):
+        sources = {T_A: "x = 1\n", T_B: "from helpers import make\n", HELPERS: "def make(): pass\n"}
+        self.assertEqual(run({HELPERS: [(1, 1)], T_A: [(1, 1)]}, sources=sources)[0], ["a1", "b1", "b2"])
+
+    def test_a_fixture_or_data_file_still_selects_every_mutant_with_sources(self):
+        sources = {T_A: "from helpers import make\n", HELPERS: ""}
+        for p in ("core/tests/fixtures/data.json", "core/tests/conftest.py", "core/tests/__init__.py"):
+            self.assertEqual(len(run({p: [(1, 1)]}, sources=sources)[0]), 5, p)
+
+    def test_a_helper_stem_that_is_only_a_prefix_of_another_name_is_not_an_import(self):
+        sources = {T_A: "import custody_helpers\n", T_B: "x = 1\n", HELPERS: ""}
+        self.assertEqual(run({HELPERS: [(1, 1)]}, sources=sources)[0], [])
 
     def test_conftest_selects_every_mutant(self):
         self.assertEqual(len(run({"core/tests/conftest.py": [(1, 1)]})[0]), 5)
@@ -174,8 +214,12 @@ class AddedTestFiles(unittest.TestCase):
         # the diff has no renames: the old name is deleted, the new one added
         self.assertEqual(run({T_A: "all", T_C: "all"}, added={T_C})[0], ["a1"])
 
-    def test_an_added_helper_still_selects_every_mutant(self):
+    def test_an_added_conftest_still_selects_every_mutant(self):
         self.assertEqual(len(run({"core/tests/conftest.py": "all"}, added={"core/tests/conftest.py"})[0]), 5)
+
+    def test_an_added_helper_is_narrowed_like_a_modified_one(self):
+        sources = {T_A: "from helpers import make\n", HELPERS: ""}
+        self.assertEqual(run({HELPERS: "all"}, added={HELPERS}, sources=sources)[0], ["a1"])
 
     def test_the_diff_reader_finds_added_files_only(self):
         diff = ("diff --git a/x/test_new.py b/x/test_new.py\nnew file mode 100644\n--- /dev/null\n+++ b/x/test_new.py\n@@ -0,0 +1 @@\n+--- a\n"
@@ -418,6 +462,12 @@ class Importers(unittest.TestCase):
     def test_a_longer_name_is_not_a_match(self):
         closure, _ = ms.importers({T_B}, {T_A: "from test_bb import y\n", T_B: ""})
         self.assertEqual(closure, {T_B})
+
+    def test_a_changed_helper_closes_over_its_importers(self):
+        sources = {T_A: "import h2\n", T_B: "x = 1\n", "core/tests/h2.py": "import h1\n", "core/tests/h1.py": ""}
+        closure, why = ms.importers(set(), sources, {"core/tests/h1.py"})
+        self.assertIsNone(why)
+        self.assertEqual(closure, {T_A, "core/tests/h2.py", "core/tests/h1.py"})
 
     def test_a_helper_naming_a_test_file_selects_every_mutant(self):
         sources = dict(self.SOURCES, **{"core/tests/helpers.py": "from test_c import z\n"})

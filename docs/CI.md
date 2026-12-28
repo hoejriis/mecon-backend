@@ -35,6 +35,14 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or
   `conftest.py`) selects only the mutants that run a test file importing it, directly or through another helper, in the
   same way a changed test file selects the mutants that name it. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
+- In the Python mutation scripts (core, its jobs set, reader-backend, connector, capture, coverage, processing), a pull
+  request whose selection of every mutant comes only from a changed mutation script (the component's script,
+  `scripts/mutation_select.py`, a harness helper such as `core/scripts/mutation_cov.py`) runs a sample instead: what the
+  rest of the change selects, the entries the change adds or changes, and one in 20 of the others, chosen by a seed from
+  the head commit, so a re-run of the same commit runs the same sample. The log and `--count` say "sampled k of n". A
+  changed helper, fixture, `conftest.py`, configuration or contract file still selects every mutant. A full run with
+  `MUTATION_ROTATE=i/n` runs every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n
+  nights; `MUTATION_SAMPLE=off` turns the sample off.
   If nothing is selected, no mutation shards start.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those

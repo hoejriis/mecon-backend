@@ -426,6 +426,131 @@ class Git(unittest.TestCase):
         self.assertEqual(len(ms.select(MUTANTS, lambda m: [], (), env={}, narrow=NARROW)), 5)
 
 
+BIG = ms.parse_mutants(SOURCE.replace("MUTANTS = [", "MUTANTS = [\n" + "".join(
+    f'    ("z{k}", "filler {k}", "z.py", [("z{k} = 1", "z{k} = 2")]),\n' for k in range(100))))
+
+
+class Sample(unittest.TestCase):
+    """The sample of a pull request whose every-mutant selection comes only from a changed mutation script (Issue #337)."""
+    spans = staticmethod(lambda m: [("core/src/" + (e[2] if len(e) > 2 else m[2]), e[0]) for e in m[3]])
+    ALWAYS = ("scripts/mutation_select.py", "core/scripts/mutation_cov.py", "core/tests/", "core/pyproject.toml")
+
+    def run_sample(self, changed, new=SOURCE, base=SOURCE, narrow=None, seed="abc", mutants=None):
+        mutants = BIG if mutants is None else mutants
+        return ms.sample(mutants, changed, self.spans, lambda p: new if p == SCRIPT else None, self.ALWAYS, narrow,
+                         lambda p: base if p == SCRIPT else None, (), None, seed)
+
+    def test_a_selector_change_samples_one_in_twenty_by_the_seed(self):
+        sel, parts = self.run_sample({"scripts/mutation_select.py": [(5, 5)]})
+        self.assertEqual(parts[0], 0)
+        self.assertEqual(parts[1], 0)
+        self.assertEqual(len(sel), parts[2])
+        self.assertLess(len(sel), len(BIG) // 4)
+        self.assertGreaterEqual(len(sel), 1)
+        want = {m[0] for m in BIG if ms._seeded("abc", m[0]) % ms.SAMPLE_EVERY == 0} or {min(BIG, key=lambda m: ms._seeded("abc", m[0]))[0]}
+        self.assertEqual({m[0] for m in sel}, want)
+
+    def test_the_same_seed_gives_the_same_sample_and_another_seed_another(self):
+        a, _ = self.run_sample({"scripts/mutation_select.py": [(5, 5)]}, seed="abc")
+        b, _ = self.run_sample({"scripts/mutation_select.py": [(5, 5)]}, seed="abc")
+        c, _ = self.run_sample({"scripts/mutation_select.py": [(5, 5)]}, seed="def")
+        self.assertEqual(ids(a), ids(b))
+        self.assertNotEqual(ids(a), ids(c))
+
+    def test_entries_the_script_changes_are_in_the_sample(self):
+        new = SOURCE.replace('"owns b", "f.py"', '"owns b", "g.py"').replace("UNUSED = 1", "UNUSED = 2")
+        sel, parts = self.run_sample({SCRIPT: [(6, 6), (31, 31)]}, new=new, narrow=NARROW, mutants=ms.parse_mutants(new),
+                                     seed="no-hash-hits")
+        self.assertIn("b1", ids(sel))
+        self.assertEqual(parts[1], 1)
+
+    def test_the_rest_of_the_change_still_selects_its_lines(self):
+        content = lambda p: "q = 1\n" if p == "core/src/f.py" else None  # noqa: E731
+        sel, parts = ms.sample(BIG, {"scripts/mutation_select.py": [(5, 5)], "core/src/f.py": [(1, 1)]}, self.spans,
+                               content, self.ALWAYS, None, lambda p: None, (), None, "abc")
+        self.assertIn("b1", ids(sel))
+        self.assertGreaterEqual(parts[0], 1)
+
+    def test_a_helper_fixture_or_configuration_change_keeps_every_mutant(self):
+        for p in ("core/tests/conftest.py", "core/tests/fixtures/x.json", "core/pyproject.toml"):
+            with self.subTest(p):
+                self.assertIsNone(self.run_sample({"scripts/mutation_select.py": [(5, 5)], p: [(1, 1)]}))
+
+    def test_no_script_change_means_no_sample(self):
+        self.assertIsNone(self.run_sample({"core/pyproject.toml": [(1, 1)]}))
+        self.assertIsNone(self.run_sample({}))
+
+    def test_mutant_and_tests_pairs_sample_by_the_mutant_id(self):
+        pairs = [(m, None) for m in BIG]
+        sel, _ = ms.sample(pairs, {"scripts/mutation_select.py": [(5, 5)]}, lambda x: [], lambda p: None, self.ALWAYS,
+                           None, lambda p: None, (), None, "abc")
+        plain, _ = self.run_sample({"scripts/mutation_select.py": [(5, 5)]})
+        self.assertEqual(sorted(x[0][0] for x in sel), ids(plain))
+
+    def test_script_paths(self):
+        for p in ("scripts/mutation_select.py", "core/scripts/mutation.py", "core/scripts/mutation-jobs.py",
+                  "reader/scripts/mutation.mjs"):
+            self.assertTrue(ms.is_script(p), p)
+        for p in ("core/tests/helpers.py", "core/pyproject.toml", "contracts/scripts/lib/select-changed.mjs",
+                  "scripts/README.md", "core/src/scripts/x.py"):
+            self.assertFalse(ms.is_script(p), p)
+
+
+class SampleInSelect(unittest.TestCase):
+    """select() samples only on a pull request, and MUTATION_SAMPLE=off turns it off."""
+
+    def git(self, *a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=self.dir, check=True,
+                       capture_output=True)
+
+    def selection(self, event, extra=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.dir = d
+            root = pathlib.Path(d)
+            (root / "scripts").mkdir()
+            (root / "scripts/mutation_select.py").write_text("x = 1\n")
+            self.git("init", "-q")
+            self.git("add", ".")
+            self.git("commit", "-qm", "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
+            (root / "scripts/mutation_select.py").write_text("x = 2\n")
+            self.git("commit", "-qam", "change")
+            old, ms.REPO = ms.REPO, root
+            log = []
+            try:
+                env = {"MUTATION_BASE": base, "GITHUB_EVENT_NAME": event, "MUTATION_SEED": "abc", **(extra or {})}
+                sel = ms.select(BIG, lambda m: [], ("scripts/mutation_select.py",), env=env, log=log.append)
+            finally:
+                ms.REPO = old
+            return sel, log
+
+    def test_a_pull_request_runs_the_sample_and_says_so(self):
+        sel, log = self.selection("pull_request")
+        self.assertLess(len(sel), len(BIG))
+        self.assertTrue(any(f"sampled {len(sel)} of {len(BIG)}" in line for line in log), log)
+
+    def test_a_push_or_an_opt_out_runs_every_mutant(self):
+        self.assertEqual(len(self.selection("push")[0]), len(BIG))
+        self.assertEqual(len(self.selection("pull_request", {"MUTATION_SAMPLE": "off"})[0]), len(BIG))
+
+
+class Rotation(unittest.TestCase):
+    """MUTATION_ROTATE=i/n on a full run: n nights cover every mutant once."""
+
+    def test_n_nights_cover_every_mutant_exactly_once(self):
+        nights = [ms.select(BIG, lambda m: [], (), env={"MUTATION_ROTATE": f"{i}/7"}, log=lambda x: None) for i in range(1, 8)]
+        seen = [m[0] for night in nights for m in night]
+        self.assertEqual(sorted(seen), sorted(m[0] for m in BIG))
+        self.assertTrue(all(len(n) < len(BIG) for n in nights))
+
+    def test_no_rotation_runs_the_whole_list_and_a_bad_spec_is_refused(self):
+        self.assertEqual(len(ms.select(BIG, lambda m: [], (), env={}, log=lambda x: None)), len(BIG))
+        self.assertEqual(ms.rotate_of(BIG, "8/7"), (None, "MUTATION_ROTATE must be i/n with 1 <= i <= n"))
+        log = []
+        self.assertEqual(len(ms.select(BIG, lambda m: [], (), env={"MUTATION_ROTATE": "0/3"}, log=log.append)), len(BIG))
+        self.assertIn("every mutant runs", log[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 

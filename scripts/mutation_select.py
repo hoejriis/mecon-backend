@@ -15,9 +15,19 @@ mutant is selected when:
 If the diff cannot be read, every mutant is selected. Selecting too much costs time; selecting too little would let a
 pull request skip a security test. Sharding is applied by the script after this selection, to the selected list.
 
+On a pull request (GITHUB_EVENT_NAME=pull_request) a selection of every mutant whose only cause is a changed mutation
+script (a `.py` or `.mjs` file in a `scripts/` directory: the component's script, this file, a harness helper such as
+`core/scripts/mutation_cov.py`) runs a sample instead (see `sample`): what the rest of the change selects, the MUTANTS
+entries the change adds or changes, and one in SAMPLE_EVERY of the others, chosen by a seed from the head commit, so a
+re-run of the same commit runs the same sample. A changed test helper, fixture, conftest.py, configuration or contract
+file still selects every mutant, as do the full-ci label and a manual or nightly run (MUTATION_BASE unset).
+MUTATION_SAMPLE=off turns the sample off. A full run with MUTATION_ROTATE=i/n runs every n-th selected mutant from the
+i-th (see `rotate_of`), so a nightly that moves i each night covers the set in n nights.
+
 No dependencies outside the standard library, so a job that only counts the selection needs no package install.
 """
 import ast
+import hashlib
 import os
 import pathlib
 import re
@@ -403,7 +413,13 @@ def select(mutants, spans_of, always=(), env=None, log=print, narrow=None):
     env = os.environ if env is None else env
     base = (env.get("MUTATION_BASE") or "").strip()
     if not base:
-        return list(mutants)
+        rotated, err = rotate_of(list(mutants), env.get("MUTATION_ROTATE"))
+        if err:
+            log(f"mutation selection: {err}; every mutant runs")
+            return list(mutants)
+        if len(rotated) != len(mutants):
+            log(f"mutation selection: rotation {env['MUTATION_ROTATE'].strip()}, {len(rotated)} of {len(mutants)} mutants")
+        return rotated
     r = subprocess.run(["git", "diff", "--unified=0", "--no-renames", "--no-color", base, "HEAD"],
                        cwd=REPO, capture_output=True, text=True)
     if r.returncode != 0:
@@ -417,23 +433,120 @@ def select(mutants, spans_of, always=(), env=None, log=print, narrow=None):
         except OSError:
             return None
 
-    if narrow is not None:
-        def base_source():
-            b = subprocess.run(["git", "show", f"{base}:{narrow.script}"], cwd=REPO, capture_output=True, text=True)
-            return b.stdout if b.returncode == 0 else None
+    def base_of(path):
+        b = subprocess.run(["git", "show", f"{base}:{path}"], cwd=REPO, capture_output=True, text=True)
+        return b.stdout if b.returncode == 0 else None
 
-        sources = {}
+    changed, added = parse_diff(r.stdout), added_paths(r.stdout)
+    sources = {}
+    if narrow is not None:
         for f in sorted((REPO / narrow.test_prefix).rglob("*.py")):
             sources[f.relative_to(REPO).as_posix()] = f.read_text("utf-8", errors="replace")
-        selected, reasons = select_narrowed(mutants, parse_diff(r.stdout), spans_of, content_of, always, narrow, base_source,
-                                              added_paths(r.stdout), sources)
+        selected, reasons = select_narrowed(mutants, changed, spans_of, content_of, always, narrow,
+                                              lambda: base_of(narrow.script), added, sources)
         log(f"mutation selection: {len(selected)} of {len(mutants)} mutants since {base[:12]}")
         for label, ids in reasons:
             log(f"  {label}: {len(ids)}" + (f" ({' '.join(ids)})" if ids else ""))
-        return selected
-    selected, reason = select_from(mutants, parse_diff(r.stdout), spans_of, content_of, always)
-    log(f"mutation selection: {len(selected)} of {len(mutants)} mutants, {reason} since {base[:12]}")
+    else:
+        selected, reason = select_from(mutants, changed, spans_of, content_of, always)
+        log(f"mutation selection: {len(selected)} of {len(mutants)} mutants, {reason} since {base[:12]}")
+    if (env.get("GITHUB_EVENT_NAME") == "pull_request" and (env.get("MUTATION_SAMPLE") or "").strip() != "off"
+            and mutants and len(selected) == len(mutants)):
+        seed = (env.get("MUTATION_SEED") or "").strip() or subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+        got = sample(mutants, changed, spans_of, content_of, always, narrow, base_of, added, sources if narrow else None, seed)
+        if got is not None:
+            picked, counts = got
+            log(f"mutation selection: only mutation scripts changed, so a sample runs: sampled {len(picked)} of "
+                f"{len(mutants)} (rest of the change {counts[0]}, changed entries {counts[1]}, one in {SAMPLE_EVERY} "
+                f"of the others by seed {seed[:12]} {counts[2]}); full-ci or a manual run runs every mutant")
+            return picked
     return selected
+
+
+# ---- the sample of a pull request that changes only mutation scripts (Issue #337) ----
+
+SAMPLE_EVERY = 20
+
+
+def is_script(path):
+    """A mutation script, the selector or a harness helper: a `.py` or `.mjs` file directly in a `scripts/` directory."""
+    return re.fullmatch(r"(?:[^/]+/)?scripts/[^/]+\.(?:py|mjs)", path) is not None
+
+
+def entry_diff(base_source, source):
+    """The ids of the MUTANTS entries added or changed against the base, whatever else changed; an empty set when
+    either version has no MUTANTS list that parses (the selector itself, a helper, a new script)."""
+    try:
+        old, new = _parse(base_source or ""), _parse(source or "")
+    except (SyntaxError, ValueError, _Unsupported, RecursionError):
+        return set()
+    base = _entries(old[0])
+    return {i for i, m in _entries(new[0]).items() if base.get(i) != m}
+
+
+def _mid(m):
+    """A mutant's id: m[0], or m[0][0] for a script that selects (mutant, tests) pairs (the connector)."""
+    while not isinstance(m, str):
+        m = m[0]
+    return m
+
+
+def _seeded(seed, mid):
+    return int(hashlib.sha256(f"{seed}:{mid}".encode()).hexdigest(), 16)
+
+
+def sample(mutants, changed, spans_of, content_of, always, narrow, base_of, added=(), test_sources=None, seed="",
+           every=SAMPLE_EVERY):
+    """The sample that replaces a selection of every mutant on a pull request, or None when that selection has a cause
+    other than a changed mutation script (then every mutant runs). The sample is the union of what the change without
+    its script files selects, the MUTANTS entries a changed script adds or changes, and the mutants whose seeded hash
+    is 0 modulo `every` (at least one, the lowest hash, so a harness change still runs a mutant). Returns
+    (selected in list order, (rest of the change, changed entries, seeded)) with the three counts of the union's
+    parts, each counting only mutants not counted before."""
+    covered = [p for p in changed if any((p.startswith(a) and not is_doc(p)) if a.endswith("/") else p == a for a in always)]
+    if narrow is not None and narrow.script in changed:
+        covered.append(narrow.script)
+    if not covered:
+        return None
+    # The change without its script files: when it selects every mutant (a helper, fixture, configuration or contract
+    # file among the `always` paths, or a changed line on every mutant), so does the pull request.
+    rest = {p: r for p, r in changed.items() if not is_script(p)}
+    if narrow is not None:
+        by_rest, _ = select_narrowed(mutants, rest, spans_of, content_of, always, narrow, lambda: None, added, test_sources)
+    else:
+        by_rest, _ = select_from(mutants, rest, spans_of, content_of, always)
+    if len(by_rest) == len(mutants):
+        return None
+    entries = set()
+    for p in sorted(set(covered)):
+        if changed.get(p) != "all":
+            entries |= entry_diff(base_of(p), content_of(p))
+    chosen, parts = {id(m) for m in by_rest}, [len(by_rest), 0, 0]
+    for m in mutants:
+        if id(m) not in chosen and _mid(m) in entries:
+            chosen.add(id(m))
+            parts[1] += 1
+    hashed = sorted(mutants, key=lambda m: _seeded(seed, _mid(m)))
+    for m in hashed:
+        if id(m) not in chosen and _seeded(seed, _mid(m)) % every == 0:
+            chosen.add(id(m))
+            parts[2] += 1
+    if not chosen:
+        chosen.add(id(hashed[0]))
+        parts[2] = 1
+    return [m for m in mutants if id(m) in chosen], tuple(parts)
+
+
+def rotate_of(selected, spec):
+    """Part i of n (spec "i/n", 1-based) of a full run's list: every n-th mutant from the i-th, so a nightly that moves
+    i each night runs every mutant within n nights. An empty spec is "1/1", the whole list. (list, None) or
+    (None, message) when spec is invalid."""
+    m = re.fullmatch(r"(\d+)/(\d+)", (spec or "").strip() or "1/1")
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        return None, "MUTATION_ROTATE must be i/n with 1 <= i <= n"
+    i, n = int(m[1]), int(m[2])
+    return [x for k, x in enumerate(selected) if k % n == i - 1], None
 
 
 MIN_PER_SHARD = 25

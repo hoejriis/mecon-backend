@@ -487,6 +487,13 @@ const SELECTED = selectChanged(MUTANTS, {
 });
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
+// MUTATION_SHARD=i/n runs only every n-th selected mutant from the i-th (1-based), so the set can run in parts under the
+// 45-minute job cap. Sharded after the selection, so every part of a pull request's run stays on its changed lines.
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
+if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
+const RUN = SELECTED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+if (RUN.length === 0) { console.log(`no selected mutant falls in shard ${shard[1]}/${shard[2]}; nothing to run`); process.exit(0); }
+
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];
 {
@@ -527,7 +534,7 @@ const survivors = [];
 const inconclusive = [];
 const lines = new Array(MUTANTS.length);
 const only = process.env.MUTATION_ONLY ? new RegExp(process.env.MUTATION_ONLY) : null;
-const queue = MUTANTS.map((m, k) => [m, k]).filter(([m]) => SELECTED.includes(m)).filter(([m]) => !only || only.test(m.id));
+const queue = MUTANTS.map((m, k) => [m, k]).filter(([m]) => RUN.includes(m)).filter(([m]) => !only || only.test(m.id));
 const total = queue.length;
 const worker = async (dir) => {
   while (queue.length) {
@@ -558,5 +565,5 @@ try {
 }
 console.log(lines.filter(Boolean).join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${total} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+console.log(`${killed} of ${total} mutants killed${shard[2] !== '1' ? ` (shard ${shard[1]}/${shard[2]} of ${SELECTED.length} selected)` : ''}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
 process.exit(killed === total && after.status === 0 ? 0 : 1);

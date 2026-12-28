@@ -128,4 +128,4 @@ The `images` workflow builds the facade's image with kaniko, without a Docker da
 - serves `/health` as `degraded` with a core it cannot reach, refuses a login with a foreign `Origin` (403) and a session read with no cookie (401);
 - never logs a token.
 
-With `DOCKER_JOBS` on, it also checks that `deploy/reader-facade-test/compose.yml` is valid, publishes no port, runs read-only and mounts the token directory read-only. A release tag publishes the image.
+It also checks, without a Docker daemon, that `deploy/reader-facade-test/compose.yml` resolves with `env.example`, publishes no port, runs read-only and mounts the token directory read-only (`scripts/compose_check.py`; it checks those properties, not the whole compose schema). A release tag publishes the image.

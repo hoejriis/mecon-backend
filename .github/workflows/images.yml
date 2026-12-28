@@ -12,11 +12,12 @@ name: images
 # decide per image in the "Image inputs changed" step instead.
 # Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md), deploy/app-test/ (docs/RUNBOOK_APP_TEST.md) and
 # deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
-# The container smoke runs (start, config check, health) and the compose checks need a daemon, so they stay in the
-# smoke and compose jobs behind DOCKER_JOBS; they build their own images and do not depend on the kaniko build.
+# The compose files are checked without a daemon by scripts/compose_check.py, in the image job's capture and facade
+# entries. The container smoke runs (start, config check, health) need a daemon, so they stay in the smoke job behind
+# DOCKER_JOBS; it builds its own images and does not depend on the kaniko build.
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', 'scripts/compose_check.py', 'scripts/test_compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/images.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -130,6 +131,38 @@ jobs:
           else
             echo "build=false" >> "$GITHUB_OUTPUT"; echo "no input of $IMAGE changed in this push"
           fi
+      # The compose checks need no daemon and no image, so they run on every event, before the build. The first block's
+      # file is checked in the capture entry and the facade test's in the facade entry, so each runs once per run.
+      # The locked PyYAML goes into a job-local directory on PYTHONPATH, never the runner's system Python: that one is
+      # externally managed (PEP 668) and refuses a plain pip install, and its own PyYAML, where it has one, is not the
+      # locked version. `--target` needs no venv module (ensurepip is not on every image), and the hash check stays the
+      # only way in.
+      - name: The compose check's own tests (PyYAML from its lock)
+        if: matrix.image == 'mecon-capture' || matrix.image == 'mecon-reader-facade'
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q --require-hashes --no-deps --target "$RUNNER_TEMP/compose-check" \
+            -r scripts/requirements-compose-check.lock
+          echo "PYTHONPATH=$RUNNER_TEMP/compose-check" >> "$GITHUB_ENV"
+          PYTHONPATH="$RUNNER_TEMP/compose-check" python3 -c 'import os, sys, yaml; print("PyYAML", yaml.__version__, "from", yaml.__file__); sys.exit(not yaml.__file__.startswith(os.environ["RUNNER_TEMP"] + "/compose-check/"))'
+          PYTHONPATH="$RUNNER_TEMP/compose-check" python3 -m unittest scripts/test_compose_check.py
+      - name: The first block's compose.yml resolves, and the feed is bound to loopback and off by default
+        if: matrix.image == 'mecon-capture'
+        working-directory: deploy/first-block
+        run: |
+          python3 ../../scripts/compose_check.py compose.yml --env MECON_VERSION=0.0.0 --env MECON_REGISTRY=registry.example \
+            --env PROXY_NETWORK=ci-proxy --env PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 --ports public-map=127.0.0.1:8788
+          grep -q 'PUBLIC_MAP_ENABLED:-false' compose.yml
+          if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility/eligibility.toml; then exit 1; fi
+          if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility/eligibility.toml; then exit 1; fi
+          if grep -rqE '^MESHAT_(USERNAME|PASSWORD)=.+' .; then exit 1; fi
+      - name: The facade test compose resolves, publishes no port, mounts the token directory read-only and runs read-only
+        if: matrix.image == 'mecon-reader-facade'
+        working-directory: deploy/reader-facade-test
+        run: |
+          python3 ../../scripts/compose_check.py compose.yml --env-file env.example --no-ports --read-only facade \
+            --ro-mount facade=/run/secrets
+          if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi
       - name: The image check's own tests
         if: steps.scope.outputs.build == 'true'
         run: python3 -m unittest scripts/test_image_tar_check.py
@@ -211,7 +244,7 @@ jobs:
           case "$ref" in *@sha256:*) ;; *) echo "no digest in the pushed reference" >&2; exit 1 ;; esac
 
   smoke:
-    needs: [scope, compose]
+    needs: scope
     if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
     runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
     timeout-minutes: 25
@@ -286,34 +319,3 @@ jobs:
           SMOKE_CURL="docker run --rm --network container:$name $CURL_IMAGE" SMOKE_READER_BACKEND_URL=http://127.0.0.1:8787 \
             SMOKE_ALLOW_DEGRADED=1 scripts/smoke.sh --no-reader
           if docker logs "$name" 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
-
-  compose:
-    needs: scope
-    if: ${{ !cancelled() && vars.DOCKER_JOBS == 'on' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: compose.yml is valid (secrets file stubbed, nothing started)
-        working-directory: deploy/first-block
-        run: |
-          printf 'MESHAT_USERNAME=ci\nMESHAT_PASSWORD=ci\n' > "$RUNNER_TEMP/meshat.env"
-          sed "s#/opt/mecon-backend/secrets/meshat.env#$RUNNER_TEMP/meshat.env#" compose.yml > compose.ci.yml
-          MECON_VERSION=0.0.0 MECON_REGISTRY=registry.example PROXY_NETWORK=ci-proxy PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 docker compose -f compose.ci.yml config > /dev/null
-      - name: The feed is bound to loopback and off by default; no fleet lookup, no other-fleet entries
-        working-directory: deploy/first-block
-        run: |
-          grep -q '127.0.0.1:8788:8788' compose.yml
-          grep -q 'PUBLIC_MAP_ENABLED:-false' compose.yml
-          if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility/eligibility.toml; then exit 1; fi
-          if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility/eligibility.toml; then exit 1; fi
-          if grep -rqE '^MESHAT_(USERNAME|PASSWORD)=.+' --exclude=compose.ci.yml .; then exit 1; fi
-      - name: The facade test compose is valid, publishes no port, mounts the token directory read-only and runs read-only
-        working-directory: deploy/reader-facade-test
-        run: |
-          docker compose --env-file env.example config > "$RUNNER_TEMP/facade.yml"
-          if grep -qE '^ *ports:' compose.yml "$RUNNER_TEMP/facade.yml"; then exit 1; fi
-          grep -q 'read_only: true' "$RUNNER_TEMP/facade.yml"
-          grep -q 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml"
-          grep -A6 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml" | grep -q 'read_only: true'
-          if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi

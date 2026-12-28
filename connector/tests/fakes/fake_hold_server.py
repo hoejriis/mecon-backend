@@ -32,12 +32,22 @@ class Conn:
         self.close_reason = ""
         self.closed = threading.Event()
         self.accepted = False  # the agent was let in (not rejected, not refused)
+        self.handler_thread = threading.get_ident()  # the server's handler for this socket (it creates the Conn)
 
     def send(self, text: str | dict) -> None:
         self.ws.send(text if isinstance(text, str) else json.dumps(text, separators=(",", ":")))
 
     def close(self, code: int = 1000, reason: str = "") -> None:
+        """Closes the socket from the server side and returns once this server's handler has seen it end, so the
+        socket no longer counts as held. Without the wait, a reconnect on a loaded runner could reach the server while
+        the handler still held the old socket: it was refused as "another agent holds this device", or `current()`
+        returned the old Conn. A real wait, bounded: websockets ends the close handshake within its own close timeout.
+        Called from the handler itself (an `on_connect` hook), it cannot wait for its own end and returns at once."""
         self.ws.close(code, reason)
+        if threading.get_ident() == self.handler_thread:
+            return
+        if not self.closed.wait(30):
+            raise AssertionError("the fake server never saw its own close of the hold finish")
 
     def drop(self) -> None:
         """Ends the TCP connection with no close frame: the agent sees 1006, as on a network loss."""

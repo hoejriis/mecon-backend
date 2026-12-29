@@ -12,13 +12,16 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from broker_world import BACKEND_CREDENTIAL, BACKEND_LOGIN, REBOOT, TestOnlyEnvelopes
 from devices_helpers import account, device, fleet, migrated
+from helpers import write_toml
 from mecon_core.config import BrokerConfig, BrokerUrl
 from mecon_core.db import transaction
 from mecon_core.devices import api as devices_api
@@ -88,6 +91,34 @@ def mosquitto(tmp_path):
             proc.wait(5)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_a_served_core_logs_the_attached_broker_as_a_json_line(tmp_path, mosquitto):
+    """The line docs/RUNBOOK_PUBLIC_CORE_TEST.md checks a deployment by. It is an info line, so it needs the service's own
+    logging configuration."""
+    cred, manager = tmp_path / "broker-credential", tmp_path / "manager-key"
+    cred.write_text(BACKEND_CREDENTIAL + "\n")
+    cred.chmod(0o600)
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent / "src"), PYTHONDONTWRITEBYTECODE="1")
+    core = [sys.executable, "-m", "mecon_core"]
+    cfg = write_toml(tmp_path / "c.toml", str(tmp_path / "data"), port=free_port(), extra=(
+        f'[broker]\nurls = ["mqtt://127.0.0.1:{mosquitto}"]\nlogin = "{BACKEND_LOGIN}"\ncredential_file = "{cred}"\n'
+        f'[signer]\nmanager_key_file = "{manager}"\ndeployment_id = "{"0" * 32}"\nauthority_revision = 1\n'))
+    subprocess.run([*core, "--config", cfg, "signer", "keygen", str(manager)], env=env, check=True, capture_output=True)
+    log = tmp_path / "core.log"
+    with log.open("w") as out:
+        proc = subprocess.Popen([*core, "--config", cfg, "serve"], env=env, stderr=out)
+        try:
+            attached = until(lambda: ' attached"' in log.read_text() or proc.poll() is not None)
+        finally:
+            proc.terminate()
+            proc.wait(30)
+    assert attached, log.read_text()
+    [line] = [x for x in map(json.loads, log.read_text().splitlines()) if x["msg"].endswith(" attached")]
+    line.pop("ts")
+    name = f"127.0.0.1:{mosquitto}"
+    assert line == {"level": "info", "logger": "mecon_core.jobs.broker", "msg": f"broker {name} attached", "broker": name}
+    assert BACKEND_CREDENTIAL not in log.read_text()
 
 
 def test_one_job_end_to_end_through_mosquitto(tmp_path, mosquitto):

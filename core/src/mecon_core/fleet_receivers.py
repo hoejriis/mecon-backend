@@ -60,7 +60,8 @@ def route(core: Core, cfg: FleetReceiversConfig, token: bytes) -> Route:
             with core.read() as conn:
                 return devices_api.receiver_sets(conn, cfg.owner_account_id)
         except devices_api.ReceiversOwnerUnknown:
-            LOG.error("fleet-receivers: the configured owner is not an enabled account; answering 503")
+            LOG.error("fleet-receivers: the configured owner is not an enabled account; answering 503",
+                      extra={"account": cfg.owner_account_id})
             raise CoreUnavailable() from None
         except sqlite3.Error:
             LOG.error("fleet-receivers: the store cannot be read", exc_info=True)

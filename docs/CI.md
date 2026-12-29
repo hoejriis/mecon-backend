@@ -53,6 +53,13 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `MUTATION_ROTATE=i/n` runs every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n
   nights; `MUTATION_SAMPLE=off` turns the sample off.
   If nothing is selected, no mutation shards start.
+- In core, a pull request runs one `test` job and at most one job per mutant set (Issue #401). The `test` job decides
+  the scope, runs lint, the tests and the start-up check, counts the selected mutants and posts the verdict. Then
+  `mutation-changed` runs the `mutation.py` mutants and `jobs-mutation-changed` the `mutation-jobs.py` ones, each with
+  one install and one control run; a set with nothing selected starts no job. A selection of more than 300 or 200
+  mutants, which would not fit in 45 minutes, runs in the shards instead, as `full-ci`, nightly and manual runs do. The
+  verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The other components still
+  have separate `scope` and selection jobs.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -82,7 +89,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
-  (`scripts/ci_gate.py scope`). Every other job waits for it and is skipped when the diff is outside the filter; when
+  (`scripts/ci_gate.py scope`; in core it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
   the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main

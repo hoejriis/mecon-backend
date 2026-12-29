@@ -1,11 +1,11 @@
 name: processing
 on:
   pull_request:
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'deploy/first-block/processing.toml', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'deploy/first-block/processing.toml', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -96,6 +96,15 @@ jobs:
         run: |
           make check-processing
           echo "$GITHUB_WORKSPACE/processing/.venv/bin" >> "$GITHUB_PATH"
+      # The image smoke test's config check (images.yml), without a Docker daemon: the processing the image runs, on the first
+      # block's deploy config. processing/.venv holds only requirements-dev.lock, so the package comes from its source tree.
+      - name: The first block's deploy config passes --check-config
+        working-directory: .
+        env:
+          PYTHONPATH: ${{ github.workspace }}/processing/src
+          MESHAT_USERNAME: ci
+          MESHAT_PASSWORD: ci
+        run: test "$(processing/.venv/bin/python -m mecon_processing --check-config --config deploy/first-block/processing.toml)" = "config ok"
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit

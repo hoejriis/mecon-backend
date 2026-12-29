@@ -144,6 +144,41 @@ class TriggerPaths(unittest.TestCase):
         self.assertIn("contracts", g.components_for(["contracts/raw-capture/v1/fixtures/a.json"], self.paths))
 
 
+class LiveContracts(unittest.TestCase):
+    """Issue #399: contracts.yml lists the live contracts in one place; an archived one is in no path, matrix or check."""
+
+    def setUp(self):
+        with open(os.path.join(WF, "contracts.yml"), encoding="utf-8") as f:
+            self.workflow = f.read()
+
+    def test_the_list_is_the_live_contract_directories(self):
+        block = re.search(r"^  LIVE_CONTRACTS: >-\n((?:    .+\n)+)", self.workflow, re.M)
+        contracts = os.path.join(ROOT, "contracts")
+        self.assertEqual(block.group(1).split(), sorted(
+            d for d in os.listdir(contracts) if d != "archive" and os.path.isdir(os.path.join(contracts, d, "v1"))))
+
+    def test_an_archive_change_starts_no_component(self):
+        paths = g.load_paths(WF)
+        self.assertEqual(g.components_for(["contracts/archive/proxy/v1/contract.json"], paths), set())
+        self.assertIn("contracts", g.components_for(["contracts/broker/v1/profile.json"], paths))
+
+    def test_no_live_check_reads_the_archive(self):
+        # contract-dir.mjs only asks whether an archived contract exists; access-tokens' test copies one for that question
+        allowed = {"scripts/lib/contract-dir.mjs", "access-tokens-check.test.mjs"}
+        contracts, seen = os.path.join(ROOT, "contracts"), 0
+        for folder, dirs, files in os.walk(contracts):
+            dirs[:] = [d for d in dirs if d not in ("archive", "node_modules")]
+            for name in files:
+                rel = os.path.relpath(os.path.join(folder, name), contracts)
+                if name.endswith((".mjs", ".py")) or name == "package.json":
+                    seen += 1
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        code = re.sub(r"\]\([^)]*\)", "", f.read())  # a Markdown link in a README generator is not a read
+                    if rel not in allowed:
+                        self.assertNotRegex(code, r"archive/|'archive'", rel)
+        self.assertGreaterEqual(seen, 60)
+
+
 class Scaffolding(unittest.TestCase):
     """Issue #342: a scaffolding change runs the scaffolding workflow and one representative component, not all."""
 

@@ -175,12 +175,8 @@ for (const r of [validateObservationSubscription(), validateRawCapture(), valida
   checked += r.checked;
   failures += r.failures;
 }
-// The broker and Proxy contracts: profile and contract documents, the route allowlist against the OpenAPI documents
-// it is drawn from, and every case replayed against the fake broker, device, Backend and Proxy.
+// The broker contract: profile, and every case replayed against the fake broker, device and Backend.
 import { validateBroker } from './validate-broker.mjs';
-import { validateProxy } from './validate-proxy.mjs';
-// The broker discovery and failover contract: profile, fixtures, and every case replayed against the fake selector.
-import { validateBrokerDiscovery } from './validate-broker-discovery.mjs';
 // The coverage ingestion contract: its OpenAPI document, the rules, and every case replayed against the fake Deployment.
 import { validateCoverageIngestion } from './validate-coverage-ingestion.mjs';
 // The Reader endpoint discovery and failover contract: profile, schemas, fixtures, and every case replayed against the fake client and fake Deployment.
@@ -189,8 +185,6 @@ import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
 import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
 // The federation contract: profile, schemas, fixtures, and every case replayed against the fake peers.
 import { validateFederation } from './validate-federation.mjs';
-// The settings and fleet scopes contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
-import { validateSettingsScopes } from './validate-settings-scopes.mjs';
 // The access tokens contract: the OpenAPI document, profile, schemas, fixtures, the session lookup's draft 9, and every case replayed against the reference model.
 import { validateAccessTokens } from './validate-access-tokens.mjs';
 // The join and recovery contract: profile, schemas, fixtures, and every case replayed against the fake world of peers, joiners and a new host.
@@ -203,7 +197,7 @@ import { validateDeviceManagement } from './validate-device-management.mjs';
 import { validateIdentityCustody } from './validate-identity-custody.mjs';
 // The fleet receivers contract: every case replayed against the reference core, and the case set's required coverage.
 import { validateFleetReceivers } from './validate-fleet-receivers.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers(), validateAccessTokens()]) {
+for (const r of [validateBroker(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers(), validateAccessTokens()]) {
   checked += r.checked;
   failures += r.failures;
 }

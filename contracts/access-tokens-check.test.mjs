@@ -35,7 +35,7 @@ const withCopy = (edit) => {
   try {
     cpSync('access-tokens/v1', dir, { recursive: true });
     cpSync('session-lookup/v1', join(root, 'session-lookup/v1'), { recursive: true });
-    for (const c of ['connector-hold/v1', 'admin-api/v1', 'settings-scopes/v1']) cpSync(c, join(root, c), { recursive: true });
+    for (const c of ['connector-hold/v1', 'admin-api/v1', 'archive/settings-scopes/v1']) cpSync(c, join(root, c), { recursive: true });
     edit((p) => JSON.parse(readFileSync(join(dir, p), 'utf8')), (p, v) => writeFileSync(join(dir, p), `${JSON.stringify(v)}\n`), dir, root);
     console.error = (...a) => messages.push(a.join(' '));
     const l = console.log;
@@ -834,4 +834,9 @@ test('every case file replays on a fresh context, and every lookup fits the sess
   for (const name of ['LookupRequest', 'Caller', 'Denied', 'RevocationItem', 'MintRequest', 'Token', 'AuditEntry', 'TokenStandalone', 'AuditStandalone']) assert.equal(typeof ctx.check[name], 'function', name);
   for (const [f, cf] of Object.entries(ctx.files)) for (const c of cf.cases) assert.deepEqual(replayCase(c, ctx), [], `${f} ${c.id}`);
   for (const via of ['api', 'hold', 'dfu']) assert.ok(ctx.refusals[via].size >= 1, via);
+});
+
+test('the validator refuses a profile that builds on no contract, and accepts an archived one', () => {
+  refuses((r, w) => { const p = r('profile.json'); p.builds_on.x = 'nowhere/v1'; w('profile.json', p); }, /builds_on\.x: nowhere\/v1 is not a contract directory/, 'a contract that is not there');
+  assert.doesNotMatch(withCopy(() => {}).messages, /is not a contract directory/);
 });

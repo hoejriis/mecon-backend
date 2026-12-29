@@ -95,6 +95,6 @@ test('every mutation script\'s list either reads cleanly, with unique ids, or is
     const span = listSpan(c);
     if (span && entrySpans(c, span)) spared.push(f);
   }
-  for (const f of ['mutation-device-management.mjs', 'mutation-broker-proxy.mjs', 'mutation-settings-scopes.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
+  for (const f of ['mutation-device-management.mjs', 'mutation-broker.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
   for (const f of ['mutation-identity-custody.mjs', 'mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
 });

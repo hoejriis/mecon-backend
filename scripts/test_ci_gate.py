@@ -193,7 +193,8 @@ class Plan(unittest.TestCase):
         paths = g.load_paths(WF)
         for name, pats in paths.items():
             if name == "contracts":
-                self.assertFalse(any(p.startswith("!") for p in pats))
+                # its checks read READMEs, so documentation still starts it; only the archive (Issue #399) does not
+                self.assertEqual([p for p in pats if p.startswith("!")], ["!contracts/archive/**"])
             else:
                 self.assertEqual(pats[-2:], ["!**/*.md", "!docs/**"], name)
 

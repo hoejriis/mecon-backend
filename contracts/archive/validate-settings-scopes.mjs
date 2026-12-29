@@ -14,9 +14,9 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   Deployment, mergeWorld, invalidValue, needsConfirmation, CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, INVITE_PENDING_MAX, INVITE_DAILY_MAX, MAX_SECRET_LENGTH, FEATURE_STATES, INVITATION_KINDS,
-} from './settings-scopes-reference.mjs';
+} from '../settings-scopes-reference.mjs';
 
-const DIR = 'settings-scopes/v1';
+const DIR = 'archive/settings-scopes/v1';
 /** True when `want` is contained in `have`: objects by key, arrays by length and element, scalars exactly. */
 export function subset(want, have) {
   if (want === null || typeof want !== 'object') return want === have;
@@ -216,7 +216,7 @@ export function buildContext(dir = DIR) {
   check.AuditStandalone = ajv.compile(readJson('schemas/audit-entry.schema.json'));
   check.SettingEntity = ajv.compile(readJson('schemas/setting-entity.schema.json'));
   // The federation contract's own schema of a `setting` entity, when the contract is beside this one: every event the reference makes must fit it.
-  const federationPath = join(dir, '../../federation/v1/schemas/entities.schema.json');
+  const federationPath = join(dir, '../../../federation/v1/schemas/entities.schema.json');
   if (existsSync(federationPath)) {
     const fed = JSON.parse(readFileSync(federationPath, 'utf8'));
     check.FederationSetting = ajv.compile({ $schema: fed.$schema, $defs: fed.$defs, $ref: '#/$defs/setting' });
@@ -245,7 +245,7 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   let checked = 0;
   let failures = 0;
   const fail = (m) => { failures++; console.error('FAIL', `settings-scopes/v1: ${m}`); };
-  const ok = (m) => { checked++; console.log('ok  ', `settings-scopes/v1/${m}`); };
+  const ok = (m) => { checked++; console.log('ok  ', `archive/settings-scopes/v1/${m}`); };
   const context = buildContext(dir);
   const { ajv, doc, fixRef, check, ops, readJson, files, caseFiles, planted, seen, fixtures } = context;
   const contract = `mecon-settings-scopes/${doc.info.version}`;

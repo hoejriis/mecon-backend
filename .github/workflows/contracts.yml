@@ -1,17 +1,25 @@
 name: contracts
 on:
   pull_request:
-    paths: ['contracts/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', '!contracts/archive/**', '.github/workflows/contracts.yml']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['contracts/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', '!contracts/archive/**', '.github/workflows/contracts.yml']
   # Nightly: only the guarded scripts (Issue #124; the matrix entries with `nightly: true`, listed in
   # .github/ci/guarded-mutation.yml), each whole, because these scripts take no id list. Advisory. Every mutant runs on demand
   # and on a pull request labelled full-ci; other pull requests and pushes run the changed-line mutants.
   schedule:
     - cron: '45 22 * * *'
   workflow_dispatch:
+env:
+  # The live contracts, contracts/<name>/v1: scripts/test_trigger_paths.py fails when this list and the directories differ.
+  # An archived contract (contracts/archive) is in no path, matrix entry or check here.
+  LIVE_CONTRACTS: >-
+    access-tokens admin-api broker connector connector-hold coverage-ingestion cross-peer-sends device-dispatch
+    device-management endpoint-discovery federation fleet-receivers identity-custody job-lifecycle join-recovery
+    observation-processing observation-subscription observations public-map raw-capture reader-api reader-core
+    session-lookup
 permissions:
   contents: read
 # A pull request has one group per ref: a new push cancels its older run, so
@@ -215,8 +223,7 @@ jobs:
           - { name: Device management 10/10, shard: 10/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Public map, nightly: true, script: mutation-public-map.mjs }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
-          - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
-          - { name: Broker discovery, script: mutation-broker-discovery.mjs }
+          - { name: Broker, script: mutation-broker.mjs }
           - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
           - { name: Endpoint discovery 1/4, shard: 1/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Endpoint discovery 2/4, shard: 2/4, nightly: true, script: mutation-endpoint-discovery.mjs }
@@ -226,7 +233,6 @@ jobs:
           - { name: Federation, nightly: true, script: mutation-federation.mjs }
           - { name: Join and recovery, nightly: true, script: mutation-join-recovery.mjs }
           - { name: Identity custody, nightly: true, script: mutation-identity-custody.mjs }
-          - { name: Settings and fleet scopes, nightly: true, script: mutation-settings-scopes.mjs }
           - { name: Access tokens, nightly: true, script: mutation-access-tokens.mjs }
           - { name: Device dispatch routes, nightly: true, script: mutation-device-dispatch.mjs }
           - { name: Admin API 1/3, shard: 1/3, nightly: true, script: mutation-admin-api.mjs }

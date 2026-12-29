@@ -4,7 +4,7 @@
  * (settings-scopes-reference.mjs) and the validator (validate-settings-scopes.mjs). A reference that no case catches
  * when broken proves nothing, so each authorization rule, each rule of the preview and apply, each line of the catalogue
  * that grants or withholds a permission and each check of the validator is broken once.
- * Run from contracts/:   node scripts/mutation-settings-scopes.mjs
+ * Run from contracts/:   node archive/scripts/mutation-settings-scopes.mjs
  *
  * It runs the unmutated tests first as a control and aborts if they fail. Each mutant then breaks one rule in the
  * source (the pattern must occur exactly once), in a private copy of this directory, and runs
@@ -16,12 +16,12 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { repoPath, selectChanged } from './lib/select-changed.mjs';
-import { makeTestRunner } from './lib/run-tests.mjs';
+import { repoPath, selectChanged } from '../../scripts/lib/select-changed.mjs';
+import { makeTestRunner } from '../../scripts/lib/run-tests.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const R = 'settings-scopes-reference.mjs';
-const V = 'validate-settings-scopes.mjs';
+const V = 'archive/validate-settings-scopes.mjs';
 const M = (id, description, file, from, to) => ({ id, description, file, edits: [[from, to]] });
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>}>} */
@@ -536,14 +536,14 @@ const MUTANTS = [
 const SELECTED = selectChanged(MUTANTS, {
   fileOf: (m) => repoPath(m.file, ROOT),
   patternsOf: (m) => m.edits.map(([from]) => from),
-  always: ['scripts/mutation-settings-scopes.mjs', 'settings-scopes-check.test.mjs', 'federation-reference.mjs', 'scripts/settings-scopes/world.mjs'].map((p) => repoPath(p, ROOT)),
+  always: ['archive/scripts/mutation-settings-scopes.mjs', 'archive/settings-scopes-check.test.mjs', 'federation-reference.mjs', 'scripts/settings-scopes/world.mjs'].map((p) => repoPath(p, ROOT)),
 });
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = makeTestRunner('settings-scopes-check.test.mjs');
+const runTests = makeTestRunner('archive/settings-scopes-check.test.mjs');
 
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];

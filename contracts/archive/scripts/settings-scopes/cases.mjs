@@ -1,7 +1,7 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the settings and fleet scopes contract. Run by gen-settings-scopes.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION } from '../../settings-scopes-reference.mjs';
+import { CONTRACT_VERSION } from '../../../settings-scopes-reference.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-settings-scopes/${CONTRACT_VERSION}`, synthetic: true, group, cases });

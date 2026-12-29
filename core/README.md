@@ -164,6 +164,11 @@ level = "info"                # debug, info, warn or error
   (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
   `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
   named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
+- **The access line.** Every HTTP request writes one line (`"logger":"mecon_core.access"`) when its answer ends: `method`,
+  `route` (the route's template, `null` when none matched), `status`, `duration_ms`, `account` and `request_id`. `account`
+  is the account a lookup resolved or the caller the facade named, else `null`. The id is the `X-Request-Id` the facade
+  sent, or one made here; the response carries it. The path, the query string, the bodies and the other headers are never
+  in the line. `/healthz` and `/readyz` write theirs at `debug` unless they fail. The gateway WebSocket writes none.
 - A secret is named only by the path of a file holding it, in a key ending in `_file`, never by value. A test checks
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity

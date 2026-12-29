@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         log.info("fake world %r: synthetic data only; logins are approved out of band", args.name)
     else:
         log.info("core %s: HTTP session lookup, reader core and token adapters", args.core_url)
-    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None, access_log=False)  # access_log: uvicorn's own lines hold the query string
     return 0
 
 

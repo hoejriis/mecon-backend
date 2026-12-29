@@ -46,6 +46,7 @@ COMPONENTS = {
     "scaffolding": ("scaffolding", "scaffolding.yml", "test", []),
 }
 BAD = {"failure", "error", "warning"}
+CANCELLED = "Has been cancelled"  # how the forge describes a cancelled job's status, whose state it posts as `failure`
 # A pull request's mutation jobs run only while it carries one of these labels (Issue #338); `full-ci` also selects
 # every mutant, which the workflows read themselves.
 MUTATION_LABELS = ("mutation", "full-ci")
@@ -157,6 +158,13 @@ def newer(statuses, ctx_a, ctx_b):
     return ids.get(ctx_a, 0) > ids.get(ctx_b, 0)
 
 
+def cancelled_as_pending(statuses):
+    """The statuses with each cancelled job read as pending: a cancelled run is no verdict (Issue #404), so the gate waits
+    for the next run instead of turning red. The forge shows a job stopped at its time limit the same way; that waits too."""
+    return Statuses({c: ("pending", d) if s in BAD and d == CANCELLED else (s, d) for c, (s, d) in statuses.items()},
+                    ids=getattr(statuses, "ids", {}))
+
+
 def find_native_ctx(statuses, workflow, job):
     """(context, state) of a job's own status. Contexts read `<workflow> / <job> (<event>)`. (None, None) when it has
     not reported."""
@@ -206,6 +214,7 @@ def decide(changed, statuses):
     changed: component names. statuses: context -> (state, description), the newest per context.
     A skipped job reports success natively, so a component passes only on its own `verdict/<name>` status with
     state success and tests > 0; native success without a verdict is a skipped or broken run: fail."""
+    statuses = cancelled_as_pending(statuses)
     fails, waits, oks = [], [], []
     for name in sorted(changed):
         if name not in COMPONENTS:
@@ -227,7 +236,7 @@ def decide(changed, statuses):
             # The job is running, or running again, and has posted no verdict since: an older verdict of the same job
             # no longer counts (Issue #226). A job that posted its verdict and is still natively pending while its
             # last steps end is not blocked by that older pending row.
-            waits.append(f"{name}: {job} running")
+            waits.append(f"{name}: {job} " + ("was cancelled: run it again" if statuses[nctx][1] == CANCELLED else "running"))
             continue
         if v is not None:
             state, desc = v
@@ -443,12 +452,13 @@ def evaluate_and_post(api, repo, sha, override=None, rounds=3):
 
 def _job_state(s):
     """A job's status word as a status state. `pending` is the start-of-job evaluation (Issue #226): a verdict job that
-    runs again overrides its own status to pending so an older verdict stops counting until the new run posts."""
-    return "success" if s == "success" else "failure" if s == "failure" else "pending" if s == "pending" else "error"
+    runs again overrides its own status to pending so an older verdict stops counting until the new run posts. So does
+    `cancelled`: it is no verdict (Issue #404)."""
+    return {"success": "success", "failure": "failure", "pending": "pending", "cancelled": "pending"}.get(s, "error")
 
 
 def cmd_verdict(a):
-    state = {"success": "success", "failure": "failure"}.get(a.state, "error")
+    state = _job_state(a.state)  # a cancelled job posts a pending verdict: an older one of this head stops counting
     n = count_tests(a.junit, a.log) if state == "success" else 0
     if state == "success" and n <= 0:
         state = "failure"

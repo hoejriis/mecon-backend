@@ -162,6 +162,8 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
+  map feed (see [Fleet receivers](#fleet-receivers)). Without it the route is not served (404).
 - The optional `[broker]` table attaches the jobs module's broker worker (see
   [The broker transport](#the-broker-transport)). Without it nothing of the worker is built.
 - The optional `[broker_admin]` table gives the core a broker administration port (see
@@ -768,6 +770,27 @@ cases of other operations that ask these reads after a change the core does not 
 expects an operation `available` (or unsupported for a device's own reason) that this core does not serve, or a
 feature `available` that it does not serve, that one assertion is skipped, not the rest of the case (cap-01, cap-02,
 cap-03 and cap-05; named in the test file): the core answers what is true, not what the case says.
+
+### Fleet receivers
+
+`GET /fleet-receivers` ([`fleet-receivers/v1`](../contracts/fleet-receivers/v1/openapi.yaml)) answers the public map
+feed's one question: which receivers are in the instance owner's fleets (`own`) and which are in any fleet (`fleeted`).
+
+- **Its own token.** `[fleet_receivers] token_file` (mode 600, at least 32 bytes) is accepted for this route and nothing
+  else. The core refuses to start when it holds the facade's token. Without `Authorization: Bearer`, or with a wrong
+  token, the answer is 401 `service_unauthorized` and nothing is read.
+- **The owner.** `[fleet_receivers] owner_account_id` names the instance's owner. `own` is every receiver of a fleet
+  that account owns (the `owner` role, not `member`). An owner that is not an enabled account is answered 503
+  `core_unavailable`, never empty sets, so the feed publishes nothing.
+- **Receivers.** A receiver is an enrolled device, named by its node key in lower case. Every enrolled device is in
+  `fleeted`, whatever its lifecycle: a revoked or lost one stays, since leaving it out would make its hearings count as a
+  fleet-less receiver's, which the public map lists. A device that never enrolled has no key and is in neither set.
+  The core stores no Companion key yet, so a gateway is listed under its node key only.
+- **Whole sets and versions.** Both sets are built at each request and sent whole. Over 10,000 keys in a set, or over
+  2 MiB in all, is 503 `too_many`, never a shortened list. `version` (a hash of both sets) is the quoted `ETag`, and a
+  matching `If-None-Match` is 304. Every answer is `Cache-Control: no-store`.
+- **Tests.** `tests/test_fleet_receivers_cases.py` replays the contract's 15 cases on a real core. Its mutants
+  `frx1`-`frx10` are guarded.
 
 ### Isolation and the route walker
 

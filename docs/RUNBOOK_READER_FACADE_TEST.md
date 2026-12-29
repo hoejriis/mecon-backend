@@ -121,9 +121,8 @@ Then:
 
 ## CI
 
-The `images` workflow builds the facade's image with kaniko, without a Docker daemon, and checks its tarball: it runs unprivileged, carries the version and revision labels and has no secret in its environment. Where the repository variable `DOCKER_JOBS` is `on`, it also runs the container and checks that it:
+The `images` workflow builds the facade's image with kaniko, without a Docker daemon, and checks its tarball: it runs unprivileged, carries the version and revision labels and has no secret in its environment. The `reader-backend` workflow runs the facade as a plain process, without a Docker daemon (`scripts/reader_backend_process_check.sh`), and checks that it:
 
-- runs unprivileged;
 - refuses to start without a core URL and a token file;
 - serves `/health` as `degraded` with a core it cannot reach, refuses a login with a foreign `Origin` (403) and a session read with no cookie (401);
 - never logs a token.

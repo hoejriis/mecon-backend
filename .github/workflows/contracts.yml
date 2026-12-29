@@ -4,7 +4,7 @@ on:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [main]
+    branches: [main, 'train/**']
     paths: ['contracts/**', '.github/workflows/contracts.yml']
   # Nightly: only the guarded scripts (Issue #124; the matrix entries with `nightly: true`, listed in
   # .github/ci/guarded-mutation.yml), each whole, because these scripts take no id list. Advisory. Every mutant runs on demand
@@ -30,7 +30,7 @@ jobs:
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
     # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/train/'))) || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -58,10 +58,14 @@ jobs:
           REPO: ${{ github.repository }}
           # the labels at the time of the event: the fallback when the API cannot be read
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          MERGE_TRAIN: ${{ vars.MERGE_TRAIN }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+            # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
+            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py contracts.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
@@ -112,7 +116,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log
 
@@ -155,7 +159,7 @@ jobs:
             schedule) full "$EVENT: the guarded scripts run whole" ;;
           esac
           if [ "$EVENT" = push ]; then
-            base="$BEFORE"
+            base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")  # a merge-train candidate diffs against the main it was built on
             [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] && full "no previous commit: every mutant runs"
           else
             # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.

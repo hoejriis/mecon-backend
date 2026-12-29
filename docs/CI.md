@@ -105,6 +105,20 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
   unchanged.
 
+## The merge train
+
+- A push to a `train/*` branch is a merge-train candidate: `main` as it was when the batch was built, with the batch's
+  pull requests squashed on top. Every component workflow and `gate` run on it, like on a push to `main` that moved
+  under its pull request: the full set, with the mutants on the lines the batch changes. Each candidate run has its own
+  concurrency group and is never cancelled. It posts the same `gate` and `verdict/<component>` contexts as any run,
+  which is how the train reads the batch's verdict.
+- The candidate diffs against the `main` commit it was built on: the `Train-Base: <sha>` trailer of its head commit,
+  else its merge base with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
+- While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
+  build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
+  does not ask for the `mutation` label. The candidate runs the mutants once per batch instead. With the variable off,
+  pull requests run as described above.
+
 ## Nightly runs
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
@@ -171,6 +185,7 @@ python3 scripts/guarded_mutation.py check
 python3 -m unittest scripts/test_guarded_mutation.py
 python3 -m unittest scripts/test_ci_main_scope.py
 python3 -m unittest scripts/test_schedule_moved.py
+python3 -m unittest scripts/test_ci_push_base.py
 python3 -m unittest scripts/test_mutation_select.py
 python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py

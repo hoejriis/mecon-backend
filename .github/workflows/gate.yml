@@ -35,7 +35,7 @@ name: gate
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'train/**']
 permissions:
   contents: read
   statuses: write
@@ -72,6 +72,9 @@ jobs:
           base=""
           if [ "$EVENT" = pull_request ]; then
             base="$PR_BASE"
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate is planned against the main commit it was built on (scripts/ci_push_base.py).
+            base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$PUSH_BEFORE")
           elif [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$' \
                && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
             base="$PUSH_BEFORE"

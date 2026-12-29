@@ -112,9 +112,17 @@ check-reader: reader/node_modules/.package-lock.json
 reader/node_modules/.package-lock.json: reader/package-lock.json
 	cd reader && npm ci
 
-# contracts: contracts.yml's `validate` job (lint, validation and unit tests via `npm test`).
-check-contracts: contracts/node_modules/.package-lock.json
+# contracts: contracts.yml's `validate` job: reader-core's document is what its generator writes, then lint, validation
+# and unit tests via `npm test`. PyYAML goes to contracts/.pydeps from its lock (`--target`: not every CI image has venv).
+check-contracts: contracts/node_modules/.package-lock.json contracts/.pydeps/.ok
+	cd contracts && PYTHONPATH=.pydeps python3 scripts/gen_reader_core.py --check
+	cd contracts && PYTHONPATH=.pydeps python3 -m unittest scripts/test_gen_reader_core.py
 	cd contracts && { npm test >npm-test.log 2>&1; status=$$?; cat npm-test.log; exit $$status; }
+
+contracts/.pydeps/.ok: scripts/requirements-compose-check.lock
+	rm -rf contracts/.pydeps
+	python3 -m pip install --quiet --require-hashes --no-deps --target contracts/.pydeps -r $<
+	touch $@
 
 contracts/node_modules/.package-lock.json: contracts/package-lock.json
 	cd contracts && npm ci --ignore-scripts

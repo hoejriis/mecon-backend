@@ -237,7 +237,9 @@ drafts or uncertain attempts.
   A browser that installed a Reader worker fetches it on its next update check
   (any navigation, or the hourly and on-focus checks), and the kill-switch
   installs with `skipWaiting`, deletes every cache and unregisters itself on
-  activation. It deliberately never navigates or reloads a page and has no
+  activation. Chromium activates it only when the old worker has no request or
+  other work left, or after 5 minutes at most; until then a navigation still gets
+  the old worker's shell. It deliberately never navigates or reloads a page and has no
   `fetch` or `message` handler: a worker cannot see unsent drafts, so open tabs
   keep running untouched, and the next navigation the user makes is served by
   the network, that is by the rolled-back build. A tab that had the worker may

@@ -183,7 +183,7 @@ health_probe_interval_s = 5   # /healthz commits its write probe at most once pe
 
 ## Health
 
-Both routes are internal and unauthenticated. Never put them on the Proxy allowlist. The default `host` is
+These routes are internal, and all but `/reader/health` are unauthenticated. Never put them on the Proxy allowlist. The default `host` is
 `127.0.0.1`. In a container the process listens on `0.0.0.0` (`config.example.toml`), so publish the port on a private
 address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds every host interface.
 
@@ -199,7 +199,12 @@ address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds eve
   Otherwise 503 `{"status": "not_ready", "reasons": [...]}`, each reason a short phrase (`migrations behind head`,
   `integrity check not passed`, `writer queue full`) that names no module and no queue.
 
-Neither body carries the instance id or any version. `mecon-core status` prints them (instance id, app and config
+- `GET /version`: the running build, `{"service": "mecon-core", "version", "commit", "built_at"}`, from `VERSION`,
+  `REVISION` and `BUILT_AT`, which the image build sets. A run from source answers `null` for all three.
+- `GET /reader/health` (with `[identity]`): reader-core's `getHealth`, behind the service token. `{"status", "commit"}`
+  with status `ok`, or `degraded` while `/readyz` is not ready; 503 `core_unavailable` when the write probe fails.
+
+The bodies of `/healthz` and `/readyz` carry no instance id and no version. `mecon-core status` prints them (instance id, app and config
 version, each module's schema version, the modules behind their head) from the data directory; it needs no running
 service.
 

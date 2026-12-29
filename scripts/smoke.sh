@@ -6,7 +6,9 @@
 #
 #   <reader-base-url>  Where the Reader is served, e.g. https://reader.example.org (required unless --no-reader).
 #   --commit <sha>     The commit the Reader's /version.json must report: equal to <sha>, or starting with it when
-#                      <sha> is a shorter prefix of at least 7 characters (never the other way round).
+#                      <sha> is a shorter prefix of at least 7 characters (never the other way round). The Reader API
+#                      facade, core and coverage must report it too, each when its URL is set below; probe parts that
+#                      run another release in a run of their own.
 #   --no-reader        Skip the Reader checks (the component checks below still run).
 #
 # Environment (all optional; a component check runs only when its URL is set):
@@ -15,13 +17,14 @@
 #                              SMOKE_CURL="docker run --rm --network container:NAME IMAGE".
 #   SMOKE_TIMEOUT              Seconds allowed per request (default 10); the public map nodes check always uses 2.
 #   SMOKE_READER_BACKEND_URL   Reader API: GET /api/reader/v1/health is 200 with status "ok", and GET
-#                              /api/reader/v1/session answers 401 without a session.
+#                              /api/reader/v1/session answers 401 without a session. With --commit, the health answer's
+#                              facade_commit must match (a proxy that forwards only the API does not show /version).
 #   SMOKE_ALLOW_DEGRADED=1     Also accept status "degraded" from that health route.
-#   SMOKE_CORE_URL             GET /healthz and GET /readyz are 200.
+#   SMOKE_CORE_URL             GET /healthz and GET /readyz are 200. With --commit, GET /version must name it.
 #   SMOKE_PUBLIC_MAP_URL       GET /api/public/v1/nodes answers within 2 seconds with 200 and {"nodes": [...]}.
 #   SMOKE_PUBLIC_MAP_OFF=1     Accept 404 from that route (the feed is switched off).
 #   SMOKE_CAPTURE_URL, SMOKE_PROCESSING_URL, SMOKE_COVERAGE_URL, SMOKE_CONNECTOR_URL
-#                              GET /healthz is 200.
+#                              GET /healthz is 200. With --commit, coverage's GET /version must name it.
 #
 # Reader checks: reader-index (GET / is 200 and holds a <script tag), reader-sw (GET /sw.js is 200 and not empty),
 # reader-version (GET /version.json is 200 JSON with a non-null "commit", matching --commit when given).
@@ -98,6 +101,25 @@ print(eval(sys.argv[2]))
 PY
 }
 
+# same_commit CHECK MEMBER: with --commit, the string MEMBER of the JSON body in $tmp must start with it.
+same_commit() {
+  local served
+  served=$(json "d[\"$2\"] if isinstance(d, dict) and isinstance(d.get(\"$2\"), str) else \"\"") || fail "$1" "$(bodyhint)"
+  [ -n "$served" ] || fail "$1" "no $2 in $(head -c 200 "$tmp" | tr '\n' ' ')"
+  case $served in
+    "$want_commit"*) ;;
+    *) fail "$1" "serves commit $served, wanted $want_commit" ;;
+  esac
+}
+
+# version_check NAME URL: with --commit only, URL/version must answer 200 and name that commit.
+version_check() {
+  [ -n "$want_commit" ] || return 0
+  expect_status "$1-version" "${2%/}/version" 200
+  same_commit "$1-version" commit
+  passed "$1-version"
+}
+
 if [ "$reader" = 1 ]; then
   expect_status reader-index "$base/" 200
   grep -q '<script' "$tmp" || fail reader-index "no <script tag in the index page"
@@ -128,6 +150,10 @@ if [ -n "${SMOKE_READER_BACKEND_URL:-}" ]; then
     fail reader-backend-health "status is $st"
   fi
   passed reader-backend-health
+  if [ -n "$want_commit" ]; then
+    same_commit reader-backend-version facade_commit
+    passed reader-backend-version
+  fi
   expect_status reader-backend-session "$u/session" 401
   passed reader-backend-session
 fi
@@ -137,6 +163,7 @@ if [ -n "${SMOKE_CORE_URL:-}" ]; then
   passed core-healthz
   expect_status core-readyz "${SMOKE_CORE_URL%/}/readyz" 200
   passed core-readyz
+  version_check core "$SMOKE_CORE_URL"
 fi
 
 if [ -n "${SMOKE_PUBLIC_MAP_URL:-}" ]; then
@@ -159,6 +186,7 @@ for pair in "capture:SMOKE_CAPTURE_URL" "processing:SMOKE_PROCESSING_URL" \
   if [ -n "$url" ]; then
     expect_status "$name-healthz" "${url%/}/healthz" 200
     passed "$name-healthz"
+    if [ "$name" = coverage ]; then version_check coverage "$url"; fi
   fi
 done
 

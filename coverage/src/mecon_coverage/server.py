@@ -11,11 +11,13 @@ or, to take the Backend's own credentials, sources and consent records (``coreau
      "retention_days": 365, "maintenance": true}
 
 - **Off by default.** With no config file, one that cannot be read or checked, or one that names no authority, no
-  coverage route exists: every request is 404 and ``/healthz`` answers 503 with the reason. Nothing is stored. Exactly
+  coverage route exists: every upload is 404 and ``/healthz`` answers 503 with the reason. Nothing is stored. Exactly
   one authority is named: ``authority_file`` (a test deployment) or ``core_database`` with ``deployment_id``.
 - **On:** the store at ``store_dir`` (created if missing), the authority, and the hourly maintenance pass unless
   ``"maintenance": false``. With the core's database the pass also retires, in the store, the sources the core retired.
   ``/healthz`` answers 200.
+
+On or off, ``GET /version`` names the running build (``version.py``).
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ from .coreauthority import CoreAuthority, apply_retirements
 from .fileauthority import FileAuthority
 from .maintenance import Maintenance
 from .store import Store
+from .version import build_info, version_route
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +88,7 @@ def off_app(reason: str) -> Starlette:
     async def healthz(request: Request) -> JSONResponse:
         return JSONResponse({"status": "off", "reason": reason}, status_code=503)
 
-    app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"])])
+    app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"]), version_route(build_info())])
     app.state.off_reason = reason
     return app
 
@@ -110,6 +113,7 @@ def build(config_path: str | None, clock=lambda: int(time.time())) -> Starlette:
         return JSONResponse({"status": "ok"})
 
     app.add_route("/healthz", healthz, methods=["GET"])
+    app.routes.append(version_route(build_info()))
     app.state.off_reason = None
     app.state.store = store
     return app

@@ -27,6 +27,7 @@ from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page
                     SessionLookup, TokenCore, CoverageCore, NativePushCore)
 from .sessions import SessionResolver
 from .sse import event_stream
+from .version import build_info, version_route
 
 log = logging.getLogger("mecon_reader_backend")
 
@@ -464,6 +465,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     # ---- session ----
 
+    build = build_info()
+
     async def get_health(request: Request) -> Response:
         try:
             h = await asyncio.wait_for(core.health(), cfg.core_timeout_s)
@@ -478,6 +481,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         lookup_state = getattr(lookup, "health_state", None)
         if isinstance(lookup_state, str):
             body["session_lookup"] = lookup_state if lookup_state in ("unknown", "ok") else "unavailable"
+        # `commit` is the core's; this is the facade's own build, which a proxy that forwards only the API still shows.
+        body["facade_commit"] = build["commit"]
         return ok(body)
 
     async def start_login(request: Request) -> Response:
@@ -1073,7 +1078,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         code = "not_found" if status == 404 else "invalid"
         return error_response("req_" + secrets.token_hex(8), Refusal(status, code, "no such operation"))
 
-    app = Starlette(routes=routes, exception_handlers={404: not_found, 405: not_found})
+    app = Starlette(routes=[*routes, version_route(build)], exception_handlers={404: not_found, 405: not_found})
     app.state.sessions = sessions
     app.state.config = cfg
     app.state.operations = operations

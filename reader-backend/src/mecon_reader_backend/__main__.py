@@ -120,7 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     import uvicorn
 
+    from .version import build_info
+
     app, _, _ = build(args)
+    b = build_info()
+    print(f"mecon-reader-facade {b['version'] or 'dev'}, commit {b['commit'] or 'unknown'}, built "
+          f"{b['built_at'] or 'unknown'}", file=sys.stderr)
     if args.world:
         print(f"fake world {args.name!r}: synthetic data only; logins are approved out of band", file=sys.stderr)
     else:

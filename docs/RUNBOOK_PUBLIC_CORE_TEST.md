@@ -47,7 +47,14 @@ Files: [deploy/public-core-test/](../deploy/public-core-test/) (`compose.yml`, `
    docker logs mecon-public-core-test 2>&1 | grep -E 'broker .* (attached|refused|lost|no connection)'
    ```
    `/healthz` answers `"status":"ok"`. The log shows `broker ... attached` and no `refused the session`.
-6. **Scope check.** On the broker, a publish and a subscribe by `ext-public-core` to a topic of a device outside the
+6. **The build.** From a checkout, the running core must name the commit you meant to deploy
+   (`git rev-list -n 1 vX.Y.Z` for a release). The probe runs in the container's network, since the port is loopback only:
+   ```sh
+   SMOKE_CURL="docker run --rm --network container:mecon-public-core-test curlimages/curl" \
+     SMOKE_CORE_URL=http://127.0.0.1:8080 scripts/smoke.sh --no-reader --commit <commit>
+   ```
+   It ends with `smoke: ok (3 checks)`. `FAIL core-version` means another build is running: do not go on.
+7. **Scope check.** On the broker, a publish and a subscribe by `ext-public-core` to a topic of a device outside the
    test set are both refused. The core's own subscriptions cover the test devices' topics only. Over the same period, the existing Backend's health and message flow are unchanged.
 
 ## Rollback

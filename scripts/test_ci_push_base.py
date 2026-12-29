@@ -118,6 +118,11 @@ class RealGit(unittest.TestCase):
                 self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
                 g(work, "commit", "-q", "--allow-empty", "-m", f"Batch\n\nTrain-Base: {'d' * 40}")
                 self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
+                # main moved after the cut: a trailer naming the newer main commit is on main but not under the candidate.
+                g(origin, "commit", "-q", "--allow-empty", "-m", "two")
+                newer = g(origin, "rev-parse", "HEAD")
+                g(work, "commit", "-q", "--allow-empty", "-m", f"Batch\n\nTrain-Base: {newer}")
+                self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
             finally:
                 os.chdir(cwd)
 

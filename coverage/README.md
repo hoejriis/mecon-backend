@@ -143,7 +143,7 @@ consent. Token format and minting are not defined here. The tests use `MemoryAut
 - `FileAuthority` (`fileauthority.py`), a file for a test deployment (see below).
 - `CoreAuthority` (`coreauthority.py`), the core's own records: the sources, `native` credentials and consent records
   that the core's `coverage_sources` module keeps for the Reader API's native coverage credentials
-  ([core README](../core/README.md#coverage-sources)).
+  ([core README](../core/docs/coverage-sources.md#coverage-sources)).
 
 ## Running it
 

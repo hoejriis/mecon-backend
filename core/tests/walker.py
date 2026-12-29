@@ -38,7 +38,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
-              "listSources": "sources", "createSource": "sources", "runAction": "sources"}
+              "listSources": "sources", "createSource": "sources", "runAction": "sources",
+              "getRetention": "retention", "previewChanges": "retention", "applyChanges": "retention"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
@@ -47,7 +48,8 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
-                         "listSources", "createSource", "runAction"})  # the sources: the Instance Admin's alone
+                         "listSources", "createSource", "runAction",  # the sources: the Instance Admin's alone
+                         "getRetention", "previewChanges", "applyChanges"})  # and so the retention
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -56,9 +58,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "sources", "logout")
+         "sources", "retention", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "sources", "logout"})
+                           "sources", "retention", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -220,6 +222,15 @@ class Walker:
             if route.operation == "runAction":  # pause the caller's own source (made by createSource), if any
                 made = self.state.get((who, "/observations/sources/create"), {}).get("id", "src_0000000000000000")
                 return [{"caller": ref, "key": f"walk-act-{who}", "body": {"action": "source.pause", "target_id": made}}]
+            return [{"caller": ref}]
+        if route.cls == "retention":
+            # The Deployment's retention: the Instance Admin's alone. The apply names the caller's own preview, if any.
+            if route.operation == "previewChanges":
+                return [{"caller": ref, "subject_id": self.rig.core.instance["instance_id"],
+                         "body": {"changes": [{"key": "retention.observations_days", "value": 400}]}}]
+            if route.operation == "applyChanges":
+                made = self.state.get((who, "/operations/settings/preview"), {}).get("preview_id", "prv-999999")
+                return [{"caller": ref, "preview_id": made, "key": f"walk-ret-{who}", "body": None}]
             return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]

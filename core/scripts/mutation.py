@@ -142,6 +142,7 @@ FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 SOURCES_TESTS = ("tests/test_observation_sources.py", "tests/test_observation_sources_routes.py")
+RETENTION_TESTS = ("tests/test_retention_settings.py",)
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -545,6 +546,39 @@ MUTANTS = [
        "    SELECT RAISE(ABORT, 'an audit entry is never removed');\nEND;\n", "")], SOURCES_TESTS),
     ("os4", "a pause or a resume writes no audit entry", "observations/sources.py",
      [('"audit_id": audit(conn, now, actor_id, _AUDITED[action], target)', '"audit_id": "aud-0"')], SOURCES_TESTS),
+    # the Deployment's retention settings: a shortening is confirmed, by its own fresh preview, and audited
+    ("rs1", "a shortening needs no confirmation", "operations/settings.py",
+     [('"requires_confirmation": after < before,', '"requires_confirmation": False,')], RETENTION_TESTS),
+    ("rs2", "an apply without the token goes through", "operations/settings.py",
+     [('        raise Refusal("confirmation_required")\n', '        return\n')], RETENTION_TESTS),
+    ("rs3", "any token confirms", "operations/settings.py",
+     [('not hmac.compare_digest(_token_hash(token), token_hash)', 'False')], RETENTION_TESTS),
+    ("rs4", "a preview can be applied at its expiry time", "operations/settings.py",
+     [('    if now >= expires_at:\n', '    if now > expires_at:\n')], RETENTION_TESTS),
+    ("rs5", "a stale preview is applied", "operations/settings.py",
+     [('    if subject_rev(conn) != rev:\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs6", "a used preview is applied again under a new key", "operations/settings.py",
+     [('    if consumed_at is not None:\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs7", "another administrator's preview is applied", "operations/settings.py",
+     [('"FROM operations_settings_previews WHERE seq = ? AND actor_id = ?", (seq, actor_id))',
+       '"FROM operations_settings_previews WHERE seq = ?", (seq,))')], RETENTION_TESTS),
+    ("rs8", "a retention of zero days is accepted", "operations/settings.py",
+     [('MIN_DAYS = 1\n', 'MIN_DAYS = 0\n')], RETENTION_TESTS),
+    ("rs9", "a change writes no audit entry", "operations/settings.py",
+     [('        audit_id = audit(conn, now, actor_id, changed, seq)\n', '        audit_id = "aud-1"\n')], RETENTION_TESTS),
+    ("rs10", "a settings audit entry can be changed", "operations/migrations.py",
+     [("    SELECT RAISE(ABORT, 'a settings audit entry is never changed');\n", "    SELECT 1;\n")], RETENTION_TESTS),
+    ("rs11", "a settings audit entry can be removed", "operations/migrations.py",
+     [("    SELECT RAISE(ABORT, 'a settings audit entry is never removed');\n", "    SELECT 1;\n")], RETENTION_TESTS),
+    ("rs12", "the retention routes answer a forbidden caller with the resolver's 404", "operations/http.py",
+     [('    if r.reason == "forbidden":\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs13", "an agent token with the observations area reaches retention.write", "access.py",
+     [('Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True)',
+       'Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True, area="observations")')], RETENTION_TESTS),
+    ("rs14", "the effective retention is not capped", "operations/settings.py",
+     [('"effective": min(value, MAX_DAYS)', '"effective": value')], RETENTION_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),

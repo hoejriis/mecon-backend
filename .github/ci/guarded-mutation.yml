@@ -77,6 +77,9 @@ scripts:
       - group: observation-sources-audit
         ids: [os1-os4]
         reason: "destructive and irreversible: the public observation sources' audit log is written with every change and never changed or removed"
+      - group: retention-settings
+        ids: [rs1-rs14]
+        reason: "destructive and authority: shortening a retention, which later deletes data, is the Instance Admin's alone, confirmed by its own fresh preview, bounded and audited"
       - group: cursor-binding
         ids: [w1-w4]
         reason: "authority: list and event cursors are MACed and bound to the account and the list"

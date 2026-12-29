@@ -355,11 +355,13 @@ class Evaluate(unittest.TestCase):
         self.assertEqual(f.gate(), "success")
 
     def test_two_finishers_either_order_same_final_state(self):
+        # two components: within one, the aggregate needs the test job, so it always ends after the verdict
         finals = []
         for order in ("test-first", "agg-first"):
-            f = forge_with_plan("core")
+            f = forge_with_plan("capture,core")
+            f.put("verdict/core", "success", "tests=9")
             g.evaluate_and_post(f, "o/r", "s")
-            steps = [lambda: (f.put("verdict/core", "success", "tests=9"), g.evaluate_and_post(f, "o/r", "s")),
+            steps = [lambda: (f.put("verdict/capture", "success", "tests=9"), g.evaluate_and_post(f, "o/r", "s")),
                      lambda: (g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success")),
                               f.put("core / mutation-all (pull_request)", "success"))]  # native row lands after the step
             for step in (steps if order == "test-first" else reversed(steps)):
@@ -441,7 +443,8 @@ class Evaluate(unittest.TestCase):
 
     def test_read_again_corrects_a_race(self):
         # Another finisher's verdict lands after this evaluation read but before it posts.
-        f = forge_with_plan("core")
+        f = forge_with_plan("capture,core")
+        f.put("verdict/core", "success", "tests=9")
         f.put("core / mutation-all (pull_request)", "success")
         reads = []
         inner = f.__call__
@@ -450,7 +453,7 @@ class Evaluate(unittest.TestCase):
             out = inner(method, path, body)
             if method == "GET" and not reads:
                 reads.append(1)
-                f.put("verdict/core", "success", "tests=9")
+                f.put("verdict/capture", "success", "tests=9")
             return out
         g.evaluate_and_post(racy, "o/r", "s")
         self.assertEqual(f.gate(), "success")
@@ -630,7 +633,9 @@ class Scope(unittest.TestCase):
         self.assertIn("steps.scope.outputs.run", jobs["scope"], fname)
         self.assertIn("ci_gate.py scope", jobs["scope"], fname)
         # the scope job never fails: a failed checkout or script leaves `run` unset and every job runs as before
-        self.assertEqual(jobs["scope"].count("continue-on-error: true"), 2, f"{fname}: scope steps must not fail the job")
+        steps = len(re.findall(r"(?m)^      - ", jobs["scope"]))
+        self.assertGreaterEqual(steps, 2, fname)
+        self.assertEqual(jobs["scope"].count("continue-on-error: true"), steps, f"{fname}: scope steps must not fail the job")
         self.assertIn('--base "${PR_BASE:-NOBASE}"', jobs["scope"], f"{fname}: an empty base must not diff as HEAD...head")
         for name, blk in jobs.items():
             if name == "scope":
@@ -839,6 +844,148 @@ class MutationLabel(unittest.TestCase):
             for j in jobs:
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
                 self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")
+
+
+class CommitForge(FakeForge):
+    """A forge that keeps each commit's statuses apart, as the real one does."""
+    def __init__(self):
+        super().__init__()
+        self.commits = {}
+
+    def on(self, sha):
+        return self.commits.setdefault(sha, forge_with_plan("core"))
+
+    def __call__(self, method, path, body=None):
+        m = re.match(r"/repos/o/r/(?:commits/(\w+)/statuses|statuses/(\w+)$)", path)
+        return self.on(m.group(1) or m.group(2))(method, path, body)
+
+
+class Inherit(unittest.TestCase):
+    """Issue #455: a label event starts a component's workflow again on the same head. It takes over the head's green test
+    verdict and runs only the mutation jobs; in doubt it runs the tests."""
+    TEST, AGG = "core / test (pull_request)", "core / mutation-all (pull_request)"
+
+    def _main(self, forge, *argv):
+        old = g.make_api
+        g.make_api = lambda base, tok: forge
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.environ["GITHUB_OUTPUT"] = os.path.join(d, "out")
+                self.assertEqual(g.main([argv[0], "--api", "u", "--repo", "o/r", *argv[1:]]), 0)
+                if not os.path.exists(out):
+                    return ""
+                with open(out, encoding="utf-8") as f:
+                    return f.read()
+        finally:
+            g.make_api = old
+            del os.environ["GITHUB_OUTPUT"]
+
+    def _pushed(self, sha="aaaa"):
+        """A head whose push run ended with green tests and, without the label, no mutant tried."""
+        forge = CommitForge()
+        f = forge.on(sha)
+        f.put(self.TEST, "pending")
+        f.put("verdict/core", "success", "tests=2020 mutation=off")
+        f.put(self.TEST, "success")
+        f.put(self.AGG, "success")
+        return forge, f
+
+    def test_the_green_verdict_of_the_same_head_is_taken_over(self):
+        forge, f = self._pushed()
+        f.put(self.TEST, "pending", "Blocked by required conditions")  # the label run's own job, not started
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "inherited_tests=2020\n")
+
+    def test_a_verdict_of_another_head_or_component_is_not(self):
+        forge, _f = self._pushed("aaaa")
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "bbbb"), "")
+        self.assertEqual(self._main(forge, "inherit", "--component", "capture", "--sha", "aaaa"), "")
+
+    def test_in_doubt_the_tests_run(self):
+        def st(verdict, native=("success", "")):
+            return {self.TEST: native, **({} if verdict is None else {"verdict/core": verdict})}
+        self.assertEqual(g.inheritable(st(("success", "tests=7 mutation=off")), "core"), 7)
+        self.assertEqual(g.inheritable(st(("success", "tests=7 mutation=on inherited")), "core"), 7)
+        for verdict in (None, ("failure", "tests=7"), ("pending", "tests=7"), ("error", "tests=7"), ("success", "tests=0"),
+                        ("success", ""), ("success", "tests=x")):
+            self.assertIsNone(g.inheritable(st(verdict), "core"), verdict)
+        for native in (("failure", "Failing after 3m"), ("failure", "Has been cancelled")):
+            self.assertIsNone(g.inheritable(st(("success", "tests=7"), native), "core"), native)
+
+        def down(method, path, body=None):
+            raise OSError("down")
+        self.assertEqual(self._main(down, "inherit", "--component", "core", "--sha", "aaaa"), "")
+
+    def test_the_gate_waits_for_the_label_runs_mutants(self):
+        """The push run's aggregate is green with every mutant skipped, and is still the newest row of that job while the
+        label's run tries its mutants. Neither the inherited verdict nor any other evaluation may turn the gate green on it."""
+        forge, f = self._pushed()
+        verdict = ("verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests", "2020",
+                   "--sha", "aaaa")
+        self._main(forge, *verdict)
+        self.assertEqual([r for r in f.rows if r["context"] == "verdict/core"][-1]["description"],
+                         "tests=2020 mutation=on inherited")
+        self.assertEqual(f.gate(), "pending")
+        f.put(self.TEST, "success")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "pending")
+        self._main(forge, "evaluate", "--component", "core", "--job", "mutation-all", "--state", "failure", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")
+        self._main(forge, "evaluate", "--component", "core", "--job", "mutation-all", "--state", "success", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "success")
+        f.put(self.AGG, "success")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_an_inherited_count_does_not_hide_a_failed_job(self):
+        """Three components run their mutants in the test job: a surviving mutant fails it, and the next run tests again."""
+        forge, f = self._pushed()
+        self._main(forge, "verdict", "--component", "core", "--state", "failure", "--mutation", "on", "--inherited-tests",
+                   "2020", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "")
+
+    def test_without_an_inherited_count_the_reports_are_counted(self):
+        forge, f = self._pushed()
+        self._main(forge, "verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests", "",
+                   "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")  # no report, so no tests
+
+    def test_an_aggregate_always_ends_after_its_test_job(self):
+        """`decide` reads an aggregate older than the verdict as another run's."""
+        for comp, (_wf, fname, job, also) in g.COMPONENTS.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                jobs = Scope._jobs(f.read())
+            for a in also:
+                needs = re.search(r"(?m)^    needs:(.*)$", jobs[a]).group(1)
+                self.assertIn(job, re.findall(r"[A-Za-z0-9_-]+", needs), f"{fname}: {a}")
+
+    def test_every_labelled_workflow_is_wired(self):
+        run_tests = "!needs.scope.outputs.inherited_tests"
+        for comp, (_wf, fname, job, _also) in g.COMPONENTS.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            if "labeled" not in text:
+                self.assertNotIn("inherited_tests", text, fname)
+                continue
+            jobs = Scope._jobs(text)
+            self.assertIn("inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}", jobs["scope"], fname)
+            step = jobs["scope"].split("      - id: inherit\n", 1)[1]
+            # only a label event: a push and a reopened pull request always test
+            self.assertIn("if: github.event_name == 'pull_request' && contains(github.event.action, 'label')\n", step, fname)
+            self.assertIn(f"ci_gate.py inherit --component {comp}\n", step, fname)
+            self.assertIn('--sha "${{ github.event.pull_request.head.sha }}"', step, fname)
+            self.assertIn('--inherited-tests "${{ needs.scope.outputs.inherited_tests }}"', jobs[job], fname)
+            steps = re.split(r"(?m)^(?=      - )", jobs[job])[1:]
+            suites = [s for s in steps if re.search(r"make check-|npm run e2e|_process_check\.sh", s)]
+            self.assertTrue(any("make check-" in s for s in suites), fname)
+            for s in suites:
+                self.assertIn(run_tests, re.search(r"(?m)^        if: (.*)$", s).group(1), f"{fname}: {s[:80]}")
+            for s in steps:  # the mutants, the checkout and the verdict never depend on it
+                if re.search(r"scripts/mutation\.py|actions/checkout|ci_gate\.py", s):
+                    self.assertNotIn(run_tests, s, f"{fname}: {s[:80]}")
+            if any("scripts/mutation.py" in s for s in steps):  # they need the environment `make check-` would have made
+                self.assertIn(f"          make {comp}/.venv/.ok\n", jobs[job], fname)
 
 
 class Retarget(unittest.TestCase):

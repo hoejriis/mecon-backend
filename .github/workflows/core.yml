@@ -29,8 +29,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
@@ -59,6 +61,17 @@ jobs:
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component core
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     runs-on: mecon-public
@@ -86,11 +99,13 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-python@v5
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: core/requirements-dev.lock
       - name: Install mosquitto (the jobs broker transport's and the broker administration port's integration tests)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients
@@ -111,6 +126,7 @@ jobs:
           echo "dynamic-security plugin: $plugin"
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -121,6 +137,7 @@ jobs:
       # The checks the image job made in a container, now without a Docker daemon: the image's user and entrypoint come
       # from its tarball (core-image.yml); the start-up behaviour is checked here, on the process the image runs.
       - name: Start-up as a plain process (no config refused; ready; same instance after a restart; check, backup, restore-check)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           # core/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
@@ -143,6 +160,7 @@ jobs:
           --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # Counts the mutants this change selects (standard library only, no tests), so the shards start only when there is
   # something to run. A manual run, or a change to the script, the selection helper, a test fixture, conftest.py or the

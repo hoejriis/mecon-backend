@@ -29,8 +29,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
@@ -59,6 +61,17 @@ jobs:
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component reader-backend
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     permissions:
@@ -82,11 +95,13 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-python@v5
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: reader-backend/requirements-dev.lock
       - name: Reader API and facade tests, then the interop harness (make check-reader-backend)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -98,6 +113,7 @@ jobs:
       # Docker daemon, on the processes those images run. reader-backend/.venv holds only requirements-dev.lock, so the
       # package comes from its source tree, as in the tests.
       - name: Start-up as plain processes (the feed off by default; the facade refuses without a core or token, degraded, 403, 401, smoke.sh)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHONPATH: ${{ github.workspace }}/reader-backend/src
@@ -118,6 +134,7 @@ jobs:
           --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # The app test endpoint (docs/RUNBOOK_APP_TEST.md), without a Docker daemon: its compose file is checked by
   # scripts/compose_check.py, and the endpoint runs as a plain process on loopback, where its guarantees are replayed over

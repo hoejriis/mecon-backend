@@ -29,8 +29,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
@@ -59,6 +61,17 @@ jobs:
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component connector
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     permissions:
@@ -82,11 +95,13 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-python@v5
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: connector/requirements-dev.lock
       - name: Install mosquitto
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mosquitto
@@ -99,6 +114,7 @@ jobs:
           command -v mosquitto
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit and integration tests
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -111,6 +127,7 @@ jobs:
       # compose example. PyYAML for the compose check comes from its lock, job-locally (the runner's Python may be
       # externally managed).
       - name: The connector's version, its example config, and the compose example (read-only, loopback port, config mounted read-only)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           # connector/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
@@ -125,6 +142,7 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP/compose-check" python3 scripts/compose_check.py connector/deploy/docker-compose.example.yml \
             --read-only connector --ro-mount connector=/etc/mecon-connector --ports connector=127.0.0.1:9464:9464
       - name: Guarded mutants list is current
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
@@ -143,6 +161,7 @@ jobs:
           --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.

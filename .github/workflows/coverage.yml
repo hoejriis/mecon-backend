@@ -1,11 +1,11 @@
 name: coverage
 on:
   pull_request:
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -98,6 +98,15 @@ jobs:
         run: |
           make check-coverage
           echo "$GITHUB_WORKSPACE/coverage/.venv/bin" >> "$GITHUB_PATH"
+      # The checks the image job made in a container, now without a Docker daemon: the image's user and entrypoint come
+      # from its tarball (image-tar below); the start-up behaviour is checked here, on the process the image runs.
+      - name: Start-up as a plain process (off without a config; on with one, a durable upload, a wrong token refused, no token logged)
+        working-directory: .
+        env:
+          # coverage/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
+          # pythonpath), so the package comes from its source tree, as in the tests.
+          PYTHONPATH: ${{ github.workspace }}/coverage/src
+        run: scripts/coverage_process_check.sh "$GITHUB_WORKSPACE/coverage/.venv/bin/python"
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
@@ -175,53 +184,6 @@ jobs:
           --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit coverage/pytest.xml
-
-  image:
-    needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the runtime image
-        run: docker build -f coverage/Dockerfile --target runtime -t mecon-coverage:ci .
-      - name: Unprivileged, and off without a config
-        run: |
-          . .github/ci/docker-helpers.sh
-          name="cov-off-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-          test "$(docker run --rm --entrypoint id mecon-coverage:ci -u)" != "0"
-          if docker run --rm mecon-coverage:ci --check-config; then exit 1; fi  # a "!" line cannot fail a set -e script
-          docker run -d --rm --name "$name" mecon-coverage:ci
-          wait_http "$name" http://127.0.0.1:8080/healthz 30
-          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)" = 503
-          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/coverage/v1/observations -d '{}')" = 404
-          docker stop "$name"
-      - name: On with a config, read-only root and no capabilities; an upload is durable, a wrong token refused
-        run: |
-          . .github/ci/docker-helpers.sh
-          name="cov-on-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          vol="cov-cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm -f "$vol" >/dev/null 2>&1 || true' EXIT
-          d=$(mktemp -d)
-          printf '%s' '{"deployment_id": "dep_ci", "credentials": [], "sources": [{"source_id": "src_0123456789abcdef", "contact_opt_in": false, "consent_record": {"source_id": "src_0123456789abcdef", "granted_by": "u", "granted_at": 1700000000, "notice_version": "coverage-consent-1", "scope": "deployment_storage"}}]}' > "$d/authority.json"
-          printf '%s' '{"store_dir": "/data/store", "authority_file": "/etc/mecon-coverage/authority.json"}' > "$d/config.json"
-          # The daemon cannot see this workspace: the two files go into a volume, owned by the image's user (10001).
-          vol_from "$vol" "$d/authority.json" "$d/config.json"
-          docker run --rm --user 0 --entrypoint chown -v "$vol:/w" mecon-coverage:ci -R 10001:10001 /w
-          tok=$(docker run --rm --user 10001 -v "$vol:/w" --entrypoint python mecon-coverage:ci -m mecon_coverage.credentials new --file /w/authority.json --kind native --source src_0123456789abcdef)
-          docker run --rm --user 0 --entrypoint chmod -v "$vol:/w" mecon-coverage:ci 644 /w/authority.json
-          docker run -d --rm --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /data:uid=10001,gid=10001 -v "$vol:/etc/mecon-coverage:ro" mecon-coverage:ci
-          wait_http "$name" http://127.0.0.1:8080/healthz 30
-          test "$(probe "$name" -s http://127.0.0.1:8080/healthz)" = '{"status":"ok"}'
-          now=$(date +%s)
-          body="{\"observations\":[{\"observation_id\":\"n_11111111111111111111111111111111\",\"kind\":\"rx\",\"captured_at\":$((now-60)),\"position\":{\"lat\":11.1,\"lon\":21.1},\"heard\":[{\"repeater_id\":\"4E\",\"id_bytes\":1,\"snr_db\":5}]}]}"
-          probe "$name" -s -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' \
-            -H "authorization: Bearer $tok" -d "$body" | grep -q '"durable":true'
-          test "$(probe "$name" -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/coverage/v1/observations -H 'content-type: application/json' -H 'authorization: Bearer mcv_wrong' -d "$body")" = 401
-          if docker logs "$name" 2>&1 | grep -qF "$tok"; then exit 1; fi  # a "!" line cannot fail a set -e script
-          docker stop "$name"
 
   # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
   # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps

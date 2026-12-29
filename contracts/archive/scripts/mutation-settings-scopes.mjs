@@ -536,7 +536,7 @@ const MUTANTS = [
 const SELECTED = selectChanged(MUTANTS, {
   fileOf: (m) => repoPath(m.file, ROOT),
   patternsOf: (m) => m.edits.map(([from]) => from),
-  always: ['archive/scripts/mutation-settings-scopes.mjs', 'archive/settings-scopes-check.test.mjs', 'federation-reference.mjs', 'scripts/settings-scopes/world.mjs'].map((p) => repoPath(p, ROOT)),
+  always: ['archive/scripts/mutation-settings-scopes.mjs', 'archive/settings-scopes-check.test.mjs', 'federation-reference.mjs', 'archive/scripts/settings-scopes/world.mjs'].map((p) => repoPath(p, ROOT)),
 });
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 

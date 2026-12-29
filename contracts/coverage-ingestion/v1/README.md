@@ -25,7 +25,7 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `fixtures/federation-page-last.json` | The last page: a tombstone and a source retirement. |
 | `fixtures/error-401.json`, `error-403.json`, `error-410-cursor-expired.json`, `error-413.json`, `error-429.json` | Error bodies. |
 
-`npm test` in `contracts/` lints the document, checks every request fixture against its schema, checks that every response fixture is exactly the body its case produces, and replays all 41 cases against the fake Deployment (`coverage-ingestion-reference.mjs`). It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. `scripts/gen-coverage-ingestion-fixtures.mjs` rewrites the response fixtures from the cases; `scripts/mutation-coverage-ingestion.mjs` breaks the fake and the checks one rule at a time and requires a test to fail for each.
+`npm test` in `contracts/` lints the document and checks every request fixture and case body against its schema. It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. The 41 cases are replayed against the [coverage service](../../../coverage/README.md) in its own tests (`coverage/tests/test_contract_cases.py`), which also compare every response fixture byte for byte; `coverage/tests/test_contract_pins.py` holds the pinned identifiers and the convergence check (25 random orders). There is no reference model.
 
 ---
 
@@ -340,10 +340,10 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 - **The reading surface** for raw records is not defined; the rules and the consent record are. The interface by which a user's own app gives and withdraws consent is the Reader API's; for a fleet or global source it is not defined.
 - **Peer authentication on the wire.** The peer credential stands for mutually authenticated instance keys (ADR-018); the proof is the federation contract's.
 - **Reader endpoint behaviour.** How the native client discovers and prefers endpoints is the Reader endpoint contract's (ADR-023).
-- **Not run against a live app.** The forwarded fixtures are built from the pinned guide and code; none was produced by running the third-party app, and the fake Deployment is not a Backend. Whether a current release forwards every field as the pinned source does is not established.
+- **Not run against a live app.** The forwarded fixtures are built from the pinned guide and code; none was produced by running the third-party app, and the coverage service's tests are not a Backend. Whether a current release forwards every field as the pinned source does is not established.
 - **The third party's server contract** (section 5.1) was not available.
 - **Coordinates are stored at the precision sent.** Only a fleet owner's read is coarsened (section 10); the reading surface itself is not defined.
 - **Aggregation, tiling and publication** are other contracts.
-- **Group commit and the storage layout are not checked by a case** (sections 4.1 and 7.7). The fake Deployment writes each request on its own and has no files. A case needs new steps in the fake and its validator: requests held in one group, a failed group write, and a file past retention. These are follow-ups.
+- **Group commit and the storage layout are not checked by a case** (sections 4.1 and 7.7). The coverage service's own tests check them. A case needs new steps in the validator and the replay: requests held in one group, a failed group write, and a file past retention. These are follow-ups.
 - **Finding an identifier across time-split files** (section 7.7): whether a small identifier index is kept beside the files is not settled.
 - **The group values** (1 second, 5,000 items) are draft values, not measured.

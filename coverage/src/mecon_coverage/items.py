@@ -1,6 +1,5 @@
 """Judging one item: the native rules (README section 4) and the MeshMapper mapping (section 5.3), with the derived
-identifier of section 5.2. Ported rule for rule from the contract's reference model
-(``contracts/coverage-ingestion-reference.mjs``); where Python and ECMAScript differ (a missing key and ``null``,
+identifier of section 5.2. The contract reads numbers and text as ECMAScript does; where Python and ECMAScript differ (a missing key and ``null``,
 booleans that are ints, ``$`` before a newline, ``\\d`` beyond ASCII) the code says which reading it keeps.
 """
 from __future__ import annotations

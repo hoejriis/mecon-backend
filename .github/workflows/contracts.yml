@@ -224,7 +224,6 @@ jobs:
           - { name: Public map, nightly: true, script: mutation-public-map.mjs }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker, script: mutation-broker.mjs }
-          - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
           - { name: Endpoint discovery 1/4, shard: 1/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Endpoint discovery 2/4, shard: 2/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Endpoint discovery 3/4, shard: 3/4, nightly: true, script: mutation-endpoint-discovery.mjs }

@@ -12,6 +12,9 @@ workflow runs them: `contracts.yml` leaves this directory out of its paths, its 
 **What stayed live.** `settings-scopes-reference.mjs` is still in `contracts/`, because the Admin API's reference model
 runs on it; it goes when that model does. A live contract may name an archived one in `builds_on`; no live check reads a
 file in here.
+No workflow mutates that file any more: its mutants are in the archived `mutation-settings-scopes.mjs`, and
+`mutation-admin-api.mjs` changes only the Admin API's own model and validator. The gap lasts until the Admin API's
+model goes (Issue #399); run the archived script by hand after a change to the file.
 
 **Drift.** Nothing keeps these files true while they are here. The checks still run by hand, from `contracts/`:
 

@@ -1,6 +1,6 @@
 """Who may read raw records, and who may create an ingestion credential (README rules ``read-access`` and
 ``cred-scope``, ADR-008). Rule functions only: the reading surface and credential minting are defined elsewhere and
-call these. Ported rule for rule from the contract's reference model.
+call these.
 """
 from __future__ import annotations
 

@@ -30,9 +30,7 @@ ALWAYS = ["coverage/scripts/mutation.py",
           "scripts/mutation_select.py",
           "coverage/tests/",
           "coverage/pyproject.toml",
-          "contracts/coverage-ingestion/",
-          "contracts/coverage-ingestion-reference.mjs",
-          "contracts/validate-coverage-ingestion.mjs"]
+          "contracts/coverage-ingestion/"]
 
 
 def spans(m):

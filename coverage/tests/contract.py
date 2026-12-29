@@ -1,5 +1,5 @@
-"""Replays the cases of contracts/coverage-ingestion/v1 against the real app, the way the contract's own validator
-(contracts/validate-coverage-ingestion.mjs) replays them against its reference model: every request body checked
+"""Replays the cases of contracts/coverage-ingestion/v1 against the real app. This is the contract's only replay
+(contracts/validate-coverage-ingestion.mjs checks the documents, not the behaviour): every request body checked
 against its schema (or, marked ``schema_invalid``, checked to fail it), every answer against status, error code,
 ``retryable``, ``Retry-After``, counts, results and response fixture byte for byte, every stored record against
 ``Observation``.
@@ -78,7 +78,7 @@ class Schemas:
 
 
 def subset(want, have) -> bool:
-    """The validator's ``subset``: objects by key, arrays by length and element, scalars by ``===``."""
+    """``want`` is contained in ``have``: objects by key, arrays by length and element, scalars by ``===``."""
     if want is None or not isinstance(want, (dict, list)):
         if isinstance(want, bool) or isinstance(have, bool):
             return want is have

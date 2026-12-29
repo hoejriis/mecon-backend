@@ -1,11 +1,11 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -118,6 +118,15 @@ jobs:
         run: |
           make check-core
           echo "$GITHUB_WORKSPACE/core/.venv/bin" >> "$GITHUB_PATH"
+      # The checks the image job made in a container, now without a Docker daemon: the image's user and entrypoint come
+      # from its tarball (core-image.yml); the start-up behaviour is checked here, on the process the image runs.
+      - name: Start-up as a plain process (no config refused; ready; same instance after a restart; check, backup, restore-check)
+        working-directory: .
+        env:
+          # core/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
+          # pythonpath), so the package comes from its source tree, as in the tests.
+          PYTHONPATH: ${{ github.workspace }}/core/src
+        run: scripts/core_process_check.sh "$GITHUB_WORKSPACE/core/.venv/bin/python"
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always()
         with:
@@ -486,49 +495,6 @@ jobs:
           python3 scripts/ci_gate.py evaluate --component core --job mutation-all --state "${{ job.status }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
-
-  image:
-    needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the runtime image
-        run: docker build -f core/Dockerfile --target runtime -t mecon-core:ci .
-      - name: Unprivileged, and refuses to start without a config
-        run: |
-          test "$(docker run --rm --entrypoint id mecon-core:ci -u)" != "0"
-          if docker run --rm mecon-core:ci; then exit 1; fi  # a "!" line cannot fail a set -e script
-          if docker run --rm mecon-core:ci --check-config; then exit 1; fi  # a "!" line cannot fail a set -e script
-      - name: Starts on a fresh volume with a read-only root, survives a restart with the same instance
-        run: |
-          . .github/ci/docker-helpers.sh
-          suffix="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          cfg="core-ci-cfg-$suffix"; data="core-ci-data-$suffix"; name="core-ci-$suffix"
-          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm -f "$cfg" "$data" >/dev/null 2>&1 || true' EXIT
-          vol_from "$cfg" core/config.example.toml:config.toml
-          docker run --rm -v "$cfg:/etc/mecon-core:ro" mecon-core:ci --check-config
-          docker volume create "$data" >/dev/null
-          run() {
-            docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
-              -v "$data:/data" -v "$cfg:/etc/mecon-core:ro" mecon-core:ci
-            wait_http "$name" http://127.0.0.1:8080/healthz 30
-          }
-          run
-          probe "$name" -sf http://127.0.0.1:8080/readyz | grep -q '"status":"ready"'
-          probe "$name" -sf http://127.0.0.1:8080/healthz | grep -q '"status":"ok"'
-          first=$(docker exec "$name" python -m mecon_core status | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
-          test -n "$first"
-          docker stop "$name" && docker rm "$name"
-          run
-          second=$(docker exec "$name" python -m mecon_core status | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
-          test "$(docker exec "$name" stat -c %a /data)" = 700
-          test "$first" = "$second"
-          docker exec "$name" python -m mecon_core check
-          docker exec "$name" python -m mecon_core backup /data/backups-ci
-          docker exec "$name" sh -c 'python -m mecon_core restore-check /data/backups-ci/*/core.sqlite3'
-          docker stop "$name" && docker rm "$name"
 
   # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
   # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps

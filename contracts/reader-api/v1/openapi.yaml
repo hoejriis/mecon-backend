@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.28
+  version: 1.0.0-draft.29
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -102,6 +102,15 @@ info:
       it keeps working; a client uses none of it unless the session
       advertises it. See the "Native push tokens" section of
       docs/READER_API_CONTRACT.md.
+    * **Draft 29** (request ids and diagnostics) is additive. Every operation
+      takes an optional `X-Request-Id` request header, a UUID, and every
+      response carries `X-Request-Id`: the request's value when it is a UUID,
+      else (absent or malformed, never refused) one the server makes. The
+      `request_id` of an error body (`Error` and the schemas built on it) is
+      that same value. The `request_id` of the login operations is something
+      else and is unchanged. `POST /diagnostics` takes a signed-in app's
+      content-free diagnostic records; a Backend that does not serve it
+      answers 404.
     * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
       mailed or handed-over link opens (its token in the URL fragment),
       `POST /login/link`, the confirmation from that page, and `POST
@@ -181,6 +190,8 @@ tags:
     description: Draft 27. A signed-in user's report of a message or a contact they can read.
   - name: coverage
     description: M10 draft. A signed-in user's own coverage sources, their native ingestion credentials and their consent.
+  - name: diagnostics
+    description: Draft 29. The app's own content-free diagnostic records.
 
 paths:
   /health:
@@ -189,10 +200,13 @@ paths:
       operationId: getHealth
       summary: Public liveness and deployed commit
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Backend is up
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
@@ -218,6 +232,8 @@ paths:
         same 202 and no mail is sent: throttling is never visible to the
         caller, so it cannot reveal which addresses have accounts.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -231,11 +247,15 @@ paths:
               schema: { $ref: '#/components/schemas/LoginStarted' }
               examples:
                 started: { externalValue: fixtures/login-started.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '403':
           description: Origin not on the allowlist (code `origin_rejected`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /login/{request_id}:
@@ -258,10 +278,12 @@ paths:
           in: path
           required: true
           schema: { type: string, minLength: 16, maxLength: 128 }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Current state of the login request
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Set-Cookie:
               description: Never present since draft 19; the confirm step sets the cookie.
               schema: { type: string }
@@ -303,6 +325,7 @@ paths:
           in: path
           required: true
           schema: { type: string, minLength: 16, maxLength: 128 }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -312,6 +335,7 @@ paths:
         '204':
           description: Signed in
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Set-Cookie:
               description: The session cookie.
               schema: { type: string }
@@ -321,24 +345,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '404':
           description: No login to confirm (unknown, expired, ended, or already signed in)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '409':
           description: The link is not confirmed yet (code `not_approved`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '422':
           description: A wrong code (`code_rejected`, with `attempts_left`) or a body that fails the schema (`invalid`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429':
           description: Over the per-source limit (code `throttled`)
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Retry-After:
               schema: { type: integer }
           content:
@@ -349,6 +382,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
 
   /login/link/script.js:
     get:
@@ -361,10 +396,13 @@ paths:
         the page's form and removes the fragment from the address bar. The
         token never reaches a server in a URL.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The script
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             text/javascript:
@@ -388,10 +426,13 @@ paths:
         page is never cached or sent on as a referrer. A `token` query
         parameter (draft 18) is ignored and approves nothing.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The confirmation page
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
             Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
           content:
@@ -421,6 +462,8 @@ paths:
         it, answer the same 404 page. 403 is the Origin rule; 429 is over the
         per-source limit; 503 is a Backend that cannot answer now.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -430,6 +473,7 @@ paths:
         '200':
           description: A login link is approved (the page shows the code), or an invitation activated its account
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
             Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
           content:
@@ -438,6 +482,7 @@ paths:
         '303':
           description: A printed bearer link signed this browser in; on to the Reader
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Set-Cookie:
               description: The session cookie.
               schema: { type: string }
@@ -450,14 +495,19 @@ paths:
           content:
             text/html:
               schema: { $ref: '#/components/schemas/HtmlPage' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '404':
           description: The token approves nothing (unknown, used, expired, or its account cannot sign in)
           content:
             text/html:
               schema: { $ref: '#/components/schemas/HtmlPage' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429':
           description: Over the per-source limit
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Retry-After:
               schema: { type: integer }
           content:
@@ -468,6 +518,8 @@ paths:
           content:
             text/html:
               schema: { $ref: '#/components/schemas/HtmlPage' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
 
   /session:
     get:
@@ -478,10 +530,13 @@ paths:
         With the cookie the answer carries `csrf_token` and no `credential`.
         With an agent token (draft 20) it carries `credential: agent_token`
         and no `csrf_token`: a request with a token sends none.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Signed in
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
@@ -500,6 +555,7 @@ paths:
       summary: Revoke the current session server-side
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       description: |
         On 503, or no answer at all, the Reader signs out locally and retries
         the server-side logout later; until then it does not use the session.
@@ -510,6 +566,8 @@ paths:
       responses:
         '204':
           description: Session revoked; cookie cleared
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -523,6 +581,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Assigned devices
@@ -532,6 +591,8 @@ paths:
               examples:
                 empty: { externalValue: fixtures/devices-empty.json }
                 one: { externalValue: fixtures/devices-one.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422': { $ref: '#/components/responses/BadQuery' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -544,12 +605,16 @@ paths:
       summary: (M2 draft) Messaging identities the caller may use
       description: |
         Not paged: the whole list is returned with `next_cursor: null`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Authorized identities
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdentityList' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -582,6 +647,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Conversation summaries
@@ -590,6 +656,8 @@ paths:
               schema: { $ref: '#/components/schemas/ConversationList' }
               examples:
                 mergedPair: { externalValue: fixtures/conversations-merged-pair.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '429': { $ref: '#/components/responses/Throttled' }
         '422': { $ref: '#/components/responses/BadQuery' }
@@ -610,6 +678,7 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The conversation
@@ -618,6 +687,8 @@ paths:
               schema: { $ref: '#/components/schemas/Conversation' }
               examples:
                 one: { externalValue: fixtures/conversation-one.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404':
           description: Not found or not visible to the caller, without disclosing existence
@@ -626,6 +697,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
               examples:
                 notVisible: { externalValue: fixtures/error-404-conversation.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -649,6 +722,7 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -657,6 +731,8 @@ paths:
       responses:
         '204':
           description: Marked read
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
@@ -664,11 +740,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '422':
           description: "`up_to` is not a message in this conversation (code `validation_failed`)"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -703,6 +783,7 @@ paths:
           schema: { $ref: '#/components/schemas/OpaqueId' }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Messages, newest first
@@ -711,6 +792,8 @@ paths:
               schema: { $ref: '#/components/schemas/MessageList' }
               examples:
                 channelNullIdentity: { externalValue: fixtures/messages-channel-null-identity.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/BadQuery' }
@@ -767,6 +850,7 @@ paths:
         answer says only that it was recorded.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -778,11 +862,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Report' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: The caller's existing report of this target, as first made
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Report' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
@@ -790,11 +878,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '422':
           description: The body breaks `ReportRequest` (code `invalid`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -815,12 +907,15 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Contacts
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ContactList' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422': { $ref: '#/components/responses/BadQuery' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -873,6 +968,7 @@ paths:
           required: true
           description: A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -886,11 +982,15 @@ paths:
               schema: { $ref: '#/components/schemas/ContactWrite' }
               examples:
                 queued: { externalValue: fixtures/contact-write-queued.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an accepted write
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ContactWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -930,6 +1030,7 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -941,6 +1042,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Contact' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -982,17 +1085,22 @@ paths:
           required: true
           description: A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '201':
           description: Accepted; the device write says what happened on the Companion
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ContactWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an accepted write
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ContactWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1008,6 +1116,8 @@ paths:
       summary: (M2 draft) Public and private channels the caller may read
       description: |
         Not paged: the whole list is returned with `next_cursor: null`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Channels
@@ -1017,6 +1127,8 @@ paths:
               examples:
                 withHash: { externalValue: fixtures/channels-list.json }
                 hashUnknown: { externalValue: fixtures/channels-list-no-hash.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -1060,6 +1172,7 @@ paths:
           required: true
           description: A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1071,11 +1184,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChannelWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an accepted write
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChannelWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1097,6 +1214,8 @@ paths:
         their Companions already carries it (`joined`). A channel the caller
         is not authorised for is not listed, and `POST /channels` answers 404
         for it. Never carries a key.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The catalogue
@@ -1105,6 +1224,8 @@ paths:
               schema: { $ref: '#/components/schemas/ChannelCatalogue' }
               examples:
                 catalogue: { externalValue: fixtures/channel-catalogue.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1142,17 +1263,22 @@ paths:
           required: true
           description: A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '201':
           description: Accepted; the device write says what happened on the Companion
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChannelWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an accepted write
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChannelWrite' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1206,6 +1332,7 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: false
         content:
@@ -1219,6 +1346,8 @@ paths:
               schema: { $ref: '#/components/schemas/ChannelInvite' }
               examples:
                 invite: { externalValue: fixtures/channel-invite.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1240,6 +1369,7 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The device write as it stands
@@ -1248,6 +1378,8 @@ paths:
               schema: { $ref: '#/components/schemas/DeviceWrite' }
               examples:
                 failed: { externalValue: fixtures/device-write-failed.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1269,6 +1401,8 @@ paths:
         when the Backend rotates its VAPID key pair, and a client then
         subscribes again (`key_id` tells it the key it subscribed with is no
         longer current).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The key
@@ -1277,6 +1411,8 @@ paths:
               schema: { $ref: '#/components/schemas/PushKey' }
               examples:
                 key: { externalValue: fixtures/push-key.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1295,12 +1431,16 @@ paths:
         whose session still lives. `current` is `true` on the one bound to the
         session that asks. Never carries the subscription's keys, and shows
         only the origin of its endpoint.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The caller's subscriptions
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PushSubscriptionList' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1346,6 +1486,7 @@ paths:
         nothing is recorded, as is an `auth` that is not 16 bytes.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1359,11 +1500,15 @@ paths:
               schema: { $ref: '#/components/schemas/PushSubscription' }
               examples:
                 subscription: { externalValue: fixtures/push-subscription.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: The caller's existing subscription for this endpoint, now with these keys and this session
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PushSubscription' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1408,6 +1553,7 @@ paths:
         it is in no answer, log line or error.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1421,11 +1567,15 @@ paths:
               schema: { $ref: '#/components/schemas/NativePushRegistration' }
               examples:
                 registration: { externalValue: fixtures/native-push-registration.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: The session's registration for this installation, now holding this token (or unchanged when it already did)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NativePushRegistration' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1447,13 +1597,14 @@ paths:
         before the logout.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NativePushRequest' }
       responses:
-        '204': { description: 'Removed, or there was nothing to remove' }
+        '204': { description: 'Removed, or there was nothing to remove', headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1479,8 +1630,9 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
-        '204': { description: Deleted }
+        '204': { description: Deleted, headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1505,12 +1657,15 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '202':
           description: Handed to the push service
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PushTestResult' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1527,12 +1682,16 @@ paths:
         404. Per user: every subscription of the caller follows the same
         preferences. Before any change: direct messages on, channel messages
         off, nothing muted, `revision` 0.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The preferences
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PushPreferences' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1552,6 +1711,7 @@ paths:
         and nothing changes.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1563,6 +1723,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PushPreferences' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1589,6 +1751,8 @@ paths:
         is never listed, whoever the caller is (a Fleet Owner or an Instance
         Admin included). Newest first. Not paged: the whole list is returned
         with `next_cursor: null`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The caller's open offers
@@ -1597,6 +1761,8 @@ paths:
               schema: { $ref: '#/components/schemas/AssignmentOfferList' }
               examples:
                 one: { externalValue: fixtures/assignment-offers.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1649,12 +1815,15 @@ paths:
           required: true
           description: A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Accepted (or the replay of the same request); the offer is `accepted`
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AssignmentOffer' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1689,12 +1858,15 @@ paths:
           required: true
           description: A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Declined (or the replay of the same request); the offer is `declined`
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AssignmentOffer' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1720,6 +1892,8 @@ paths:
         value except the one that issues it (`native-once`). Not paged.
         A source of scope `fleet` or `global` is not listed: this API manages
         a person's own app install only (`native-scope`).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The caller's sources
@@ -1728,6 +1902,8 @@ paths:
               schema: { $ref: '#/components/schemas/CoverageSourceList' }
               examples:
                 one: { externalValue: fixtures/coverage-sources.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1772,6 +1948,7 @@ paths:
           required: true
           description: A client-chosen key, unique per creation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1785,11 +1962,15 @@ paths:
               schema: { $ref: '#/components/schemas/IssuedCoverageCredential' }
               examples:
                 issued: { externalValue: fixtures/coverage-credential-issued.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: 'The replay of the same request: the source and the credential as it stands, never the value'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageCredentialRef' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1809,12 +1990,15 @@ paths:
         exist, is 404 `not_found`, never 403 (`native-own`).
       parameters:
         - $ref: '#/components/parameters/CoverageSourceId'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The source
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageSource' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -1854,6 +2038,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - $ref: '#/components/parameters/CoverageSourceId'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1867,11 +2052,15 @@ paths:
               schema: { $ref: '#/components/schemas/CoverageConsent' }
               examples:
                 consent: { externalValue: fixtures/coverage-consent.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: 'Consent was already granted; the record that stands'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageConsent' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1912,6 +2101,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - $ref: '#/components/parameters/CoverageSourceId'
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -1923,6 +2113,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageConsent' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1961,17 +2153,22 @@ paths:
           required: true
           description: A client-chosen key, unique per rotation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '201':
           description: The new credential, with its value this once
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IssuedCoverageCredential' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: 'The replay of the same request: the credential as it stands, never the value'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageCredentialRef' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2005,12 +2202,15 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Revoked (or already revoked)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CoverageCredential' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2115,6 +2315,7 @@ paths:
           required: true
           description: Must equal `client_attempt_id`.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -2130,11 +2331,15 @@ paths:
                 deviceUnknown: { externalValue: fixtures/send-attempt-device-unknown.json }
                 unsupportedTransmitted: { externalValue: fixtures/send-attempt-unsupported-transmitted.json }
                 relayed: { externalValue: fixtures/send-attempt-relayed.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an existing attempt
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SendAttempt' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2154,12 +2359,15 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Attempt
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SendAttempt' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
@@ -2211,10 +2419,12 @@ paths:
           in: query
           required: false
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: The options for this identity and target
           headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
@@ -2230,6 +2440,8 @@ paths:
             `scope_id` that is not listed for this identity and target (code
             `scope_not_available`). Neither is retryable.
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2324,6 +2536,7 @@ paths:
           required: true
           description: Must equal `client_attempt_id`.
           schema: { $ref: '#/components/schemas/OpaqueId' }
+        - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
         content:
@@ -2337,11 +2550,15 @@ paths:
               schema: { $ref: '#/components/schemas/LocalSendRecord' }
               examples:
                 recorded: { externalValue: fixtures/local-send-record.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '200':
           description: Idempotent repeat of an existing record
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LocalSendRecord' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2392,6 +2609,7 @@ paths:
           in: header
           required: false
           schema: { type: string }
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Event stream
@@ -2400,6 +2618,8 @@ paths:
               schema: { $ref: '#/components/schemas/EventEnvelope' }
               examples:
                 sessionRevoked: { externalValue: fixtures/event-session-revoked.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '410':
           description: Cursor expired or outside retention; reload snapshots
@@ -2408,6 +2628,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
               examples:
                 expired: { externalValue: fixtures/error-410-events.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '422': { $ref: '#/components/responses/BadQuery' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -2443,6 +2665,7 @@ paths:
         authorizes offline sending either.
       parameters:
         - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: A signed lease
@@ -2451,6 +2674,8 @@ paths:
               schema: { $ref: '#/components/schemas/LeaseIssued' }
               examples:
                 issued: { externalValue: fixtures/lease-issued.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2459,6 +2684,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2479,6 +2706,8 @@ paths:
         the Backend can sign new leases right now is reported by
         `POST /leases`, not here. The Reader accepts a lease only when its
         `key_id` names a key in the set it holds.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
           description: Verification keys
@@ -2487,9 +2716,70 @@ paths:
               schema: { $ref: '#/components/schemas/LeaseKeyList' }
               examples:
                 keys: { externalValue: fixtures/lease-keys.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /diagnostics:
+    post:
+      tags: [diagnostics]
+      operationId: submitDiagnostics
+      summary: (Draft 29) Send a batch of the app's own content-free diagnostic records
+      description: |
+        A signed-in app sends records about how it behaved: phases, requests,
+        stalls and errors, 1 to 200 to a batch and at most 64 KiB (65536
+        bytes) of request body.
+
+        **Retention and visibility.** Records are kept for 14 days and then
+        deleted. They are visible only to the account that sent them and to
+        operators.
+
+        **Content-free.** A record carries no message text, no names, no keys
+        and no filled paths: `path` is a route template such as
+        `/conversations/{id}`, never the path that was requested. The schemas
+        are closed, so an unknown member at any level refuses the whole batch.
+        The pattern of `path` refuses digits (other than a version segment
+        such as `v1`) and anything that looks like a UUID; it cannot tell a
+        literal segment from a name, so the sender is bound by this rule
+        whatever the pattern lets through.
+
+        **Checks, in this order** (the first that applies answers; nothing is
+        recorded): no session 401; a failed CSRF or Origin check 403, as is an
+        agent token, which has no session (`forbidden`); a body over 64 KiB
+        413 `payload_too_large`; a body that breaks its schema 400 `invalid`;
+        more than 30 accepted batches in an hour for the session 429
+        `throttled`, with `retry_after_s`. A refused batch does not count
+        against the limit. A Backend that does not serve the operation answers
+        404.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DiagnosticsBatch' }
+      responses:
+        '202':
+          description: Accepted; `accepted` is the number of records in the batch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiagnosticsAccepted' }
+              examples:
+                accepted: { externalValue: fixtures/diagnostics-accepted.json }
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+        '400': { $ref: '#/components/responses/DiagnosticsInvalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/DiagnosticsTooLarge' }
+        '429': { $ref: '#/components/responses/DiagnosticsThrottled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 components:
@@ -2512,12 +2802,27 @@ components:
         no cookie is set or cleared.
 
   headers:
+    RequestId:
+      required: true
+      description: |
+        (Draft 29) The request's `X-Request-Id` when it was a UUID, else a
+        UUID the server made. An error body's `request_id` is this value.
+      schema: { type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
     NoStore:
       schema: { type: string, const: no-store }
     NoReferrer:
       schema: { type: string, const: no-referrer }
 
   parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: |
+        (Draft 29) A UUID the client chooses for this request. The response's
+        `X-Request-Id` echoes it; an absent or malformed value is never
+        refused, and the response carries a UUID the server made instead.
+      schema: { type: string }
     Csrf:
       name: X-CSRF-Token
       in: header
@@ -2545,15 +2850,23 @@ components:
     Unauthenticated:
       description: No valid session
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-401.json } } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     Forbidden:
       description: Authenticated but not permitted (also a failed CSRF or Origin check)
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-403.json } } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     NotFound:
       description: Unavailable or not found, without disclosing existence
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     Conflict:
       description: Idempotency key reused with a different request
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     OfferConflict:
       description: |
         The offer cannot be answered, and nothing changed: `offer_expired`
@@ -2565,6 +2878,8 @@ components:
         `Idempotency-Key` was used for another request). Always
         `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     CoverageConflict:
       description: |
         The request conflicts with the source's state, and nothing changed:
@@ -2574,11 +2889,15 @@ components:
         (the `Idempotency-Key` was used for another request). Always
         `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     NativePushConflict:
       description: |
         The token is held by another user, and nothing changed: `conflict`.
         Always `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     NativePushInvalid:
       description: |
         The request was refused and nothing was recorded: `invalid` (the body
@@ -2586,12 +2905,18 @@ components:
         `apns`) or `invalid_token_shape` (the token is not an APNs device
         token). Always `retryable: false`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     Gone:
       description: Cursor expired or outside retention
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     Invalid:
       description: Request failed validation
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     SendInvalid:
       description: |
         The send was refused and nothing was recorded: it failed validation
@@ -2601,6 +2926,8 @@ components:
         carries `budget` and `used_bytes`, which a client that does not know
         them ignores.
       content: { application/json: { schema: { $ref: '#/components/schemas/SendRefusal' }, examples: { overBudget: { externalValue: fixtures/send-refusal-over-budget.json } } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     BadQuery:
       description: |
         A malformed `limit` or `cursor` (code `invalid`, `retryable: false`).
@@ -2614,14 +2941,41 @@ components:
         well-formed cursor that cannot be resumed is 410 `cursor_expired`,
         not 422.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
     Throttled:
       description: |
         Rate limited, with `Retry-After` in seconds: `throttled` (the
         operation's own limit), or `rate_limited` (`retryable: true`) when
         the request's agent token is over its per-minute rate (draft 20).
       headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
         Retry-After: { schema: { type: integer } }
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DiagnosticsInvalid:
+      description: |
+        The batch was refused and nothing was recorded: `invalid` (an unknown
+        member, a bad value, no record or more than 200). Always
+        `retryable: false`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+    DiagnosticsTooLarge:
+      description: |
+        The request body is over 64 KiB (65536 bytes); nothing was recorded:
+        `payload_too_large`, `retryable: false`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+    DiagnosticsThrottled:
+      description: |
+        More than 30 accepted batches in an hour for this session: `throttled`,
+        `retryable: true`. `retry_after_s` in the body and `Retry-After` carry
+        the same number of seconds.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/DiagnosticsThrottle' } } }
     Unavailable:
       description: |
         Temporarily unavailable (code `unavailable`, `retryable: true`): the
@@ -2630,6 +2984,8 @@ components:
         another code for its own 503 (`POST /leases`: `lease_signing_unavailable`,
         `retryable: false`).
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
 
   schemas:
     OpaqueId:
@@ -2647,11 +3003,60 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded, invalid_token_shape, unsupported_platform] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded, invalid_token_shape, unsupported_platform, payload_too_large] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
         attempts_left: { type: integer, minimum: 0, maximum: 4, description: 'Only on 422 `code_rejected` (draft 19).' }
+
+    DiagnosticsRecord:
+      type: object
+      required: [at, kind, path, status, duration_ms, error_class, request_id, app_version, app_build]
+      additionalProperties: false
+      properties:
+        at: { type: string, format: date-time, description: RFC 3339. }
+        kind: { type: string, enum: [phase, request, stall, error] }
+        path:
+          type: string
+          maxLength: 256
+          pattern: '^(/(\{[a-z][a-z0-9_]*\}|v[0-9]{1,2}|(?![a-f]{8}-[a-f]{4}-)[a-z][a-z._-]{0,39}))+$'
+          description: A route template such as `/conversations/{id}`, never a filled path.
+        status: { type: [integer, 'null'], minimum: 100, maximum: 599 }
+        duration_ms: { type: integer, minimum: 0, maximum: 600000 }
+        error_class: { type: [string, 'null'], pattern: '^[A-Za-z][A-Za-z0-9_.]{0,63}$' }
+        request_id:
+          type: [string, 'null']
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+          description: The `X-Request-Id` of the request the record is about.
+        app_version: { type: string, minLength: 1, maxLength: 32 }
+        app_build: { type: string, minLength: 1, maxLength: 32 }
+    DiagnosticsBatch:
+      type: object
+      required: [records]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/DiagnosticsRecord' }
+    DiagnosticsAccepted:
+      type: object
+      required: [accepted]
+      additionalProperties: false
+      properties:
+        accepted: { type: integer, minimum: 1, maximum: 200 }
+    DiagnosticsThrottle:
+      description: An `Error` for a throttled batch, with the seconds to wait.
+      type: object
+      required: [code, message, request_id, retryable, retry_after_s]
+      additionalProperties: false
+      properties:
+        code: { type: string, const: throttled }
+        message: { type: string }
+        request_id: { type: string }
+        retryable: { type: boolean, const: true }
+        retry_after_s: { type: integer, minimum: 1, maximum: 3600 }
 
     Health:
       type: object

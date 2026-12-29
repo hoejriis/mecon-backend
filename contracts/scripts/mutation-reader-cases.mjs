@@ -88,7 +88,7 @@ const MUTANTS = [
   m('b10', 'a body marked invalid is excused too', ["if (!valid && !s.request.invalid && v.errors.every(", "if (!valid && v.errors.every("]),
   m('b11', 'a whole body that is a capture is excused', ["e.instancePath !== '' && at_(e.instancePath) === PLACEHOLDER", "at_(e.instancePath) === PLACEHOLDER"]),
   m('b12', 'one error at a capture excuses the others', ["v.errors.every((e) => e.instancePath", "v.errors.some((e) => e.instancePath"]),
-  m('b8', 'an invalid body may expect any status', ['if (s.request.invalid && s.expect.status !== 422) fail(', 'if (false) fail(']),
+  m('b8', 'an invalid body may expect any status', ['if (s.request.invalid && s.expect.status !== refusal) fail(', 'if (false) fail(']),
   // expectation
   m('e1', 'an undeclared status passes', ["if (!r) { fail(`${at}: ${s.expect.status} is not declared for ${s.request.operation}`); return; }", 'if (!r) return;']),
   m('e2', 'the expected schema is not compared', ['if (name !== s.expect.schema) fail(', 'if (false) fail(']),

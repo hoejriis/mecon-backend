@@ -238,13 +238,16 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                broker: "jobs_api.BrokerService | None" = None,
                enrolments: "devices_api.Enrolments | None" = None,
                device_password: "Callable[[str, str], str] | None" = None,
+               device_jobs: "jobs_api.DeviceJobs | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                custody: "custody_api.Custody | None" = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
-    routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``discovery`` defaults
+    routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``device_jobs`` serves
+    the device-management job operations (preview, apply, read, list and cancel) beside them; nothing configures one
+    yet. ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
@@ -386,6 +389,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
+        if device_jobs is not None:
+            routes += jobs_api.dm_routes(identity, device_jobs)
         if custody is not None:
             routes += custody_api.routes(identity, custody)
     if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token

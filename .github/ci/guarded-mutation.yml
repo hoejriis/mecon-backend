@@ -274,6 +274,21 @@ scripts:
       - group: broker-send-detail
         ids: [b2, b10, h1, h4]
         reason: "irreversible: the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+      - group: dm-authority
+        ids: [dm-m*]
+        reason: "authority: the caller's right on the device is re-checked at apply, the assigned user does not change it, jobs are read, listed and cancelled by their creator only, a demoted creator sees no result"
+      - group: dm-idempotency
+        ids: [dm-i*]
+        reason: "irreversible device operations: an apply is made once per preview; a key is per caller and never replays another preview's answer"
+      - group: dm-apply-safety
+        ids: [dm-e4, dm-e5, dm-e6, dm-e7, dm-e8, dm-e9, dm-e10, dm-e11, dm-e12, dm-e13]
+        reason: "irreversible device operations: a stale preview, a missing or foreign confirmation, an unadvertised or unsupported operation and ended credentials never reach the device"
+      - group: dm-cancel-and-owner
+        ids: [dm-c1, dm-c2, dm-c4, dm-c8]
+        reason: "irreversible and authority: a sent job is not cancelled as if unsent, no cancel goes to a device whose credentials ended, the store's job is cancelled, the job is made for the caller"
+      - group: dm-schema-guards
+        ids: [dm-s*]
+        reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
     unsure:
       - group: expiry
         ids: [e1, e2]
@@ -287,6 +302,9 @@ scripts:
       - group: ports-presence
         ids: [p9-p14, p16]
         reason: "presence and status ordering of devices"
+      - group: dm-expiry-and-audit
+        ids: [dm-e1, dm-e2, dm-e3, dm-c3, dm-c5, dm-c6, dm-c7]
+        reason: "preview and job lifetimes and the audit entries of cancels and expiries; they bear on traceability, not on what reaches the device"
       - group: broker-detail
         ids: [b1, b6, b9, b15, x1, x2]
         reason: "broker transport accounting and handover after refusal; some bear on send safety; the auth and send-safety ids moved to broker-send-detail"

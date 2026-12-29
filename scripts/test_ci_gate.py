@@ -733,12 +733,15 @@ class OneJobCore(unittest.TestCase):
 
     def test_the_verdict_awaits_exactly_the_jobs_that_follow(self):
         shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
-        for core, jobs, want in (("one", "one", "mutation-changed,jobs-mutation-changed"), ("one", "none", "mutation-changed"),
-                                 ("none", "none", ""), ("shards", "one", "jobs-mutation-changed,mutation-all"),
-                                 ("none", "shards", "mutation-all"), ("", "", "")):
-            out = subprocess.run(["bash", "-e", "-c", shell], env={"CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
+        for event, core, jobs, want in (
+                ("pull_request", "one", "one", "mutation-changed,jobs-mutation-changed"), ("pull_request", "one", "none", "mutation-changed"),
+                ("push", "none", "none", ""), ("pull_request", "shards", "one", "jobs-mutation-changed,mutation-all"),
+                ("pull_request", "none", "shards", "mutation-all"), ("pull_request", "", "", ""),
+                # advisory runs: nothing re-evaluates main's gate after their shards, so it must not wait for them
+                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "")):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
                                  check=True, capture_output=True, text=True).stdout.splitlines()
-            self.assertEqual(out[out.index("--await") + 1], want, (core, jobs))
+            self.assertEqual(out[out.index("--await") + 1], want, (event, core, jobs))
 
     def test_jobs_start_only_after_a_green_test_job(self):
         for job, out, how in (("mutation-changed", "core", "one"), ("jobs-mutation-changed", "jobs", "one"),

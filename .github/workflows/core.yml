@@ -172,14 +172,17 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           CORE: ${{ steps.mutants.outputs.core }}
           JOBS: ${{ steps.mutants.outputs.jobs }}
-        # `--await` names the mutation jobs that follow this one, so the gate waits for exactly those.
+        # `--await` names the mutation jobs that follow this one, so the gate waits for exactly those. A nightly or manual
+        # run names none: its mutants are advisory and no job re-evaluates the gate after them, so main's gate would hang.
         run: |
           await=""
           if [ "$CORE" = one ]; then await="$await,mutation-changed"; fi
           if [ "$JOBS" = one ]; then await="$await,jobs-mutation-changed"; fi
           if [ "$CORE" = shards ] || [ "$JOBS" = shards ]; then await="$await,mutation-all"; fi
+          case "$EVENT" in schedule|workflow_dispatch) await="" ;; esac
           python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}" --await "${await#,}" \
             --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \

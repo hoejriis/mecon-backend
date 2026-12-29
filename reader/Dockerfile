@@ -19,5 +19,10 @@ COPY --from=build /src/reader/dist /srv
 # Caddy needs a writable home for its state; run as an unprivileged user.
 RUN adduser -D -u 10001 reader && mkdir -p /data /config && chown -R reader /data /config
 ENV XDG_DATA_HOME=/data XDG_CONFIG_HOME=/config
-USER reader
+# The numeric uid (the user above), so a runtime that requires a non-root uid can verify it without reading /etc/passwd.
+USER 10001
+ARG RENDER_GIT_COMMIT=unknown
+LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend" \
+      org.opencontainers.image.title="mecon-reader" \
+      org.opencontainers.image.revision="${RENDER_GIT_COMMIT}"
 EXPOSE 8080

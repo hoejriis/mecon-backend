@@ -5,11 +5,11 @@ on:
   # its Docker build copies besides those, and this file. The nightly run covers everything else. The trailing `!`
   # patterns drop Markdown and docs/ (the last pattern that matches a file decides; a change of nothing else starts nothing).
   pull_request:
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
+    paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
   # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
@@ -333,31 +333,45 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
-  docker:
+  # The Reader image (reader/Dockerfile), without a Docker daemon. kaniko builds it to a tarball and
+  # scripts/image_tar_check.py checks the image config: user 10001, this commit's revision label, no secret in the
+  # environment. Then the image's own Caddy (the pinned base image, as a step container) serves a stub site with the
+  # image's Caddyfile and headers file, and scripts/reader_caddy_check.sh checks the 200, the strict CSP and nosniff,
+  # the checks the old container smoke test made. The built app itself is tested in the reader job.
+  reader-image:
     needs: [scope, reader]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-be-ci
+    timeout-minutes: 30
+    env:
+      OUT: ${{ github.workspace }}/.image
     steps:
       - uses: actions/checkout@v4
-      - name: Build image
-        run: docker build -f reader/Dockerfile --build-arg RENDER_GIT_COMMIT="${GITHUB_SHA}" -t mecon-reader:ci .
-      - name: Smoke test
+      - name: The Caddy configuration serves 200 with the strict CSP and nosniff (the base image's Caddy)
+        uses: docker://caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0  # reader/Dockerfile's runtime base
+        with:
+          entrypoint: /bin/sh
+          args: ${{ github.workspace }}/scripts/reader_caddy_check.sh
+      - name: Make the tarball's directory (kaniko does not create it)
+        run: mkdir -p "$OUT"
+      # kaniko builds without a Docker socket or daemon, to a tarball only: this image is not published here, and no
+      # registry credential is present. It builds linux/amd64 only (kaniko builds the platform it runs on).
+      - name: Build to a tarball (no push, no credential)
+        uses: docker://ghcr.io/osscontainertools/kaniko@sha256:2084151adcfcc56b8809a229d21511e799c90b13f10bc8ecc8c4e2a010367bc5  # v1.29.4, a maintained kaniko fork (upstream archived in 2025)
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=${{ github.workspace }}/reader/Dockerfile
+            --target=runtime
+            --build-arg=RENDER_GIT_COMMIT=${{ github.sha }}
+            --destination=mecon-reader:ci
+            --no-push
+            --tar-path=${{ env.OUT }}/image.tar
+            --reproducible
+      - name: Unprivileged, labelled with this commit, no secret in the environment
         run: |
-          . .github/ci/docker-helpers.sh
-          docker rm -f reader-smoke >/dev/null 2>&1 || true
-          docker run -d --name reader-smoke mecon-reader:ci
-          wait_http reader-smoke http://127.0.0.1:8080/ 20
-          code=$(probe reader-smoke -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
-          test "$code" = 200
-          probe reader-smoke -sI http://127.0.0.1:8080/ | tee headers.txt
-          grep -i "^content-security-policy:.*default-src 'self'" headers.txt
-          grep -i "^x-content-type-options: nosniff" headers.txt
-      - name: Container logs
-        if: failure()
-        run: docker logs reader-smoke
-      - name: Remove the smoke container
-        if: always()
-        run: docker rm -f reader-smoke >/dev/null 2>&1 || true
+          python3 scripts/image_tar_check.py "$OUT/image.tar" --user 10001 --revision "$GITHUB_SHA"
+          ls -l "$OUT/image.tar"
 
   # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
   # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps

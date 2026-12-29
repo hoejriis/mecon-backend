@@ -762,7 +762,19 @@ MUTANTS = [
     ("pm42", "public map: an advertisement that never became current names its transmitter", "public_map_store.py",
      [(" AND a.rank IS NOT NULL", "")]),
     ("pm43", "public map: the catalogue reads any advertisement of a node, not its current one", "public_map_store.py",
-     [('            " WHERE " + _CURRENT):\n        yield AdvertRow', '            ""):\n        yield AdvertRow')]),
+     [(" CROSS JOIN adverts a ON a.public_key = c.public_key AND a.rank = c.rank\")",
+       " CROSS JOIN adverts a ON a.public_key = c.public_key\")")]),
+    ("pm87", "public map: the catalogue's hearings read scans every reception (Issue #368)", "public_map_store.py",
+     [('CURRENT_HEARINGS_SQL = ("SELECT a.public_key, r.source, r.observer_key, r.received_at FROM " + _CURRENT\n'
+       '                        + " CROSS JOIN receptions r ON r.packet_id = a.packet_id")',
+       'CURRENT_HEARINGS_SQL = ("SELECT a.public_key, r.source, r.observer_key, r.received_at FROM adverts a"\n'
+       '                        " JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank ="\n'
+       '                        " (SELECT MAX(b.rank) FROM adverts b WHERE b.public_key = a.public_key)")')]),
+    ("pm88", "public map: the catalogue's passed-over read scans every reception (Issue #368)", "public_map_store.py",
+     [('PASSED_OVER_SQL = ("SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM " + _PASSED_OVER\n'
+       '                   + " CROSS JOIN receptions r ON r.packet_id = a.packet_id")',
+       'PASSED_OVER_SQL = ("SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM adverts a"\n'
+       '                   " JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank IS NULL")')]),
     # ---- the runnable public map feed: the eligibility file fails closed, the feed is off by default ----
     ("pm45", "public map: a refused eligibility file keeps the last good answer", "public_map_eligibility.py",
      [("            except EligibilityRefused as e:\n                self._cached = None\n",

@@ -3,13 +3,14 @@ import asyncio
 import ipaddress
 import pathlib
 import re
+import sqlite3
 from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from mecon_reader_backend import public_map
+from mecon_reader_backend import public_map, public_map_store
 from mecon_reader_backend.public_map import (PREFIX, CursorExpired, Eligibility, PublicMapConfig, PublicMapFeed,
                                              client_address, create_public_map_app)
 import public_map_replay
@@ -242,6 +243,59 @@ def test_the_feed_reads_no_credential_and_sets_no_cookie():
     # Nothing of the facade (sessions, cookies) is imported: the feed's only own import is its store reads.
     assert re.findall(r"^from \.\S* import .*$", code["public_map.py"], re.M) == ["from . import public_map_store as store"]
     assert "from ." not in code["public_map_store.py"]
+
+
+# ---- the store's cost ----
+
+# The catalogue reads as they were before they were driven from the advert index: the rows they return are the rows
+# the feed's rules were written against.
+_BY_SCAN = "a.rank = (SELECT MAX(b.rank) FROM adverts b WHERE b.public_key = a.public_key)"
+_BEFORE = (
+    "SELECT a.public_key, a.node_type, a.latitude, a.longitude, a.name, a.first_heard_at FROM adverts a WHERE "
+    + _BY_SCAN,
+    "SELECT a.public_key, r.source, r.observer_key, r.received_at FROM adverts a"
+    " JOIN receptions r ON r.packet_id = a.packet_id WHERE " + _BY_SCAN,
+    "SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM adverts a"
+    " JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank IS NULL",
+)
+
+
+def _store_with_history(world):
+    """Current, passed-over and superseded advertisements, heard by eligible and ineligible receivers."""
+    world.transmit("tx_one", ["public_obs", "ineligible_obs"], 30)
+    world.transmit("tx_one", ["ineligible_obs"], 20, advert=SimpleNamespace(
+        **{**vars(world.advert("tx_one")), "advert_timestamp": 1}))  # older timestamp: passed over
+    world.transmit("tx_two", ["public_obs"], 10)
+    world.transmit("tx_two", ["public_obs"], 5, advert=SimpleNamespace(
+        **{**vars(world.advert("tx_two")), "advert_timestamp": 2}))
+    return sqlite3.connect(world.path)
+
+
+def test_the_catalogue_reads_return_the_rows_the_full_scans_returned(world):
+    conn = _store_with_history(world)
+    try:
+        assert conn.execute("SELECT count(*) FROM adverts WHERE rank IS NULL").fetchone()[0] >= 1
+        assert conn.execute("SELECT count(*) FROM adverts WHERE rank IS NOT NULL").fetchone()[0] >= 2
+        for before, now in zip(_BEFORE, public_map_store.CATALOGUE_SQL, strict=True):
+            old, new = sorted(conn.execute(before).fetchall()), sorted(conn.execute(now).fetchall())
+            assert old and new == old, now
+    finally:
+        conn.close()
+
+
+def test_no_catalogue_read_scans_the_receptions(world):
+    # The receptions are the store's history and grow without bound; a catalogue reload that scans them stopped
+    # the feed answering on a 3 GB store. Each read reaches a reception only by its packet, through an index.
+    conn = _store_with_history(world)
+    try:
+        for sql in public_map_store.CATALOGUE_SQL:
+            plan = [row[-1] for row in conn.execute("EXPLAIN QUERY PLAN " + sql)]
+            assert not [step for step in plan if re.match(r"SCAN (r|receptions)\b", step)], (sql, plan)
+            assert not [step for step in plan if re.fullmatch(r"SCAN (a|adverts)", step)], (sql, plan)
+            if "receptions" in sql:
+                assert any(re.match(r"SEARCH r USING (COVERING )?INDEX \w+ \(packet_id=\?", step) for step in plan), plan
+    finally:
+        conn.close()
 
 
 def test_unknown_paths_and_methods_answer_the_error_body_without_a_cookie(world):

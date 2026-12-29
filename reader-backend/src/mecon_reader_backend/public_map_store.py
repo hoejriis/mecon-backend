@@ -24,7 +24,21 @@ from typing import Any, Iterator
 STORE_TIME = "%Y-%m-%dT%H:%M:%S.%fZ"
 NO_HASH_PATH_TYPES = frozenset({"TRACE"})  # packet types whose path bytes are not hop hashes
 
-_CURRENT = "a.rank = (SELECT MAX(b.rank) FROM adverts b WHERE b.public_key = a.public_key)"
+# Every catalogue read is driven from the `adverts_rank` index (public_key, rank) and reaches receptions only by
+# `packet_id`, through `receptions_dup`. CROSS JOIN fixes that order: left to the planner, it scanned every reception
+# the store holds once per catalogue reload, which grows with history, not with nodes. MAX ignores a NULL rank, so a
+# key whose every advertisement was passed over has no current one, as before.
+_CURRENT = ("(SELECT public_key, MAX(rank) AS rank FROM adverts GROUP BY public_key) c"
+            " CROSS JOIN adverts a ON a.public_key = c.public_key AND a.rank = c.rank")
+_PASSED_OVER = ("(SELECT DISTINCT public_key FROM adverts) k"
+                " CROSS JOIN adverts a ON a.public_key = k.public_key AND a.rank IS NULL")
+CURRENT_ADVERTS_SQL = ("SELECT a.public_key, a.node_type, a.latitude, a.longitude, a.name, a.first_heard_at FROM "
+                       + _CURRENT)
+CURRENT_HEARINGS_SQL = ("SELECT a.public_key, r.source, r.observer_key, r.received_at FROM " + _CURRENT
+                        + " CROSS JOIN receptions r ON r.packet_id = a.packet_id")
+PASSED_OVER_SQL = ("SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM " + _PASSED_OVER
+                   + " CROSS JOIN receptions r ON r.packet_id = a.packet_id")
+CATALOGUE_SQL = (CURRENT_ADVERTS_SQL, CURRENT_HEARINGS_SQL, PASSED_OVER_SQL)
 
 
 def store_time(s: Any) -> datetime | None:
@@ -65,26 +79,20 @@ class ReceptionRow:
 
 
 def current_adverts(conn: sqlite3.Connection) -> Iterator[AdvertRow]:
-    for key, node_type, lat, lon, name, first in conn.execute(
-            "SELECT a.public_key, a.node_type, a.latitude, a.longitude, a.name, a.first_heard_at FROM adverts a"
-            " WHERE " + _CURRENT):
+    for key, node_type, lat, lon, name, first in conn.execute(CURRENT_ADVERTS_SQL):
         yield AdvertRow(key, node_type, lat, lon, name, store_time(first))
 
 
 def current_advert_hearings(conn: sqlite3.Connection) -> Iterator[tuple[Any, Any, Any, datetime | None]]:
     """(key, source, observer key, received at) for each reception of each node's current advertisement."""
-    for key, source, observer, at in conn.execute(
-            "SELECT a.public_key, r.source, r.observer_key, r.received_at"
-            " FROM adverts a JOIN receptions r ON r.packet_id = a.packet_id WHERE " + _CURRENT):
+    for key, source, observer, at in conn.execute(CURRENT_HEARINGS_SQL):
         yield key, source, observer, store_time(at)
 
 
 def passed_over_adverts(conn: sqlite3.Connection) -> Iterator[tuple[Any, datetime | None, Any, Any]]:
     """(key, first heard at, source, observer key) for each reception of each advertisement that never became
     current."""
-    for key, first, source, observer in conn.execute(
-            "SELECT a.public_key, a.first_heard_at, r.source, r.observer_key"
-            " FROM adverts a JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank IS NULL"):
+    for key, first, source, observer in conn.execute(PASSED_OVER_SQL):
         yield key, store_time(first), source, observer
 
 
@@ -117,5 +125,5 @@ def receptions_after(conn: sqlite3.Connection, after: int, limit: int) -> list[R
     return out
 
 
-__all__ = ["AdvertRow", "ReceptionRow", "connect", "current_advert_hearings", "current_adverts",
+__all__ = ["AdvertRow", "CATALOGUE_SQL", "ReceptionRow", "connect", "current_advert_hearings", "current_adverts",
            "passed_over_adverts", "receptions_after", "start_mark", "store_time"]

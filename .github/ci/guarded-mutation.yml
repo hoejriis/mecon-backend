@@ -377,6 +377,9 @@ scripts:
       - group: lone-surrogate-body
         ids: [ub1-ub5]
         reason: "regression of Issue #262: a body holding a lone surrogate escape is refused as 422, never forwarded to fail as a retryable 503"
+      - group: public-map-store-cost
+        ids: [pm87-pm88]
+        reason: "regression of Issue #368: a catalogue read that scans every reception stopped the public map answering on a large store"
     unsure:
       - group: outage-statuses
         ids: [s2, s3, s10, s11]

@@ -1,6 +1,6 @@
 // Generates profile.json: the contract's data, with the catalogue and the numbers taken from the reference. Run by gen-settings-scopes.mjs.
 import { emit } from './common.mjs';
-import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, INVITE_PENDING_MAX, INVITE_DAILY_MAX, MAX_SECRET_LENGTH } from '../../../settings-scopes-reference.mjs';
+import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, INVITE_PENDING_MAX, INVITE_DAILY_MAX, MAX_SECRET_LENGTH } from '../../settings-scopes-reference.mjs';
 
 const rules = [
   ['ss-session', 'A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written.'],

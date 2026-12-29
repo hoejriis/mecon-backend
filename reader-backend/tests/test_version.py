@@ -13,7 +13,7 @@ from replay import BASE, WORLDS, schema_validator
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 CORE_COMMIT = "f" * 40
-BUILD = {"VERSION": "1.2.3", "REVISION": COMMIT, "BUILT_AT": "2026-12-29T13:30:00Z"}
+BUILD = {"MECON_BUILD_VERSION": "1.2.3", "MECON_BUILD_COMMIT": COMMIT, "MECON_BUILD_AT": "2026-12-29T13:30:00Z"}
 
 
 @pytest.fixture
@@ -42,13 +42,18 @@ def test_version_names_the_build_and_nothing_else(built):
     r = get("/version")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert r.json() == {"service": "mecon-reader-facade", "version": "1.2.3", "commit": COMMIT,
-                        "built_at": BUILD["BUILT_AT"]}
+                        "built_at": BUILD["MECON_BUILD_AT"]}
+
+
+def test_a_deployments_own_version_variable_changes_nothing():
+    generic = {"VERSION": "9.9.9", "REVISION": "f" * 40, "BUILT_AT": "2020-01-01T00:00:00Z"}
+    assert build_info(generic) == build_info({})
 
 
 def test_a_build_nobody_stamped_says_null():
     want = {"service": "mecon-reader-facade", "version": None, "commit": None, "built_at": None}
     assert build_info({}) == want
-    assert build_info({"VERSION": "dev", "REVISION": "unknown", "BUILT_AT": "unknown"}) == want
+    assert build_info({"MECON_BUILD_VERSION": "dev", "MECON_BUILD_COMMIT": "unknown", "MECON_BUILD_AT": "unknown"}) == want
 
 
 @pytest.mark.parametrize("health,want", [

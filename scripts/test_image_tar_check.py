@@ -54,14 +54,14 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.run_main(GOOD, "--version", "9.9.9"), 1)
 
     def test_the_build_environment_must_match_the_labels(self):
-        env = {"VERSION": "1.2.3", "REVISION": "abc", "BUILT_AT": "2026-12-29T13:30:00Z"}
+        env = {"MECON_BUILD_VERSION": "1.2.3", "MECON_BUILD_COMMIT": "abc", "MECON_BUILD_AT": "2026-12-29T13:30:00Z"}
 
         def rc(**change):
             e = {k: v for k, v in {**env, **change}.items() if v is not None}
             return self.run_main({**GOOD, "Env": [*GOOD["Env"], *(f"{k}={v}" for k, v in e.items())]}, "--build-env")
         self.assertEqual(rc(), 0)
-        for change in ({"VERSION": "dev"}, {"VERSION": None}, {"REVISION": "unknown"}, {"REVISION": None},
-                       {"BUILT_AT": "unknown"}, {"BUILT_AT": ""}, {"BUILT_AT": None}):
+        for change in ({"MECON_BUILD_VERSION": "dev"}, {"MECON_BUILD_VERSION": None}, {"MECON_BUILD_COMMIT": "unknown"}, {"MECON_BUILD_COMMIT": None},
+                       {"MECON_BUILD_AT": "unknown"}, {"MECON_BUILD_AT": ""}, {"MECON_BUILD_AT": None}):
             with self.subTest(change=change):
                 self.assertEqual(rc(**change), 1)
         self.assertEqual(self.run_main(GOOD), 0)  # asked only of the images that serve /version

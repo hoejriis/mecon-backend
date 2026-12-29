@@ -40,7 +40,7 @@ export MECON_CORE_CONFIG="$t/config.toml"
 "$py" -m mecon_core --check-config
 
 # What the image build stamps (core/Dockerfile).
-export VERSION=9.9.9 REVISION=0123456789abcdef BUILT_AT=2026-01-02T03:04:05Z
+export MECON_BUILD_VERSION=9.9.9 MECON_BUILD_COMMIT=0123456789abcdef MECON_BUILD_AT=2026-01-02T03:04:05Z
 
 start() {
   "$py" -m mecon_core serve > "$t/core.log" 2>&1 &

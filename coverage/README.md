@@ -173,7 +173,7 @@ Deployment id of its own) or a `deployment_id` with an `authority_file` (the fil
 `python -m mecon_coverage --check-config` prints `on`, or `off:` and the reason.
 
 On or off, `GET /version` answers `{"service": "mecon-coverage", "version", "commit", "built_at"}` without a credential,
-from `VERSION`, `REVISION` and `BUILT_AT`, which the image build sets (`null` for a run from source).
+from `MECON_BUILD_VERSION`, `MECON_BUILD_COMMIT` and `MECON_BUILD_AT`, which the image build sets (`null` for a run from source).
 
 **The core's records** (`coreauthority.py`). The service opens the core's SQLite file **read only** (the volume the
 core writes, mounted read-only, with `query_only` on) and asks one view, `coverage_sources_v_authority`, the module's

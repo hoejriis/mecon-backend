@@ -2,7 +2,8 @@
 """Check a built image without running it: read its config from an image tarball (docker save layout, as kaniko's
 --tar-path writes it) and refuse it unless it runs unprivileged, carries the expected version and revision labels,
 and has no secret-looking variable in its environment. With --build-env its environment must also hold what the
-service's GET /version answers: VERSION and REVISION equal to the labels, and BUILT_AT as a UTC time.
+service's GET /version answers: MECON_BUILD_VERSION and MECON_BUILD_COMMIT equal to the labels, and MECON_BUILD_AT
+as a UTC time.
 
     python3 scripts/image_tar_check.py IMAGE.tar --user 10001 --revision SHA [--version V] [--entrypoint JSON] [--build-env]
 
@@ -65,12 +66,12 @@ def problems(config: dict, *, user: str, revision: str, version: str | None, ent
             out.append(f"environment variable {name} looks like a secret (its value is not printed)")
     if build_env:
         env = dict(item.split("=", 1) for item in config.get("Env") or [] if "=" in item)
-        for name, label in (("REVISION", "revision"), ("VERSION", "version")):
+        for name, label in (("MECON_BUILD_COMMIT", "revision"), ("MECON_BUILD_VERSION", "version")):
             want = labels.get(f"org.opencontainers.image.{label}")
             if not want or env.get(name) != want:
                 out.append(f"environment variable {name} is {env.get(name)!r}, expected the {label} label {want!r}")
-        if not BUILT_AT.fullmatch(env.get("BUILT_AT", "")):
-            out.append(f"environment variable BUILT_AT is {env.get('BUILT_AT')!r}, expected a UTC time")
+        if not BUILT_AT.fullmatch(env.get("MECON_BUILD_AT", "")):
+            out.append(f"environment variable MECON_BUILD_AT is {env.get('MECON_BUILD_AT')!r}, expected a UTC time")
     if entrypoint is not None and config.get("Entrypoint") != entrypoint:
         out.append(f"entrypoint is {config.get('Entrypoint')!r}, expected {entrypoint!r}")
     return out

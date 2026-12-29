@@ -58,7 +58,7 @@ token="ci-token-not-a-secret-$RANDOM$RANDOM"
 printf '%s\n' "$token" > "$t/token" && chmod 600 "$t/token"
 port=$(free_port)
 export MECON_READER_HOST=127.0.0.1 MECON_READER_PORT=$port
-export VERSION=9.9.9 REVISION=0123456789abcdef BUILT_AT=2026-01-02T03:04:05Z  # what the image build stamps
+export MECON_BUILD_VERSION=9.9.9 MECON_BUILD_COMMIT=0123456789abcdef MECON_BUILD_AT=2026-01-02T03:04:05Z  # what the image build stamps
 rc=0; timeout 20 "$py" -m mecon_reader_backend > "$t/no-core.out" 2>&1 || rc=$?
 [ "$rc" = 2 ] && grep -q -- "--core-url" "$t/no-core.out" || { echo "the facade without a core: exit $rc, not the usage error 2 naming --core-url" >&2; exit 1; }
 rc=0; MECON_READER_CORE_URL=http://192.0.2.1:9 timeout 20 "$py" -m mecon_reader_backend > "$t/no-token.out" 2>&1 || rc=$?

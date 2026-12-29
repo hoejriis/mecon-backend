@@ -93,7 +93,7 @@ def test_check_config_says_off_or_on(setup, monkeypatch, capsys):
 @pytest.mark.parametrize("on", [False, True])
 def test_version_names_the_build_whether_the_service_is_on_or_off(setup, monkeypatch, on):
     tmp, auth, cfg, mint = setup
-    for k, v in {"VERSION": "1.2.3", "REVISION": "a" * 40, "BUILT_AT": "2026-12-29T13:30:00Z"}.items():
+    for k, v in {"MECON_BUILD_VERSION": "1.2.3", "MECON_BUILD_COMMIT": "a" * 40, "MECON_BUILD_AT": "2026-12-29T13:30:00Z"}.items():
         monkeypatch.setenv(k, v)
     with TestClient(build(str(cfg) if on else None, clock=lambda: NOW)) as c:
         assert c.get("/healthz").status_code == (200 if on else 503)
@@ -101,6 +101,11 @@ def test_version_names_the_build_whether_the_service_is_on_or_off(setup, monkeyp
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert r.json() == {"service": "mecon-coverage", "version": "1.2.3", "commit": "a" * 40,
                         "built_at": "2026-12-29T13:30:00Z"}
+
+
+def test_a_deployments_own_version_variable_changes_nothing():
+    generic = {"VERSION": "9.9.9", "REVISION": "f" * 40, "BUILT_AT": "2020-01-01T00:00:00Z"}
+    assert build_info(generic) == build_info({})
 
 
 def test_a_build_nobody_stamped_says_null():

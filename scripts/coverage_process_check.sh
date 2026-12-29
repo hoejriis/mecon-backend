@@ -60,7 +60,7 @@ EOF
 }
 
 # What the image build stamps (coverage/Dockerfile).
-export VERSION=9.9.9 REVISION=0123456789abcdef BUILT_AT=2026-01-02T03:04:05Z
+export MECON_BUILD_VERSION=9.9.9 MECON_BUILD_COMMIT=0123456789abcdef MECON_BUILD_AT=2026-01-02T03:04:05Z
 
 # 1. No config: off.
 export MECON_COVERAGE_CONFIG="$t/absent.json"

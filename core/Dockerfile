@@ -23,7 +23,7 @@ LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 # GET /version answers these.
-ENV VERSION=${VERSION} REVISION=${REVISION} BUILT_AT=${BUILT_AT}
+ENV MECON_BUILD_VERSION=${VERSION} MECON_BUILD_COMMIT=${REVISION} MECON_BUILD_AT=${BUILT_AT}
 ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     MECON_CORE_CONFIG=/etc/mecon-core/config.toml
 COPY --from=build /opt/site /opt/site

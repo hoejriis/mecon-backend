@@ -199,8 +199,9 @@ address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds eve
   Otherwise 503 `{"status": "not_ready", "reasons": [...]}`, each reason a short phrase (`migrations behind head`,
   `integrity check not passed`, `writer queue full`) that names no module and no queue.
 
-- `GET /version`: the running build, `{"service": "mecon-core", "version", "commit", "built_at"}`, from `VERSION`,
-  `REVISION` and `BUILT_AT`, which the image build sets. A run from source answers `null` for all three.
+- `GET /version`: the running build, `{"service": "mecon-core", "version", "commit", "built_at"}`, from
+  `MECON_BUILD_VERSION`, `MECON_BUILD_COMMIT` and `MECON_BUILD_AT`, which the image build
+  sets. A run from source answers `null` for all three.
 - `GET /reader/health` (with `[identity]`): reader-core's `getHealth`, behind the service token. `{"status", "commit"}`
   with status `ok`, or `degraded` while `/readyz` is not ready; 503 `core_unavailable` when the write probe fails.
 

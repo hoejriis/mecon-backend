@@ -11,7 +11,7 @@ from mecon_core.service import Core
 from mecon_core.version import build_info
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-BUILD = {"VERSION": "1.2.3", "REVISION": COMMIT, "BUILT_AT": "2026-12-29T13:30:00Z"}
+BUILD = {"MECON_BUILD_VERSION": "1.2.3", "MECON_BUILD_COMMIT": COMMIT, "MECON_BUILD_AT": "2026-12-29T13:30:00Z"}
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def client(built, tmp_path):
 def test_version_names_the_build_without_a_credential_and_nothing_else(client):
     r = client.get("/version")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {"service": "mecon-core", "version": "1.2.3", "commit": COMMIT, "built_at": BUILD["BUILT_AT"]}
+    assert r.json() == {"service": "mecon-core", "version": "1.2.3", "commit": COMMIT, "built_at": BUILD["MECON_BUILD_AT"]}
     assert client.post("/version").status_code == 405
 
 
@@ -48,8 +48,13 @@ def test_version_is_served_without_identity_and_reader_health_is_not(built, tmp_
     core.close()
 
 
-@pytest.mark.parametrize("env", [{}, {"VERSION": "dev", "REVISION": "unknown", "BUILT_AT": "unknown"},
-                                 {"VERSION": "", "REVISION": " ", "BUILT_AT": ""}])
+def test_a_deployments_own_version_variable_changes_nothing():
+    generic = {"VERSION": "9.9.9", "REVISION": "f" * 40, "BUILT_AT": "2020-01-01T00:00:00Z"}
+    assert build_info(generic) == build_info({})
+
+
+@pytest.mark.parametrize("env", [{}, {"MECON_BUILD_VERSION": "dev", "MECON_BUILD_COMMIT": "unknown", "MECON_BUILD_AT": "unknown"},
+                                 {"MECON_BUILD_VERSION": "", "MECON_BUILD_COMMIT": " ", "MECON_BUILD_AT": ""}])
 def test_a_build_nobody_stamped_says_null(env):
     assert build_info(env) == {"service": "mecon-core", "version": None, "commit": None, "built_at": None}
 

@@ -130,6 +130,9 @@ ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
+# The coverage map never sees a line of tokens/migrations.py (its SQL is built once, at import), so without a file of their own
+# these mutants ran the whole suite: two of them took 26 of a shard's 45 minutes.
+TOKENS_TESTS = ("tests/test_tokens.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
@@ -752,10 +755,10 @@ MUTANTS = [
     ("at11", "a device token accepts a rate limit", "tokens/store.py",
      [('    elif "rate_limit_per_min" in body:\n        raise', '    elif False:\n        raise')]),
     ("at12", "the database accepts an agent token's rate limit above 600", "tokens/migrations.py",
-     [("AND rate_limit_per_min BETWEEN 1 AND 600", "AND rate_limit_per_min BETWEEN 1 AND 100000")]),
+     [("AND rate_limit_per_min BETWEEN 1 AND 600", "AND rate_limit_per_min BETWEEN 1 AND 100000")], TOKENS_TESTS),
     ("at13", "the database accepts any lifetime", "tokens/migrations.py",
      [("CHECK (expires_at - created_at BETWEEN 60 AND CASE class WHEN 'bridge' THEN 604800 ELSE 31536000 END)",
-       "CHECK (1)")]),
+       "CHECK (1)")], TOKENS_TESTS),
     # ---- who mints, and the order of checks ----
     ("at14", "a presented bearer is not refused", "tokens/http.py",
      [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
@@ -788,7 +791,7 @@ MUTANTS = [
     ("at20", "the secret is stored, not its hash", "tokens/store.py",
      [("(cls, label, digest(secret), json.dumps", "(cls, label, secret[4:], json.dumps")]),
     ("at21", "the database accepts a stored value that is not a sha256", "tokens/migrations.py",
-     [("CHECK (length(secret_hash) = 64 AND secret_hash NOT GLOB '*[^0-9a-f]*')", "CHECK (1)")]),
+     [("CHECK (length(secret_hash) = 64 AND secret_hash NOT GLOB '*[^0-9a-f]*')", "CHECK (1)")], TOKENS_TESTS),
     # ---- the live checks ----
     ("at22", "an agent token outlives its minter's Instance Admin flag", "tokens/store.py",
      [("        return _admin(conn, row.minted_by) is True\n", "        return _admin(conn, row.minted_by) is not None\n")]),
@@ -855,24 +858,24 @@ MUTANTS = [
     ("at48", "an expired agent token is not put on the revocation feed", "tokens/store.py",
      [('        identity_api.announce_revocation(conn, token_id(seq), "expired", now)\n', "        pass\n")]),
     ("at49", "a revocation can be changed afterwards", "tokens/migrations.py",
-     [("WHEN OLD.revoked_at IS NOT NULL\n", "WHEN 0\n")]),
+     [("WHEN OLD.revoked_at IS NOT NULL\n", "WHEN 0\n")], TOKENS_TESTS),
     ("at50", "disabling an account leaves its tokens", "tokens/migrations.py",
-     [("WHEN NEW.action = 'disable'\n", "WHEN NEW.action = 'never'\n")]),
+     [("WHEN NEW.action = 'disable'\n", "WHEN NEW.action = 'never'\n")], TOKENS_TESTS),
     ("at51", "the disable cascade is not audited as the disabler", "tokens/migrations.py",
      [('BEGIN{_revoke(_DISABLED, "account_disabled", "NEW.actor", "NEW.at")}',
-       'BEGIN{_revoke(_DISABLED, "account_disabled", "\'system\'", "NEW.at")}')]),
+       'BEGIN{_revoke(_DISABLED, "account_disabled", "\'system\'", "NEW.at")}')], TOKENS_TESTS),
     ("at52", "the disable's audit entry does not name its actor", "identity/store.py",
      [('f"{mask(acct.address)}, {ended} session(s) ended", actor)', 'f"{mask(acct.address)}, {ended} session(s) ended")')]),
     ("at53", "an owner removed keeps the device tokens it minted", "tokens/migrations.py",
-     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_changed')")]),
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_changed')")], TOKENS_TESTS),
     ("at54", "an owner demoted to member keeps the device tokens it minted", "tokens/migrations.py",
-     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_removed')")]),
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_removed')")], TOKENS_TESTS),
     ("at55", "a minter losing one fleet's owner role loses its tokens of every fleet", "tokens/migrations.py",
-     [('"AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)"', '"AND 1"')]),
+     [('"AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)"', '"AND 1"')], TOKENS_TESTS),
     ("at56", "a cascade writes no audit entry", "tokens/migrations.py",
-     [("          FROM tokens_tokens WHERE {where} ORDER BY seq;\n", "          FROM tokens_tokens WHERE 0;\n")]),
+     [("          FROM tokens_tokens WHERE {where} ORDER BY seq;\n", "          FROM tokens_tokens WHERE 0;\n")], TOKENS_TESTS),
     ("at57", "a cascade puts no agent token on the revocation feed", "tokens/migrations.py",
-     [("WHERE {where} AND class = 'agent' ORDER BY seq;", "WHERE 0;")]),
+     [("WHERE {where} AND class = 'agent' ORDER BY seq;", "WHERE 0;")], TOKENS_TESTS),
     ("at58", "an enrolment revoked or a device retired leaves the device's tokens", "tokens/store.py",
      [('    return _end_all(conn, rows, reason, actor, now)  # type: ignore[arg-type]\n', "    return []\n")]),
     ("at59", "a device's revocation takes any reason", "tokens/store.py",
@@ -884,15 +887,15 @@ MUTANTS = [
      [("FROM tokens_tokens WHERE class != 'agent' \"", "FROM tokens_tokens WHERE class = 'connector' \"")]),
     # ---- the assignment cascade: an assignment's end revokes its former assignee's device tokens for the device ----
     ("at65", "an assignment's end revokes nothing", "tokens/migrations.py",
-     [("WHEN NEW.action = 'device_unassigned'\n", "WHEN NEW.action = 'never'\n")]),
+     [("WHEN NEW.action = 'device_unassigned'\n", "WHEN NEW.action = 'never'\n")], TOKENS_TESTS),
     ("at66", "an assignment's end revokes the former assignee's tokens of every device", "tokens/migrations.py",
-     [('"AND device_id = NEW.device_id")', '"AND 1")')]),
+     [('"AND device_id = NEW.device_id")', '"AND 1")')], TOKENS_TESTS),
     ("at67", "an assignment's end revokes every minter's tokens of the device", "tokens/migrations.py",
-     [("_UNASSIGNED = (\"class != 'agent' AND minted_by = NEW.account_id AND", "_UNASSIGNED = (\"class != 'agent' AND 1 AND")]),
+     [("_UNASSIGNED = (\"class != 'agent' AND minted_by = NEW.account_id AND", "_UNASSIGNED = (\"class != 'agent' AND 1 AND")], TOKENS_TESTS),
     ("at68", "a disable's own unassignments revoke the tokens as minter_lost_role, not account_disabled",
      "tokens/migrations.py",
      [("WHERE assignment_id = NEW.assignment_id AND end_reason = 'account_disabled')",
-       "WHERE assignment_id = NEW.assignment_id AND 0)")]),
+       "WHERE assignment_id = NEW.assignment_id AND 0)")], TOKENS_TESTS),
     # ---- a device token whose minter lost access lists with no device id; the row and the audit keep it ----
     ("at69", "a device token revoked as minter_lost_role still shows its device id", "tokens/store.py",
      [('REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})', 'REDACTED_REASONS = frozenset({"fleet_transferred"})')]),
@@ -903,7 +906,7 @@ MUTANTS = [
     ("at72", "the redaction is written to the stored row by a cascade", "tokens/migrations.py",
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
-       "binding = '{{\"device_id\":null}}' WHERE {where};")]),
+       "binding = '{{\"device_id\":null}}' WHERE {where};")], TOKENS_TESTS),
     # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
     *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
         ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",

@@ -321,7 +321,7 @@ test('the operations: the writes take the CSRF token and a required key, and eac
   for (const [path, item] of Object.entries(doc.paths)) for (const [method, op] of Object.entries(item)) ops[op.operationId] = { path, method, op };
   assert.deepEqual(OFFER_OPERATIONS.map((o) => [ops[o].method, ops[o].path]), [['get', '/assignment-offers'], ['post', '/assignment-offers/{offer_id}/accept'], ['post', '/assignment-offers/{offer_id}/decline']]);
   const names = (op) => (op.parameters ?? []).map((p) => p.$ref?.split('/').pop() ?? p.name);
-  assert.deepEqual(names(ops.listAssignmentOffers.op), []);
+  assert.deepEqual(names(ops.listAssignmentOffers.op), ['RequestId']); // draft 29: every operation takes X-Request-Id
   for (const o of OFFER_WRITE_OPERATIONS) {
     assert.ok(names(ops[o].op).includes('Csrf'), `${o} takes the CSRF token`);
     assert.equal(ops[o].op.parameters.find((p) => p.name === 'Idempotency-Key')?.required, true, `${o} needs a key`);

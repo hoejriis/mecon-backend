@@ -1225,7 +1225,7 @@ MUTANTS = [
          [('code = {"session_ended": "unauthenticated", "forbidden": "forbidden"}.get(r.reason, "not_found")',
            'code = {"session_ended": "unauthenticated", "forbidden": "not_found"}.get(r.reason, "forbidden")')]),
         ("dr5", "a firmware version nobody reported is estimated", "devices/reads.py",
-         [('"assigned_user_id": facts["assigned"], "firmware_version": None,', '"assigned_user_id": facts["assigned"], "firmware_version": "0.0.0",')]),
+         [('"firmware_version": version,\n            "online"', '"firmware_version": version or "0.0.0",\n            "online"')]),
         ("dr6", "a device never heard has a last-heard time (its record's)", "devices/reads.py",
          [('"last_heard_at": None if held is None else held["live_at"]', '"last_heard_at": view["presence"]["since"] if held is None else held["live_at"]')]),
         ("dr7", "a device whose credentials are revoked or lost is shown online", "devices/reads.py",

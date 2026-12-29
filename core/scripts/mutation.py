@@ -140,6 +140,7 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
+SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -516,6 +517,22 @@ MUTANTS = [
        '                                  "principal = \'fleet_owner\' LIMIT 1"')]),
     ("z27", "an agent token reports the role areas whether or not it holds the area", "access.py",
      [('(v if a in grant.areas else "forbidden")', '(v if (a in grant.areas or a in ROLE_AREAS) else "forbidden")')]),
+    # the instance capabilities (the admin-api public observation sources): the Instance Admin's alone
+    ("z28", "an instance capability takes the list path, so every account is allowed", "access.py",
+     [('    if row.resource == "instance":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
+    ("z29", "an instance capability ignores the account's Instance Admin flag", "access.py",
+     [('row.allow & ({"instance_admin"} if who.instance_admin else set())', 'row.allow & {"instance_admin"}')],
+     SOURCES_ACCESS_TESTS),
+    ("z30", "a caller without the flag is told not_found instead of forbidden", "access.py",
+     [('        if not granted:\n            raise Refused("forbidden")\n',
+       '        if not granted:\n            raise Refused("not_found")\n')], SOURCES_ACCESS_TESTS),
+    ("z31", "an agent token with the observations area reaches sources.write", "access.py",
+     [('Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True)',
+       'Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True, area="observations")')], SOURCES_ACCESS_TESTS),
+    ("z32", "the sources routes answer a forbidden caller with the resolver's 404", "observations/http.py",
+     [('    if r.reason == "forbidden":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),

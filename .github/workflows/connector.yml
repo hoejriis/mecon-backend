@@ -1,11 +1,11 @@
 name: connector
 on:
   pull_request:
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -106,6 +106,24 @@ jobs:
         run: |
           make check-connector
           echo "$GITHUB_WORKSPACE/connector/.venv/bin" >> "$GITHUB_PATH"
+      # The checks the image job made in a container, now without a Docker daemon: the image's user, entrypoint and
+      # labels come from its tarball (image-tar below); here the installed connector, as the image runs it, and the
+      # compose example. PyYAML for the compose check comes from its lock, job-locally (the runner's Python may be
+      # externally managed).
+      - name: The connector's version, its example config, and the compose example (read-only, loopback port, config mounted read-only)
+        working-directory: .
+        env:
+          # connector/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
+          # pythonpath), so the package comes from its source tree, as in the tests.
+          CONNECTOR_SRC: ${{ github.workspace }}/connector/src
+        run: |
+          want=$(python3 -c 'import tomllib; print(tomllib.load(open("connector/pyproject.toml", "rb"))["project"]["version"])')
+          test "$(PYTHONPATH="$CONNECTOR_SRC" connector/.venv/bin/python -m mecon_connector --version)" = "$want"
+          PYTHONPATH="$CONNECTOR_SRC" connector/.venv/bin/python -m mecon_connector --check-config --config connector/config.example.toml
+          python3 -m pip install -q --require-hashes --no-deps --target "$RUNNER_TEMP/compose-check" \
+            -r scripts/requirements-compose-check.lock
+          PYTHONPATH="$RUNNER_TEMP/compose-check" python3 scripts/compose_check.py connector/deploy/docker-compose.example.yml \
+            --read-only connector --ro-mount connector=/etc/mecon-connector --ports connector=127.0.0.1:9464:9464
       - name: Guarded mutants list is current
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
@@ -223,33 +241,6 @@ jobs:
           name: mutation-outcomes
           path: ${{ runner.temp }}/mutation-outcome
           if-no-files-found: ignore
-
-  image:
-    needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - name: Build runtime image for amd64 and arm64
-        run: docker buildx build -f connector/Dockerfile --target runtime --platform linux/amd64,linux/arm64 .
-      - name: Build and smoke-test the amd64 image
-        run: |
-          docker build -f connector/Dockerfile --target runtime -t mecon-connector:ci .
-          test "$(docker run --rm mecon-connector:ci --version)" = "0.1.0"
-          test "$(docker run --rm --entrypoint id mecon-connector:ci -u)" != "0"
-          . .github/ci/docker-helpers.sh
-          vol_from "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" connector/config.example.toml:c.toml
-          docker run --rm -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
-      - name: Read-only root filesystem, no capabilities, as in the compose example
-        run: |
-          trap 'docker volume rm -f "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" >/dev/null' EXIT
-          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 \
-            -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
-      - name: Compose example is valid
-        run: docker compose -f connector/deploy/docker-compose.example.yml config -q
 
   image-tar:
     needs: [scope, test]

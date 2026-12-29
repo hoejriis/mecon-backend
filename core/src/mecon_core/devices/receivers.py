@@ -4,10 +4,11 @@ instance owner's fleets, and the receivers in any fleet. Read only, in the calle
 A receiver is named by its public key, the node key it enrolled with (``devices_identities.node_key``). Every device of
 the core is in a fleet, so every enrolled device is in ``fleeted``, whatever its lifecycle: a revoked or lost device
 stays a fleet's receiver, because leaving it out would make its hearings count as a fleet-less receiver's, which the
-public map lists (the fail-open side). A device that never enrolled has no key and is in neither set. ``own`` is every
-receiver in a fleet whose owners include the instance's owner (an enabled account with the fleet's ``owner`` role), so
-``own`` is a subset of ``fleeted``. The core stores no second (Companion) key for a receiver yet; only node keys are
-listed.
+public map lists (the fail-open side). A device removed from its fleet stays in ``fleeted`` for the same reason, and
+leaves ``own``: it is nobody's receiver any more. A device that never enrolled has no key and is in neither set.
+``own`` is every receiver in a fleet whose owners include the instance's owner (an enabled account with the fleet's
+``owner`` role), so ``own`` is a subset of ``fleeted``. The core stores no second (Companion) key for a receiver yet;
+only node keys are listed.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ def receiver_sets(conn: sqlite3.Connection, owner_account_id: str) -> tuple[list
         "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})
     own = sorted({k.lower() for (k,) in conn.execute(
         "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "
-        "WHERE d.fleet_id IN (SELECT fleet_id FROM devices_v_fleet_principals "
+        "WHERE d.removed_at IS NULL AND d.fleet_id IN (SELECT fleet_id FROM devices_v_fleet_principals "
         "WHERE account_id = ? AND principal = 'fleet_owner')", (owner_account_id,))})
     return own, fleeted
 

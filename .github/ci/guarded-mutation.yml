@@ -48,7 +48,7 @@ scripts:
         ids: [a1-a6]
         reason: "auth: expired, revoked, unknown and disabled-account sessions, session end on admin change"
       - group: fleet-receivers
-        ids: [frx1-frx10]
+        ids: [frx1-frx12]
         reason: "auth and security: GET /fleet-receivers' own service token, and the sets the public map's eligibility rests on (a receiver missing from fleeted counts as fleet-less and is listed)"
       - group: csrf-origin
         ids: [x1-x2, o1-o4]

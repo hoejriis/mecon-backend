@@ -1836,6 +1836,10 @@ MUTANTS = [
          [('        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})', '        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.lifecycle = \'active\'")})')]),
         ('frx10', 'an answer over the byte bound is sent', 'fleet_receivers.py',
          [('        if len(body) > devices_api.RECEIVERS_MAX_BYTES:', '        if False:')]),
+        ('frx11', 'a removed device stays in own', 'devices/receivers.py',
+         [('        "WHERE d.removed_at IS NULL AND d.fleet_id IN', '        "WHERE d.fleet_id IN')]),
+        ('frx12', 'a removed device leaves fleeted', 'devices/receivers.py',
+         [('JOIN devices_devices d ON d.device_id = i.device_id")})', 'JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.removed_at IS NULL")})')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----

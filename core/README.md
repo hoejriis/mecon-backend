@@ -784,13 +784,14 @@ feed's one question: which receivers are in the instance owner's fleets (`own`) 
   `core_unavailable`, never empty sets, so the feed publishes nothing.
 - **Receivers.** A receiver is an enrolled device, named by its node key in lower case. Every enrolled device is in
   `fleeted`, whatever its lifecycle: a revoked or lost one stays, since leaving it out would make its hearings count as a
-  fleet-less receiver's, which the public map lists. A device that never enrolled has no key and is in neither set.
+  fleet-less receiver's, which the public map lists. A device removed from its fleet stays in `fleeted` for the same
+  reason and leaves `own`. A device that never enrolled has no key and is in neither set.
   The core stores no Companion key yet, so a gateway is listed under its node key only.
 - **Whole sets and versions.** Both sets are built at each request and sent whole. Over 10,000 keys in a set, or over
   2 MiB in all, is 503 `too_many`, never a shortened list. `version` (a hash of both sets) is the quoted `ETag`, and a
   matching `If-None-Match` is 304. Every answer is `Cache-Control: no-store`.
 - **Tests.** `tests/test_fleet_receivers_cases.py` replays the contract's 15 cases on a real core. Its mutants
-  `frx1`-`frx10` are guarded.
+  `frx1`-`frx12` are guarded.
 
 ### Isolation and the route walker
 

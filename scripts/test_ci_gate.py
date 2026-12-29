@@ -737,8 +737,8 @@ class OneJobCore(unittest.TestCase):
                 ("pull_request", "one", "one", "mutation-changed,jobs-mutation-changed"), ("pull_request", "one", "none", "mutation-changed"),
                 ("push", "none", "none", ""), ("pull_request", "shards", "one", "jobs-mutation-changed,mutation-all"),
                 ("pull_request", "none", "shards", "mutation-all"), ("pull_request", "", "", ""),
-                # advisory runs: nothing re-evaluates main's gate after their shards, so it must not wait for them
-                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "")):
+                # a nightly is advisory: nothing re-evaluates main's gate after its shards, so it must not wait for them
+                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "mutation-all")):
             out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
                                  check=True, capture_output=True, text=True).stdout.splitlines()
             self.assertEqual(out[out.index("--await") + 1], want, (event, core, jobs))
@@ -776,6 +776,21 @@ class OneJobCore(unittest.TestCase):
         self.assertEqual(st(both, mutation_changed="success"), "wait")
         self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="failure"), "fail")
         self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="success"), "pass")
+
+    def test_a_manual_run_on_a_pull_requests_head_does_not_turn_its_gate_green(self):
+        # Its verdict replaces the pull request's own, so it must name the job that judges the full set, and that job must run.
+        cond = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-all"]).group(1)
+        self.assertNotIn("workflow_dispatch", cond)
+        self.assertIn("github.event_name != 'schedule'", cond)
+        for before in ({"core / mutation-changed (pull_request)": ("failure", "")},  # a mutant survived
+                       {"core / mutation-changed (pull_request)": ("pending", "")}, {}):  # still running; no label
+            rows = {"verdict/core": ("success", "tests=5 mutation=na await=mutation-all"),
+                    "core / test (workflow_dispatch)": ("success", ""), **before}
+            self.assertEqual(g.decide({"core"}, rows)[0], "wait")
+            for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+                # newest first, as the API lists them: the pull request's own mutation-all was skipped, which reads success
+                rows2 = {"core / mutation-all (workflow_dispatch)": (state, ""), **rows, "core / mutation-all (pull_request)": ("success", "")}
+                self.assertEqual(g.decide({"core"}, rows2)[0], want, (before, state))
 
     def test_the_longest_verdict_fits_a_status_description(self):
         text = "tests=99999 mutation=early await=mutation-changed,jobs-mutation-changed,mutation-all"

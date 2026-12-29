@@ -210,7 +210,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('uk1', "no unlock secret is issued", R, "...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {})", ""),
   M('uk2', "every Deployment issues an unlock secret", R, "this.unlockSecrets = setup.unlock_secret === true;", "this.unlockSecrets = true;"),
   M('uk3', "an unlock secret is not a private literal", R, "if (this.unlockSecrets) out.push(unlockSecretFor(this.id, en.id));", ""),
-  M('uk4', "an unlock secret is not checked in the answer of a read of an enrolment", V, "'listDeviceAssignmentOffers', 'getEnrolment', 'confirmEnrolment']", "'listDeviceAssignmentOffers']"),
+  M('uk4', "an unlock secret is not checked in the answer of a read of an enrolment", V, "'listDeviceAssignmentOffers', 'getEnrolment', 'listEnrolments', 'confirmEnrolment']", "'listDeviceAssignmentOffers']"),
   M('uk5', "an unlock secret may be any length", Y, "unlock_secret: { type: string, pattern: '^[0-9a-f]{64}$'", "unlock_secret: { type: string, pattern: '^[0-9a-f]+$'"),
   M('q6', 'a Companion is assigned to nobody', R, "assigned: en.role === 'companion' ? en.enrolee : null,", "assigned: null,"),
   M('q7', 'a Repeater is assigned to the enrolee', R, "assigned: en.role === 'companion' ? en.enrolee : null,", "assigned: en.enrolee,"),

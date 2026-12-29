@@ -1505,6 +1505,23 @@ test('a Backend that keeps no membership apart from assignment counts as members
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-1' }).status, 201);
 });
 
+test('the replay checks every list of enrolments itself: a nonce in it, one the caller may not read, and one left out are each named', () => {
+  const orig = Backend.prototype.listEnrolments;
+  const c = structuredClone(findCase(doc('enrol'), 'enr-39'));
+  // The expectations of the case are dropped, so that what is found is found by the check and not by a comparison.
+  c.steps = c.steps.map((st) => (st.do === 'enrolments' && st.expect.status === 200 ? { ...st, expect: { status: 200 } } : st));
+  const found = (list) => {
+    Backend.prototype.listEnrolments = list;
+    try { return replayCase(c, buildContext()).join('\n'); } finally { Backend.prototype.listEnrolments = orig; }
+  };
+  assert.equal(found(orig), '');
+  const all = (view) => function listEnrolments(actor) { return this.session(actor) ? this.ok(200, { enrolments: [...this.enrolments.values()].map((en) => view(this, en)) }) : this.fail('unauthenticated'); };
+  assert.match(found(all((w, en) => w.enrolmentState(en))), /the enrolments of u-owner-a are enr-1, enr-2, enr-3, not enr-1, enr-2/);
+  assert.match(found(function listEnrolments(actor) { const r = orig.call(this, actor); return r.status === 200 ? this.ok(200, { enrolments: r.body.enrolments.slice(1) }) : r; }), /the enrolments of u-owner-a are enr-2, not enr-1, enr-2/);
+  // A nonce under a name the schema lets through is still a nonce.
+  assert.match(found(function listEnrolments(actor) { const r = orig.call(this, actor); return r.status === 200 ? this.ok(200, { enrolments: r.body.enrolments.map((e) => ({ ...e, device_refusal: this.enrolments.get(e.enrolment_id).nonce })) }) : r; }), /a list of enrolments carries a binding nonce/);
+});
+
 test('the case files are what the README says: two hundred and seventy-three cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);

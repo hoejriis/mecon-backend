@@ -58,7 +58,11 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
   generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
   other module's tables: the devices facts it needs come through `devices.api`.
-- `observations` is an empty skeleton with no migration steps.
+- `observations` holds the public observation sources the Instance Admin registers (step 1): a unique name, a contact
+  kept only on opt-in, the state `active`, `paused` or `retired` (retiring is final, and a retired source keeps its
+  name while its marker lasts), and the keys that replay a registration, scoped to the actor that sent them. Its store
+  states a source's health (`ok`, `stale` after more than 3600 seconds without a sighting, `unknown`, `inactive`); no
+  route serves it yet.
 
 ## Storage
 

@@ -623,6 +623,7 @@ test('the log events of both services are read on without a miss or a repeat, at
   assert.deepEqual(w.readEvents(A, { limit: 1, since: 999100 }).body.events.map((e) => e.ts), [999100.5]);
   assert.equal(w.readEvents(A, { limit: 5 }).body.next_since, 1000000, 'exactly full, with nothing left out');
   assert.equal(w.readEvents(A, { limit: 2, device: 'dev-1' }).body.next_since, 1000000, 'one service exactly full, with nothing left out');
+  assert.equal(w.readEvents(A, { limit: 1, device: 'dev-1' }).body.next_since, 999000.25, 'one service full with one left out, and nothing from the other');
 });
 
 test('only an agent token with the admin area and no fleet reads the log events, and none while the core is down', () => {

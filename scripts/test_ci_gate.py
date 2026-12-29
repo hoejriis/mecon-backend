@@ -458,8 +458,41 @@ class Evaluate(unittest.TestCase):
     def test_job_state_mapping(self):
         self.assertEqual(g._job_state("success"), "success")
         self.assertEqual(g._job_state("failure"), "failure")
-        self.assertEqual(g._job_state("cancelled"), "error")
+        self.assertEqual(g._job_state("cancelled"), "pending")  # no verdict (Issue #404)
+        self.assertEqual(g._job_state("nonsense"), "error")
         self.assertEqual(g._job_state("pending"), "pending")
+
+    def test_a_cancelled_job_waits_and_is_never_red_or_green(self):
+        # Issue #404: the forge posts a cancelled job as `failure`, "Has been cancelled".
+        gone = ("failure", "Has been cancelled")
+        test, agg = "core / test (pull_request)", "core / mutation-all (pull_request)"
+        v, why = g.decide({"core"}, {test: gone, agg: gone})
+        self.assertEqual((v, why), ("wait", ["core: test was cancelled: run it again"]))
+        # an earlier run's green verdict does not count for a later run that was cancelled
+        st = g.Statuses({"verdict/core": ("success", "tests=5"), test: gone, agg: ("success", "")}, ids={"verdict/core": 5, test: 9, agg: 6})
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+        # the tests passed, then the mutation set was cancelled
+        self.assertEqual(g.decide({"core"}, {"verdict/core": ("success", "tests=5"), test: ("success", ""), agg: gone})[0], "wait")
+        # a real failure beside a cancelled job, or with any other description, stays red
+        self.assertEqual(g.decide({"core"}, {test: ("failure", "Failing after 3m"), agg: gone})[0], "fail")
+        self.assertEqual(g.decide({"core", "capture"}, {test: gone, "capture / test (pull_request)": ("failure", "Failing after 3m")})[0], "fail")
+
+    def test_a_cancelled_verdict_job_posts_a_pending_verdict_and_the_next_run_settles_it(self):
+        import contextlib
+        import io
+        from unittest import mock
+        f = forge_with_plan("connector")
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "log")
+            with open(log, "w", encoding="utf-8") as fh:
+                fh.write("Ran 7 tests in 0.1s\n\nOK\n")
+            for word, verdict, gate in (("success", "success", "success"), ("cancelled", "pending", "pending"),
+                                        ("success", "success", "success"), ("failure", "failure", "failure")):
+                with mock.patch.object(g, "make_api", lambda *_: f), mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    g.main(["verdict", "--component", "connector", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
+                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/connector"][0], verdict, word)
+                self.assertEqual(f.gate(), gate, word)
 
     def test_start_of_job_evaluation_turns_a_green_gate_pending(self):
         # Issue #226: a green verdict job is re-run; its first step evaluates with itself pending, so the old verdict

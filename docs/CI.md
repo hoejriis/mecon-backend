@@ -21,6 +21,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
+- A cancelled job is no verdict: `gate` waits, and says which test job to run again when no newer run is queued. An
+  earlier green verdict of the same head does not count then. A job stopped at its time limit looks the same to the gate.
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.
@@ -166,7 +168,7 @@ reports its decision. `.github/workflows/release.yml` publishes on the tag.
 
 - `coverage.yml` is the `coverage` component's workflow (its verdict gates, see above). Like the other component workflows it has a nightly schedule for the guarded mutants.
 - `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
-- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `images.yml`'s `smoke` job runs it with `--no-reader` against the public map feed container (expected off) and the facade container (degraded health allowed). That job needs a Docker daemon and runs only when the `DOCKER_JOBS` variable is `on`.
+- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `scripts/reader_backend_process_check.sh`, in `reader-backend.yml`'s test job, runs it with `--no-reader` against the public map feed process (expected off) and the facade process (degraded health allowed), without a Docker daemon.
 - `dependency-audit.yml` runs weekly (and on demand) and audits the locked Python and npm dependencies; a finding files or updates one Issue on the forge. It blocks nothing.
 - `gate.yml` also runs the documentation link check (`python3 -m unittest scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py --anchors`) on every run.
 

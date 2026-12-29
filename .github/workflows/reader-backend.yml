@@ -1,11 +1,11 @@
 name: reader-backend
 on:
   pull_request:
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -111,15 +111,18 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml
 
-  # The app test endpoint (docs/RUNBOOK_APP_TEST.md): build its image, run it as deployed (read-only root, no
-  # capabilities, loopback only) and replay its guarantees against it over HTTP, the operator commands through its control socket.
+  # The app test endpoint (docs/RUNBOOK_APP_TEST.md), without a Docker daemon: its compose file is checked by
+  # scripts/compose_check.py, and the endpoint runs as a plain process on loopback, where its guarantees are replayed over
+  # HTTP and the operator commands through its control socket. The image itself (uid 10001, entrypoint, no secret in its
+  # environment) is checked by images.yml's kaniko tarball check of mecon-app-test.
   app-test-endpoint:
     needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 40
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 20
     env:
       ORIGIN: https://app-test.example.org
+      PYTHONPATH: ${{ github.workspace }}/reader-backend/src
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -129,53 +132,33 @@ jobs:
           cache-dependency-path: reader-backend/requirements-dev.lock
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r reader-backend/requirements-dev.lock
-      - name: Build the image
-        run: docker build -f reader-backend/Dockerfile.app-test --build-arg VERSION=ci --build-arg REVISION=${{ github.sha }} -t mecon-app-test:ci .
-      - name: Unprivileged, no secret baked in, refuses to start without an origin
-        run: |
-          test "$(docker run --rm --entrypoint id mecon-app-test:ci -u)" = "10001"
-          if docker run --rm --entrypoint sh mecon-app-test:ci -c 'env | grep -iE "TOKEN|PASSWORD|SECRET"'; then exit 1; fi
-          if docker run --rm --read-only --tmpfs /tmp mecon-app-test:ci; then exit 1; fi
-      - name: The compose example publishes only the facade's port, on loopback unless told otherwise
+      - name: The compose example publishes only the facade's port, on loopback unless told otherwise, and needs an origin
         working-directory: deploy/app-test
         run: |
-          APP_TEST_ORIGIN=$ORIGIN docker compose -f compose.yml config --format json > "$RUNNER_TEMP/c.json"
-          python -c "import json,sys; p=json.load(open(sys.argv[1]))['services']['app-test']['ports']; assert [(x['host_ip'], x['target']) for x in p] == [('127.0.0.1', 8787)], p" "$RUNNER_TEMP/c.json"
-          APP_TEST_ORIGIN=$ORIGIN APP_TEST_BIND=192.0.2.7 docker compose -f compose.yml config --format json > "$RUNNER_TEMP/c.json"
-          python -c "import json,sys; p=json.load(open(sys.argv[1]))['services']['app-test']['ports']; assert [x['host_ip'] for x in p] == ['192.0.2.7'], p" "$RUNNER_TEMP/c.json"
-          if docker compose -f compose.yml config > /dev/null 2>&1; then echo "started without APP_TEST_ORIGIN"; exit 1; fi
-      - name: Start it (read-only root, no capabilities)
+          python ../../scripts/compose_check.py compose.yml --env APP_TEST_ORIGIN=$ORIGIN --read-only app-test \
+            --ports app-test=127.0.0.1:8787:8787
+          python ../../scripts/compose_check.py compose.yml --env APP_TEST_ORIGIN=$ORIGIN --env APP_TEST_BIND=192.0.2.7 \
+            --ports app-test=192.0.2.7:8787:8787
+          if python ../../scripts/compose_check.py compose.yml; then echo "resolved without APP_TEST_ORIGIN"; exit 1; fi
+      # One step: the endpoint is a background process of this step's shell, stopped by its trap, so nothing relies on a
+      # process outliving the step that started it.
+      - name: Refuses to start without an origin; on loopback it reports this commit and passes the replay over HTTP
         run: |
-          . .github/ci/docker-helpers.sh
-          name="app-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          # The daemon is outside this job: nothing is published on its host (the compose step above checks the
-          # published port); /tmp is a volume the replay container shares, because the control socket lives there.
-          docker volume rm -f "$name-tmp" >/dev/null 2>&1 || true
-          docker volume create "$name-tmp" >/dev/null
-          docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges -v "$name-tmp:/tmp" \
-            -e MECON_APP_TEST_ORIGIN=$ORIGIN \
-            -e MECON_APP_TEST_EXPIRE_AFTER_S=5 -e MECON_APP_TEST_LOGIN_LIFETIME_S=10 mecon-app-test:ci
-          wait_http "$name" http://127.0.0.1:8787/api/reader/v1/health 30
-          test "$(probe "$name" -s http://127.0.0.1:8787/api/reader/v1/health | python -c 'import json,sys; print(json.load(sys.stdin)["commit"])')" = "${{ github.sha }}"
-      - name: Replay the endpoint's guarantees over HTTP
-        run: |
-          . .github/ci/docker-helpers.sh
-          name="app-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          vol_from "$name-replay" reader-backend/scripts:scripts reader-backend/src:src
-          # The replay runs from the endpoint's own image, in the endpoint's network namespace and with its /tmp, so
-          # 127.0.0.1 is the endpoint and the operator command talks to the control socket directly.
-          docker run --rm --network "container:$name" -v "$name-tmp:/tmp" -v "$name-replay:/r:ro" --entrypoint python \
-            mecon-app-test:ci /r/scripts/app_test_replay.py --base-url http://127.0.0.1:8787 --origin $ORIGIN \
+          # The control socket under the runner's temp directory, for the endpoint and for the replay's `ctl` commands. Set
+          # here, not in the job's env: the forge's schema does not allow the runner context there.
+          export MECON_APP_TEST_CONTROL_SOCKET="$RUNNER_TEMP/app-test/control.sock"
+          # argparse's usage error is exit 2; anything else (0, or timeout's 124 for an endpoint that started) fails.
+          rc=0; timeout 20 python -m mecon_reader_backend.app_test || rc=$?
+          if [ "$rc" -ne 2 ]; then echo "without an origin: exit $rc, not the usage error 2"; exit 1; fi
+          MECON_APP_TEST_ORIGIN=$ORIGIN MECON_APP_TEST_HOST=127.0.0.1 MECON_APP_TEST_PORT=8787 \
+            MECON_APP_TEST_COMMIT=${{ github.sha }} MECON_APP_TEST_EXPIRE_AFTER_S=5 MECON_APP_TEST_LOGIN_LIFETIME_S=10 \
+            timeout 900 python -m mecon_reader_backend.app_test > "$RUNNER_TEMP/app-test.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; echo "--- endpoint log"; tail -100 "$RUNNER_TEMP/app-test.log"' EXIT
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8787/api/reader/v1/health >/dev/null && break; sleep 1; done
+          test "$(curl -sf http://127.0.0.1:8787/api/reader/v1/health | python -c 'import json,sys; print(json.load(sys.stdin)["commit"])')" = "${{ github.sha }}"
+          python reader-backend/scripts/app_test_replay.py --base-url http://127.0.0.1:8787 --origin $ORIGIN \
             --ctl "python -m mecon_reader_backend.app_test ctl" --expire-wait-s 30 --unknown-wait-s 30
-      - name: Container log
-        if: always()
-        run: docker logs "app-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" 2>&1 | tail -100 || true
-      - name: Remove the container
-        if: always()
-        run: |
-          name="app-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker rm -f "$name" || true
-          docker volume rm -f "$name-tmp" "$name-replay" || true
 
   # Counts the mutants this change selects (standard library only, no tests), so the shards start only when there is
   # something to run. A manual run, or a change to the script, the selection helper, the tests, their fixtures or the

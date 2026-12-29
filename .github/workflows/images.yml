@@ -151,7 +151,7 @@ jobs:
         working-directory: deploy/first-block
         run: |
           python3 ../../scripts/compose_check.py compose.yml --env MECON_VERSION=0.0.0 --env MECON_REGISTRY=registry.example \
-            --env PROXY_NETWORK=ci-proxy --env PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 --ports public-map=127.0.0.1:8788
+            --env PROXY_NETWORK=ci-proxy --env PUBLIC_MAP_TRUSTED_PROXY=192.0.2.1 --ports public-map=127.0.0.1:8788:8788
           grep -q 'PUBLIC_MAP_ENABLED:-false' compose.yml
           if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility/eligibility.toml; then exit 1; fi
           if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility/eligibility.toml; then exit 1; fi

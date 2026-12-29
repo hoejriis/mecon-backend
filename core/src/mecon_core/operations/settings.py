@@ -18,7 +18,8 @@ import sqlite3
 from . import store
 
 SCOPE = "deployment"
-DEFAULT_DAYS = 365
+# What applies until an administrator sets a value: the contract's defaults, the windows the services keep today.
+DEFAULT_DAYS = {"retention.observations_days": 90, "retention.coverage_days": 365}
 MAX_DAYS = 365  # the effective retention is never longer, whatever is configured (admin-api ``ad-retention``)
 MIN_DAYS = 1
 VALUE_MAX = 2**53 - 1  # the largest integer every JSON client reads exactly; the contract names no highest value
@@ -26,7 +27,7 @@ DISABLED_ACCOUNT_DAYS = 30
 MARKER_DAYS = 30
 PREVIEW_TTL_S = 300
 KEY_MAX = 64
-RETENTION_KEYS = ("retention.observations_days", "retention.coverage_days")
+RETENTION_KEYS = tuple(DEFAULT_DAYS)
 READ_ONLY_KEYS = frozenset({"retention.disabled_user_days"})
 SECRET_KEYS = frozenset({"repeater.guest_password"})
 # Writable keys of the contract's deployment scope that this core does not hold yet: said so, never "no such field".
@@ -47,17 +48,25 @@ class Refusal(Exception):
         self.status = ERRORS[code]
 
 
-def configured(conn: sqlite3.Connection, key: str) -> int:
-    """The value in force for ``key`` as it was set, or the contract's default when none is set (or it was reset)."""
+def override(conn: sqlite3.Connection, key: str) -> int | None:
+    """The value an administrator set for ``key``, or None when none is set (or it was reset)."""
     row = conn.execute("SELECT value FROM operations_settings WHERE key = ?", (key,)).fetchone()
-    return DEFAULT_DAYS if row is None or row[0] is None else row[0]
+    return None if row is None else row[0]
+
+
+def configured(conn: sqlite3.Connection, key: str) -> int:
+    """The value an administrator set for ``key``, or the contract's default."""
+    value = override(conn, key)
+    return DEFAULT_DAYS[key] if value is None else value
 
 
 def retention(conn: sqlite3.Connection) -> dict:
-    """admin-api ``Retention``: each class as configured and effective, never above MAX_DAYS, with the fixed periods."""
+    """admin-api ``Retention``: each class as configured and effective, never above MAX_DAYS, and whether an
+    administrator set it (``source``), with the fixed periods."""
     def days(key: str) -> dict:
         value = configured(conn, key)
-        return {"configured": value, "effective": min(value, MAX_DAYS)}
+        return {"configured": value, "effective": min(value, MAX_DAYS),
+                "source": "default" if override(conn, key) is None else "override"}
     return {"observations_days": days("retention.observations_days"), "coverage_days": days("retention.coverage_days"),
             "disabled_account_days": DISABLED_ACCOUNT_DAYS, "marker_days": MARKER_DAYS, "max_days": MAX_DAYS}
 
@@ -114,7 +123,7 @@ def preview(conn: sqlite3.Connection, actor_id: str, subject_id: object, body: o
     shown = []
     for key, value in asked:
         before = configured(conn, key)
-        after = DEFAULT_DAYS if value is None else value
+        after = DEFAULT_DAYS[key] if value is None else value
         effect = "unchanged" if before == after else "reset" if value is None else "set"
         shown.append({"key": key, "effect": effect, "before": before, "after": after,
                       "requires_confirmation": after < before, "delivery": "backend",

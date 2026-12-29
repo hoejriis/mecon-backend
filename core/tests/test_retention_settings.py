@@ -38,7 +38,8 @@ class RW(TokenWorld):
         return self.call(who, "settings/apply", {"preview_id": preview_id, "key": key, "body": body}, **kw)
 
     def set(self, key, value, idem):
-        p = self.preview([{"key": key, "value": value}]).json()
+        change = {"key": key, "reset": True} if value is None else {"key": key, "value": value}
+        p = self.preview([change]).json()
         r = self.apply(p["preview_id"], idem, p.get("confirm_token"))
         assert r.status_code == 200, r.text
         return r.json()
@@ -77,7 +78,7 @@ def contract_case(path, case_id):
     return next(c for c in doc["cases"] if c["id"] == case_id)
 
 
-@pytest.mark.parametrize("case_id", ["cf-01", "cf-02", "cf-03", "cf-07"])
+@pytest.mark.parametrize("case_id", ["cf-01", "cf-02", "cf-03", "cf-07", "cf-08"])
 def test_the_settings_contracts_retention_cases_replay(w, case_id):
     made = {}
     for n, step in enumerate(contract_case("settings-scopes/v1/cases/confirm.json", case_id)["steps"]):
@@ -125,7 +126,7 @@ def test_a_preview_changes_nothing_and_an_apply_writes_the_value_and_one_audit_e
     assert set(p) == {"preview_id", "scope", "subject_id", "subject_rev", "expires_at", "requires_confirmation",
                       "confirm_token", "changes"}
     assert (p["scope"], p["subject_id"], p["subject_rev"]) == ("deployment", w.subject, 0)
-    assert days(w) == (365, 365) and w.audit() == []
+    assert days(w) == (90, 365) and w.audit() == []
     out = w.apply(p["preview_id"], token=p["confirm_token"]).json()
     assert out == {"preview_id": p["preview_id"], "scope": "deployment", "subject_id": w.subject, "audit_id": "aud-1",
                    "subject_rev": 1, "results": [{"key": OBS, "result": "applied", "version": 1}]}
@@ -183,7 +184,7 @@ def test_a_preview_expires_at_its_time_and_not_before(w):
 
 
 def test_an_apply_that_changes_nothing_writes_no_audit_entry_and_moves_no_revision(w):
-    p = w.preview([{"key": OBS, "value": 365}]).json()
+    p = w.preview([{"key": OBS, "value": 90}]).json()
     out = w.apply(p["preview_id"]).json()
     assert (out["audit_id"], out["subject_rev"], out["results"]) == (None, 0, [{"key": OBS, "result": "unchanged"}])
     assert w.audit() == [] and code(w.apply(p["preview_id"], "k-2")) == (409, "preview_consumed")
@@ -192,9 +193,20 @@ def test_an_apply_that_changes_nothing_writes_no_audit_entry_and_moves_no_revisi
 def test_a_reset_returns_to_the_default_and_is_confirmed_when_it_lowers(w):
     w.set(OBS, 30, "k-1")
     p = w.preview([{"key": OBS, "reset": True}]).json()
-    assert p["changes"][0]["effect"] == "reset" and not p["requires_confirmation"]  # 30 up to 365
+    assert p["changes"][0]["effect"] == "reset" and not p["requires_confirmation"]  # 30 up to 90
     out = w.apply(p["preview_id"], "k-2").json()
-    assert out["results"] == [{"key": OBS, "result": "applied", "version": 2}] and days(w) == (365, 365)
+    assert out["results"] == [{"key": OBS, "result": "applied", "version": 2}] and days(w) == (90, 365)
+
+
+def test_each_retention_says_whether_an_administrator_set_it_and_a_reset_makes_it_the_default_again(w):
+    def sources():
+        r = w.retention().json()
+        return r["observations_days"]["source"], r["coverage_days"]["source"]
+    assert sources() == ("default", "default")
+    w.set(OBS, 365, "k-1")  # the coverage default, and longer than what observations are kept today
+    assert days(w) == (365, 365) and sources() == ("override", "default")
+    w.set(OBS, None, "k-2")
+    assert days(w) == (90, 365) and sources() == ("default", "default")
 
 
 def test_a_settings_change_does_not_move_the_admin_api_revision(w):
@@ -249,7 +261,7 @@ def test_an_apply_needs_a_key_and_a_preview_of_its_caller(w):
     finally:
         c.close()
     assert e.value.code == "preview_not_found"
-    assert days(w) == (365, 365)
+    assert days(w) == (90, 365)
 
 
 @pytest.mark.parametrize("who", ["nora", "olga", "alice", "sam", "carol"])
@@ -258,7 +270,7 @@ def test_any_account_without_the_instance_admin_flag_is_forbidden_on_every_route
     assert code(w.retention(who)) == (403, "forbidden")
     assert code(w.preview([{"key": OBS, "value": 1}], who, subject="ins_other")) == (403, "forbidden")
     assert code(w.apply(p, who=who)) == (403, "forbidden")
-    assert days(w) == (365, 365) and w.audit() == []
+    assert days(w) == (90, 365) and w.audit() == []
 
 
 def test_an_agent_token_and_an_unknown_session_reach_no_route(w):
@@ -268,7 +280,7 @@ def test_an_agent_token_and_an_unknown_session_reach_no_route(w):
         assert code(w.call(None, "retention", caller=caller)) == (403, want)
         assert code(w.preview([{"key": OBS, "value": 400}], None, caller=caller)) == (403, want)
         assert code(w.apply(p, who=None, caller=caller)) == (403, want)
-    assert days(w) == (365, 365)
+    assert days(w) == (90, 365)
 
 
 # ---- the schema's own rules ----

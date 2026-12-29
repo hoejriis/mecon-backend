@@ -24,7 +24,8 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
   const doc = parse(readFileSync(join(dir, 'openapi.yaml'), 'utf8'));
   const casesDir = join(dir, 'cases');
   const readJson = (f) => JSON.parse(readFileSync(join(casesDir, f), 'utf8'));
-  const contract = `${name}/${doc.info.version}`;
+  // Reader API case files name the major version only, so that a draft bump changes openapi.yaml alone.
+  const contract = `${name}/${name === 'mecon-reader-api' ? String(doc.info.version).split('.')[0] : doc.info.version}`;
 
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);

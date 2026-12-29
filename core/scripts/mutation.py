@@ -584,7 +584,7 @@ MUTANTS = [
     ("or5", "a fleet-bound token lists the jobs of every fleet", "jobs/dm_http.py",
      [('body.get("device_id"), scope(allowed))', 'body.get("device_id"))')]),
     ("or6", "a fleet-bound token reads another fleet's enrolment job", "devices/enrolment.py",
-     [('                or (fleet_scope is not None and en["fleet_id"] != fleet_scope):', '                or False:')]),
+     [('actor not in (en["created_by"], en["enrolee_id"]) \\\n                or (fleet_scope is not None and en["fleet_id"] != fleet_scope):', 'actor not in (en["created_by"], en["enrolee_id"]):')]),
     ("or7", "a fleet-bound token lists the enrolments of every fleet", "devices/http.py",
      [('enrolments.listing(c, allowed.account_id, now, scope(allowed))', 'enrolments.listing(c, allowed.account_id, now)')]),
     ("or8", "every member of a fleet lists all its enrolments", "devices/enrolment.py",

@@ -72,6 +72,7 @@ from .devices import api as devices_api
 from .fleets import reads as fleet_reads
 from .federation import api as federation_api
 from . import endpoint_exchange
+from . import fleet_receivers
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
@@ -398,6 +399,13 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += endpoint_exchange.routes(identity, discovery)
         if discovery is not None:
             identity.stale_check = discovery.stale
+    if core.cfg.fleet_receivers is not None:  # the public map feed's question, behind its own token
+        try:
+            token = fleet_receivers.read_token(
+                core.cfg.fleet_receivers, other_tokens=(identity.service_token,) if identity is not None else ())
+        except ConfigError as e:
+            raise StartRefused(f"[fleet_receivers]: {e}") from None
+        routes.append(fleet_receivers.route(core, core.cfg.fleet_receivers, token))
     if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
         routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)

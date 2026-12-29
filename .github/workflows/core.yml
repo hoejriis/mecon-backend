@@ -1,11 +1,11 @@
 name: core
 on:
   pull_request:
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
-    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
+    paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:

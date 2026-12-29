@@ -76,7 +76,7 @@ class Checks(unittest.TestCase):
         return cc.check(doc if doc is not None else copy.deepcopy(self.BASE), **kw)
 
     def test_base_passes_every_check(self):
-        self.assertEqual(self.bad(ports={"s": [("127.0.0.1", "8787")]}, read_only=["s"],
+        self.assertEqual(self.bad(ports={"s": [("127.0.0.1", "8787", "8787")]}, read_only=["s"],
                                   ro_mounts=[("s", "/run/secrets")]), [])
 
     def test_structure(self):
@@ -93,13 +93,17 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.bad(doc, no_ports=True), [])
 
     def test_ports_must_match_exactly(self):
-        self.assertTrue(self.bad(ports={"s": [("0.0.0.0", "8787")]}))
-        self.assertTrue(self.bad(ports={"s": [("127.0.0.1", "8788")]}))
+        self.assertTrue(self.bad(ports={"s": [("0.0.0.0", "8787", "8787")]}))
+        self.assertTrue(self.bad(ports={"s": [("127.0.0.1", "8787", "8788")]}))
+        self.assertTrue(self.bad(ports={"s": [("127.0.0.1", "9999", "8787")]}))  # the published port counts too
         doc = copy.deepcopy(self.BASE)
         doc["services"]["s"]["ports"] = ["8787:8787"]  # every address
-        self.assertTrue(self.bad(doc, ports={"s": [("127.0.0.1", "8787")]}))
+        self.assertTrue(self.bad(doc, ports={"s": [("127.0.0.1", "8787", "8787")]}))
+        self.assertEqual(self.bad(doc, ports={"s": [("", "8787", "8787")]}), [])
+        doc["services"]["s"]["ports"] = ["8787/tcp"]  # a port the engine picks
+        self.assertEqual(self.bad(doc, ports={"s": [("", "", "8787")]}), [])
         doc["services"]["s"]["ports"] = [{"host_ip": "127.0.0.1", "target": 8787, "published": "8787"}]
-        self.assertEqual(self.bad(doc, ports={"s": [("127.0.0.1", "8787")]}), [])
+        self.assertEqual(self.bad(doc, ports={"s": [("127.0.0.1", "8787", "8787")]}), [])
         self.assertTrue(self.bad(ports={"missing": []}))
 
     def test_read_only(self):
@@ -127,8 +131,9 @@ class RealFiles(unittest.TestCase):
 
     def test_first_block(self):
         f = str(ROOT / "deploy/first-block/compose.yml")
-        self.assertEqual(run([f, *FIRST_BLOCK, "--ports", "public-map=127.0.0.1:8788"])[0], 0)
-        self.assertEqual(run([f, *FIRST_BLOCK, "--ports", "public-map=0.0.0.0:8788"])[0], 1)
+        self.assertEqual(run([f, *FIRST_BLOCK, "--ports", "public-map=127.0.0.1:8788:8788"])[0], 0)
+        self.assertEqual(run([f, *FIRST_BLOCK, "--ports", "public-map=0.0.0.0:8788:8788"])[0], 1)
+        self.assertEqual(run([f, *FIRST_BLOCK, "--ports", "public-map=127.0.0.1:9999:8788"])[0], 1)
         code, out = run([f, *FIRST_BLOCK[2:]])  # MECON_VERSION unset
         self.assertEqual(code, 1)
         self.assertIn("MECON_VERSION", out)
@@ -157,14 +162,15 @@ class RealFiles(unittest.TestCase):
     def test_app_test(self):
         f = str(ROOT / "deploy/app-test/compose.yml")
         origin = ["--env", "APP_TEST_ORIGIN=https://app-test.example.org"]
-        self.assertEqual(run([f, *origin, "--ports", "app-test=127.0.0.1:8787"])[0], 0)
-        self.assertEqual(run([f, *origin, "--env", "APP_TEST_BIND=192.0.2.7", "--ports", "app-test=192.0.2.7:8787"])[0], 0)
+        self.assertEqual(run([f, *origin, "--ports", "app-test=127.0.0.1:8787:8787"])[0], 0)
+        self.assertEqual(run([f, *origin, "--env", "APP_TEST_BIND=192.0.2.7", "--ports", "app-test=192.0.2.7:8787:8787"])[0], 0)
         self.assertEqual(run([f])[0], 1)  # no origin: compose refuses it too
 
     def test_usage_and_unreadable(self):
         self.assertEqual(run([])[0], 2)
         self.assertEqual(run(["/nonexistent/compose.yml"])[0], 2)
         self.assertEqual(run([str(FACADE / "compose.yml"), "--ports", "nonsense"])[0], 2)
+        self.assertEqual(run([str(FACADE / "compose.yml"), "--ports", "facade=127.0.0.1:8787"])[0], 2)
 
 
 if __name__ == "__main__":

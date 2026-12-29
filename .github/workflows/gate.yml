@@ -34,17 +34,23 @@
 name: gate
 on:
   pull_request:
+    # `edited` for a retarget (Issue #404): the head, and so its statuses, stay while the base changes, and a plan made
+    # against the old base would otherwise stand. A title or body edit also sends `edited`; it skips the job below.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions:
   contents: read
   statuses: write
 # One run per pull request head; every other run is grouped by event and commit, so every merge gets its own verdict.
+# A title or body edit runs in a group of its own, so it cannot cancel a gate run of the head; a retarget joins the
+# head's group and replaces a run planned against the old base.
 concurrency:
-  group: gate-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: gate${{ github.event.action == 'edited' && !github.event.changes.ref && '-edit' || '' }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   gate:
+    if: github.event.action != 'edited' || github.event.changes.ref
     runs-on: short
     timeout-minutes: 10
     steps:
@@ -79,5 +85,7 @@ jobs:
             base="$(git rev-parse "$HEAD_SHA^" 2>/dev/null || true)"
           fi
           # No usable base: pass an unresolvable one and the script treats every component as changed.
+          # A pull request's plan diffs against its base branch's tip as the forge has it now (Issue #404).
           python3 scripts/ci_gate.py plan --base "${base:-NOBASE}" --head "$HEAD_SHA" \
-            --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" --sha "$HEAD_SHA"
+            --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" --sha "$HEAD_SHA" \
+            ${{ github.event_name == 'pull_request' && format('--pr {0}', github.event.pull_request.number) || '' }}

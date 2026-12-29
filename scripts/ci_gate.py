@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -45,6 +46,7 @@ COMPONENTS = {
     "scaffolding": ("scaffolding", "scaffolding.yml", "test", []),
 }
 BAD = {"failure", "error", "warning"}
+CANCELLED = "Has been cancelled"  # how the forge describes a cancelled job's status, whose state it posts as `failure`
 # A pull request's mutation jobs run only while it carries one of these labels (Issue #338); `full-ci` also selects
 # every mutant, which the workflows read themselves.
 MUTATION_LABELS = ("mutation", "full-ci")
@@ -156,6 +158,13 @@ def newer(statuses, ctx_a, ctx_b):
     return ids.get(ctx_a, 0) > ids.get(ctx_b, 0)
 
 
+def cancelled_as_pending(statuses):
+    """The statuses with each cancelled job read as pending: a cancelled run is no verdict (Issue #404), so the gate waits
+    for the next run instead of turning red. The forge shows a job stopped at its time limit the same way; that waits too."""
+    return Statuses({c: ("pending", d) if s in BAD and d == CANCELLED else (s, d) for c, (s, d) in statuses.items()},
+                    ids=getattr(statuses, "ids", {}))
+
+
 def find_native_ctx(statuses, workflow, job):
     """(context, state) of a job's own status. Contexts read `<workflow> / <job> (<event>)`. (None, None) when it has
     not reported."""
@@ -205,6 +214,7 @@ def decide(changed, statuses):
     changed: component names. statuses: context -> (state, description), the newest per context.
     A skipped job reports success natively, so a component passes only on its own `verdict/<name>` status with
     state success and tests > 0; native success without a verdict is a skipped or broken run: fail."""
+    statuses = cancelled_as_pending(statuses)
     fails, waits, oks = [], [], []
     for name in sorted(changed):
         if name not in COMPONENTS:
@@ -226,7 +236,7 @@ def decide(changed, statuses):
             # The job is running, or running again, and has posted no verdict since: an older verdict of the same job
             # no longer counts (Issue #226). A job that posted its verdict and is still natively pending while its
             # last steps end is not blocked by that older pending row.
-            waits.append(f"{name}: {job} running")
+            waits.append(f"{name}: {job} " + ("was cancelled: run it again" if statuses[nctx][1] == CANCELLED else "running"))
             continue
         if v is not None:
             state, desc = v
@@ -442,12 +452,13 @@ def evaluate_and_post(api, repo, sha, override=None, rounds=3):
 
 def _job_state(s):
     """A job's status word as a status state. `pending` is the start-of-job evaluation (Issue #226): a verdict job that
-    runs again overrides its own status to pending so an older verdict stops counting until the new run posts."""
-    return "success" if s == "success" else "failure" if s == "failure" else "pending" if s == "pending" else "error"
+    runs again overrides its own status to pending so an older verdict stops counting until the new run posts. So does
+    `cancelled`: it is no verdict (Issue #404)."""
+    return {"success": "success", "failure": "failure", "pending": "pending", "cancelled": "pending"}.get(s, "error")
 
 
 def cmd_verdict(a):
-    state = {"success": "success", "failure": "failure"}.get(a.state, "error")
+    state = _job_state(a.state)  # a cancelled job posts a pending verdict: an older one of this head stops counting
     n = count_tests(a.junit, a.log) if state == "success" else 0
     if state == "success" and n <= 0:
         state = "failure"
@@ -464,8 +475,30 @@ def cmd_evaluate(a):
     print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, a.job, _job_state(a.state))))
 
 
+SHA40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def current_pr_base(api, repo, pr):
+    """The tip of the pull request's base branch as the forge has it now (Issue #404). A retarget moves a pull request
+    onto another base without a new head, so the head's statuses, the plan among them, stay; the gate runs again on
+    the `edited` event, and the plan must diff against the branch the pull request now targets, read here rather than
+    trusted from an event payload that may predate the retarget."""
+    ref = api("GET", f"/repos/{repo}/pulls/{int(pr)}")["base"]["ref"]
+    sha = api("GET", f"/repos/{repo}/branches/{urllib.parse.quote(ref, safe='')}")["commit"]["id"]
+    if not SHA40.match(sha or ""):
+        raise PlanError(f"base branch {ref!r} has no readable tip")
+    return sha
+
+
 def cmd_plan(a):
     api = make_api(a.api, os.environ["GH_TOKEN"])
+    if getattr(a, "pr", None):
+        try:
+            a.base = current_pr_base(api, a.repo, a.pr)
+            print(f"base: {a.base} (the pull request's base branch now)")
+        except Exception as e:  # cannot tell the base: every component must be tested
+            print(f"cannot read the pull request's base ({e}): treating every component as changed")
+            a.base = "NOBASE"
     try:
         paths = load_paths(a.workflows)
         try:
@@ -510,6 +543,7 @@ def main(argv=None):
     for s_ in (plan, ev, v):
         for k in ("--api", "--repo", "--sha"):
             s_.add_argument(k, required=True)
+    plan.add_argument("--pr")  # a pull request: the plan's base is its base branch's tip now (Issue #404)
     for k in ("--component", "--state"):
         v.add_argument(k, required=True)
         ev.add_argument(k, required=True)

@@ -548,14 +548,12 @@ MUTANTS = [
      [("len(cursor) > CURSOR_MAX or ", "")]),
     # ---- listDevices (devices/http.py, devices/store.py) ----
     ("g1", "the list scope moved from SQL to a Python filter after the page is read", "devices/store.py",
-     [('    return conn.execute(\n'
-       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
+     [('        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
        '        (*scope_params, after, n)).fetchall()\n',
+       '        "WHERE d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)).fetchall() if r[0] in keep]\n'),
+      ('    return conn.execute(\n        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle',
        '    keep = {r[0] for r in conn.execute(scope_sql, scope_params)}\n'
-       '    return [r for r in conn.execute(\n'
-       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        "WHERE d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)) if r[0] in keep]\n')]),
+       '    return [r for r in conn.execute(\n        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle')]),
     ("g2", "the list ignores its scope", "devices/store.py",
      [('f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ?', 'f"WHERE (1 OR d.device_id IN ({scope_sql})) AND d.device_id > ?')]),
     ("g3", "listDevices does not go through the resolver (a plain route)", "devices/http.py",
@@ -574,6 +572,14 @@ MUTANTS = [
     ("g6", "a cursor that does not decode reads the first page", "devices/http.py",
      [("        except access.InvalidCursor:\n            return 422, access.INVALID_CURSOR\n",
        "        except access.InvalidCursor:\n            after = \"\"\n")]),
+    ("lv1", "a device whose status went silent still reads online", "devices/store.py",
+     [('return "online" if held["online"] else "stale"', 'return "online"')]),
+    ("lv2", "a revoked or lost device can read online", "devices/store.py",
+     [('if not held["said_online"] or lifecycle != "active":', 'if not held["said_online"]:')]),
+    ("lv3", "a device never heard reads offline instead of unknown", "devices/store.py",
+     [('    if held is None:\n        return "unknown"\n', '    if held is None:\n        return "offline"\n')]),
+    ("lv4", "last_seen is when the record changed, not when a status came", "devices/http.py",
+     [('iso(held["live_at"])', 'iso(updated_at)')]),
     ("g7", "an Instance Admin's flag alone widens a list scope to every device", "access.py",
      [('    if "instance_admin" in allowed.principals and allowed.instance_admin:\n',
        '    if allowed.instance_admin:\n')]),

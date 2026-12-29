@@ -29,7 +29,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
-| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness |
+| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 29 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
 | `GET /identities` | Authorized messaging identities and assigned device relationships |
 | `GET /conversations?cursor=&limit=` | Authorized conversation summaries |
 | `GET /conversations/{id}` | One authorized conversation (same shape as a list item); 404 when not visible, never 403 |

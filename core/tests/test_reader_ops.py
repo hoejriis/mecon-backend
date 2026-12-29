@@ -15,11 +15,12 @@ import time
 
 import pytest
 
-from devices_helpers import account, assign, device, fleet, member, migrated, tx, unassign
+from devices_helpers import account, assign, device, enrolled, fleet, member, migrated, tx, unassign
 from identity_helpers import rig  # noqa: F401
 from mecon_core import access
 from mecon_core.db import connect
 from mecon_core.devices import api as devices_api
+from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import store as istore
 from mecon_core.messaging import store as mstore
@@ -33,7 +34,8 @@ UNAVAILABLE = {"code": "core_unavailable", "retryable": True}
 INVALID = {"code": "invalid", "retryable": False}
 EXPIRED = {"code": "cursor_expired", "retryable": False}
 
-DEVICE_KEYS = {"id", "role", "label", "capability_evidence", "battery_pct", "reachability", "observed_at"}
+DEVICE_KEYS = {"id", "role", "label", "capability_evidence", "battery_pct", "reachability", "last_seen",
+               "firmware_version", "enrolment_state", "observed_at"}
 ENVELOPE_KEYS = {"event_id", "kind", "occurred_at", "resource_id", "version"}
 
 
@@ -120,7 +122,43 @@ def test_a_device_answer_has_the_contracts_shape(w):
     assert all(set(d) == DEVICE_KEYS for d in body["items"])
     assert body["next_cursor"] is None and body["items"] == [{
         "id": w.dev["a"], "role": "companion", "label": "Alice companion", "capability_evidence": {},
-        "battery_pct": None, "reachability": "unknown", "observed_at": "2030-03-17T17:46:40Z"}]
+        "battery_pct": None, "reachability": "unknown", "last_seen": None, "firmware_version": None,
+        "enrolment_state": "not_enrolled", "observed_at": "2030-03-17T17:46:40Z"}]
+
+
+def listed(w, who: str, key: str) -> dict:
+    return next(d for d in w.list(who).json()["items"] if d["id"] == w.dev[key])
+
+
+def test_reachability_and_last_seen_are_the_last_live_status_held(w):
+    t, heard = w.now + 5, "2030-03-17T17:46:45Z"  # later than the record's own change
+    for online, source, after, want in ((True, "device", 0, "online"), (True, "device", 600, "online"),
+                                        (True, "device", 601, "stale"), (True, "connector", 86400, "online"),
+                                        (False, "device", 0, "offline"), (False, "device", 86400, "offline")):
+        tx(w.c, lambda c: c.execute("DELETE FROM devices_presence"))
+        tx(w.c, devices_api.record_presence, w.dev["a"], online, source, "b:1", t)
+        w.rig.clock.t = t + after
+        d = listed(w, "alice", "a")
+        assert (d["reachability"], d["last_seen"]) == (want, heard), (online, source, after)
+        assert d["observed_at"] == "2030-03-17T17:46:40Z"  # the record's own time does not move with a status
+        w.rig.clock.t = t
+    assert listed(w, "olga", "o")["reachability"] == "unknown"  # never another device's status
+
+
+def test_a_device_whose_credentials_are_not_accepted_is_never_online():
+    held = {"online": True, "said_online": True, "live_at": 1}
+    assert [dstore.reachability(held, s) for s in ("active", "revoked", "lost")] == ["online", "offline", "offline"]
+    assert dstore.reachability(None, "revoked") == "unknown"
+
+
+def test_an_enrolled_device_shows_the_version_it_reported(w):
+    enrolled(w.c, w.dev["a"], ["health.read"], w.id["nora"])
+    d = listed(w, "alice", "a")
+    assert (d["enrolment_state"], d["firmware_version"]) == ("enrolled", "0.3.20")
+    w.c.execute("UPDATE devices_enrolments SET hello = '{}'")  # one that named no version: null, never a placeholder
+    d = listed(w, "alice", "a")
+    assert (d["enrolment_state"], d["firmware_version"]) == ("enrolled", None)
+    assert listed(w, "olga", "o")["enrolment_state"] == "not_enrolled"
 
 
 def test_the_transport_checks_come_in_the_contracts_order(w, monkeypatch):

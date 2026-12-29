@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.28
+  version: 1.0.0-draft.29
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -102,6 +102,10 @@ info:
       it keeps working; a client uses none of it unless the session
       advertises it. See the "Native push tokens" section of
       docs/READER_API_CONTRACT.md.
+    * **Draft 29** adds no operation: the optional members `last_seen`,
+      `firmware_version` and `enrolment_state` of `Device`, and what each
+      value of `reachability` means. A client that knows none of it keeps
+      working.
     * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
       mailed or handed-over link opens (its token in the URL fragment),
       `POST /login/link`, the confirmation from that page, and `POST
@@ -2873,7 +2877,23 @@ components:
           description: From the device's own reported capabilities, never inferred from board model.
           additionalProperties: { type: boolean }
         battery_pct: { type: [integer, 'null'], minimum: 0, maximum: 100 }
-        reachability: { type: string, enum: [online, stale, offline, unknown] }
+        reachability:
+          type: string
+          enum: [online, stale, offline, unknown]
+          description: |
+            What the Backend last heard of the device's own connection: `online`; `stale`, it said online and has been
+            silent longer than the Backend trusts; `offline`; `unknown`, no live status was ever received. It is never
+            inferred from anything else.
+        last_seen:
+          oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
+          description: '(Reader API draft 29) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it.'
+        firmware_version:
+          type: [string, 'null']
+          description: '(Reader API draft 29) The version the device last reported, unverified; null when it reported none.'
+        enrolment_state:
+          type: string
+          enum: [enrolled, not_enrolled]
+          description: '(Reader API draft 29) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.'
         observed_at: { $ref: '#/components/schemas/Timestamp' }
     DeviceList:
       allOf:

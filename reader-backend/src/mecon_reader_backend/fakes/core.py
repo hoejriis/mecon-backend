@@ -258,7 +258,9 @@ class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
         d = self.world.devices[name]
         return {"id": self.world.id_of("devices", name), "role": d.get("role", "unknown"), "label": d["label"],
                 "capability_evidence": {}, "battery_pct": None,
-                "reachability": "online" if d.get("reachable") else "unknown", "observed_at": iso(now())}
+                "reachability": "online" if d.get("reachable") else "unknown",
+                "last_seen": iso(now()) if d.get("reachable") else None, "firmware_version": None,
+                "enrolment_state": "enrolled" if d.get("reachable") else "not_enrolled", "observed_at": iso(now())}
 
     async def list_devices(self, caller: Caller, cursor: str | None, limit: int) -> Page:
         u = self._user(caller)

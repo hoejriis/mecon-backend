@@ -1954,8 +1954,22 @@ export interface components {
                 [key: string]: boolean;
             };
             battery_pct?: number | null;
-            /** @enum {string} */
+            /**
+             * @description What the Backend last heard of the device's own connection: `online`; `stale`, it said online and has been
+             *     silent longer than the Backend trusts; `offline`; `unknown`, no live status was ever received. It is never
+             *     inferred from anything else.
+             * @enum {string}
+             */
             reachability: "online" | "stale" | "offline" | "unknown";
+            /** @description (Reader API draft 29) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it. */
+            last_seen?: components["schemas"]["Timestamp"] | null;
+            /** @description (Reader API draft 29) The version the device last reported, unverified; null when it reported none. */
+            firmware_version?: string | null;
+            /**
+             * @description (Reader API draft 29) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.
+             * @enum {string}
+             */
+            enrolment_state?: "enrolled" | "not_enrolled";
             observed_at: components["schemas"]["Timestamp"];
         };
         DeviceList: components["schemas"]["ListMeta"] & {

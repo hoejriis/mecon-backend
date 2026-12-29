@@ -20,7 +20,7 @@ How the **observation processor** turns captures the archive has committed (see 
 | `fixtures/D-counters-after-a-b.json` | Fixture D: the counters after A and B. |
 | `fixtures/E-invalid.json` | Fixture E: documents the schemas reject. |
 
-`npm test` in `contracts/` validates every schema and fixture. It replays fixtures A to C through `observation-processing-reference.mjs`, a reference processor written from this README. It checks D against what A and B add up to, and fails on a schema or fixture file this README does not reference. `scripts/gen-observation-processing-fixtures.mjs` regenerates the fixtures' expected outputs from their captures. A changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
+`npm test` in `contracts/` validates every schema and fixture. It checks the invariants of section 4 in fixtures A to C and D against what A and B add up to, and fails on a schema or fixture file this README does not reference. It processes nothing: the [processor](../../../processing/README.md) replays every fixture in its own tests (`processing/tests/test_contract_fixtures.py`). There is no reference model and no generator; an expected output is edited in its fixture, reviewed by hand, and checked by that replay.
 
 ---
 
@@ -136,7 +136,7 @@ The validator checks:
   - at most one reception per capture, and exactly for the `reception` outcomes;
   - every reception's packet present, with `first_seen_at` that of its first reception and `last_seen_at` no earlier than any;
   - the hours equal to the fold of the receptions.
-  - It then replays the captures through the reference processor, and the result must equal `expect` exactly.
+  - It then replays the captures through its processor, and the result must equal `expect` exactly.
 - **C:** each of its `steps` takes up to `take` pending captures, and a step with `crash` commits nothing. The replay must also equal one uninterrupted pass.
 - **D:** the counters equal what the outcomes of A and B add up to.
 - **E:** each case fails its schema.

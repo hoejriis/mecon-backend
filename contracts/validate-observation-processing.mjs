@@ -1,13 +1,13 @@
-// Validates the observation processing contract (contracts/observation-processing/v1): every schema, every fixture
-// against fixtures.schema.json and its item schemas, the invariants of README section 4, a replay of each process
-// fixture through the reference processor (crashed steps included), the counters after a run, the documents the
-// schemas reject, and the README's references. Called from validate.mjs.
+// Validates the observation processing contract (contracts/observation-processing/v1) without processing anything: every
+// schema, every fixture against fixtures.schema.json and its item schemas, the invariants of README section 4, the
+// counters after a run, the documents the schemas reject, and the README's references. The fixtures are replayed, crashed
+// steps and the hourly fold included, by the processor (processing/tests/test_contract_fixtures.py). Called from
+// validate.mjs.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { checkReadme } from './validate-common.mjs';
-import { process as replay, hours, REASONS } from './observation-processing-reference.mjs';
 
 const SCHEMAS = ['committed-capture', 'outcome', 'packet', 'reception', 'hour', 'counters'];
 const ITEM_SCHEMA = { outcomes: 'outcome', packets: 'packet', receptions: 'reception', hours: 'hour' };
@@ -39,6 +39,7 @@ export function validateObservationProcessing(dir = 'observation-processing/v1')
     docs[f] = doc;
   }
 
+  const reasons = readJson('schemas/counters.schema.json').properties.skipped.required;
   const outcomesOf = {};
   for (const [f, doc] of Object.entries(docs)) {
     if (doc.kind !== 'process') continue;
@@ -54,7 +55,7 @@ export function validateObservationProcessing(dir = 'observation-processing/v1')
     if (new Set(ids).size !== ids.length) { fail(`fixtures/${f}: capture_id repeats`); continue; }
 
     // Section 4's invariants, read from the fixture itself.
-    const { outcomes, packets, receptions, hours: hrs } = doc.expect;
+    const { outcomes, packets, receptions } = doc.expect;
     const outIds = outcomes.map((o) => o.capture_id);
     if (JSON.stringify([...outIds].sort((a, b) => a - b)) !== JSON.stringify([...ids].sort((a, b) => a - b))) fail(`fixtures/${f}: not exactly one outcome per capture`);
     const recIds = receptions.map((r) => r.capture_id);
@@ -69,16 +70,6 @@ export function validateObservationProcessing(dir = 'observation-processing/v1')
       else if (p.first_seen_at !== its[0].received_at) fail(`fixtures/${f}: ${p.packet_id} first_seen_at is not its first reception's received_at`);
       if (its.some((r) => r.received_at > p.last_seen_at)) fail(`fixtures/${f}: ${p.packet_id} last_seen_at is before one of its receptions`);
     }
-    if (JSON.stringify(hrs) !== JSON.stringify(hours(receptions))) fail(`fixtures/${f}: hours are not the fold of its receptions (section 5)`);
-
-    // The replay: the reference processor must reach exactly the expected state, and a run with crashed steps the
-    // same state as one uninterrupted pass.
-    let got;
-    try { got = replay(doc.sources, doc.captures, doc.steps); } catch (e) { fail(`fixtures/${f}: the reference processor failed: ${e.message}`); continue; }
-    for (const key of Object.keys(ITEM_SCHEMA)) {
-      if (JSON.stringify(got[key]) !== JSON.stringify(doc.expect[key])) fail(`fixtures/${f}: expect.${key} differs from the replay: ${JSON.stringify(got[key])}`);
-    }
-    if (doc.steps && JSON.stringify(replay(doc.sources, doc.captures)) !== JSON.stringify(got)) fail(`fixtures/${f}: the crashed run differs from one uninterrupted pass`);
     outcomesOf[doc.fixture] = outcomes;
     if (failures === before) ok(`fixtures/${f}`);
   }
@@ -87,7 +78,7 @@ export function validateObservationProcessing(dir = 'observation-processing/v1')
     const before = failures;
     if (doc.kind === 'counters') {
       if (!v.counters(doc.counters)) { fail(`fixtures/${f}: counters ${JSON.stringify(v.counters.errors)}`); continue; }
-      const want = { processed: 0, receptions: 0, skipped: Object.fromEntries(REASONS.map((r) => [r, 0])), pending: 0, oldest_pending_ms: null };
+      const want = { processed: 0, receptions: 0, skipped: Object.fromEntries(reasons.map((r) => [r, 0])), pending: 0, oldest_pending_ms: null };
       for (const a of doc.after) {
         const outs = outcomesOf[a];
         if (!outs) { fail(`fixtures/${f}: after names ${a}, not a process fixture`); continue; }

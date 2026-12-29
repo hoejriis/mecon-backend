@@ -34,7 +34,7 @@ Two different things are called a replay, and they are not equal:
 | `public-map/v1` | 22 cases (access 3, events 13, nodes 6), both operations covered; statically validated |
 | `raw-capture/v1` | 6 fixtures (A to F; E holds 11 invalid cases), schema-validated; the inbox and flush rule of ADR-025 (section 8) are not checked by a fixture |
 | `observation-subscription/v1` | 4 fixtures (A to D), schema-validated |
-| `observation-processing/v1` | 5 fixtures (A to E), schema-validated; the drain of two inboxes of ADR-025 (section 10) is not checked by a fixture |
+| `observation-processing/v1` | 5 fixtures (A to E), schema-validated here and replayed by `processing/` in its own tests; the drain of two inboxes of ADR-025 (section 10) is not checked by a fixture |
 | `connector/v1` | 54 cases (downlink 7, gate 19, upstream 28), mapping validated |
 | `connector-hold/v1` | 9 scripted fixtures (A to I, 112 steps) and 32 invalid frames, all rejected |
 | `job-lifecycle/v1` | 9 replayed fixtures (A to I, 275 steps) through a reference model, plus 25 invalid cases |

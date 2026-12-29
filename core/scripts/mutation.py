@@ -141,6 +141,7 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
+EVENT_TESTS = ("tests/test_events.py",)
 LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
@@ -1833,6 +1834,36 @@ MUTANTS = [
          [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
         ("lg8", "the configured level is not used", "cli.py",
          [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
+    ]],
+    # ---- the last log events (logring.py, the same file in the facade; events.py): who may read them, what is kept out,
+    # ---- that a line about a change waits for its commit, and that reading on misses and repeats nothing ----
+    *[(mid, desc, f, edits, EVENT_TESTS) for mid, desc, f, edits in [
+        ("er1", "an account that is not an Instance Admin reads the instance's events", "access.py",
+         [('row.allow & ({"instance_admin"} if who.instance_admin else set())', 'row.allow & {"instance_admin"}')]),
+        ("er2", "a token that names a fleet reads the whole instance", "access.py",
+         [('    if grant.fleet_id is not None and row.resource == "instance":\n', "    if False:\n")]),
+        ("er3", "a token with another area reads the events", "access.py",
+         [('source="core", area="admin"),', 'source="core", area="events"),')]),
+        ("er4", "the text of an exception is kept", "logring.py",
+         [("record.exc_info[0].__name__", "str(record.exc_info[1])")]),
+        ("er5", "a field named like a credential is kept with its value", "logring.py",
+         [("_plain(_value(name, value))", "_plain(value)")]),
+        ("er6", "every library's lines are kept", "logring.py",
+         [("    logger = logging.getLogger(package)\n", "    logger = logging.getLogger()\n")]),
+        ("er7", "a value JSON cannot carry stays, and fails every answer that holds its event", "logring.py",
+         [("    if isinstance(value, float) and not math.isfinite(value):", "    if False:")]),
+        ("er8", "a line about a change is written before the change is committed", "db.py",
+         [("    _after.setdefault(id(conn), []).append(fn)\n", "    fn()\n")]),
+        ("er9", "an event may be stamped at or before a time already answered for", "logring.py",
+         [("max(to_us(record.created), self._last + 1)", "to_us(record.created)")]),
+        ("er10", "a full page counts as complete to the end of the log", "logring.py",
+         [('                through = to_us(out[-1]["ts"])  # type: ignore[arg-type]\n', "")]),
+        ("er11", "dropped events are not said to be missing", "logring.py",
+         [("            self._held_from = self._events[0][0] + 1", "            _ = self._events[0][0] + 1")]),
+        ("er12", "a device's repeated status is logged each time", "jobs/worker.py",
+         [('if outcome == "recorded" and (before is None or before["online"] != online):', 'if outcome == "recorded":')]),
+        ("er13", "a message of any length is kept", "logring.py",
+         [('msg if len(msg) <= MAX_MSG else msg[:MAX_MSG] + "..."', "msg")]),
     ]],
     # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
     # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----

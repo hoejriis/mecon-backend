@@ -15,6 +15,7 @@ import { validateAdminApi, replayCase, buildContext, contractProblems, propertyN
 import {
   AdminDeployment, mergeWorld, ACTIONS, NODE_ACTION_KINDS, NODE_KINDS, CREDENTIAL_KINDS, ERRORS, ROUTES, AUDIT_ACTIONS, AUDIT_SCOPES, FLEET_FIELD, ADMIN_FLEET_READ, PREVIEW_TTL_S, RETENTION_MAX_DAYS, MARKER_DAYS,
   DISABLED_ACCOUNT_DAYS, NODE_STALE_AFTER_S, SOURCE_STALE_AFTER_S, ISOLATED_AFTER_S, PAGE_DEFAULT, PAGE_MAX, DAY_S, PRINCIPALS, SCOPES, ADMIN_PRINCIPAL, CONTRACT_VERSION, HEALTH,
+  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX,
 } from './admin-api-reference.mjs';
 import { CATALOGUE, PRINCIPALS as SETTINGS_PRINCIPALS, SCOPES as SETTINGS_SCOPES, ADMIN_FLEET_READ as SETTINGS_ADMIN_READ } from './settings-scopes-reference.mjs';
 import { STALE_AUTHZ_S } from './federation-reference.mjs';
@@ -62,10 +63,10 @@ const destroy = (w, actor, action, target, key) => {
   return w.applyAction(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
 };
 
-test('the Admin API contract validates, with 91 cases', () => {
+test('the Admin API contract validates, with 99 cases', () => {
   const r = quiet(() => validateAdminApi());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 91);
+  assert.equal(r.cases, 99);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -82,6 +83,7 @@ const ALL_CALLS = (w, actor) => [
   ['previewAction', () => preview(w, actor, 'account.disable', 'u-user-1')], ['previewAction missing', () => preview(w, actor, 'account.disable', 'u-nobody')],
   ['applyAction', () => w.applyAction(actor, 'prv-1', { idempotency_key: 'k', confirm_token: 'ct_x' })], ['readAudit', () => w.readAudit(actor, {})], ['getBackup', () => w.getBackup(actor)], ['getRetention', () => w.getRetention(actor)],
   ['getFederationStatus', () => w.getFederationStatus(actor)], ['getBrokerStatus', () => w.getBrokerStatus(actor)], ['getProxyStatus', () => w.getProxyStatus(actor)],
+  ['readEvents', () => w.readEvents(actor, {})],
 ];
 
 test('for every account and every operation, only an enabled Instance Admin gets past the gate, and a refusal changes nothing', () => {
@@ -160,7 +162,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.2');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.3');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
@@ -168,7 +170,9 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(AUDIT_ACTIONS.length, 16);
   assert.equal(Object.keys(ACTIONS).length, 13);
   assert.equal(Object.keys(ERRORS).length, 28);
-  assert.equal(ROUTES.length, 19);
+  assert.equal(ROUTES.length, 20);
+  assert.deepEqual(TOKEN_AREAS, { readEvents: 'admin' });
+  assert.deepEqual([EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX], [200, 1000, 128]);
   assert.deepEqual(Object.entries(ACTIONS).filter(([, a]) => a.destructive).map(([n]) => n), ['account.disable', 'account.grant_admin', 'account.revoke_admin', 'source.retire', 'node.restart', 'node.rotate_credential', 'node.remove']);
 });
 
@@ -601,6 +605,41 @@ test('the audit pages in order, and what it holds is ids and no value', () => {
   for (const e of w.audit) assert.deepEqual(Object.keys(e).sort(), ['action', 'actor_id', 'at', 'id', 'request_id', 'scope', 'subject_id']);
 });
 
+test('the log events of both services are read on without a miss or a repeat, at every page size, and an answer is a copy', () => {
+  for (const limit of [1, 2, 3, 4, 5, undefined]) {
+    const w = world();
+    const got = [];
+    let since;
+    for (let i = 0; i < 8; i++) {
+      const b = w.readEvents(A, { since, limit }).body;
+      got.push(...b.events.map((e) => `${e.service}:${e.ts}`));
+      since = b.next_since;
+    }
+    assert.deepEqual(got, ['core:999000.25', 'core:999100', 'facade:999100.5', 'core:999300', 'facade:999300'], `limit ${limit}`);
+  }
+  const w = world();
+  w.readEvents(A).body.events[0].fields.device = 'changed';
+  assert.equal(w.log.core.events[0].fields.device, 'dev-1');
+  assert.deepEqual(w.readEvents(A, { limit: 1, since: 999100 }).body.events.map((e) => e.ts), [999100.5]);
+  assert.equal(w.readEvents(A, { limit: 5 }).body.next_since, 1000000, 'exactly full, with nothing left out');
+  assert.equal(w.readEvents(A, { limit: 2, device: 'dev-1' }).body.next_since, 1000000, 'one service exactly full, with nothing left out');
+});
+
+test('only an agent token with the admin area and no fleet reads the log events, and none while the core is down', () => {
+  const read = (w, token, query = {}) => { const r = w.readEvents(A, query, token); return r.error?.code ?? r.status; };
+  const ops = { areas: ['devices', 'admin'], fleet_id: null };
+  const w = world();
+  assert.equal(read(w, ops), 200);
+  assert.equal(read(w, { areas: [], fleet_id: null }), 'forbidden');
+  assert.equal(read(w, { ...ops, fleet_id: 'fl-a' }), 'forbidden');
+  w.adjust('log', 'core', { up: false });
+  assert.equal(read(w, undefined), 200);
+  assert.equal(read(w, ops), 'unavailable');
+  assert.equal(read(w, { ...ops, fleet_id: 'fl-a' }), 'unavailable', 'whether it names a fleet is not known');
+  assert.equal(read(w, { areas: ['fleet'], fleet_id: null }), 'forbidden');
+  assert.equal(read(w, ops, { limit: 0 }), 'invalid_value');
+});
+
 test('an invariant is checked after every step: an owner, an administrator, a literal, an action and a scope of the contract', () => {
   const w = world();
   assert.deepEqual(w.invariants(['NOT-THERE']), []);
@@ -817,6 +856,10 @@ test('an unexercised rule, error code, action, audit action, health, event kind 
 
 test('a document that could carry content, a credential or a key is refused, and so is a route that is not the reference\'s', () => {
   const edit = (fn) => (rj, wj, dir, readText, writeText) => { const d = parse(readText('openapi.yaml')); fn(d); writeText('openapi.yaml', JSON.stringify(d)); };
+  refuses(edit((d) => { d.paths['/events'].get.security.pop(); }), /readEvents: not secured by the session cookie or an agent token/, 'the events without a token');
+  refuses(edit((d) => { d.paths['/audit'].get.security.push({ agentToken: [] }); }), /readAudit: not secured by the session cookie alone/, 'the audit with a token');
+  for (const [name, key, value] of [['limit', 'maximum', 5000], ['limit', 'default', 100]]) refuses(edit((d) => { d.paths['/events'].get.parameters.find((p) => p.name === name).schema[key] = value; }), /event limits differ/, `event ${name} ${key}`);
+  for (const name of ['device', 'request_id']) refuses(edit((d) => { d.paths['/events'].get.parameters.find((p) => p.name === name).schema.maxLength = 500; }), /event filters differ/, `event ${name}`);
   refuses(edit((d) => { d.components.schemas.AccountView.properties.messages_text = { type: 'string' }; d.components.schemas.AccountView.properties.content = { type: 'string' }; }), /property named content/, 'a content field');
   refuses(edit((d) => { d.components.schemas.NodeView.properties.password = { type: 'string' }; }), /property named password/, 'a password field');
   refuses(edit((d) => { d.components.schemas.Backup.properties.recovery_key = { type: 'string' }; }), /property named recovery_key/, 'a recovery key field');
@@ -850,6 +893,7 @@ test('a document that could carry content, a credential or a key is refused, and
 test('a profile that differs from the reference, or that widens a power, is refused', () => {
   const edit = (fn) => (rj, wj) => { const p = rj('profile.json'); fn(p); wj('profile.json', p); };
   refuses(edit((p) => { p.version = '1.0.0'; }), /profile.json version/, 'the version');
+  refuses(edit((p) => { p.agent_token_areas.readAudit = 'admin'; }), /agent token areas differ/, 'a token on another operation');
   refuses(edit((p) => { p.principal = 'fleet_owner'; }), /does not match profile.schema.json/, 'the principal');
   refuses((rj, wj) => { const p = rj('profile.json'); p.principal = 'fleet_owner'; wj('profile.json', p); const s = rj('profile.schema.json'); s.properties.principal = { const: 'fleet_owner' }; wj('profile.schema.json', s); }, /principal differs from the reference/, 'a principal the schema lets in');
   refuses(edit((p) => { p.settings_principals = p.settings_principals.slice(1); }), /principals or scopes differ from the settings contract/, 'principals');

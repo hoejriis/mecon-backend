@@ -1,6 +1,7 @@
 """``GET /api/admin/v1/events`` in the facade: who may read, the query, the merge with the core's events, and the HTTP
 adapter. What the ring itself keeps is tested in core/tests/test_events.py (the two copies are one text)."""
 import asyncio
+import json
 import logging
 import os
 import re
@@ -8,18 +9,22 @@ from datetime import timedelta
 
 import httpx
 import pytest
+import yaml
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
 
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.__main__ import build as build_entry
 from mecon_reader_backend.__main__ import parse
-from mecon_reader_backend.admin_events import PATH, merge
+from mecon_reader_backend.admin_events import LIMIT_DEFAULT, LIMIT_MAX, PATH, TEXT_MAX, merge
 from mecon_reader_backend.app import COOKIE
 from mecon_reader_backend.fakes import FakeEventCore, FakeTokenCore, build
 from mecon_reader_backend.fakes.world import now
 from mecon_reader_backend.http_events import HttpEventCore, valid_answer
-from mecon_reader_backend.logring import MAX_SIZE, Ring
+from mecon_reader_backend.logring import MAX_SIZE, Ring, to_us
 from mecon_reader_backend.ports import Caller, CoreError
-from replay import BASE, SAME_ORIGIN, WORLDS
+from replay import BASE, REPO, SAME_ORIGIN, WORLDS
 from stub_core import serve
 from test_http_lookup import Scripted, answer
 
@@ -274,7 +279,6 @@ def test_it_is_not_among_the_token_operations():
 
 def test_the_entry_point_keeps_this_packages_events_and_serves_them(tmp_path, monkeypatch):
     path = tmp_path / "worlds.json"
-    import json
     path.write_text(json.dumps(WORLDS))
     logger = logging.getLogger("mecon_reader_backend")
     level = logger.level
@@ -304,6 +308,99 @@ def test_the_ring_size_option(monkeypatch, capsys):
     for bad in ("0", str(MAX_SIZE + 1)):
         with pytest.raises(SystemExit):
             parse(["--world", "x", "--log-ring", bad])
+
+
+# ---- the contract's cases (contracts/admin-api/v1/cases/events.json) ----
+
+ROOT = REPO / "contracts" / "admin-api" / "v1"
+DOC = yaml.safe_load((ROOT / "openapi.yaml").read_text(encoding="utf-8"))
+REGISTRY = Registry().with_resource("urn:admin-api", Resource.from_contents(DOC, default_specification=DRAFT202012))
+CASES = json.loads((ROOT / "cases" / "events.json").read_text(encoding="utf-8"))["cases"]
+SHARED = json.loads((ROOT / "cases" / "world.json").read_text(encoding="utf-8"))["world"]
+
+
+def merged(base, patch):
+    if not (isinstance(base, dict) and isinstance(patch, dict)):
+        return patch
+    return {**base, **{k: merged(base[k], v) if k in base else v for k, v in patch.items()}}
+
+
+def holds(want, have):
+    if isinstance(want, dict):
+        return isinstance(have, dict) and all(k in have and holds(v, have[k]) for k, v in want.items())
+    if isinstance(want, list):
+        return isinstance(have, list) and len(want) == len(have) and all(map(holds, want, have))
+    return want == have
+
+
+def ring_of(service):
+    """A ring that holds what the case's world says the service holds."""
+    ring = Ring(50, clock=lambda: service["through"])
+    ring.started_us, ring._held_from, ring._last = to_us(service["started_at"]), to_us(service["held_from"]), 0
+    for e in service["events"]:
+        r = logging.LogRecord(e["logger"], getattr(logging, e["level"].upper().replace("WARN", "WARNING")), "f", 1, e["msg"], (), None)
+        r.created = e["ts"]
+        vars(r).update(e["fields"])
+        ring.handle(r)
+    return ring
+
+
+class ContractRig(Rig):
+    """The case's accounts: an Instance Admin, or not. Its services' logs are given to the two rings."""
+
+    def __init__(self, world):
+        super().__init__()
+        self.shared = world
+        self.load()
+
+    def load(self):
+        log = self.shared["log"]
+        self.events.ring, self.events.unavailable = ring_of(log["core"]), not log["core"]["up"]
+        self.app = create_app(self.lookup, self.core, FacadeConfig(reader_origins=(SAME_ORIGIN,)),
+                              event_core=self.events, log_ring=ring_of(log["facade"]))
+
+    async def step(self, step):
+        account = self.shared["users"].get(step["actor"])
+        signed_in = account is not None and not account.get("disabled")
+        user = ADMIN if signed_in and account.get("admin") else OWNER
+        token = step.get("token")
+        if token is None:
+            return await self.get(user=user if signed_in else None, **step.get("query", {}))
+        t = self.token(areas=token["areas"], user=user)
+        t.revoked = not signed_in  # the core ends the tokens of a disabled account
+        if token["fleet_id"] is not None:
+            self.events.fleet_tokens.add(t.id)
+        return await self.get(bearer=t.credential, **step.get("query", {}))
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
+def test_the_facade_answers_the_contracts_cases(case):
+    rig = ContractRig(merged(json.loads(json.dumps(SHARED)), case.get("setup", {})))
+    for i, step in enumerate(case["steps"]):
+        if step["do"] == "world":
+            kind = {"log": "log", "user": "users"}[step["change"]]
+            rig.shared[kind][step["id"]].update(step["set"])
+            rig.load()
+            continue
+        assert (step["do"], step["op"]) == ("call", "readEvents")
+        r, want = run(rig.step(step)), step["expect"]
+        where = f"{case['id']} step {i + 1}: {r.text}"
+        assert r.status_code == want["status"], where
+        body = r.json()
+        name = "Error" if "code" in body else "EventPage"
+        schema = Draft202012Validator({"$ref": f"urn:admin-api#/components/schemas/{name}"}, registry=REGISTRY)
+        assert not list(schema.iter_errors(body)), where
+        assert body.get("code") == want.get("code"), where
+        assert "retryable" not in want or body["retryable"] is want["retryable"], where
+        assert holds(want.get("body", {}), body), where
+
+
+def test_the_route_is_the_documents():
+    operations = {(m.upper(), "/api/admin/v1" + p): o for p, item in DOC["paths"].items() for m, o in item.items()}
+    op = operations["GET", PATH]
+    assert op["operationId"] == "readEvents" and set(op["responses"]) == {"200", "401", "403", "422", "503"}
+    by = {p["name"]: p["schema"] for p in op["parameters"]}
+    assert (by["limit"]["default"], by["limit"]["maximum"], by["device"]["maxLength"]) == (LIMIT_DEFAULT, LIMIT_MAX, TEXT_MAX)
 
 
 # ---- the HTTP adapter ----

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.2",
+ "contract": "mecon-admin-api/1.0.0-draft.3",
  "synthetic": true,
  "group": "status",
  "cases": [

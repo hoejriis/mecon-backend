@@ -202,13 +202,14 @@ jobs:
           python3 -m unittest core/scripts/test_mutation_cov.py
           python3 -m unittest scripts/test_mutation_select.py
           python3 -m unittest scripts/test_release_next.py
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
+        # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids core-mutation)
+          ids=$(python3 scripts/guarded_mutation.py ids core-mutation --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Count the selected mutants
         id: count
@@ -219,7 +220,7 @@ jobs:
         id: jobs_count
         run: |
           ids=""
-          if [ "${{ github.event_name }}" = schedule ]; then ids=$(python3 ../scripts/guarded_mutation.py ids core-jobs); fi
+          if [ "${{ github.event_name }}" = schedule ]; then ids=$(python3 ../scripts/guarded_mutation.py ids core-jobs --rotate 7); fi
           # shellcheck disable=SC2086
           python scripts/mutation-jobs.py --count $ids
 
@@ -293,13 +294,14 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
+        # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids core-mutation)
+          ids=$(python3 scripts/guarded_mutation.py ids core-mutation --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check, shard ${{ matrix.shard }} of 24 (data guards, identity and sign-in guards, devices rules)
         env:
@@ -404,13 +406,14 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
+        # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids core-jobs)
+          ids=$(python3 scripts/guarded_mutation.py ids core-jobs --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Jobs mutation check, shard ${{ matrix.shard }} of 4 (send safety, unknown, late answers, lease, cancel, authority, routes, broker)
         env:

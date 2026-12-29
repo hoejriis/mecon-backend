@@ -197,16 +197,17 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The night's seventh of the other mutants (`--rotate 7`, so a week runs each once) joins them. Before that,
+        # the scheduled run ran only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic) for the transport and hold lists. A manual run still runs every mutant; pull requests
         # and pushes are unchanged.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
           # Two assignments: in one, a failure of the first substitution would be hidden by the second's exit status.
-          transport=$(python3 scripts/guarded_mutation.py ids connector)
-          hold=$(python3 scripts/guarded_mutation.py ids connector-hold)
+          transport=$(python3 scripts/guarded_mutation.py ids connector --rotate 7)
+          hold=$(python3 scripts/guarded_mutation.py ids connector-hold --rotate 7)
           echo "MUTATION_IDS=$transport $hold" >> "$GITHUB_ENV"
       - name: Mutation check (transport-safety and hold rules)
         env:

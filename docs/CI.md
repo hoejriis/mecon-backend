@@ -109,9 +109,15 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
   `processing`) have a schedule.
-- A nightly run executes only the guarded mutants. They are listed in `.github/ci/guarded-mutation.yml`: security
-  and authentication, authority, destructive or irreversible logic, and regression tests of fixed bugs. Mutants in
-  the `unsure` and `not_guarded` groups do not run nightly. For the contracts, whole guarded scripts run.
+- A nightly run executes the guarded mutants and a seventh of the others. The guarded mutants are listed in
+  `.github/ci/guarded-mutation.yml`: security and authentication, authority, destructive or irreversible logic, and
+  regression tests of fixed bugs; they run every night. Every other mutant of the Python and Reader scripts (the
+  `unsure` and `not_guarded` groups and the unclassified ones) runs one night in seven:
+  `guarded_mutation.py ids <script> --rotate 7` adds every seventh of them, and the slice moves one a night, counted
+  from 12:00 UTC so every job of one nightly takes the same slice. The job log names the slice ("nightly rotation
+  i/7 of <script>: k of the n mutants outside the guarded list ..."). A pull request that samples a script-only change
+  leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one
+  seventh of its set by the day.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still

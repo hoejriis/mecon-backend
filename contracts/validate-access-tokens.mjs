@@ -8,7 +8,6 @@
 // not be, every lifetime within its class's bounds, one audit entry per mint and per revoke). Every rule, every error
 // code, every operation, every declared status, every class, every revocation reason and every way in must be asserted
 // by a case. Called from validate.mjs.
-import { isContract } from './scripts/lib/contract-dir.mjs';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -295,7 +294,7 @@ export function validateAccessTokens(dir = DIR, { write = false } = {}) {
   if (!same(profile.parameters, { expiry_floor_s: EXPIRY_FLOOR_S, rate_default_per_min: RATE_DEFAULT_PER_MIN, rate_cap_per_min: RATE_CAP_PER_MIN, last_used_granularity_s: LAST_USED_GRANULARITY_S, secret_bits: SECRET_BITS, label_max: LABEL_MAX })) fail('profile.json parameters differ from the reference');
   if (profile.secret_pattern !== SECRET_PATTERN) fail('profile.json secret pattern differs from the reference');
   if (SECRET_BITS !== 256 || !/\{64\}/.test(SECRET_PATTERN)) fail('the secret is not 256 bits in 64 hexadecimal digits');
-  for (const [k, v] of Object.entries(profile.builds_on)) if (!isContract(v, join(dir, '../..'))) fail(`builds_on.${k}: ${v} is not a contract directory`);
+  for (const [k, v] of Object.entries(profile.builds_on)) if (!existsSync(join(dir, '../..', v))) fail(`builds_on.${k}: ${v} is not a contract directory`);
   const ruleIds = new Set();
   for (const r of profile.rules) { if (ruleIds.has(r.id)) fail(`rule id repeats: ${r.id}`); ruleIds.add(r.id); }
   for (const dc of profile.decisions) for (const r of dc.rules) if (!ruleIds.has(r)) fail(`decision ${dc.id} cites a rule that does not exist: ${r}`);

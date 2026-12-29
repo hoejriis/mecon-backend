@@ -5,11 +5,10 @@
 // must (a vacuous case, an unexercised rule, a permission the allowlist widens, a fixture that is not what a case produces,
 // a private name). The mutation script (scripts/mutation-device-management.mjs) breaks the reference and the checks one rule
 // at a time and requires a test here to fail for each.
-import { JOB_TTL_S as SETTINGS_JOB_TTL_S } from './settings-scopes-reference.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateDeviceManagement, meetsRequires, replayCase, buildContext, allowlistProblems, systemOperationProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
@@ -256,7 +255,9 @@ test('the numbers of the contract are what the profile and the README say', () =
   assert.equal(MAX_DEVICES_PER_USER, 5);
   assert.equal(MAX_OPEN_READS, 3);
   assert.equal(LOG_LINES_MAX, 200);
-  assert.equal(SETTINGS_JOB_TTL_S, JOB_TTL_S, 'the job lifetime of the settings and fleet scopes contract');
+  const settings = 'settings-scopes/v1/profile.json';
+  assert.ok(existsSync(settings), 'the settings and fleet scopes contract this one builds on');
+  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).parameters.job_ttl_s, JOB_TTL_S, 'the job lifetime of the settings and fleet scopes contract');
   assert.equal(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).builds_on.settings_scopes, 'settings-scopes/v1');
 });
 

@@ -39,6 +39,7 @@ ROUTES = {
     ("/coverage-sources/revoke", "POST", "coverage"),
     ("/observations/sources/list", "POST", "sources"),
     ("/observations/sources/create", "POST", "sources"),
+    ("/observations/sources/action", "POST", "sources"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),

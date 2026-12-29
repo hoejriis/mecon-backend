@@ -197,7 +197,7 @@ import { validateAdminApi } from './validate-admin-api.mjs';
 import { validateDeviceManagement } from './validate-device-management.mjs';
 // The identity custody contract: the export, sealed copy, custody and audit schemas against their examples, and the README's rules and refusals.
 import { validateIdentityCustody } from './validate-identity-custody.mjs';
-// The fleet receivers contract: every case replayed against the reference core, and the case set's required coverage.
+// The fleet receivers contract: every case checked as one a core can replay, and the case set's required coverage.
 import { validateFleetReceivers } from './validate-fleet-receivers.mjs';
 for (const r of [validateBroker(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers(), validateAccessTokens()]) {
   checked += r.checked;

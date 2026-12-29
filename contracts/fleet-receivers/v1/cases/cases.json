@@ -255,8 +255,15 @@
       ]
     },
     {
-      "name": "a fleet transferred to the owner makes its receivers own",
+      "name": "a fleet transferred to the owner makes its receivers own, and changes the version",
       "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "capture_version": "before"
+          }
+        },
         {
           "act": {
             "transfer": "other",
@@ -264,7 +271,9 @@
           }
         },
         {
-          "request": {},
+          "request": {
+            "if_none_match": "before"
+          },
           "expect": {
             "status": 200,
             "own": [
@@ -276,7 +285,8 @@
               "own_rx",
               "own_rx2",
               "other_rx"
-            ]
+            ],
+            "version_differs_from": "before"
           }
         }
       ]
@@ -343,7 +353,7 @@
       ]
     },
     {
-      "name": "the core cannot answer: 503 core_unavailable, then recovery",
+      "name": "the core cannot answer: 503 core_unavailable, still 401 without the token, then recovery",
       "steps": [
         {
           "act": {
@@ -355,6 +365,15 @@
           "expect": {
             "status": 503,
             "error": "core_unavailable"
+          }
+        },
+        {
+          "request": {
+            "service_token": "absent"
+          },
+          "expect": {
+            "status": 401,
+            "error": "service_unauthorized"
           }
         },
         {

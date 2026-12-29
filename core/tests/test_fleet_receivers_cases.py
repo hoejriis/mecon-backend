@@ -193,6 +193,19 @@ def test_every_case_is_replayed():
     assert len(CASES["cases"]) == 15
 
 
+def test_only_the_quoted_version_is_not_modified(tmp_path):
+    w = World(tmp_path)
+    try:
+        with TestClient(create_app(w.core, close_on_shutdown=False)) as client:
+            auth = {"authorization": "Bearer " + w.token.decode()}
+            version = client.get("/fleet-receivers", headers=auth).json()["version"]
+            for sent, status in ((f'"{version}"', 304), (version, 200), ('"other"', 200)):
+                assert client.get("/fleet-receivers", headers={**auth, "if-none-match": sent}).status_code == status, sent
+    finally:
+        w.c.close()
+        w.core.close()
+
+
 def test_owner_not_enabled_is_503_not_empty_sets(tmp_path):
     w = World(tmp_path)
     try:

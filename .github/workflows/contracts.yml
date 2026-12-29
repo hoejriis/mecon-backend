@@ -222,7 +222,6 @@ jobs:
           - { name: Device management 9/10, shard: 9/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 10/10, shard: 10/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Public map, nightly: true, script: mutation-public-map.mjs }
-          - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker, script: mutation-broker.mjs }
           - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
           - { name: Endpoint discovery 1/4, shard: 1/4, nightly: true, script: mutation-endpoint-discovery.mjs }

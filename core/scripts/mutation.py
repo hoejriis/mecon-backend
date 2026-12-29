@@ -1836,6 +1836,13 @@ MUTANTS = [
          [('        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})', '        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.lifecycle = \'active\'")})')]),
         ('frx10', 'an answer over the byte bound is sent', 'fleet_receivers.py',
          [('        if len(body) > devices_api.RECEIVERS_MAX_BYTES:', '        if False:')]),
+        ('frx11', 'the version does not change when only own changes', 'devices/receivers.py',
+         [('("own\\n" + "\\n".join(own) + "\\nfleeted\\n"', '("fleeted\\n"')]),
+        ('frx12', 'a caller without the token learns whether the core can answer', 'fleet_receivers.py',
+         [('        if not _token_ok(token, request.headers.get("authorization")):\n            return _error(401, "service_unauthorized")\n', ''),
+          ('        except CoreUnavailable:\n            return _error(503, "core_unavailable")\n', '        except CoreUnavailable:\n            return _error(503, "core_unavailable")\n        if not _token_ok(token, request.headers.get("authorization")):\n            return _error(401, "service_unauthorized")\n')]),
+        ('frx13', 'an unquoted version is answered 304', 'fleet_receivers.py',
+         [('        if request.headers.get("if-none-match") == etag:', '        if request.headers.get("if-none-match") in (etag, version):')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----

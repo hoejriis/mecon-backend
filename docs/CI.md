@@ -116,6 +116,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
   waiting or running.
+- A nightly on the commit that the same workflow's last finished nightly (green or red) already tested skips every
+  job and ends within minutes: its `scope` job runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
+  runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
+  different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant.
 - Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
@@ -166,6 +170,7 @@ From the repository root, the checks for the scripts in `scripts/`:
 python3 scripts/guarded_mutation.py check
 python3 -m unittest scripts/test_guarded_mutation.py
 python3 -m unittest scripts/test_ci_main_scope.py
+python3 -m unittest scripts/test_schedule_moved.py
 python3 -m unittest scripts/test_mutation_select.py
 python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py

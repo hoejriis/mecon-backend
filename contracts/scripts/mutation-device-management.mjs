@@ -526,7 +526,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('x22', 'a profile that lacks an operation passes', V, "if (!p) { fail(`profile.json lacks the operation ${name}`); continue; }", "if (!p) { continue; }"),
   M('x23', 'a profile whose operation differs passes', V, "if (!same(p.allow, o.allow) || p.kind !== o.kind || p.capability !== o.capability) fail(", "if (false) fail("),
   M('x24', 'a widened operation in the profile passes', V, "for (const m of allowlistProblems(Object.fromEntries(profile.operations.map((o) => [o.operation, o])))) fail(", "for (const m of []) fail("),
-  M('x25', 'a profile building on nothing passes', V, "if (!isContract(v)) fail(`builds_on", "if (false) fail(`builds_on"),
+  M('x25', 'a profile building on nothing passes', V, "if (!existsSync(v)) fail(`builds_on", "if (false) fail(`builds_on"),
   M('x26', 'a rule id used twice passes', V, "if (ruleIds.has(r.id)) fail(`rule id repeats: ${r.id}`);", ""),
   M('x27', 'a decision citing a rule that does not exist passes', V, "for (const dc of profile.decisions) for (const r of dc.rules) if (!ruleIds.has(r)) fail(", "for (const dc of profile.decisions) for (const r of []) if (!ruleIds.has(r)) fail("),
   M('x28', 'a profile the schema refuses passes', V, "if (!ajv.compile(readJson('profile.schema.json'))(profile)) {", "if (false) {"),

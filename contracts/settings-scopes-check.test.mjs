@@ -11,8 +11,8 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSettingsScopes, replayCase, buildContext, catalogueProblems, subset } from './validate-settings-scopes.mjs';
-import { fold, KINDS, cmpStamp } from '../federation-reference.mjs';
-import { INVITE_PENDING_MAX, INVITE_DAILY_MAX, INVITE_WINDOW_S, Deployment, stampOf, compareStamps, toFederationEvent, mergeWorld, JOB_TTL_S, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from '../settings-scopes-reference.mjs';
+import { fold, KINDS, cmpStamp } from './federation-reference.mjs';
+import { INVITE_PENDING_MAX, INVITE_DAILY_MAX, INVITE_WINDOW_S, Deployment, stampOf, compareStamps, toFederationEvent, mergeWorld, JOB_TTL_S, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from './settings-scopes-reference.mjs';
 import { WORLD } from './scripts/settings-scopes/world.mjs';
 
 const quiet = (fn) => {
@@ -28,7 +28,7 @@ const withCopy = (edit) => {
   const messages = [];
   const e = console.error;
   try {
-    cpSync('archive/settings-scopes/v1', dir, { recursive: true });
+    cpSync('settings-scopes/v1', dir, { recursive: true });
     edit((p) => JSON.parse(readFileSync(join(dir, p), 'utf8')), (p, v) => writeFileSync(join(dir, p), `${JSON.stringify(v)}\n`), dir);
     console.error = (...a) => messages.push(a.join(' '));
     const l = console.log;
@@ -40,7 +40,7 @@ const withCopy = (edit) => {
 };
 const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
 const world = (patch) => new Deployment(mergeWorld(WORLD, patch ?? {}));
-const doc = (name) => JSON.parse(readFileSync(`archive/settings-scopes/v1/cases/${name}.json`, 'utf8'));
+const doc = (name) => JSON.parse(readFileSync(`settings-scopes/v1/cases/${name}.json`, 'utf8'));
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const keyOf = (scope, key) => CATALOGUE.find((c) => c.scope === scope && c.key === key);
@@ -53,7 +53,7 @@ test('the settings and fleet scopes contract validates, with 88 cases', () => {
 });
 
 test('the generated files are what the generators produce', () => {
-  const r = spawnSync('node', ['archive/scripts/gen-settings-scopes.mjs', '--check'], { encoding: 'utf8' });
+  const r = spawnSync('node', ['scripts/gen-settings-scopes.mjs', '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr + r.stdout);
 });
 
@@ -691,7 +691,7 @@ test('the validator refuses an answer, an event or an audit entry that does not 
 });
 
 test('the generator writes the same files twice and refuses nothing when nothing changed', () => {
-  const a = spawnSync('node', ['archive/scripts/gen-settings-scopes.mjs', '--check'], { encoding: 'utf8' });
+  const a = spawnSync('node', ['scripts/gen-settings-scopes.mjs', '--check'], { encoding: 'utf8' });
   assert.equal(a.status, 0);
   assert.match(a.stdout, /what the generators produce/);
 });

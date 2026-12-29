@@ -163,8 +163,8 @@ class LiveContracts(unittest.TestCase):
         self.assertIn("contracts", g.components_for(["contracts/broker/v1/profile.json"], paths))
 
     def test_no_live_check_reads_the_archive(self):
-        # contract-dir.mjs only asks whether an archived contract exists; access-tokens' test copies one for that question
-        allowed = {"scripts/lib/contract-dir.mjs", "access-tokens-check.test.mjs"}
+        # it only asks whether an archived contract exists
+        allowed = {"scripts/lib/contract-dir.mjs"}
         contracts, seen = os.path.join(ROOT, "contracts"), 0
         for folder, dirs, files in os.walk(contracts):
             dirs[:] = [d for d in dirs if d not in ("archive", "node_modules")]

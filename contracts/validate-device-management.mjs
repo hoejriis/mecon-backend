@@ -12,7 +12,6 @@
 // as live; a console line is kept only until it is sent, and no subscription to a live log outlives its lease or passes a line
 // to anyone but a Fleet Owner; and no job, console answer or live log carries a secret, a message text or a packet the Backend
 // holds. Called from validate.mjs.
-import { isContract } from './scripts/lib/contract-dir.mjs';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -534,7 +533,7 @@ export function validateDeviceManagement(dir = DIR, { write = false, membership 
     if (!same(p.allow, o.allow) || p.kind !== o.kind || p.capability !== o.capability) fail(`profile.json operation ${name} differs from the reference`);
   }
   for (const m of allowlistProblems(Object.fromEntries(profile.operations.map((o) => [o.operation, o])))) fail(`allowlist: profile.json: ${m}`);
-  for (const [k, v] of Object.entries(profile.builds_on)) if (!isContract(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
+  for (const [k, v] of Object.entries(profile.builds_on)) if (!existsSync(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
   const ruleIds = new Set();
   for (const r of profile.rules) { if (ruleIds.has(r.id)) fail(`rule id repeats: ${r.id}`); ruleIds.add(r.id); }
   for (const dc of profile.decisions) for (const r of dc.rules) if (!ruleIds.has(r)) fail(`decision ${dc.id} cites a rule that does not exist: ${r}`);

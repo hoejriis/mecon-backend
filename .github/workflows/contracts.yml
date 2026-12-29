@@ -19,7 +19,7 @@ env:
     access-tokens admin-api broker connector connector-hold coverage-ingestion cross-peer-sends device-dispatch
     device-management endpoint-discovery federation fleet-receivers identity-custody job-lifecycle join-recovery
     observation-processing observation-subscription observations public-map raw-capture reader-api reader-core
-    session-lookup
+    session-lookup settings-scopes
 permissions:
   contents: read
 # A pull request has one group per ref: a new push cancels its older run, so
@@ -233,6 +233,7 @@ jobs:
           - { name: Federation, nightly: true, script: mutation-federation.mjs }
           - { name: Join and recovery, nightly: true, script: mutation-join-recovery.mjs }
           - { name: Identity custody, nightly: true, script: mutation-identity-custody.mjs }
+          - { name: Settings and fleet scopes, nightly: true, script: mutation-settings-scopes.mjs }
           - { name: Access tokens, nightly: true, script: mutation-access-tokens.mjs }
           - { name: Admin API 1/3, shard: 1/3, nightly: true, script: mutation-admin-api.mjs }
           - { name: Admin API 2/3, shard: 2/3, nightly: true, script: mutation-admin-api.mjs }

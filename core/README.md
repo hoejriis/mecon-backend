@@ -4,17 +4,18 @@ The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) 
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
-`messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
+`messaging` module holds the event log and the message history (see [Message history](#message-history)); the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
 the `coverage_sources` module holds the sources, native credentials and consent records of the Reader API's native
 coverage credentials (see [Coverage sources](#coverage-sources));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
 contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet; the `custody`
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
-serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
+serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
+`markConversationRead` and `listMessages`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls; no route serves messages, sends, identities, observations or federation
-yet.
+operations as internal routes the facade calls; no route serves sends, identities, contacts, channels, observations or
+federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
 
@@ -38,12 +39,14 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   and kept across restarts.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
-  [Native push tokens](#native-push-tokens)).
+  [Native push tokens](#native-push-tokens)), and, from step 4, when each account first signed in (see
+  [Message history](#message-history)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
-  [The reader-core operations](#the-reader-core-operations)).
+  [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
+  and read marks), served as the four conversation operations (see [Message history](#message-history)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -646,8 +649,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-Both are `core_operation`s, so the service token, the body, the core's availability and the caller's session are
-checked first, in that order, as reader-core says.
+These and the [message history](#message-history) operations are `core_operation`s, so the service token, the body,
+the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
   The list joins `scope()` in its own query and is paged by device id: a page holds `limit` (1 to 200, default 50)
@@ -674,6 +677,32 @@ checked first, in that order, as reader-core says.
 - A reassignment (an unassignment, then an assignment) sends `authorization_changed` to the former and to the new
   assignee, written by the assignment triggers, and to nobody else. The core ends no session for it: scope is read
   from the tables on every call.
+
+### Message history
+
+The core serves reader-core `listConversations`, `getConversation`, `markConversationRead` and `listMessages`
+(`POST /reader/conversations/list`, `/get`, `/mark-read` and `/reader/messages/list`). Messages enter through
+`messaging.api.record_message`, in the caller's write transaction. **Nothing in the core receives messages yet**, so a
+running core's history is empty.
+
+- **Scope.** A conversation records its device and the account that held the device when the messages were recorded.
+  Each query requires both: the caller is that account, and the device is assigned to them now (capability
+  `messaging.read`, the assignee only; a Fleet Owner and an Instance Admin read no one else's). A user a device was
+  taken from reads nothing of it, a new holder gets nothing of the former holder's history, and a conversation that is
+  missing or not the caller's is the same 404. Conversation ids are therefore per caller. A message for a device no one
+  holds is not recorded.
+- **Order.** Messages are ordered by the order the core recorded them in, newest first; conversations by their newest
+  message's time. Lists are paged with signed cursors (`limit` 1 to 200, default 50); a cursor of another list, account
+  or conversation is 422 `invalid`.
+- **Read marks.** `markConversationRead` (capability `messaging.mark_read`; an agent token needs `write` access) moves
+  the account's mark up to a message of the conversation, never back; an `up_to` that is not one of its messages is 422
+  `validation_failed`. `unread_count` counts every message above the mark. With no mark, the messages recorded before
+  the account first signed in are read (the initial read mark; `identity` keeps that first sign-in after the session is
+  gone). The count is capped at 999, with `unread_count_capped: true` above it.
+- A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
+  conversation already holds records nothing new.
+- Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
+  `messaging` as `unavailable`, since identities, contacts, channels and sends are not served.
 
 ### Fleet reads
 

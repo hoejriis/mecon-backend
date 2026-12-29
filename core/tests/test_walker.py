@@ -30,6 +30,8 @@ ROUTES = {
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
+    ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
+    ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -204,7 +206,9 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)  # a source's id, credential id, value; a push token
+    # a source's id, credential id, value; a push token; a planted conversation's id, title and text
+    assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
+                             + 3 * len(w.history))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -226,7 +230,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory"}
+                    "fleet.inventory", "messaging.read", "messaging.mark_read"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

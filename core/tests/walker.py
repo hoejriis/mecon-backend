@@ -36,6 +36,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
+              "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
+              "listMessages": "history",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
@@ -45,7 +47,8 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices"})
+                         "listFleetAccounts", "getDevice", "listFleetDevices",
+                         "getConversation", "markConversationRead", "listMessages"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -53,9 +56,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "tokens", "coverage", "native_push", "grant", "fleet_reads",
          "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "tokens", "coverage", "native_push", "grant", "fleet_reads",
                            "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
@@ -154,6 +157,15 @@ class Walker:
                 oldest = c.execute("SELECT coalesce(min(seq), 1) FROM messaging_events").fetchone()[0]
             return [{"caller": ref, "cursor": None, "wait_s": 0},
                     {"caller": ref, "cursor": mstore.cursor_of(oldest - 1), "wait_s": 0}]
+        if route.cls == "history":
+            # The caller's own list, then every planted conversation by id, the caller's or not: an answer for what is
+            # not theirs must be the refusal and hold nothing of it. Its message id is the planted one.
+            if route.operation == "listConversations":
+                return [{"caller": ref, "limit": 200}, {"caller": ref, "limit": 1}]
+            ids = [(h["conversation_id"], h["message_id"]) for h in w.history]
+            if route.operation == "markConversationRead":
+                return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
+            return [{"caller": ref, "conversation_id": c} for c, _ in ids]
         if route.cls == "tokens":
             # An agent token, then a bridge token for each device the caller holds now (its own device id is its
             # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
@@ -246,6 +258,8 @@ class Walker:
                 break
             if route.cls == "list" and answer.get("next_cursor"):
                 body = {**body, "cursor": answer["next_cursor"]}
+            elif route.cls == "history" and answer.get("next_cursor"):
+                body = {**body, "cursor": answer["next_cursor"]}
             elif route.cls == "events" and answer.get("events"):
                 body = {**body, "cursor": answer["cursor"]}
             else:
@@ -269,7 +283,7 @@ class Walker:
         op_of = {(r.path, r.method): r.operation for r in rep.routes}
         for call in rep.calls:
             # An id the caller itself named in the request (a device or a fleet) is not a leak to be told it back.
-            named = {v for k, v in (call.body or {}).items() if k in ("device_id", "fleet_id")}
+            named = {v for k, v in (call.body or {}).items() if k in ("device_id", "fleet_id", "conversation_id")}
             # Each fleet read shows a Fleet Owner its own kind of their fleets' values by contract (account ids and
             # names, or device ids; listFleets none); on any other route, or another read, they are still a leak.
             key = (call.path, call.method)
@@ -283,7 +297,7 @@ class Walker:
             if not mine:
                 rep.problems.append(f"{route.method} {route.path}: never called")
             if route.cls in SCOPED_CLASSES and route.operation in ANY_SUCCESS:
-                if not any(c.status in (200, 201) for c in mine):
+                if not any(c.status in (200, 201, 204) for c in mine):
                     rep.problems.append(f"{route.method} {route.path}: never answered a success to anyone")
             elif route.cls in SCOPED_CLASSES and route.operation in NOT_CONFIGURED:
                 for who in CALLERS:
@@ -319,6 +333,7 @@ def prepare(w: World) -> None:
             "device_id": w.dev[key]}}, int(w.rig.clock()))
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
+        w.history_of(key)  # before dev_r moves: its history stays alice's, who then holds it no more
         w.status(key)
         if w.holder(key) is not None:
             bridge(key)

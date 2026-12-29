@@ -16,8 +16,9 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
-cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
-core yet, so the cases that need them fail and say why.
+cases that use it as not applicable. The world's messages are put into the history of its Companions, and ``receive-channel`` (with a
+packet hash or without) adds one. Sends, identities, contacts, channels and the other capabilities are not served by
+this core yet, so the cases that need them fail and say why.
 
 Run from reader-backend/, with this core on the path:
 
@@ -53,6 +54,8 @@ from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
+from mecon_core.messaging import api as messaging_api
+from mecon_core.messaging import history as mhistory
 from mecon_core.service import Core
 
 # The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
@@ -88,6 +91,7 @@ class CoreDriver:
         self.core = self.identity = self.mailer = self.app = self.discovery = self._stale_check = None
         self.accounts: dict[str, str] = {}  # world user name -> account id
         self.devices: dict[str, str] = {}  # world device name -> device id
+        self.world: dict = {}
         self._read = None
         self._uploads: list[dict] = []
         self.coverage = None  # (Store, CoreAuthority, TestClient) while the world serves native coverage credentials
@@ -232,6 +236,57 @@ class CoreDriver:
                 return acct.account_id
             self.accounts[name] = await self.identity.write(invite_and_redeem)
         await self.identity.write(lambda c: self._seed_fleets(c, world, self.identity.now()))
+        self.world = world
+        await self.identity.write(lambda c: self._seed_messages(c, self.identity.now()))
+
+    def _identity_user(self, identity: str) -> str:
+        return next(n for n, u in self.world.get("users", {}).items() if identity in u.get("identities", []))
+
+    def _record(self, c, identity: str, text: str, now: int, *, peer: str | None = None, channel: str | None = None,
+                direction: str = "inbound", sender_label: str | None = None, source_path: str = "backend",
+                packet_hash: str | None = None) -> tuple[str, str] | None:
+        """One of the world's messages in the history of the identity's Companion: ``(conversation_id, message_id)``,
+        or None when the Companion is not registered. The ids of contacts, channels and identities are made up from
+        the world's names."""
+        device_id = self.devices.get(self.world.get("identities", {}).get(identity, {}).get("device"))
+        if device_id is None:
+            return None
+        kind, name = ("contact", peer) if peer is not None else ("channel", channel)
+        entry = self.world.get("contacts" if kind == "contact" else "channels", {}).get(name, {})
+        message_id = messaging_api.record_message(
+            c, device_id=device_id, identity_id=f"idn_{identity}", target_kind=kind, target_id=f"{kind}_{name}",
+            title=entry.get("display_name" if kind == "contact" else "name", name), direction=direction,
+            source_path=source_path, text=text, observed_at=now, sender_label=sender_label, packet_hash=packet_hash)
+        if message_id is None:
+            return None
+        row = c.execute("SELECT conversation_id FROM messaging_messages WHERE message_id = ?", (message_id,)).fetchone()
+        return row[0], message_id
+
+    def _seed_messages(self, c, now: int) -> None:
+        """The world's messages. A row the world gives a ``read`` flag has a status of its own, not the initial read
+        mark's: its user counts as signed in before it was recorded, and the read ones are marked. A row without the
+        flag is left to the initial mark."""
+        messages = self.world.get("messages", [])
+        for m in messages:
+            if "read" in m:
+                c.execute("INSERT OR IGNORE INTO identity_first_sign_ins (account_id, at) VALUES (?, ?)",
+                          (self.accounts[self._identity_user(m["identity"])], now))
+        marks = []
+        for m in messages:
+            made = self._record(c, m["identity"], m["text"], now, peer=m.get("peer"), channel=m.get("channel"),
+                                direction=m.get("direction", "inbound"), sender_label=m.get("sender_label"),
+                                source_path=m.get("source_path", "backend"), packet_hash=m.get("packet_hash"))
+            if made is not None and m.get("read"):
+                marks.append((self.accounts[self._identity_user(m["identity"])], *made))
+        for account_id, conversation_id, message_id in marks:
+            assert mhistory.mark_read(c, account_id, conversation_id, message_id)
+
+    async def receive_channel(self, identity: str, channel: str, sender_label: str, text: str,
+                              packet_hash: str | None = None) -> None:
+        """A channel message arriving at the Backend for ``identity``'s Companion."""
+        now = self.identity.now()
+        await self.identity.write(lambda c: self._record(c, identity, text, now, channel=channel,
+                                                         sender_label=sender_label, packet_hash=packet_hash))
 
     def _seed_fleets(self, c, world: dict, now: int) -> None:
         users = world.get("users", {})

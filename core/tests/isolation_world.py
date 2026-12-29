@@ -21,6 +21,7 @@ from devices_helpers import assign, device, fleet, member, tx, unassign
 from mecon_core.db import connect
 from mecon_core.devices import api as devices_api
 from mecon_core.identity import store as istore
+from mecon_core.messaging import api as messaging_api
 
 CALLERS = ("root", "nora", "sam", "bram", "alice", "dora", "carol", "stella")
 # What each caller is, in the design's words.
@@ -40,6 +41,7 @@ class World:
         self.c = connect(rig.core.path("core"))
         self.now = int(rig.clock())
         self.id: dict[str, str] = {}
+        self.history: list[dict] = []  # the planted conversations (``history_of``)
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
         for i, n in enumerate(CALLERS):
@@ -89,6 +91,20 @@ class World:
     def status(self, key: str) -> None:
         tx(self.c, devices_api.record_device_status, self.dev[key], int(self.rig.clock()))
 
+    def history_of(self, key: str) -> None:
+        """One message in the history of a device someone holds, with a canary title and text, of that holder."""
+        who = self.holder(key)
+        if who is None:
+            return
+        title, text = _canary("title"), _canary("text")
+        message_id = tx(self.c, messaging_api.record_message, device_id=self.dev[key], identity_id=f"idn_{key}",
+                        target_kind="contact", target_id=f"contact_{key}", title=title, direction="inbound",
+                        source_path="backend", text=text, observed_at=self.now)
+        conversation_id = self.c.execute("SELECT conversation_id FROM messaging_messages WHERE message_id = ?",
+                                         (message_id,)).fetchone()[0]
+        self.history.append({"key": key, "who": who, "conversation_id": conversation_id, "message_id": message_id,
+                             "title": title, "text": text})
+
     def disable(self, who: str) -> None:
         tx(self.c, istore.disable, self.id[who], self.now)
 
@@ -111,6 +127,9 @@ class World:
             who = self.holder(key)
             out[self.dev[key]] = who
             out[self.label[key]] = who
+        for h in self.history:  # its holder's, while that holder still holds the device
+            owner = h["who"] if self.holder(h["key"]) == h["who"] else None
+            out[h["conversation_id"]] = out[h["title"]] = out[h["text"]] = owner
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         for n, token in getattr(self, "native", {}).items():  # a registered native push token

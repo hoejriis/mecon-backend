@@ -1,5 +1,6 @@
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -457,8 +458,41 @@ class Evaluate(unittest.TestCase):
     def test_job_state_mapping(self):
         self.assertEqual(g._job_state("success"), "success")
         self.assertEqual(g._job_state("failure"), "failure")
-        self.assertEqual(g._job_state("cancelled"), "error")
+        self.assertEqual(g._job_state("cancelled"), "pending")  # no verdict (Issue #404)
+        self.assertEqual(g._job_state("nonsense"), "error")
         self.assertEqual(g._job_state("pending"), "pending")
+
+    def test_a_cancelled_job_waits_and_is_never_red_or_green(self):
+        # Issue #404: the forge posts a cancelled job as `failure`, "Has been cancelled".
+        gone = ("failure", "Has been cancelled")
+        test, agg = "core / test (pull_request)", "core / mutation-all (pull_request)"
+        v, why = g.decide({"core"}, {test: gone, agg: gone})
+        self.assertEqual((v, why), ("wait", ["core: test was cancelled: run it again"]))
+        # an earlier run's green verdict does not count for a later run that was cancelled
+        st = g.Statuses({"verdict/core": ("success", "tests=5"), test: gone, agg: ("success", "")}, ids={"verdict/core": 5, test: 9, agg: 6})
+        self.assertEqual(g.decide({"core"}, st)[0], "wait")
+        # the tests passed, then the mutation set was cancelled
+        self.assertEqual(g.decide({"core"}, {"verdict/core": ("success", "tests=5"), test: ("success", ""), agg: gone})[0], "wait")
+        # a real failure beside a cancelled job, or with any other description, stays red
+        self.assertEqual(g.decide({"core"}, {test: ("failure", "Failing after 3m"), agg: gone})[0], "fail")
+        self.assertEqual(g.decide({"core", "capture"}, {test: gone, "capture / test (pull_request)": ("failure", "Failing after 3m")})[0], "fail")
+
+    def test_a_cancelled_verdict_job_posts_a_pending_verdict_and_the_next_run_settles_it(self):
+        import contextlib
+        import io
+        from unittest import mock
+        f = forge_with_plan("connector")
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "log")
+            with open(log, "w", encoding="utf-8") as fh:
+                fh.write("Ran 7 tests in 0.1s\n\nOK\n")
+            for word, verdict, gate in (("success", "success", "success"), ("cancelled", "pending", "pending"),
+                                        ("success", "success", "success"), ("failure", "failure", "failure")):
+                with mock.patch.object(g, "make_api", lambda *_: f), mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    g.main(["verdict", "--component", "connector", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
+                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/connector"][0], verdict, word)
+                self.assertEqual(f.gate(), gate, word)
 
     def test_start_of_job_evaluation_turns_a_green_gate_pending(self):
         # Issue #226: a green verdict job is re-run; its first step evaluates with itself pending, so the old verdict
@@ -805,3 +839,106 @@ class MutationLabel(unittest.TestCase):
             for j in jobs:
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
                 self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")
+
+
+class Retarget(unittest.TestCase):
+    """Issue #404: a pull request stacked on another branch is retargeted to main. Its head, and so its statuses, stay;
+    a plan made against the old base must not stand."""
+
+    def _repo(self, d):
+        run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],  # noqa: E731
+                                        cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+        run("init", "-q", "-b", "main")
+        run("commit", "-q", "--allow-empty", "-m", "main")
+        main = run("rev-parse", "HEAD")
+        run("checkout", "-q", "-b", "a")
+        os.makedirs(os.path.join(d, "core", "src"))
+        with open(os.path.join(d, "core", "src", "x.py"), "w") as f:
+            f.write("x = 1\n")
+        run("add", ".")
+        run("commit", "-q", "-m", "a: core code")
+        a_tip = run("rev-parse", "HEAD")
+        run("checkout", "-q", "-b", "b")
+        os.makedirs(os.path.join(d, "docs"))
+        with open(os.path.join(d, "docs", "y.md"), "w") as f:
+            f.write("y\n")
+        run("add", ".")
+        run("commit", "-q", "-m", "b: docs")
+        return main, a_tip, run("rev-parse", "HEAD")
+
+    def test_the_old_base_plans_nothing_and_the_current_base_plans_core(self):
+        with tempfile.TemporaryDirectory() as d:
+            main, a_tip, head = self._repo(d)
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                paths = g.load_paths(WF)
+                stale = g.changed_files(a_tip, head)
+                self.assertEqual(stale, ["docs/y.md"])  # a non-empty file list, but no component
+                self.assertEqual(sorted(g.components_for(stale, paths)), [])
+                f = PrForge(base_ref="main", tips={"main": main})
+                base = g.current_pr_base(f, "o/r", "9")
+                self.assertEqual(base, main)
+                self.assertIn("core", g.components_for(g.changed_files(base, head), paths))
+            finally:
+                os.chdir(cwd)
+
+    def test_the_plan_command_diffs_against_the_pull_requests_base_now(self):
+        f = PrForge(base_ref="main", tips={"main": "c" * 40})
+        seen = []
+        old = (g.changed_files, g.make_api)
+        g.changed_files = lambda b, h: seen.append(b) or ["core/src/a.py"]
+        g.make_api = lambda base, tok: f
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            rc = g.main(["plan", "--base", "a" * 40, "--head", "h", "--workflows", WF, "--api", "u", "--repo", "o/r",
+                         "--sha", "s", "--pr", "9"])
+        finally:
+            g.changed_files, g.make_api = old
+        self.assertEqual((rc, seen), (0, ["c" * 40]))
+        self.assertEqual(f.gate(), "pending")
+
+    def test_an_unreadable_base_plans_every_component(self):
+        """Not the payload's base: that is the stale one, here a docs-only diff that would plan nothing."""
+        f = PrForge(base_ref="main", tips={})
+
+        def diff(b, h):
+            if b == "NOBASE":
+                raise subprocess.CalledProcessError(128, "git diff")
+            return ["docs/y.md"]
+        old = (g.changed_files, g.make_api)
+        g.changed_files, g.make_api = diff, (lambda base, tok: f)
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            rc = g.main(["plan", "--base", "a" * 40, "--head", "h", "--workflows", WF, "--api", "u", "--repo", "o/r",
+                         "--sha", "s", "--pr", "9"])
+        finally:
+            g.changed_files, g.make_api = old
+        self.assertEqual(rc, 0)
+        plan = [r for r in f.rows if r["context"] == "gate/plan"][-1]["description"]
+        self.assertEqual(sorted(g.parse_plan(plan)), sorted(g.COMPONENTS))
+
+    def test_the_gate_runs_on_a_retarget_and_a_plain_edit_cannot_cancel_it(self):
+        text = open(os.path.join(WF, "gate.yml"), encoding="utf-8").read()
+        self.assertIn("types: [opened, synchronize, reopened, edited]", text)
+        self.assertIn("if: github.event.action != 'edited' || github.event.changes.ref", text)
+        self.assertIn("github.event.action == 'edited' && !github.event.changes.ref && '-edit' || ''", text)
+        self.assertIn("format('--pr {0}', github.event.pull_request.number)", text)
+
+
+class PrForge(FakeForge):
+    """FakeForge plus the pull request and branch reads of current_pr_base."""
+
+    def __init__(self, base_ref, tips):
+        super().__init__()
+        self.base_ref, self.tips = base_ref, tips
+
+    def __call__(self, method, path, body=None):
+        if method == "GET" and "/pulls/" in path:
+            return {"base": {"ref": self.base_ref}}
+        if method == "GET" and "/branches/" in path:
+            ref = path.rsplit("/", 1)[1]
+            if ref not in self.tips:
+                raise OSError("404")
+            return {"commit": {"id": self.tips[ref]}}
+        return super().__call__(method, path, body)

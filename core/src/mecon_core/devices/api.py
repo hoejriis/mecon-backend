@@ -64,6 +64,10 @@ from .fleet_reads import DeviceFacts, device_of, devices_in, fleet_accounts, own
 from .http import enrolment_routes, routes
 from .proofs import open_signed_result
 from .reads import read_routes
+from .receivers import MAX_ANSWER_BYTES as RECEIVERS_MAX_BYTES
+from .receivers import MAX_KEYS as RECEIVERS_MAX_KEYS
+from .receivers import OwnerUnknown as ReceiversOwnerUnknown
+from .receivers import receiver_sets, version_of as receivers_version
 from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
                     assignment_skip, audit as record_audit, broker_login_of, bump_revision,
@@ -124,7 +128,8 @@ def topic_ids(conn: sqlite3.Connection) -> dict[str, str]:
 
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
-__all__ = ["MODULE", "routes", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
+__all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversOwnerUnknown", "RECEIVERS_MAX_KEYS",
+           "RECEIVERS_MAX_BYTES", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "read_routes", "AdminWriterRefused",
            "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep", "broker_mark_login_removal",

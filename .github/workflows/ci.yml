@@ -182,12 +182,12 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
         # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids reader --sep ,)
+          ids=$(python3 scripts/guarded_mutation.py ids reader --sep , --rotate 7)
           echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
       - name: Count the selected mutants
         id: count
@@ -260,12 +260,12 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
         # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids reader --sep ,)
+          ids=$(python3 scripts/guarded_mutation.py ids reader --sep , --rotate 7)
           echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
         # A shared runner is slower: one full-suite vitest run can pass 10 minutes there.

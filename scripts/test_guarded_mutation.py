@@ -108,5 +108,56 @@ class TheList(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
+class Rotation(unittest.TestCase):
+    """The nightly rotation through the mutants outside the guarded list (Issue #337)."""
+    ORDER = [f"m{k}" for k in range(30)]
+    GUARDED = {"m0", "m3", "m7", "m20"}
+
+    def test_n_nights_run_every_mutant_outside_the_guarded_list_exactly_once_and_the_guarded_every_night(self):
+        seen = []
+        for night in range(100, 107):
+            ids, i, part, outside = g.rotation(self.ORDER, self.GUARDED, 7, night)
+            self.assertTrue(self.GUARDED <= set(ids))
+            self.assertEqual(set(ids) - self.GUARDED, set(part))
+            self.assertEqual(ids, [x for x in self.ORDER if x in set(ids)])  # list order kept
+            self.assertEqual(outside, 26)
+            seen += part
+        self.assertEqual(sorted(seen), sorted(x for x in self.ORDER if x not in self.GUARDED))
+
+    def test_the_slice_moves_one_a_night_and_wraps(self):
+        slices = [g.rotation(self.ORDER, self.GUARDED, 7, n)[1] for n in range(14, 22)]
+        self.assertEqual(slices, [1, 2, 3, 4, 5, 6, 7, 1])
+
+    def test_one_night_holds_the_whole_nightly_window_and_a_late_shard(self):
+        day = 20000 * 86400  # a midnight, UTC
+        start = g.night_of(day - 1.5 * 3600)  # 22:30 the evening before
+        for late in (day - 3600, day, day + 2 * 3600, day + 11 * 3600):  # 23:00, 00:00, 02:00, 11:00
+            self.assertEqual(g.night_of(late), start)
+        self.assertEqual(g.night_of(day + 12 * 3600), start + 1)  # the next night starts at noon
+
+    def test_the_command_adds_the_slice_and_names_it_on_stderr(self):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = g.main(["ids", "capture", "--rotate", "7", "--night", "3"])
+        plain = io.StringIO()
+        with contextlib.redirect_stdout(plain):
+            g.main(["ids", "capture"])
+        self.assertEqual(rc, 0)
+        got, guarded = out.getvalue().split(), plain.getvalue().split()
+        self.assertTrue(set(guarded) < set(got))
+        self.assertIn("nightly rotation 4/7 of capture:", err.getvalue())
+        self.assertIn(f"{len(got) - len(guarded)} of the", err.getvalue())
+
+    def test_bad_rotation_arguments_are_refused(self):
+        import contextlib
+        import io
+        for argv in (["ids", "capture", "--rotate", "0"], ["ids", "capture", "--rotate", "x"],
+                     ["ids", "capture", "--night", "3"], ["ids", "capture", "--rotate"]):
+            with self.subTest(argv), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(g.main(argv), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

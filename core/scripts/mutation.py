@@ -94,6 +94,7 @@ CONTRACT_READS = {
     "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
                                          "tests/test_devices_reads_cases.py", "tests/test_fleet_reads_cases.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
+    "contracts/fleet-receivers/v1/": ["tests/test_fleet_receivers_cases.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
     "contracts/device-dispatch/v1/": ["tests/test_jobs_dispatch_cases.py", "tests/test_jobs_lifecycle_cases.py"],
     "contracts/job-lifecycle/v1/": ["tests/test_jobs_lifecycle_cases.py"],
@@ -139,6 +140,7 @@ BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py", "tests/tes
 BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
+FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
@@ -1827,6 +1829,30 @@ MUTANTS = [
            '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
         ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
          [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
+    ]],
+    # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
+    # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----
+    *[(mid, desc, f, edits, FRX_TESTS) for mid, desc, f, edits in [
+        ('frx1', 'the service token is not checked', 'fleet_receivers.py',
+         [('        if not _token_ok(token, request.headers.get("authorization")):', '        if False:')]),
+        ('frx2', 'a token is accepted when it starts with the right one', 'fleet_receivers.py',
+         [('    return hmac.compare_digest(expected, authorization[len("Bearer "):].encode("utf-8", "replace"))', '    return authorization[len("Bearer "):].encode("utf-8", "replace").startswith(expected)')]),
+        ('frx3', "another operation's token is accepted as this operation's own", 'fleet_receivers.py',
+         [('    if any(hmac.compare_digest(token, other) for other in other_tokens):', '    if False:')]),
+        ('frx4', 'a fleet the owner is a member of counts as theirs', 'devices/receivers.py',
+         [("        \"WHERE account_id = ? AND principal = 'fleet_owner')\", (owner_account_id,))})", "        \"WHERE account_id = ? AND principal IN ('fleet_owner', 'fleet_member'))\", (owner_account_id,))})")]),
+        ('frx5', 'an owner who is not an enabled account gets empty sets, not a 503', 'devices/receivers.py',
+         [('    if identity_api.active_account(conn, owner_account_id) is None:', '    if False:')]),
+        ('frx6', 'a set one over the key bound is answered', 'fleet_receivers.py',
+         [('        if len(own) > devices_api.RECEIVERS_MAX_KEYS or len(fleeted) > devices_api.RECEIVERS_MAX_KEYS:', '        if len(own) > devices_api.RECEIVERS_MAX_KEYS + 1 or len(fleeted) > devices_api.RECEIVERS_MAX_KEYS + 1:')]),
+        ('frx7', 'any If-None-Match is answered 304', 'fleet_receivers.py',
+         [('        if request.headers.get("if-none-match") == etag:', '        if request.headers.get("if-none-match"):')]),
+        ('frx8', 'the version does not change when only fleeted changes', 'devices/receivers.py',
+         [('    h.update(("own\\n" + "\\n".join(own) + "\\nfleeted\\n" + "\\n".join(fleeted)).encode("ascii"))', '    h.update(("own\\n" + "\\n".join(own)).encode("ascii"))')]),
+        ('frx9', 'a revoked or lost receiver leaves fleeted', 'devices/receivers.py',
+         [('        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})', '        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.lifecycle = \'active\'")})')]),
+        ('frx10', 'an answer over the byte bound is sent', 'fleet_receivers.py',
+         [('        if len(body) > devices_api.RECEIVERS_MAX_BYTES:', '        if False:')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----

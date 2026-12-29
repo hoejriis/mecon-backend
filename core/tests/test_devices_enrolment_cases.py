@@ -23,7 +23,9 @@ The adapter maps each step onto the core:
   replaces). The core's enrolment and job ids are ``enr-<n>`` and ``job-<n>`` as the reference's are; a device the
   core names at a bind (``dev_<hex>``) and an audit entry's id are mapped to the case's on first sight.
 - ``tick``: the core's clock. ``world``: a fleet's owners and members, a user disabled, an enrolled device's id, key
-  or assignee, and the audit down (a trigger that refuses every audit entry) or up, through the tables.
+  or assignee, and the audit down (a trigger that refuses every audit entry) or up, through the tables. ``sweep``:
+  the core's own sweeps at the clock's time (the enrolments' and the device jobs': expiry, the abandon deadline and
+  their audit), and the jobs that ended by them, counted as the case expects (``expired``, ``abandoned``).
 - ``preview``, ``apply``, ``job``, ``jobs`` and ``cancel``: the job routes (``/device-management/previews/...`` and
   ``/device-management/jobs/...``). A preview is kept under its ``as`` name and an apply names it (``preview`` and
   ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
@@ -68,6 +70,7 @@ JOB_ID = re.compile(r"job-[0-9]+")
 SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
 JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel"}
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
+HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
 SKIPPED_CASES = {
     "enr-33": "the local unlock secret: this core's Deployment record issues none yet",
 }
@@ -121,7 +124,9 @@ def rig(tmp_path):
     jobs = jobs_api.DeviceJobs(PEER, enrolments=enrolments)
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident, enrolments=enrolments,
                                device_jobs=jobs)) as client:
-        yield Rig(core, ident, client, token, clock, Recorder())
+        r = Rig(core, ident, client, token, clock, Recorder())
+        r.enrolments, r.jobs = enrolments, jobs  # the sweeps a ``sweep`` step runs
+        yield r
     core.close()
 
 
@@ -391,6 +396,27 @@ class Adapter:
         else:
             raise Unmet(f"a change of the world ({op}) this core cannot make")
 
+    def _job_states(self) -> dict[str, str]:
+        rows = self.c.execute("SELECT 'enr-' || seq, job_state FROM devices_enrolments").fetchall()
+        rows += self.c.execute("SELECT 'job-' || seq, state FROM jobs_jobs").fetchall()
+        return dict(rows)
+
+    def sweep(self, expect: dict) -> list[str]:
+        """The core's sweeps now (the enrolments' and the device jobs', as a request to either runs them), and what
+        they ended: ``expired`` is the jobs that became ``expired``, ``abandoned`` the ones that became ``unknown``
+        at the abandon deadline. The mismatches with the step's expectation."""
+        before, now = self._job_states(), self.now()
+
+        def run(c):
+            self.rig.enrolments.sweep(c, now)
+            self.rig.jobs.sweep(c, now)
+        tx(self.c, run)
+        after = self._job_states()
+        ended = {"expired": sum(1 for k, v in after.items() if v == "expired" and before.get(k) != "expired"),
+                 "abandoned": sum(1 for k, v in after.items() if v == "unknown" and before.get(k) != "unknown")}
+        return [f"{k} {ended[k]}, expected {expect[k]}" for k in ("expired", "abandoned")
+                if k in expect and ended[k] != expect[k]]
+
 
 def check(where: str, e: dict, status: int, body: dict) -> list[str]:
     bad = []
@@ -415,7 +441,7 @@ def unserved(case) -> list[str]:
         kind = st["do"]
         if st.get("peer", PEER) != PEER:
             kind = f"a step at another peer ({kind})"
-        elif kind in SERVED or kind in JOB_STEPS or kind in SKIPPED_STEPS or kind in ("tick", "world"):
+        elif kind in SERVED or kind in JOB_STEPS or kind in SKIPPED_STEPS or kind in HARNESS_STEPS:
             continue
         if kind not in out:
             out.append(kind)
@@ -450,6 +476,9 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
                 a.world_step(st)
+            elif st["do"] == "sweep":
+                bad += [f"{where}: {m}" for m in a.sweep(st.get("expect", {}))]
+                ran += 1
             else:
                 a.name_device(st.get("device"))  # a read of a device this core does not serve names the new one
                 skipped += 1
@@ -470,7 +499,7 @@ def test_every_enrolment_case_is_replayed_or_named():
     assert len(ALL) == 38
     assert set(SKIPPED_CASES) <= {c["id"] for c in ALL}
     kinds = {st["do"] for c in ALL for st in c["steps"]}
-    assert kinds <= set(SERVED) | JOB_STEPS | SKIPPED_STEPS | {"tick", "world"}
+    assert kinds <= set(SERVED) | JOB_STEPS | SKIPPED_STEPS | HARNESS_STEPS
 
 
 def test_the_adapter_fails_a_case_whose_expectation_is_not_met(rig):
@@ -500,7 +529,7 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01"}
+REPLAYED = {"cfg-09", "upd-01", "job-08"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"
@@ -555,3 +584,55 @@ def test_the_adapter_fails_a_job_case_whose_expectation_is_not_met(rig):
         "status": 202, "body": {"job": {"id": "job-1", "state": "running"}}}}]}
     bad, ran, _ = replay(rig, case)
     assert ran == 2 and len(bad) == 1 and "step 2 (apply)" in bad[0]
+
+
+# -- the contract's job cases (``jobs.json``), one by one ------------------------------------------------------------------
+
+# What each job case of the contract needs that this core does not serve: ``read`` is ``startRead``, whose ops the
+# dispatch catalogue does not hold yet; ``deliver`` and ``event`` are the reference's own delivery and device answers,
+# which here are the broker worker's and a device's; a second peer is federation the core does not model. job-08 (the
+# enrolment lifetime and its expiry on a sweep) is replayed (``REPLAYED``).
+JOB_CASES_UNMET = {
+    "job-01": "unmet: needs read",
+    "job-02": "unmet: needs more than one peer, read, a step at another peer (deliver), a step at another peer (event), "
+              "a step at another peer (job), a step at another peer (peek), deliver, event",
+    "job-03": "unmet: needs deliver",
+    "job-04": "unmet: needs read, deliver, event",
+    "job-05": "unmet: needs read, deliver",
+    "job-06": "unmet: needs read, deliver",
+    "job-07": "unmet: needs read",
+}
+JOB_CASES = json.loads((CASES / "jobs.json").read_text("utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", JOB_CASES, ids=[c["id"] for c in JOB_CASES])
+def test_each_job_case_is_replayed_or_unmet_for_exactly_the_reason_named(rig, case):
+    got = classify(rig, case)
+    assert got == JOB_CASES_UNMET.get(case["id"], "replayed")
+
+
+def test_the_job_cases_are_the_eight_of_the_contract():
+    assert [c["id"] for c in JOB_CASES] == [f"job-0{i}" for i in range(1, 9)]
+    assert set(JOB_CASES_UNMET) | {"job-08"} == {c["id"] for c in JOB_CASES} and "job-08" in REPLAYED
+
+
+ENROL_60 = {"do": "enrol", "actor": "u-owner-a", "fleet": "fl-a", "idem": "k-s",
+            "body": {"role": "companion", "ttl_s": 60}, "expect": {"status": 201}}
+
+
+def test_a_sweep_step_counts_what_the_cores_sweeps_ended(rig):
+    case = {"id": "self-05", "steps": [ENROL_60, {"do": "sweep", "expect": {"expired": 0, "abandoned": 0}},
+                                       {"do": "tick", "seconds": 60}, {"do": "sweep", "expect": {"expired": 1}},
+                                       {"do": "sweep", "expect": {"expired": 0}},
+                                       {"do": "job", "actor": "u-owner-a", "job": "job-1",
+                                        "expect": {"status": 200, "body": {"state": "expired"}}}]}
+    bad, ran, _ = replay(rig, case)
+    assert bad == [] and ran == 5
+
+
+def test_a_sweep_step_fails_a_wrong_expectation(rig):
+    wrong = {"id": "self-06", "steps": [ENROL_60, {"do": "tick", "seconds": 60},
+                                        {"do": "sweep", "expect": {"expired": 2, "abandoned": 1}}]}
+    bad, ran, _ = replay(rig, wrong)
+    assert ran == 2 and bad == ["self-06 step 3 (sweep): expired 1, expected 2",
+                                "self-06 step 3 (sweep): abandoned 0, expected 1"]

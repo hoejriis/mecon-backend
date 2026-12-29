@@ -49,7 +49,7 @@ from .tokens import api as tokens_api
 # ``self`` is the caller toward their own account. ``fleet_member`` is a relation and never a permission: no row
 # allows it. An Instance Admin's relation to every device and fleet comes from the account flag, not a view row.
 PRINCIPALS = frozenset({"assigned_user", "enrolee", "fleet_owner", "fleet_member", "instance_admin", "self"})
-RESOURCE_KINDS = frozenset({"device", "fleet", "account", "enrolment"})
+RESOURCE_KINDS = frozenset({"device", "fleet", "account", "enrolment", "instance"})  # instance: the whole instance
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api getBrokerStatus: the brokers this core is attached to, the Instance Admin's alone. The resource is the
+    # instance: only the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area,
+    # and one that names a fleet is refused: the status is of the whole Deployment.
+    Capability("brokers.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               area="admin"),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),
@@ -244,6 +249,14 @@ def _decide(conn: sqlite3.Connection, who: identity_api.Standing, row: Capabilit
             resource_id: str | None) -> Allowed:
     if not row.allow:
         raise Refused("not_found")
+    if row.resource == "instance":
+        # The instance has no row to find: the caller holds ``instance_admin`` toward it exactly while its Instance Admin
+        # flag is set (``who`` reads it on this call), and an account without it is refused ``forbidden``, never shown
+        # a list. Checked before the list path below, which trusts ``scope`` to narrow and would otherwise allow it.
+        granted = row.allow & ({"instance_admin"} if who.instance_admin else set())
+        if not granted:
+            raise Refused("forbidden")
+        return Allowed(who.account_id, who.instance_admin, row.name, None, frozenset(granted))
     if resource_id is None and row.resource == "account":
         resource_id = who.account_id  # the caller's own account
     if resource_id is None:
@@ -270,6 +283,8 @@ def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capabil
         raise Refused("forbidden")
     if not write_allowed(grant, row):
         raise Refused("forbidden")
+    if grant.fleet_id is not None and row.resource == "instance":
+        raise Refused("forbidden")  # the whole instance is more than the fleet the token is bound to
     if grant.fleet_id is None or resource_id is None:
         return
     if row.resource == "device" and not tokens_api.device_in_fleet(conn, resource_id, grant.fleet_id):

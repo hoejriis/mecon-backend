@@ -91,6 +91,10 @@ A list shows the caller only the tokens they minted, and a revoke by id works on
 
 A facade that receives \`Authorization: Bearer <token>\` passes it to \`/lookup\` with \`credential_kind: agent_token\` (the default stays \`cookie\`). The core answers a \`Caller\` with \`credential: agent_token\` and the token's id as \`session_ref\`; every capability outside the token's areas is \`forbidden\`, and a \`write\` lookup with a \`read\` token is \`Denied\` \`out_of_scope\` (\`at-lookup-agent\`, \`at-lookup-scope\`). There is no Origin or CSRF check for a bearer: it is not an ambient credential, and the facade never sets a cookie for one (\`at-lookup-no-csrf\`). Every later core call carries the ref, so the core keeps scoping each operation itself. The lookup steps of the cases are checked against the session lookup contract's own \`LookupRequest\`, \`Caller\`, \`Denied\` and \`RevocationItem\` schemas.
 
+## The area of each route
+
+Each route of the facade belongs to exactly one area, and no other area stands in for it: a token with \`admin\` alone is 403 \`forbidden\` on a \`fleet\` route (\`at-agent-live\`). \`listJobs\`, \`getJob\`, \`listEnrolments\` and \`getEnrolment\` of the device management contract belong to \`fleet\`; \`getBrokerStatus\` of the Admin API belongs to \`admin\`. The area opens the route only: the answer is what the token's account may see, less what is outside the token's fleet when it names one, and a fleet-bound token never opens the broker status, which is the whole Deployment's.
+
 ## Audit
 
 Every mint and every revoke writes one audit entry: the actor, the class, the token id, the binding, the fleet and the expiry, and for a revoke the reason; never the secret (\`at-audit\`). A write made with an agent token is audited with the token id beside the account (\`at-audit-write\`).

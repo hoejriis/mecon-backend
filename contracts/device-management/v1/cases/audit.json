@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.19",
+ "contract": "mecon-device-management/1.0.0-draft.20",
  "synthetic": true,
  "group": "audit",
  "cases": [
@@ -253,7 +253,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e68",
+     "idem": "k-e71",
      "expect": {
       "status": 404,
       "code": "not_found"
@@ -316,7 +316,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e69",
+     "idem": "k-e72",
      "expect": {
       "status": 201
      }

@@ -621,7 +621,30 @@ export interface components {
                     unknown: number;
                     offline: number;
                 };
+                /** @description When the Backend's present session with the broker began; null while there is none. Left out by a Backend that does not know it. */
+                connected_since?: number | null;
+                /** @description The topics the Backend is subscribed to in its present session. Left out by a Backend that does not know it. */
+                subscriptions?: number;
             }[];
+            /** @description The messages the Backend dropped, over all brokers since it started, by reason. Left out by a Backend that does not count them. */
+            drops?: {
+                /** @description On a topic of a device the Backend does not administer. */
+                unknown_device: number;
+                /** @description On a topic of a device, but not one a device answers on. */
+                bad_topic: number;
+                /** @description A status that is not one. */
+                bad_status: number;
+                /** @description A response the broker had retained. */
+                retained_envelope: number;
+                /** @description A response whose signature did not verify. */
+                unverified: number;
+                /** @description A response that had already been taken. */
+                duplicate: number;
+                /** @description A request whose publish outcome is unknown; it is never sent again. */
+                uncertain: number;
+                /** @description A device whose id cannot stand in a topic, so none was subscribed for it. */
+                bad_device_id: number;
+            };
         };
         ProxyStatus: {
             proxies: {

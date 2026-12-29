@@ -41,6 +41,8 @@ ROUTES = {
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
+    ("/device-management/jobs/read", "POST", "job_reads"), ("/device-management/jobs/list", "POST", "job_reads"),
+    ("/jobs/brokers/status", "POST", "job_reads"),
 }
 
 
@@ -226,13 +228,16 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory"}
+                    "fleet.inventory", "jobs.read", "brokers.read"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]
         if row.source == "device-management":  # the fleet reads: an owner's, and no content
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name
+            continue
+        if row.resource == "instance":  # the Deployment's own status: the Instance Admin's, and no content
+            assert not row.content and row.allow == {"instance_admin"}, name
             continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
         assert row.allow <= {"assigned_user", "self"}, name

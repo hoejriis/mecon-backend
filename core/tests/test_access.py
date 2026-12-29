@@ -133,11 +133,13 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# The Admin API's broker status: the Instance Admin's, and an agent token's with the ``admin`` area.
+BROKER_ROWS = {"brokers.read"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | BROKER_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):
@@ -146,6 +148,12 @@ def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailabl
     assert outcome(conn, world["ref"]["alice"], "devices.list", world["dev_a"]) == ("allowed", {"assigned_user"})
     assert outcome(conn, world["ref"]["nora"], "devices.list", world["dev_a"]) == ("forbidden", None)
     assert outcome(conn, world["ref"]["root"], "events.device_status", world["dev_a"]) == ("forbidden", None)
+
+
+def test_an_instance_row_is_the_instance_admins_alone(conn, world):
+    for who in ("alice", "nora", "carol"):
+        assert outcome(conn, world["ref"][who], "brokers.read") == ("forbidden", None), who
+    assert outcome(conn, world["ref"]["root"], "brokers.read") == ("allowed", {"instance_admin"})
 
 
 def test_a_table_with_an_unknown_principal_or_kind_is_refused_at_import():

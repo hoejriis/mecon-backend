@@ -661,8 +661,8 @@ const status = file('status', [
     list('getBrokerStatus', A, e(200, null, {
       ids: ['node-3', 'node-4'],
       items: {
-        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 } },
-        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 } },
+        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 }, connected_since: 990000, subscriptions: 18 },
+        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 }, connected_since: null, subscriptions: 0 },
       },
     })),
   ]),

@@ -187,6 +187,9 @@ const MUTANTS = [
   M('s23', 'the Proxy status shows the wrong tunnel', R, "tunnel: n.tunnel, routes: n.routes };", "tunnel: 'registered', routes: n.routes };"),
   M('s24', 'the Proxy status shows no routes', R, "tunnel: n.tunnel, routes: n.routes };", "tunnel: n.tunnel, routes: 0 };"),
   M('s25', 'the Proxy status shows the health of another node', R, "return { id, label: n.label, connectivity: n.connectivity, health: this.nodeHealth(n), last_report_at: n.last_report_at, tunnel:", "return { id, label: n.label, connectivity: n.connectivity, health: 'ok', last_report_at: n.last_report_at, tunnel:"),
+  M('s27', 'the broker status shares the drop counts', R, "{ drops: { ...this.brokerDrops } }", "{ drops: this.brokerDrops }"),
+  M('s28', 'the broker status states drops nobody counted', R, "...(this.brokerDrops ? { drops: { ...this.brokerDrops } } : {})", "drops: { ...this.brokerDrops }"),
+  M('s29', 'the broker status states no session', R, "...(connected_since !== undefined ? { connected_since } : {})", "...{}"),
   M('s26', 'the broker status shows the health of another node', R, "return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: this.nodeHealth(n),", "return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: 'ok',"),
 
   // the audit

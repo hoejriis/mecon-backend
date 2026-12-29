@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.4
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
-    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
-    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
-    conformance cases.
+    Machine-readable form of the contract in `README.md`. Target specification: the public core and its Reader API
+    facade serve `getBrokerStatus` alone, and every other operation exists only as a reference model in `contracts/` that
+    replays the conformance cases.
 
     Every route needs the `instance_admin` principal of the settings and fleet scopes contract and nothing else: an
     account that is a Fleet Owner, a Device User, or both and not an Instance Admin is refused with `forbidden` on every
@@ -920,6 +920,25 @@ components:
                   online: { type: integer, minimum: 0 }
                   unknown: { type: integer, minimum: 0 }
                   offline: { type: integer, minimum: 0 }
+              connected_since:
+                type: [integer, 'null']
+                minimum: 0
+                description: 'When the Backend''s present session with the broker began; null while there is none. Left out by a Backend that does not know it.'
+              subscriptions: { type: integer, minimum: 0, description: 'The topics the Backend is subscribed to in its present session. Left out by a Backend that does not know it.' }
+        drops:
+          type: object
+          description: 'The messages the Backend dropped, over all brokers since it started, by reason. Left out by a Backend that does not count them.'
+          required: [unknown_device, bad_topic, bad_status, retained_envelope, unverified, duplicate, uncertain, bad_device_id]
+          additionalProperties: false
+          properties:
+            unknown_device: { type: integer, minimum: 0, description: 'On a topic of a device the Backend does not administer.' }
+            bad_topic: { type: integer, minimum: 0, description: 'On a topic of a device, but not one a device answers on.' }
+            bad_status: { type: integer, minimum: 0, description: 'A status that is not one.' }
+            retained_envelope: { type: integer, minimum: 0, description: 'A response the broker had retained.' }
+            unverified: { type: integer, minimum: 0, description: 'A response whose signature did not verify.' }
+            duplicate: { type: integer, minimum: 0, description: 'A response that had already been taken.' }
+            uncertain: { type: integer, minimum: 0, description: 'A request whose publish outcome is unknown; it is never sent again.' }
+            bad_device_id: { type: integer, minimum: 0, description: 'A device whose id cannot stand in a topic, so none was subscribed for it.' }
     ProxyStatus:
       type: object
       required: [proxies]

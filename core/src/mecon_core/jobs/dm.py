@@ -121,10 +121,12 @@ def store_seq(dm_id: object) -> int | None:
 class DeviceJobs:
     """The device-management job operations of one peer. ``peer_id`` names the peer that owns these jobs;
     ``enrolments``, when given, makes an enrolment's job readable, listed and cancellable beside them; ``clock``
-    defaults to the identity module's (set by the routes)."""
+    defaults to the identity module's (set by the routes). With ``read_only`` it reads what is stored and opens no job
+    store: opening one is a boot, which ends the leases of the broker worker's, and that worker's store expires jobs."""
     peer_id: str
     enrolments: object | None = None
     clock: Clock | None = None
+    read_only: bool = False
     _store: JobStore | None = field(default=None, init=False, repr=False)
 
     # ---- the store on the writer's connection ---------------------------------------------------------------------
@@ -153,6 +155,8 @@ class DeviceJobs:
         """The store's expiry and abandon deadline, then the audit of each end the store made on its own (an expiry,
         a refusal on authority), once. Run in a savepoint: when the audit cannot be written the operation goes on
         without it, and it is tried again."""
+        if self.read_only:
+            return
         self.store(c).tick()
         c.execute("SAVEPOINT dm_sweep")
         try:
@@ -307,38 +311,43 @@ class DeviceJobs:
             view["result_withheld"] = True
         return view
 
-    def _own(self, c: sqlite3.Connection, actor: str, dm_id: object) -> int | None:
+    def _own(self, c: sqlite3.Connection, actor: str, dm_id: object, fleet_scope: str | None = None) -> int | None:
         seq = store_seq(dm_id)
         if seq is None:
             return None
         row = c.execute("SELECT 1 FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.seq = ? AND "
-                        "j.caller = ?", (seq, actor)).fetchone()
+                        "j.caller = ? AND (? IS NULL OR d.fleet_id = ?)",
+                        (seq, actor, fleet_scope, fleet_scope)).fetchone()
         return seq if row is not None else None
 
-    def job(self, c: sqlite3.Connection, actor: str, dm_id: str) -> tuple[int, dict]:
-        """``getJob``: a job the caller made, or an enrolment's the caller opened or is named by. Any other job, a
-        malformed id and a missing one are ``not_found``."""
+    def job(self, c: sqlite3.Connection, actor: str, dm_id: str, fleet_scope: str | None = None) -> tuple[int, dict]:
+        """``getJob``: a job the caller made, or an enrolment's the caller opened or is named by; with ``fleet_scope``
+        (an agent token's fleet), of that fleet only. Any other job, a malformed id and a missing one are
+        ``not_found``."""
         now = self.now()
         self.sweep(c, now)
-        seq = self._own(c, actor, dm_id)
+        seq = self._own(c, actor, dm_id, fleet_scope)
         if seq is not None:
             return 200, self.view(c, seq)
         if store_seq(dm_id) is None and self.enrolments is not None:
-            found = self.enrolments.job(c, actor, dm_id, now)
+            found = self.enrolments.job(c, actor, dm_id, now, fleet_scope)
             if found is not None:
                 return 200, found
         raise Refused("not_found")
 
-    def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None) -> tuple[int, dict]:
-        """``listJobs``: exactly the caller's own jobs (and their enrolments'), for one device when it is named,
-        oldest first."""
+    def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None,
+             fleet_scope: str | None = None) -> tuple[int, dict]:
+        """``listJobs``: exactly the caller's own jobs (and their enrolments'), for one device when it is named and of
+        one fleet with ``fleet_scope``, oldest first."""
         now = self.now()
         self.sweep(c, now)
         out = [(r[1], r[0], self.view(c, r[0])) for r in c.execute(
             "SELECT j.seq, j.created_at FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.caller = ? "
-            "AND (? IS NULL OR j.device = ?) ORDER BY j.seq", (actor, device_id, device_id))]
+            "AND (? IS NULL OR j.device = ?) AND (? IS NULL OR d.fleet_id = ?) ORDER BY j.seq",
+            (actor, device_id, device_id, fleet_scope, fleet_scope))]
         if self.enrolments is not None:
-            out += [(v["created_at"], JOB_BASE * 2, v) for v in self.enrolments.jobs(c, actor, now, device_id)]
+            out += [(v["created_at"], JOB_BASE * 2, v) for v in self.enrolments.jobs(c, actor, now, device_id,
+                                                                                       fleet_scope)]
         out.sort(key=lambda t: (t[0], t[1]))
         return 200, {"jobs": [t[2] for t in out]}
 

@@ -58,7 +58,7 @@ def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
     return None
 
 
-def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
+def _runner(identity, jobs: DeviceJobs):
     if jobs.clock is None:
         jobs.clock = identity.now
 
@@ -67,6 +67,32 @@ def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
             return await identity.write(fn)
         except Refused as r:
             return error(r.code)
+    return run
+
+
+def job_read_routes(identity, jobs: DeviceJobs) -> list[Route]:
+    """``getJob`` and ``listJobs`` alone. An agent token that names a fleet reads the jobs of that fleet only."""
+    run = _runner(identity, jobs)
+
+    def scope(allowed: access.Allowed) -> str | None:
+        return allowed.token.fleet_id if allowed.token is not None else None
+
+    async def read(allowed, body):
+        return await run(lambda c: jobs.job(c, allowed.account_id, body["job_id"], scope(allowed)))
+
+    async def listing(allowed, body):
+        return await run(lambda c: jobs.jobs(c, allowed.account_id, body.get("device_id"), scope(allowed)))
+
+    return [
+        access.core_operation(identity, f"{DM}/jobs/read", "getJob", capability="jobs.read",
+                              request=_envelope(("job_id",)), answer=read, refuse=_refused),
+        access.core_operation(identity, f"{DM}/jobs/list", "listJobs", capability="jobs.read",
+                              request=_envelope((), ("device_id",)), answer=listing, refuse=_refused),
+    ]
+
+
+def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
+    run = _runner(identity, jobs)
 
     async def preview(allowed, body):
         return await run(lambda c: jobs.preview(c, allowed.account_id, body["device_id"], body["request"]))
@@ -75,12 +101,6 @@ def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
         ref = access.CallerRef(body["caller"]["user_id"], body["caller"]["session_ref"])
         return await run(lambda c: jobs.apply(c, ref, allowed.account_id, body["preview_id"],
                                               body["idempotency_key"], body.get("confirm_token")))
-
-    async def read(allowed, body):
-        return await run(lambda c: jobs.job(c, allowed.account_id, body["job_id"]))
-
-    async def listing(allowed, body):
-        return await run(lambda c: jobs.jobs(c, allowed.account_id, body.get("device_id")))
 
     async def cancel(allowed, body):
         return await run(lambda c: jobs.cancel(c, allowed.account_id, body["job_id"]))
@@ -93,13 +113,10 @@ def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
         op(identity, f"{DM}/previews/apply", "applyPreview", capability="device.change",
            request=_envelope(("preview_id",), ("idempotency_key", "confirm_token")), answer=apply, before=_no_key,
            refuse=_refused),
-        op(identity, f"{DM}/jobs/read", "getJob", capability="jobs.read", request=_envelope(("job_id",)),
-           answer=read, refuse=_refused),
-        op(identity, f"{DM}/jobs/list", "listJobs", capability="jobs.read", request=_envelope((), ("device_id",)),
-           answer=listing, refuse=_refused),
+        *job_read_routes(identity, jobs),
         op(identity, f"{DM}/jobs/cancel", "cancelJob", capability="jobs.cancel", request=_envelope(("job_id",)),
            answer=cancel, refuse=_refused),
     ]
 
 
-__all__ = ["dm_routes", "STATUS"]
+__all__ = ["dm_routes", "job_read_routes", "STATUS"]

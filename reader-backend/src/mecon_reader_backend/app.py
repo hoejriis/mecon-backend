@@ -24,7 +24,7 @@ from starlette.routing import Route
 from .bodies import scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore, NativePushCore)
+                    SessionLookup, TokenCore, CoverageCore, NativePushCore, OperatorReadsCore)
 from .sessions import SessionResolver
 from .sse import event_stream
 
@@ -300,10 +300,12 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
                token_core: TokenCore | None = None,
+               operator_reads_core: OperatorReadsCore | None = None,
                coverage_core: CoverageCore | None = None,
                native_push_core: NativePushCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
-    the access-token routes of contracts/access-tokens/v1."""
+    the access-token routes of contracts/access-tokens/v1. `operator_reads_core` mounts the job, enrolment and broker
+    status reads (`operator_reads.py`)."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -1059,6 +1061,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         from . import tokens
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
+    token_end = len(routes)
+
+    if operator_reads_core is not None:
+        from . import operator_reads
+
+        routes += operator_reads.operator_read_routes(authenticate, operator_reads_core,
+                                                      core_timeout_s=cfg.core_timeout_s)
 
     if cfg.endpoint_discovery:
         from . import endpoint_discovery as discovery
@@ -1082,5 +1091,5 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                                             for r in routes[len(table):len(table) + observation_count]}
     if token_core is not None:
         app.state.token_operations = {r.name: (next(iter(r.methods - {"HEAD"})), r.path)
-                                      for r in routes[len(table) + observation_count:]}
+                                      for r in routes[len(table) + observation_count:token_end]}
     return app

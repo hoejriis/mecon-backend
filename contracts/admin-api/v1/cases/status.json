@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.2",
+ "contract": "mecon-admin-api/1.0.0-draft.4",
  "synthetic": true,
  "group": "status",
  "cases": [
@@ -286,7 +286,9 @@
          "online": 3,
          "unknown": 1,
          "offline": 2
-        }
+        },
+        "connected_since": 990000,
+        "subscriptions": 18
        },
        "node-4": {
         "role": "secondary",
@@ -296,7 +298,9 @@
          "online": 0,
          "unknown": 0,
          "offline": 5
-        }
+        },
+        "connected_since": null,
+        "subscriptions": 0
        }
       }
      }

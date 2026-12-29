@@ -9,7 +9,7 @@ import { CATALOGUE, PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWo
 import { CONTRACT_VERSION as FEDERATION_VERSION, STALE_AUTHZ_S } from './federation-reference.mjs';
 
 export { PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWorld };
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 /** The one principal of settings-scopes/v1 that every route of this contract needs, and the only one it looks at. */
 export const ADMIN_PRINCIPAL = 'instance_admin';
 export const DAY_S = 86400;
@@ -100,6 +100,8 @@ export class AdminDeployment {
     this.peers = clone(setup.peers ?? {});
     this.backup = clone(setup.backup);
     this.retention = clone(setup.retention);
+    /** The messages the Backend dropped from its brokers since it started, by reason; null where it does not count them. */
+    this.brokerDrops = clone(setup.broker_drops ?? null);
     /** Credentials the Backend holds and never returns. */
     this.secrets = clone(setup.secrets ?? {});
     /** The revision of everything an administrator may change: a preview records it, an apply needs it unchanged. */
@@ -302,8 +304,12 @@ export class AdminDeployment {
     const brokers = sorted(Object.keys(this.nodes).filter((id) => this.nodes[id].kind === 'broker')).map((id) => {
       const n = this.nodes[id];
       return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: this.nodeHealth(n), last_report_at: n.last_report_at, devices: { ...n.devices } };
+    }).map((b) => {
+      // Optional: a Backend that does not know them leaves them out, and never states a 0 it did not count.
+      const { connected_since, subscriptions } = this.nodes[b.id];
+      return { ...b, ...(connected_since !== undefined ? { connected_since } : {}), ...(subscriptions !== undefined ? { subscriptions } : {}) };
     });
-    return this.ok(200, { brokers });
+    return this.ok(200, { brokers, ...(this.brokerDrops ? { drops: { ...this.brokerDrops } } : {}) });
   }
   getProxyStatus(actor) {
     const g = this.gate(actor);

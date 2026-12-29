@@ -127,6 +127,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/enrolments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The enrolments the caller may read
+         * @description Exactly the enrolments `getEnrolment` answers to the caller, oldest first: those they opened, those of every fleet they
+         *     own, and those that name them while they are still an owner or a member of the fleet. A caller who may read none gets an
+         *     empty list, never a refusal; an Instance Admin gets no more than any other account. No item carries `binding_nonce`, the
+         *     enrolee's own included: the nonce is only in their read of the one enrolment.
+         */
+        get: operations["listEnrolments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/enrolments/{enrolment_id}": {
         parameters: {
             query?: never;
@@ -992,6 +1015,9 @@ export interface components {
             device_refusal: string | null;
             /** @description In the read of the account the enrolment names, and in no other read: the enrolment's nonce while it is `open` and the Fleet Owner who opened it still owns the fleet, and null once it is bound, completed, failed, cancelled or expired, or its opener's authority is gone. Absent from every other read. */
             binding_nonce?: string | null;
+        };
+        EnrolmentList: {
+            enrolments: (components["schemas"]["EnrolmentState"] & unknown)[];
         };
         Account: {
             user_id: components["schemas"]["Id"];
@@ -1930,6 +1956,28 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    listEnrolments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enrolments, oldest first. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     getEnrolment: {

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.19
+  version: 1.0.0-draft.20
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
-    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
-    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
-    conformance cases.
+    Machine-readable form of the contract in `README.md`. Target specification: the Reader API facade in this repository
+    serves four of its reads (`listJobs`, `getJob`, `listEnrolments`, `getEnrolment`), the public core more of it behind
+    its service token, and a reference model in `contracts/` replays the conformance cases of the whole.
 
     This is the caller-facing half of device work. How the Backend then signs and delivers a command to a device, and how a
     device's answer is correlated, is the job lifecycle and device dispatch contracts, which this one builds on and does not
@@ -256,6 +256,28 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '503': { $ref: '#/components/responses/Unavailable' }
+
+  /enrolments:
+    get:
+      tags: [enrolment]
+      operationId: listEnrolments
+      summary: The enrolments the caller may read
+      description: |
+        Exactly the enrolments `getEnrolment` answers to the caller, oldest first: those they opened, those of every fleet they
+        own, and those that name them while they are still an owner or a member of the fleet. A caller who may read none gets an
+        empty list, never a refusal; an Instance Admin gets no more than any other account. No item carries `binding_nonce`, the
+        enrolee's own included: the nonce is only in their read of the one enrolment.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The enrolments, oldest first.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /enrolments/{enrolment_id}:
     get:
@@ -1486,6 +1508,18 @@ components:
         job_id: { type: string, pattern: '^job-[0-9]+$' }
         device_refusal: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,47}$' }
         binding_nonce: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$', description: 'In the read of the account the enrolment names, and in no other read: the enrolment''s nonce while it is `open` and the Fleet Owner who opened it still owns the fleet, and null once it is bound, completed, failed, cancelled or expired, or its opener''s authority is gone. Absent from every other read.' }
+
+    EnrolmentList:
+      type: object
+      required: [enrolments]
+      additionalProperties: false
+      properties:
+        enrolments:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/EnrolmentState'
+              - { not: { required: [binding_nonce] } }
 
     Account:
       type: object

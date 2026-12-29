@@ -160,7 +160,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.2');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
@@ -719,6 +719,17 @@ test('the stable parts of a view: an account, a source, a node and a backup', ()
   const r = w.getBrokerStatus(A).body.brokers[0].devices;
   r.online = 99;
   assert.equal(w.nodes['node-3'].devices.online, 3, 'a view is a copy');
+  const st = w.getBrokerStatus(A).body;
+  assert.deepEqual(st.brokers.map((b) => [b.connected_since, b.subscriptions]), [[990000, 18], [null, 0]]);
+  assert.deepEqual([st.drops.unknown_device, st.drops.unverified], [2, 1]);
+  st.drops.unverified = 9;
+  assert.equal(w.brokerDrops.unverified, 1, 'the drops are a copy');
+  // A Backend that does not count them says nothing, never 0.
+  delete w.nodes['node-3'].connected_since;
+  delete w.nodes['node-3'].subscriptions;
+  w.brokerDrops = null;
+  const bare = w.getBrokerStatus(A).body;
+  assert.ok(!('drops' in bare) && !('connected_since' in bare.brokers[0]) && !('subscriptions' in bare.brokers[0]));
   const rotated = world();
   destroy(rotated, A, 'node.rotate_credential', 'node-3', 'k');
   assert.equal(rotated.secrets['node-3.credential'], 'rotated-credential-1');

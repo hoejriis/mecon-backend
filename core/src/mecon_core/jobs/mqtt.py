@@ -155,6 +155,7 @@ class PahoLink:
         if session != self._session:
             return
         self._drop()
+        self.transport.failed(self.name)
         self._retry()
 
     # -- the Link ------------------------------------------------------------------------------------------------------

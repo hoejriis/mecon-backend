@@ -50,7 +50,7 @@ const rules = [
   ['ad-fed-status', 'The federation status lists every peer with its registry state, when it last converged, its authorization age, whether it is isolated (more than 3600 seconds without converging; 3600 itself is not), whether it issues grants and what it holds locally. A peer with no peers has an authorization age of 0 and is not isolated.'],
   ['ad-isolated-accepts', 'An isolated peer still accepts ingestion credentials and consent records until it holds the revocation or the withdrawal, and does not issue grants; the status says both. A retired peer accepts nothing.'],
   ['ad-retired-data', 'A retired peer\'s local data is `wiped` once it has been wiped after convergence and `awaiting_wipe` before. A retired peer that returned holding events nobody else has keeps its data (`kept`), and the status says the owner exports it by hand.'],
-  ['ad-broker-status', 'The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. It carries no credential and no device identity.'],
+  ['ad-broker-status', 'The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. A Backend that knows them also states when its present session with each broker began (`connected_since`, null while there is none), how many topics it is subscribed to in it (`subscriptions`), and how many messages it dropped since it started, by reason (`drops`); one that does not leaves them out, and never states a 0 it did not count. It carries no credential and no device identity.'],
   ['ad-proxy-status', 'The Proxy status lists each Proxy with its connectivity, health, whether its tunnel is registered and how many routes it forwards. It carries no client address, payload, header or credential: the Proxy keeps none.'],
   ['ad-federate', 'The changes of accounts and fleets are events of the federation contract and are checked against its schemas: a role change is a `user` put, a disable a `revocation`, an enable a `lift`, an unassignment an `assignment` put with no user, a fleet a `membership` put and a `setting` put, a deletion by time a `user` tombstone and membership removals. No event carries a message, an address or a credential.'],
 ].map(([id, text]) => ({ id, text }));
@@ -94,7 +94,7 @@ const open_choices = [];
 const profile = {
   contract: 'mecon-admin-api',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.',
+  status: 'Draft, built only in part: the public core and its Reader API facade serve `getBrokerStatus`, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.',
   builds_on: { settings_scopes: 'settings-scopes/v1', federation: 'federation/v1', join_recovery: 'join-recovery/v1', coverage_ingestion: 'coverage-ingestion/v1', broker: 'broker/v1', proxy: 'proxy/v1', reader_api: 'reader-api/v1', device_management: 'device-management/v1' },
   principal: ADMIN_PRINCIPAL,
   settings_principals: PRINCIPALS,

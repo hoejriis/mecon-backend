@@ -1,7 +1,7 @@
 {
  "contract": "mecon-admin-api",
- "version": "1.0.0-draft.2",
- "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
+ "version": "1.0.0-draft.4",
+ "status": "Draft, built only in part: the public core and its Reader API facade serve `getBrokerStatus`, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
  "builds_on": {
   "settings_scopes": "settings-scopes/v1",
   "federation": "federation/v1",
@@ -454,7 +454,7 @@
   },
   {
    "id": "ad-broker-status",
-   "text": "The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. It carries no credential and no device identity."
+   "text": "The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. A Backend that knows them also states when its present session with each broker began (`connected_since`, null while there is none), how many topics it is subscribed to in it (`subscriptions`), and how many messages it dropped since it started, by reason (`drops`); one that does not leaves them out, and never states a 0 it did not count. It carries no credential and no device identity."
   },
   {
    "id": "ad-proxy-status",

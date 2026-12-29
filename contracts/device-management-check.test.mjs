@@ -72,10 +72,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 272 cases', () => {
+test('the Device Management API contract validates, with 273 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 272);
+  assert.equal(r.cases, 273);
   assert.ok(r.cases >= 40);
 });
 
@@ -1282,7 +1282,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')), /version 1\.0\.0-draft\.20 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.20', 'version: 1.0.0-draft.21')), /version 1\.0\.0-draft\.21 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1303,7 +1303,7 @@ test('the validator refuses a document that differs from the reference', () => {
   refuses(yaml((t) => t.replace('enum: [enrolment.create, enrolment.complete,', 'enum: [enrolment.complete,')), /operations differ/, 'operations');
   refuses(yaml((t) => t.replace('enum: [device.enrol, device.assign,', 'enum: [device.assign,')), /job operations differ/, 'job operations');
   refuses(yaml((t) => t.replace("        '401': { $ref: '#/components/responses/Unauthenticated' }\n        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:", "        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:")), /no 401 declared/, 'no 401');
-  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments/{enrolment_id}:", "\n  /enrolments/{enrolment_id}:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
+  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments:", "\n  /enrolments:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
   refuses(yaml((t) => `${t}\n`.replace("'422': { $ref: '#/components/responses/Unprocessable' }\n        '501'", "'422': { $ref: '#/components/responses/Unprocessable' }\n        '418': { $ref: '#/components/responses/Unprocessable' }\n        '501'")), /declares 418 and no case produces it/, 'a declared status no case produces');
 });
 
@@ -1505,11 +1505,11 @@ test('a Backend that keeps no membership apart from assignment counts as members
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-1' }).status, 201);
 });
 
-test('the case files are what the README says: two hundred and seventy-two cases, in sixteen files', () => {
+test('the case files are what the README says: two hundred and seventy-three cases, in sixteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 272);
-  assert.equal(ctx.files['enrol.json'].cases.length, 38);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 273);
+  assert.equal(ctx.files['enrol.json'].cases.length, 39);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);

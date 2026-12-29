@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.2",
+ "contract": "mecon-admin-api/1.0.0-draft.4",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -165,6 +165,16 @@
     "last_seen_at": null
    }
   },
+  "broker_drops": {
+   "unknown_device": 2,
+   "bad_topic": 0,
+   "bad_status": 0,
+   "retained_envelope": 0,
+   "unverified": 1,
+   "duplicate": 0,
+   "uncertain": 0,
+   "bad_device_id": 0
+  },
   "nodes": {
    "node-1": {
     "kind": "backend",
@@ -206,7 +216,9 @@
      "online": 3,
      "unknown": 1,
      "offline": 2
-    }
+    },
+    "connected_since": 990000,
+    "subscriptions": 18
    },
    "node-4": {
     "kind": "broker",
@@ -223,7 +235,9 @@
      "online": 0,
      "unknown": 0,
      "offline": 5
-    }
+    },
+    "connected_since": null,
+    "subscriptions": 0
    },
    "node-5": {
     "kind": "connector",

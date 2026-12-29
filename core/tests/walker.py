@@ -37,15 +37,17 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
-              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
+              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "getJob": "job_reads", "listJobs": "job_reads", "getBrokerStatus": "job_reads"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
-NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
+# getJob is one of them because no caller of the walk has made a job: its answers are read in test_token_reads.py.
+NOT_CONFIGURED = frozenset({"issueEndpointGrant", "getJob"})
 # The operations only some callers can succeed at (an agent token is an Instance Admin's to mint and revoke): the walk
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices"})
+                         "listFleetAccounts", "getDevice", "listFleetDevices", "getBrokerStatus"})
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -54,9 +56,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "logout")
+         "job_reads", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "logout"})
+                           "job_reads", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -210,6 +212,10 @@ class Walker:
                 return [{"caller": ref}, *({"caller": ref, "device_id": d} for d in self.w.dev.values())]
             if route.operation == "getDevice":
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
+            return [{"caller": ref}]
+        if route.cls == "job_reads":
+            if route.operation == "getJob":
+                return [{"caller": ref, "job_id": j} for j in ("job-1", "job-1000000001")]
             return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]

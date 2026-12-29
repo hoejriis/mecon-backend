@@ -179,14 +179,15 @@ class DynsecAdmin:
         if failure is not None:
             self._undo(role, login)
             raise BrokerAdminError("create_failed", failure)
-        self.log.info("broker client %s created with role %s", login, role)
+        self.log.info("broker client %s created with role %s", login, role, extra={"login": login, "role": role})
 
     def _undo(self, role: str, login: str) -> None:
         cleanup = [{"command": "deleteClient", "username": login}, {"command": "deleteRole", "rolename": role}]
         try:
             self._send(cleanup)
         except BrokerAdminError:
-            self.log.error("broker client %s: the undo of a failed create did not complete", login)
+            self.log.error("broker client %s: the undo of a failed create did not complete", login,
+                           extra={"login": login, "role": role})
 
     def delete_device(self, topic_id: str, login: str) -> None:
         """Delete the device's client and its role. Refused naming what is missing when neither exists."""
@@ -203,7 +204,7 @@ class DynsecAdmin:
         failure = self._failed([c for c, g in zip(commands, gone) if not g], [r for r, g in zip(responses, gone) if not g])
         if failure is not None:
             raise BrokerAdminError("delete_failed", failure)
-        self.log.info("broker client %s deleted", login)
+        self.log.info("broker client %s deleted", login, extra={"login": login})
 
     def get_device(self, topic_id: str, login: str) -> dict | None:
         """The device's client and role as the broker holds them, or None when the client does not exist. Only an
@@ -371,7 +372,8 @@ class DeviceEnrolment:
             self.ensure(device_uid, node_key)
             return True
         except BrokerAdminError as e:
-            self.log.error("broker administration for a device: %s", e.code)
+            self.log.error("broker administration for a device: %s", e.code,
+                           extra={"device_uid": device_uid, "login": self.login_of(node_key), "reason": e.code})
             return False
 
     def remove_login(self, device_uid: str, node_key: str) -> str:
@@ -382,7 +384,8 @@ class DeviceEnrolment:
             self.admin.delete_device(device_uid, self.login_of(node_key))
         except BrokerAdminError as e:
             if e.code != "not_found":
-                self.log.error("broker administration for a device: %s", e.code)
+                self.log.error("broker administration for a device: %s", e.code,
+                               extra={"device_uid": device_uid, "login": self.login_of(node_key), "reason": e.code})
                 return e.code
         return "removed"
 

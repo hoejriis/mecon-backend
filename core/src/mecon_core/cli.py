@@ -115,6 +115,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -122,6 +123,7 @@ import sys
 
 from . import backend_import
 from . import backup as B
+from . import jsonlog
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
 from .custody import api as custody_api
@@ -131,6 +133,8 @@ from .federation import api as federation_api
 from .identity import api as identity_api
 from .registry import MODULES
 from .service import Core, secure_process
+
+LOG = logging.getLogger("mecon_core.cli")
 
 GRACEFUL_STOP_S = 5
 IDENTITY_COMMANDS = ("bootstrap-admin", "invite", "recover", "disable")
@@ -936,6 +940,8 @@ def _migrate(core: Core, args: argparse.Namespace) -> int:
 
 
 def _serve(core: Core) -> int:
+    # uvicorn from warn up: its info lines for a WebSocket hold the whole request line, query string included.
+    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")
     try:
         core.open()
     except StartRefused as e:
@@ -951,10 +957,11 @@ def _serve(core: Core) -> int:
         core.close()
         _say(f"start refused: {e}")
         return 1
-    print(f"mecon-core ready on {core.cfg.host}:{core.cfg.port}, instance "
-          f"{(core.instance or {}).get('instance_id')}", file=sys.stderr, flush=True)
+    instance = (core.instance or {}).get("instance_id")
+    LOG.info("mecon-core ready on %s:%d, instance %s", core.cfg.host, core.cfg.port, instance,
+             extra={"host": core.cfg.host, "port": core.cfg.port, "instance": instance})
     # An open revocation feed never ends on its own: a stop waits at most this long for open responses.
     uvicorn.run(app, host=core.cfg.host, port=core.cfg.port, server_header=False, date_header=False,
                 timeout_graceful_shutdown=GRACEFUL_STOP_S,
-                access_log=False, log_level="warning")
+                access_log=False, log_config=None, log_level=None)
     return 0

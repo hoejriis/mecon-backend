@@ -17,6 +17,9 @@ host = "0.0.0.0"
 port = 8080
 # health_probe_interval_s = 5    # /healthz commits its write probe at most once per interval
 
+# [log]
+# level = "info"                 # debug, info, warn or error; one JSON line per event on stderr
+
 # Sign-in (core/README.md, "Identity"). Without this table the core serves no identity route.
 # [identity]
 # origins = ["https://reader.example.org"]

@@ -1,0 +1,109 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: core
+path: core/scripts/mutation-jobs.py
+kind: python
+guarded:
+  - group: redelivery-send-safety
+    ids: [d1-d2, d4-d8]
+    reason: "irreversible device operations: a signed request is re-sent only as a transport retry, never after an answer that may mean it ran"
+  - group: unknown-outcome
+    ids: [u1-u6]
+    reason: "irreversible device operations: unknown is never failed and never sent again"
+  - group: late-and-forged-answers
+    ids: [l1-l7]
+    reason: "signature and irreversible: a forged or late answer never moves a terminal job"
+  - group: lease
+    ids: [r1-r5]
+    reason: "irreversible device operations: a lease void after a restart, a lapsed lease delivers nothing"
+  - group: authority-and-reads
+    ids: [a1-a9]
+    reason: "authority: re-check before create, signing and delivery; reads and cancels only by the creator"
+  - group: idempotency
+    ids: [i1, i2]
+    reason: "irreversible: a conflicting key reuse is not replayed, keys are per caller"
+  - group: schema-guards
+    ids: [s1-s5]
+    reason: "signature and immutability: attempt bytes, delivery count, transition table, terminal jobs"
+  - group: route-safety
+    ids: [t1, t3-t5, t14, t18-t19, t27, t30]
+    reason: "authority and irreversible: no second route while a delivery is open, same bytes on a route change, eligible gateways and bridges only"
+  - group: origin-authority
+    ids: [o1-o7]
+    reason: "authority and irreversible: a gateway no longer authorised is not chosen; origin choice, native ACK handling and send lifetime decide whether a message goes out twice"
+  - group: device-ports-authority
+    ids: [p1-p8, p15]
+    reason: "authority: who has a right on the device, blocked or revoked devices, fleet read live"
+  - group: broker-send-safety
+    ids: [b3, b4, b5, b7, b13]
+    reason: "irreversible device operations: a request is never retained, re-sent by itself or sent to every broker"
+  - group: hold-authority-and-resend
+    ids: [hd1, hd2, hd4-hd6, hd8]
+    reason: "authority and irreversible: one agent per hold, no resend without explicit retry, a revoked hold is closed"
+  - group: hold-socket-auth
+    ids: [hs1-hs7]
+    reason: "auth: bridge token on the hold socket, no agent or revoked token, recheck revokes an open socket"
+  - group: cancel-ordering
+    ids: [c1-c3]
+    reason: "irreversible: whether a running device operation is stopped by a cancel after delivery"
+  - group: route-send-safety
+    ids: [t2, t6-t7, t9, t12, t26]
+    reason: "irreversible: a relay answer is not a device result, a non-relayable op is never relayed, only eligible gateways relay and a refusing one is not asked again, transport acceptance is recorded once and after signing"
+  - group: broker-send-detail
+    ids: [b2, b10, h1, h4]
+    reason: "irreversible: the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+  - group: dm-authority
+    ids: [dm-m*]
+    reason: "authority: the caller's right on the device is re-checked at apply, the assigned user does not change it, jobs are read, listed and cancelled by their creator only, a demoted creator sees no result"
+  - group: dm-idempotency
+    ids: [dm-i*]
+    reason: "irreversible device operations: an apply is made once per preview; a key is per caller and never replays another preview's answer"
+  - group: dm-apply-safety
+    ids: [dm-e4, dm-e5, dm-e6, dm-e7, dm-e8, dm-e9, dm-e10, dm-e11, dm-e12, dm-e13]
+    reason: "irreversible device operations: a stale preview, a missing or foreign confirmation, an unadvertised or unsupported operation and ended credentials never reach the device"
+  - group: dm-cancel-and-owner
+    ids: [dm-c1, dm-c2, dm-c4, dm-c8]
+    reason: "irreversible and authority: a sent job is not cancelled as if unsent, no cancel goes to a device whose credentials ended, the store's job is cancelled, the job is made for the caller"
+  - group: dm-schema-guards
+    ids: [dm-s*]
+    reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+unsure:
+  - group: expiry
+    ids: [e1, e2]
+    reason: "expiry of dispatched and undelivered jobs"
+  - group: route-detail
+    ids: [t8, t10, t11, t20-t22, t25, t28, t29, t31, t35, t36]
+    reason: "relay routing details, deadlines and budgets; some bear on send safety; the auth and send-safety ids moved to route-send-safety"
+  - group: store-wiring
+    ids: [q1-q6]
+    reason: "the store's use of the route rules; wiring"
+  - group: ports-presence
+    ids: [p9-p14, p16]
+    reason: "presence and status ordering of devices"
+  - group: dm-expiry-and-audit
+    ids: [dm-e1, dm-e2, dm-e3, dm-c3, dm-c5, dm-c6, dm-c7]
+    reason: "preview and job lifetimes and the audit entries of cancels and expiries; they bear on traceability, not on what reaches the device"
+  - group: broker-detail
+    ids: [b1, b6, b9, b15, x1, x2]
+    reason: "broker transport accounting and handover after refusal; some bear on send safety; the auth and send-safety ids moved to broker-send-detail"
+  - group: hold-detail
+    ids: [hd3, hd7, hd10-hd13, hs9-hs11]
+    reason: "hold frames and socket handling"
+  - group: redelivery-cadence
+    ids: [d3]
+    reason: "the 60 s cadence of a transport retry; timing, the no-resend-after-answer rules stay guarded"
+  - group: route-bookkeeping
+    ids: [t13, t15-t16, t23-t24, t32-t34]
+    reason: "relay availability and transport-acceptance bookkeeping; routing detail, the relay-answer and eligibility rules stay guarded"
+  - group: route-self-relay
+    ids: [t17]
+    reason: "the target as its own relay; routing choice"
+  - group: cancel-ordering-detail
+    ids: [c4-c5]
+    reason: "second cancel and cancel behind a status read; request ordering"
+  - group: broker-accounting
+    ids: [b8, b11-b12, b14, h2-h3]
+    reason: "broker choice, delivery counting, acceptance timing and settle labels; transport accounting"
+  - group: hold-token-touch
+    ids: [hs8]
+    reason: "token touched on accept; last-use bookkeeping"

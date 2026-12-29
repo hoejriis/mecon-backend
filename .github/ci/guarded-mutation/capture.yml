@@ -1,0 +1,19 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: capture
+path: capture/scripts/mutation.py
+kind: python
+guarded:
+  - group: transport-tls
+    ids: [w4, w5]
+    reason: "auth: certificate verification cannot be turned off"
+  - group: archive-prune
+    ids: [k1, k2, k5-k11, k15]
+    reason: "destructive: the prune never deletes a capture the processor has not committed, honours the window and the dry run"
+  - group: capture-never-publishes
+    ids: [p1-p3]
+    reason: "irreversible: the capture service must never publish; a transmission cannot be undone"
+unsure:
+  - group: prune-detail
+    ids: [k3, k4, k12, k13, k14, k16]
+    reason: "prune batch bounds, incremental archive, scheduling"

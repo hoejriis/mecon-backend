@@ -36,7 +36,7 @@ SCRIPTS = {
 # files it lists so that its full job (make, ruff, the guarded check, the mutation selection) runs on them.
 REPRESENTATIVE = "capture"
 REPRESENTATIVE_SHARED = ["Makefile", "ruff.toml", "requirements-ruff.lock", "scripts/mutation_select.py",
-                         "scripts/guarded_mutation.py", ".github/ci/guarded-mutation.yml",
+                         "scripts/guarded_mutation.py",
                          ".github/ci/guarded-mutation-baseline.txt"]
 
 
@@ -156,12 +156,20 @@ class Scaffolding(unittest.TestCase):
             "Makefile", "ruff.toml", "requirements-ruff.lock",
             "scripts/mutation_select.py", "scripts/test_mutation_select.py",
             "scripts/guarded_mutation.py", "scripts/test_guarded_mutation.py",
-            ".github/ci/guarded-mutation.yml", ".github/ci/guarded-mutation-baseline.txt",
+            ".github/ci/guarded-mutation/**", ".github/ci/guarded-mutation-baseline.txt",
             "scripts/ci_main_scope.py", "scripts/test_ci_main_scope.py",
             "scripts/release_next.py", "scripts/test_release_next.py",
             "core/scripts/mutation_cov.py", "core/scripts/test_mutation_cov.py"]))
         for f in self.shared:
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, f)), f)
+            there = os.path.isdir if f.endswith("/**") else os.path.isfile
+            self.assertTrue(there(os.path.join(ROOT, f.removesuffix("/**"))), f)
+
+    def test_a_guarded_list_starts_scaffolding_and_only_the_representative_adds_its_own(self):
+        lists = [f for f in os.listdir(os.path.join(ROOT, ".github/ci/guarded-mutation")) if f.endswith(".yml")]
+        self.assertGreaterEqual(len(lists), 10)
+        for f in lists:
+            want = {"scaffolding", REPRESENTATIVE} if f == f"{REPRESENTATIVE}.yml" else {"scaffolding"}
+            self.assertEqual(g.components_for([f".github/ci/guarded-mutation/{f}"], self.paths), want, f)
 
     def test_a_ruff_only_change_starts_scaffolding_and_one_component(self):
         self.assertEqual(g.components_for(["ruff.toml"], self.paths), {"scaffolding", REPRESENTATIVE})

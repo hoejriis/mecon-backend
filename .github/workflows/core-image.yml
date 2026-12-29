@@ -9,8 +9,8 @@ name: core-image
 # <forge host>/<owner>/mecon-core:main-<12-char commit>. A release tag vX.Y.Z always publishes mecon-core:X.Y.Z.
 # Tag pushes carry no paths filter, so a tag is never skipped because its commit touched no listed path. Main pushes
 # decide in the "Image inputs changed" step instead.
-# A container smoke run (start, health, restart) needs a daemon, so it stays in core.yml's image job behind
-# DOCKER_JOBS. A deployed instance is checked by scripts/smoke.sh instead.
+# The start-up checks (no config refused, ready, the same instance after a restart, check, backup, restore-check) run
+# without a daemon on the core process, in core.yml's test job. A deployed instance is checked by scripts/smoke.sh.
 on:
   pull_request:
     paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore']

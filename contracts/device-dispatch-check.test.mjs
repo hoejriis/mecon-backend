@@ -1,15 +1,12 @@
-// Tests of the device dispatch contract checks: that the shipped contract passes (every fixture replayed through the
-// reference model, so a reference that breaks a rule fails here), that every run of fixture M passes the route
-// properties, and that the route properties refuse an expected output that breaks a rule of section 7 even when it
-// came from a model. A broken output is made by replaying a run in a world that lies (another fleet, a shorter
-// deadline, a larger budget) and checking it against the true one, or by editing one step. The mutation script
-// (scripts/mutation-device-dispatch.mjs) breaks the reference and the checks one rule at a time and requires a test
-// here to fail for each.
+// Tests of the device dispatch contract checks: that the shipped contract passes, that every run of fixture M passes the
+// route properties, and that the route properties refuse an expected output that breaks a rule of section 7. A broken
+// output is made either by checking a run's outputs against another world than theirs (another fleet, a longer relay wait,
+// a smaller budget), in which they are wrong, or by editing one step. The rules themselves are tested on the core's
+// dispatcher (core/tests/test_jobs_dispatch_cases.py), which replays every fixture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { validateDeviceDispatch, checkRouteRun } from './validate-device-dispatch.mjs';
-import { replayRoutes } from './device-dispatch-reference.mjs';
 
 const M = JSON.parse(readFileSync('device-dispatch/v1/fixtures/M-routes.json', 'utf8'));
 const quiet = (fn) => {
@@ -21,13 +18,10 @@ const quiet = (fn) => {
   try { return { r: fn(), messages: messages.join('\n') }; } finally { console.error = e; console.log = l; }
 };
 const run = (n) => structuredClone(M.runs[n - 1]);
-const stripped = (steps) => steps.map(({ expect, ...rest }) => rest);
-/** Replays the first `upto` steps of run n with its setup or steps changed, attaches that output to the run as it is, and returns the problems found. */
-const lie = (n, { setup = (x) => x, steps = (x) => x, upto = Infinity } = {}) => {
+/** Run n's outputs as they are, checked against another world: its setup changed by `change(setup, steps)`. */
+const elsewhere = (n, change) => {
   const r = run(n);
-  r.steps = r.steps.slice(0, upto);
-  const got = replayRoutes(setup(structuredClone(r.setup)), steps(stripped(r.steps)));
-  r.steps.forEach((s, i) => { s.expect = got[i]; });
+  change(r.setup, r.steps);
   return checkRouteRun(r).join('\n');
 };
 /** Run n with its expected outputs edited by `edit(steps)`; returns the problems found. */
@@ -48,24 +42,26 @@ test('every run of fixture M passes the route properties', () => {
 });
 
 test('a gateway of another fleet is not a relay', () => {
-  assert.match(lie(3, { setup: (s) => { s.devices.gw_other.fleet = 'flt_1'; return s; } }), /not an active, online gateway of the target's fleet/);
+  assert.match(elsewhere(3, (w) => { w.devices.gw_1.fleet = 'flt_2'; }), /not an active, online gateway of the target's fleet/);
 });
 
 test('a Repeater is not a relay while the relay roles are Companions only', () => {
-  assert.match(lie(3, { setup: (s) => { s.devices.rep_1.role = 'companion'; return s; } }), /not an active, online gateway of the target's fleet and of a relay role/);
+  assert.match(elsewhere(3, (w) => { w.devices.gw_1.role = 'repeater'; }), /not an active, online gateway of the target's fleet and of a relay role/);
 });
 
-test('a revoked gateway is not a relay', () => {
-  assert.match(lie(3, { setup: (s) => { s.devices.gw_revoked.state = 'active'; return s; } }), /not an active, online gateway/);
+test('a revoked or offline gateway is not a relay', () => {
+  assert.match(elsewhere(3, (w) => { w.devices.gw_1.state = 'revoked'; }), /not an active, online gateway/);
+  assert.match(elsewhere(3, (w) => { w.devices.gw_1.online = false; }), /not an active, online gateway/);
 });
 
 test('the first eligible gateway of the order is used', () => {
-  assert.match(lie(3, { setup: (s) => { s.order = ['tgt_1', 'gw_other', 'rep_1', 'gw_revoked', 'gw_offline', 'gw_2', 'gw_1']; return s; } }).replace(/order is not.*\n?/, ''), /not the first eligible gateway of the order/);
+  assert.match(elsewhere(3, (w) => { w.order = ['gw_2', ...w.order.filter((x) => x !== 'gw_2')]; }), /not the first eligible gateway of the order/);
 });
 
 test('direct comes first, then a Reader bridge', () => {
-  assert.match(lie(3, { upto: 2, setup: (s) => { s.readers[0].account = 'acc_user'; return s; } }), /reader_bridge while direct was eligible or no Reader session qualifies/);
-  assert.match(lie(2, { upto: 2, setup: (s) => { s.readers = []; return s; } }), /lora_relay while direct or a Reader bridge was eligible/);
+  assert.match(elsewhere(2, (w) => { w.devices.tgt_1.online = true; }), /reader_bridge while direct was eligible or no Reader session qualifies/);
+  assert.match(elsewhere(2, (w) => { w.readers = []; }), /reader_bridge while direct was eligible or no Reader session qualifies/);
+  assert.match(elsewhere(3, (w) => { w.readers[0].account = 'acc_user'; }), /lora_relay while direct or a Reader bridge was eligible/);
 });
 
 test('the named gateway is used, and the created job keeps it', () => {
@@ -74,11 +70,11 @@ test('the named gateway is used, and the created job keeps it', () => {
 });
 
 test('a gateway is not asked again before its relay wait ends', () => {
-  assert.match(lie(7, { steps: (st) => { st[2].wait_s = 29; return st; } }), /before its relay_busy wait ended/);
+  assert.match(elsewhere(7, (w, steps) => { steps[2].wait_s += 1; }), /before its relay_busy wait ended/);
 });
 
 test('a gateway beyond its hourly budget is not asked', () => {
-  assert.match(lie(14, { upto: 6, setup: (s) => { s.relay_budget_per_hour = 3; return s; } }), /beyond its hourly budget/);
+  assert.match(elsewhere(14, (w) => { w.relay_budget_per_hour -= 1; }), /beyond its hourly budget/);
 });
 
 test('a gateway that refused the attempt is not asked for it again', () => {
@@ -95,7 +91,7 @@ test('no second route while a delivery is open', () => {
 });
 
 test('a lora_relay delivery is open for 120 seconds', () => {
-  assert.match(lie(9, { upto: 5, setup: (s) => { s.deadlines_s.lora_relay = 60; return s; } }), /deadline is not its route's/);
+  assert.match(elsewhere(9, (w) => { w.deadlines_s.lora_relay = 60; }), /deadline is not its route's/);
   assert.match(edited(9, (steps) => { steps[7].expect.jobs.job_1.deliveries[0].settled = 'deadline_passed'; }), /settled deadline_passed before its deadline/);
 });
 
@@ -104,7 +100,7 @@ test('a delivery is not open past its deadline', () => {
 });
 
 test('a route that turned ineligible before a transport took the delivery settles it', () => {
-  assert.match(lie(12, { steps: (st) => { st[5].set = { online: true }; return st; } }), /still open after its route turned ineligible/);
+  assert.match(edited(12, (steps) => { steps[5].expect.jobs.job_1.deliveries.at(-1).settled = null; }), /still open after its route turned ineligible/);
 });
 
 test('a relay answer never sets device_answered', () => {

@@ -1,15 +1,38 @@
-// Validates the job lifecycle contract (contracts/job-lifecycle/v1): every schema, every fixture against
-// fixtures.schema.json and its item schemas, a replay of each fixture through the reference model, the invariants
-// of README sections 3 to 9 (the transition table, terminal states that never change, job numbers, stored bytes,
-// delivery counts, caller-scoped reads, fixed error bodies), that every step kind is covered by a fixture, and the
-// README's references. Called from validate.mjs.
+// Validates the job lifecycle contract (contracts/job-lifecycle/v1) without running a job store: every schema, every fixture
+// against fixtures.schema.json and its item schemas, the invariants of README sections 3 to 9 (the transition table,
+// terminal states that never change, job numbers, stored bytes, delivery counts, caller-scoped reads, fixed error
+// bodies), that every step kind is covered by a fixture, and the README's references. The fixtures are replayed by the
+// core's job store (core/tests/test_jobs_lifecycle_cases.py). Called from validate.mjs.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { checkReadme } from './validate-common.mjs';
-import { CATALOGUE, ANSWER_STATUSES, ERROR_CODES } from './device-dispatch-reference.mjs';
-import { CONTRACT_VERSION, replayLifecycle, STEP_KINDS, STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, ERRORS } from './job-lifecycle-reference.mjs';
+import { CATALOGUE, ANSWER_STATUSES, ERROR_CODES } from './validate-device-dispatch.mjs';
+
+// The contract's version and closed vocabularies, as the README states them.
+const CONTRACT_VERSION = '1.0.0-draft.2';
+const STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
+const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
+// Section 3: the only moves a job makes. A terminal state has none.
+const TRANSITIONS = {
+  accepted: ['dispatched', 'cancelled', 'expired', 'refused'],
+  dispatched: ['running', 'succeeded', 'failed', 'refused', 'cancelled', 'unknown'],
+  running: ['succeeded', 'failed', 'cancelled', 'unknown'],
+  succeeded: [], failed: [], refused: [], cancelled: [], expired: [], unknown: [],
+};
+// Section 3: which reasons an outcome may carry in each terminal state.
+const OUTCOME_REASONS = {
+  succeeded: ['device_final'], failed: ['device_final'], refused: ['authority', 'nothing_ran'],
+  cancelled: ['caller_before_dispatch', 'device_confirmed'], expired: ['expiry'],
+  unknown: ['abandon_deadline', 'device_lost_job', 'device_reported_unknown'],
+};
+const STEP_KINDS = ['create', 'read', 'list', 'claim', 'sign', 'deliver', 'transport_ack', 'device_answer', 'device_event', 'advance', 'restart', 'cancel', 'authority'];
+const ERRORS = {
+  invalid: 'The request is not valid.',
+  conflict: 'The request conflicts with an earlier request.',
+  not_found: 'Not found.',
+};
 
 const SCHEMAS = ['job', 'attempt', 'control', 'outcome', 'error', 'response', 'delivery', 'create-request'];
 const DEVICE_SCHEMAS = ['command', 'result', 'dispositions'];
@@ -41,7 +64,7 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
 
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');
   const version = /version `([^`]+)`/.exec(readme)?.[1];
-  if (version !== CONTRACT_VERSION) fail(`README version ${version} is not the reference's ${CONTRACT_VERSION}`);
+  if (version !== CONTRACT_VERSION) fail(`README version ${version} is not ${CONTRACT_VERSION}`);
   for (const s of STATES) if (!readme.includes(`\`${s}\``)) fail(`README.md does not name the state ${s}`);
 
   const docs = {};
@@ -65,9 +88,6 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
       if (failures === b0) ok(`fixtures/${f}`);
       continue;
     }
-    const steps = doc.steps.map(({ expect, ...rest }) => rest);
-    let got;
-    try { got = replayLifecycle(doc.setup, steps); } catch (e) { fail(`fixtures/${f}: the reference model failed: ${e.message}`); continue; }
     let prevJobs = new Map();
     let prevIgnored = 0;
     const deliveries = new Map(); // attempt or control id (per job) to the deliveries emitted so far
@@ -75,7 +95,6 @@ export function validateJobLifecycle(dir = 'job-lifecycle/v1') {
       const where = `fixtures/${f}: step ${i + 1} (${s.step})`;
       covered.add(s.step);
       const e = s.expect;
-      if (!same(e, got[i])) { fail(`${where} expect differs from the replay: ${JSON.stringify(got[i])}`); return; }
       if (!v.response(e.response)) fail(`${where} response ${JSON.stringify(v.response.errors)}`);
       if (e.response.error && !same(e.response.error.message, ERRORS[e.response.error.code])) fail(`${where} error body is not the fixed one`);
       e.out.forEach((o, k) => { if (!v.delivery(o)) fail(`${where} out[${k}] ${JSON.stringify(v.delivery.errors)}`); });

@@ -1,18 +1,63 @@
-// Validates the device dispatch contract (contracts/device-dispatch/v1): the catalogue, every schema, every fixture
-// against fixtures.schema.json and its item schemas, a replay of each fixture through the reference model, the
-// invariants of README sections 2 to 7 (the route rules of section 7 checked as properties of every step, apart from the
-// replay), that every fixture is used and that every catalogue op, step kind, command reason, origin result, route
-// kind, relay answer, settle reason and route refusal is covered by a fixture, and the README's references. Called
-// from validate.mjs.
+// Validates the device dispatch contract (contracts/device-dispatch/v1) without running a dispatcher: the catalogue, every
+// schema, every fixture against fixtures.schema.json and its item schemas, the invariants of README sections 2 to 7 (the
+// route rules of section 7 as properties of every step), that every fixture is used and that every catalogue op, step
+// kind, command reason, origin result, route kind, relay answer, settle reason and route refusal is covered by a fixture,
+// and the README's references. The fixtures are replayed by the core's dispatcher (core/tests/test_jobs_dispatch_cases.py).
+// Called from validate.mjs.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { checkReadme } from './validate-common.mjs';
-import {
-  CONTRACT_VERSION, CATALOGUE, iso, replayDispatch, replayCommands, replayOrigins, replayRoutes, validateCommand, DISPATCH_STEPS, ORIGIN_STEPS, COMMAND_REASONS, ORIGIN_RESULTS, RADIO_OPS, ALL_STATES,
-  ROUTE_KINDS, RELAY_ANSWERS, RELAY_REFUSAL_CODES, SETTLE_REASONS, ROUTE_REFUSALS, ROUTE_WAITS, ATTEMPT_ENDS, ROUTE_STEPS, DEADLINES_S, BUDGET_WINDOW_S,
-} from './device-dispatch-reference.mjs';
+
+// The contract's version and closed vocabularies, as the README states them.
+const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CATALOGUE = JSON.parse(readFileSync(new URL('./device-dispatch/v1/schemas/catalogue.json', import.meta.url), 'utf8'));
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const argValidators = Object.fromEntries(CATALOGUE.ops.map((o) => [o.op, ajv.compile(o.args)]));
+
+// Section 3: a device answers with a status and, for some refusals, an error code. An `ok` answer carries the
+// device's job state.
+export const ANSWER_STATUSES = ['ok', 'refused', 'invalid', 'unknown-op', 'unsupported-version', 'busy', 'failed'];
+export const ERROR_CODES = { replay: 'refused', duplicate: 'failed', 'job-open': 'busy', 'unknown-job': 'failed' };
+// Device states differ by kind. A message (message.send) has message states; every other op is a device job with job
+// states. A packet.transmit is a job: its state `applied` is final and carries the outcome, and a duty hold is the
+// state `accepted` with `duty_held` true.
+const ALL_STATES = [
+  'accepted', 'progress', 'awaiting-confirm', 'applied', 'confirmed', 'reverted', 'failed', 'cancelled', 'unknown', // a job
+  'queued', 'duty-held', 'transmitted', 'acked', 'timed-out', // a message
+];
+const RADIO_OPS = ['message.send', 'packet.transmit'];
+const COMMAND_REASONS = ['unknown_op', 'internal_op', 'wrong_role', 'invalid_args'];
+const ORIGIN_RESULTS = ['queued', 'duty-held', 'transmitted', 'refused', 'expired', 'failed', 'unknown', 'cancelled'];
+
+const iso = (start, seconds) => new Date(Date.parse(start) + seconds * 1000).toISOString().replace('.000Z', 'Z');
+
+// Section 1: a command is valid only when the catalogue knows its op, a caller may request it, the device's role
+// is one of the op's roles, and the args fit the op's schema. The reasons are checked in that order.
+function validateCommand(command, role, by = 'caller') {
+  const isObject = command !== null && typeof command === 'object' && !Array.isArray(command);
+  const entry = isObject && typeof command.op === 'string' ? CATALOGUE.ops.find((o) => o.op === command.op) : undefined;
+  if (!entry) return { valid: false, reason: 'unknown_op' };
+  if (entry.internal && by !== 'backend') return { valid: false, reason: 'internal_op' };
+  if (!entry.roles.includes(role)) return { valid: false, reason: 'wrong_role' };
+  const keys = Object.keys(command).sort().join(',');
+  if (keys !== 'args,op' || !argValidators[entry.op](command.args)) return { valid: false, reason: 'invalid_args' };
+  return { valid: true };
+}
+
+const DISPATCH_STEPS = ['sign', 'transport_accept', 'result'];
+const ORIGIN_STEPS = ['start', 'result', 'heard', 'authority', 'native_ack', 'cancel_result', 'tick'];
+const ROUTE_KINDS = ['direct', 'reader_bridge', 'lora_relay'];
+const RELAY_ANSWERS = ['relay_accepted', 'relay_busy', 'relay_refused'];
+const RELAY_REFUSAL_CODES = ['too-large', 'unknown-op', 'not-eligible'];
+const SETTLE_REASONS = ['device_answered', 'relay_busy', 'relay_refused', 'ineligible', 'deadline_passed'];
+const ROUTE_REFUSALS = ['not_relayable', 'ineligible'];
+const ROUTE_WAITS = ['no_route', 'delivery_open'];
+const ATTEMPT_ENDS = ['nothing_ran', 'device_final'];
+const ROUTE_STEPS = ['create', 'deliver', 'transport_accept', 'relay_answer', 'result', 'world', 'tick'];
+const DEADLINES_S = { direct: 60, reader_bridge: 60, lora_relay: 120 };
+const BUDGET_WINDOW_S = 3600;
 
 const SCHEMAS = ['command', 'result', 'dispositions', 'origin-state', 'delivery'];
 export const ID = (contract, name) => `https://example.test/mecon/${contract}/v1/${name}`;
@@ -42,7 +87,7 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
 
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');
   const version = /version `([^`]+)`/.exec(readme)?.[1];
-  if (version !== CONTRACT_VERSION) fail(`README version ${version} is not the reference's ${CONTRACT_VERSION}`);
+  if (version !== CONTRACT_VERSION) fail(`README version ${version} is not ${CONTRACT_VERSION}`);
   if (CATALOGUE.catalogue_version !== version) fail('schemas/catalogue.json catalogue_version is not the README version');
 
   // The catalogue: every op described, its args schema valid, and the README naming it.
@@ -80,16 +125,13 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const [f, doc] of Object.entries(docs)) {
     const b0 = failures;
-    const stripped = (steps) => steps.map(({ expect, ...rest }) => rest);
     if (doc.kind === 'dispatch') {
-      const got = replayDispatch(doc.setup, stripped(doc.steps));
       let last = 0;
       const prev = {};
       doc.steps.forEach((s, i) => {
         coverage.dispatch.add(s.step);
         if (s.t < last) fail(`fixtures/${f}: step ${i + 1} goes back in time`);
         last = s.t;
-        if (!same(s.expect, got[i])) fail(`fixtures/${f}: step ${i + 1} expect differs from the replay: ${JSON.stringify(got[i])}`);
         for (const [rq, d] of Object.entries(s.expect.attempts)) {
           if (!v.dispositions(d)) fail(`fixtures/${f}: step ${i + 1} ${rq} ${JSON.stringify(v.dispositions.errors)}`);
           const att = doc.setup.attempts.find((a) => a.request_id === rq);
@@ -106,15 +148,14 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
       });
       for (const a of doc.setup.attempts) coverage.ops.add(a.command.op);
     } else if (doc.kind === 'commands') {
-      const got = replayCommands(doc.cases);
       doc.cases.forEach((c, i) => {
-        if (!same(c.expect, got[i])) fail(`fixtures/${f}: cases[${i}] (${c.note}) expect differs from the replay: ${JSON.stringify(got[i])}`);
+        const verdict = validateCommand(c.command, c.role, c.by);
+        if (!same(c.expect, verdict)) fail(`fixtures/${f}: cases[${i}] (${c.note}) expect is not the catalogue's verdict: ${JSON.stringify(verdict)}`);
         if (c.expect.valid) coverage.ops.add(c.command.op);
         else { if (!COMMAND_REASONS.includes(c.expect.reason)) fail(`fixtures/${f}: cases[${i}] reason ${c.expect.reason}`); coverage.reasons.add(c.expect.reason); }
       });
     } else if (doc.kind === 'origin') {
       doc.runs.forEach((run, ri) => {
-        const got = replayOrigins(run.setup, stripped(run.steps));
         const st = run.setup;
         if (st.window_s < 10 || st.window_s > 15) fail(`fixtures/${f}: runs[${ri}] window_s must be 10 to 15`);
         if (st.packet_fixed !== true || st.companion_timeout_s !== 120 || st.lifetime_s !== 600) fail(`fixtures/${f}: runs[${ri}] must be a fixed-bytes packet send with a Companion timeout of 120 s and a lifetime of 600 s`);
@@ -126,7 +167,6 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
           const e = s.expect;
           const at = `fixtures/${f}: runs[${ri}] step ${i + 1}`;
           if (!v['origin-state'](e)) fail(`${at} ${JSON.stringify(v['origin-state'].errors)}`);
-          if (!same(e, got[i])) fail(`${at} expect differs from the replay: ${JSON.stringify(got[i])}`);
           for (const o of e.origins) coverage.results.add(o.result);
           if (new Set(e.origins.map((o) => o.gateway)).size !== e.origins.length) fail(`${at} an origin repeats`);
           if (e.scheduled.length > 1) fail(`${at} more than one origin in one round`);
@@ -154,9 +194,6 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
     } else if (doc.kind === 'route') {
       doc.runs.forEach((run, ri) => {
         const at = `fixtures/${f}: runs[${ri}]`;
-        let got;
-        try { got = replayRoutes(run.setup, stripped(run.steps)); } catch (e) { fail(`${at} the reference model failed: ${e.message}`); return; }
-        run.steps.forEach((s, i) => { if (!same(s.expect, got[i])) fail(`${at} step ${i + 1} expect differs from the replay: ${JSON.stringify(got[i])}`); });
         for (const m of checkRouteRun(run, v.delivery, coverage)) fail(`${at} ${m}`);
       });
     } else if (doc.kind === 'invalid') {
@@ -182,8 +219,8 @@ export function validateDeviceDispatch(dir = 'device-dispatch/v1') {
   return { checked, failures };
 }
 
-// Section 7's rules as properties of one run of a `route` fixture, checked on its expected outputs and independent of
-// the replay: the world (devices and Reader sessions) is tracked here from the setup and the `world` steps, and every
+// Section 7's rules as properties of one run of a `route` fixture, checked on its expected outputs, with no
+// dispatcher: the world (devices and Reader sessions) is tracked here from the setup and the `world` steps, and every
 // delivery, refusal and wait is checked against it. Returns the problems found; adds what the run covers to `coverage`.
 const NOTHING_RAN = ['refused', 'invalid', 'unknown-op', 'unsupported-version'];
 export function checkRouteRun(run, validDelivery, coverage = null) {

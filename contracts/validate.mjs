@@ -158,7 +158,7 @@ failures += native.failures;
 const publicMap = validatePublicMap();
 checked += publicMap.checked;
 failures += publicMap.failures;
-// The device dispatch and job lifecycle contracts: catalogue, schemas, fixtures replayed through their reference models.
+// The device dispatch and job lifecycle contracts: catalogue, schemas, fixtures and invariants.
 import { validateDeviceDispatch } from './validate-device-dispatch.mjs';
 import { validateJobLifecycle } from './validate-job-lifecycle.mjs';
 for (const r of [validateDeviceDispatch(), validateJobLifecycle()]) {

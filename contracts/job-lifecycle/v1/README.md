@@ -27,7 +27,7 @@ How the Backend runs one caller's request that one device run one typed command,
 | `fixtures/I-message-status-read.json` | Fixture I: a message is read with `message.get`, never `job.get`: found and settled, and not found and left to the abandon deadline. |
 | `fixtures/K-invalid.json` | Fixture K: documents the schemas reject. |
 
-`npm test` in `contracts/` validates every schema and fixture. It replays fixtures A to I through `job-lifecycle-reference.mjs`, a reference model written from this README (it uses the device dispatch reference for commands, dispositions and correlation), and compares every step's response, deliveries, ignored count and job views exactly. It also checks the rules of section 10 on every step, fails when a fixture or schema file is not referenced here, when a fixture names another version than this one, and when no fixture covers a step kind. `scripts/gen-job-dispatch-fixtures.mjs` regenerates the scripted fixtures' expected outputs; a changed expectation is reviewed by hand, and a second implementation replaying the same fixtures is what checks the reference.
+`npm test` in `contracts/` validates every schema and fixture. It checks the rules of section 10 on every step, fails when a fixture or schema file is not referenced here, when a fixture names another version than this one, and when no fixture covers a step kind. It runs no job store: the [core](../../../core/README.md) replays fixtures A to I in `core/tests/test_jobs_lifecycle_cases.py` and compares every step's response, deliveries, ignored count and job views exactly. There is no reference model and no generator: an expected output is edited in its fixture, reviewed by hand, and checked by that replay.
 
 Fixture letters are per contract; the device dispatch contract has its own fixtures.
 
@@ -179,7 +179,6 @@ A caller reads and lists only the jobs it created. **Any other id is `not_found`
 
 Each lifecycle fixture is a scripted sequence of steps against a clock that only `advance` moves. The step kinds are `create`, `read`, `list`, `claim`, `sign`, `deliver`, `transport_ack`, `device_answer`, `device_event`, `advance`, `restart`, `cancel` and `authority`. After each step `expect` states the response, the deliveries handed to transports, the cumulative `ignored_results` and the view of every job. The validator checks:
 - every response, delivery and job against its schema, and the error bodies against the fixed ones;
-- the replay through the reference model equals `expect` exactly;
 - every job state change is in the transition table, a terminal job's state and outcome never change, and every outcome reason fits its state;
 - an attempt's stored bytes, request id and job number never change, a delivery carries exactly the stored bytes, and an attempt's `deliveries` equals the deliveries handed out;
 - job numbers of one device strictly increase with the requests, and a job never has a new attempt after one that may have run;

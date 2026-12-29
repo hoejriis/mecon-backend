@@ -212,8 +212,8 @@ export const wantsSample = (env, { wide, detail, count }) =>
 
 /**
  * A mutation script, by name: a `mutation.*`, `mutation-*` or `mutation_*` .mjs or .py file directly in a `scripts/`
- * directory (a set's script, the Python selector and harness helpers). Any other file there, a fixture generator such as
- * gen-job-dispatch-fixtures.mjs above all, makes fixtures, so a change to it keeps every mutant.
+ * directory (a set's script, the Python selector and harness helpers). Any other file there, a fixture generator above
+ * all, makes fixtures, so a change to it keeps every mutant.
  */
 export const isScript = (path) => /^(?:[^/]+\/)?scripts\/mutation(?:[-_][^/]*)?\.(?:mjs|py)$/.test(path);
 

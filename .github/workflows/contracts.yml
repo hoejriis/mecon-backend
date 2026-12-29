@@ -29,7 +29,8 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -61,6 +62,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py contracts.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi

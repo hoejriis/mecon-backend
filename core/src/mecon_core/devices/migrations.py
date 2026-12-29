@@ -44,6 +44,8 @@ Step 5: a Fleet Owner's removal of a device (contracts/device-management/v1, "Li
   row (and with it its identity, so that its node key is never enrolled again, and its assignment history) stays;
   ``fleet_id`` then names the fleet it left, which nothing reads. A removed device's credentials are revoked at the
   same time (``lifecycle`` is ``revoked``, or ``lost`` when it was reported lost).
+  The down step drops the column, so a removed device is then shown in the fleet it left, still ``revoked`` or
+  ``lost``: its credentials do not come back.
 - ``devices_audit.preview_id``: the preview a Fleet Owner confirmed, on the entry of a removal, a revocation or a report
   of loss.
 """

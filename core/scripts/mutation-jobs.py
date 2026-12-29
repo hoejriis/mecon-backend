@@ -703,6 +703,11 @@ MUTANTS = [
      [('        except sqlite3.DatabaseError:\n            raise Refused("unavailable") from None\n        return 202, json.loads(canon(body))  # the bytes a replay of the key answers\n\n    # ---- the jobs',
        '        except sqlite3.DatabaseError:\n            return 202, {"job": None}\n        return 202, json.loads(canon(body))  # the bytes a replay of the key answers\n\n    # ---- the jobs')],
      DM_TESTS),
+    ("dl-b1", "the broker login of an ended device waits for the periodic retry", "app.py",
+     [("            task = asyncio.create_task(retire_broker_login(device_id, actor))\n            retirements.add(task)\n            task.add_done_callback(retirements.discard)\n",
+       "            pass\n")], DM_TESTS),
+    ("dl-b2", "a status a revoked device reports is recorded", V,
+     [('    if row[0] != "active":\n        return "ignored"\n    held =', '    held =')], DM_TESTS),
 ]
 
 

@@ -11,18 +11,24 @@ Every account, key and id is made up.
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 
+import test_broker_ops as TBO
 from devices_helpers import T0, account, enrolled, tx
 from mecon_core.db import transaction
 from mecon_core.devices import api as devices_api
+from mecon_core.devices import broker_admin as BA
 from mecon_core.devices import store as dstore
+from mecon_core.jobs import api as jobs_api
 from mecon_core.jobs import dm
 from mecon_core.jobs.device_ports import DeviceVerifier
+from mecon_core.tokens import api as tokens_api
 from mecon_core.tokens import store as tokens_store
 from test_devices_enrolment import MADE_UP
-from test_jobs_dm_routes import CAPS, World, rig, w  # noqa: F401 (rig and w: fixtures)
+from test_jobs_dm_routes import CAPS, Rig, World, rig, w  # noqa: F401 (rig and w: fixtures)
 
 OPS = {"remove": "device.remove", "revoke": "device.revoke", "lost": "device.report_lost"}
 ACTIONS = {"remove": "device_removed", "revoke": "credentials_revoked", "lost": "device_reported_lost"}
@@ -357,7 +363,11 @@ def test_a_removed_device_is_not_given_a_live_status_and_reaches_no_one(w):
 
 
 def test_a_revoked_device_stays_in_its_fleet_and_is_read_as_revoked(w):
+    tx(w.c, dstore.record_presence, w.d1, True, "device", "b1", T0)
+    assert w.post(w.owner, "devices/read", device_id=w.d1)[1]["online"] is True
     change(w, w.d1, "revoke")
+    assert tx(w.c, dstore.record_presence, w.d1, True, "device", "b2", T0 + 1) == "ignored"  # nothing it says is kept
+    assert w.rows("SELECT broker, live_at FROM devices_presence WHERE device_id = ?", w.d1) == [("b1", T0)]
     status, d = w.post(w.owner, "devices/read", device_id=w.d1)
     assert status == 200 and d["lifecycle"] == "revoked" and d["assigned_user_id"] is None and d["online"] is False
     assert w.post(w.user, "devices/read", device_id=w.d1)[1]["code"] == "forbidden"  # a member of the fleet, no more
@@ -367,6 +377,93 @@ def test_a_revoked_device_stays_in_its_fleet_and_is_read_as_revoked(w):
     avail = {o["operation"]: o["availability"] for o in caps}
     assert avail["device.remove"] == avail["device.report_lost"] == "available"
     assert avail["device.revoke"] == avail["device.reboot"] == "unsupported"
+
+
+@pytest.mark.parametrize("kind", list(OPS))
+def test_a_token_of_the_device_no_longer_opens_its_hold(w, kind):
+    with transaction(w.c):
+        made, secret = tokens_store.mint(w.c, w.owner, {"class": "connector", "label": "t",
+                                                        "binding": {"device_id": w.d1}, "expires_in_s": 90 * DAY}, T0)
+    token_id = tokens_api.verify_hold_token(w.c, secret, T0).token_id
+    assert tokens_api.device_token_live(w.c, token_id, w.d1, T0) is True
+    change(w, w.d1, kind)
+    assert tokens_api.verify_hold_token(w.c, secret, T0) is None
+    assert tokens_api.device_token_live(w.c, token_id, w.d1, T0) is False
+
+
+# -- the broker login, once the change has committed --------------------------------------------------------------------
+
+@pytest.fixture
+def bw(tmp_path):
+    """A world whose core administers a (fake) broker, ``d1``'s login created there. The periodic retry has run its
+    one round before the test starts and not again, so a login that goes is removed by the apply."""
+    core, ident, en, create_app, TestClient = TBO.start_with(tmp_path, None)
+    en.broker_enrolment = BA.DeviceEnrolment(BA.DynsecAdmin(TBO.FakeDynsec(), writer=True), lambda *_: "made-up-pass")
+    app = create_app(core, close_on_shutdown=False, identity=ident, enrolments=en, device_jobs=jobs_api.DeviceJobs("p"))
+    with TestClient(app) as client:
+        token = (tmp_path / "service-token").read_text().strip()
+        world = World(Rig(core, ident, client, token, ident.clock, None))
+        world.hook, world.dynsec = en.broker_enrolment, en.broker_enrolment.admin.transport
+        world.uid, key = world.rows("SELECT device_uid, node_key FROM devices_identities WHERE device_id = ?",
+                                    world.d1)[0]
+        world.login = world.hook.login_of(key)
+        assert world.hook.enrolled(world.uid, key) and world.login in world.dynsec.clients
+        tx(world.c, dstore.record_broker_login, world.d1, world.login, "created", T0)
+        yield world
+        world.c.close()
+    core.close()
+
+
+def login_state(w: World) -> str:
+    return w.rows("SELECT state FROM devices_broker_logins WHERE device_id = ?", w.d1)[0][0]
+
+def settles(w: World, state: str) -> None:
+    end = time.monotonic() + 10
+    while login_state(w) != state and time.monotonic() < end:
+        time.sleep(0.02)
+    assert login_state(w) == state
+
+
+@pytest.mark.parametrize("kind", list(OPS))
+def test_the_broker_login_is_deleted_once_the_change_has_committed(bw, kind):
+    _, p = bw.preview(bw.owner, bw.d1, OPS[kind])
+    assert bw.login in bw.dynsec.clients  # a preview removes nothing
+    assert bw.apply(bw.owner, p, token=False)[0] == 428 and login_state(bw) == "created"  # nor does a refusal
+    assert bw.apply(bw.owner, p)[0] == 202
+    settles(bw, "removed")
+    assert bw.login not in bw.dynsec.clients and BA.role_name(bw.uid) not in bw.dynsec.roles
+    removed = [r for r in bw.audit() if r[1] == "broker_login_removed"]
+    assert [(r[0], r[3]) for r in removed] == [(bw.owner, bw.d1)]
+    sent = len(bw.dynsec.payloads)
+    assert bw.apply(bw.owner, p)[0] == 200  # a replay asks the broker nothing
+    time.sleep(0.1)
+    assert len(bw.dynsec.payloads) == sent
+
+
+def test_a_broker_that_is_down_neither_holds_up_nor_undoes_the_change(bw):
+    asked, up = threading.Event(), threading.Event()
+
+    def down(payload, correlation):
+        asked.set()
+        up.wait(10)
+        raise BA.BrokerAdminError("timeout")
+    bw.dynsec.request = down
+    change(bw, bw.d1, "revoke")  # answered while the broker request is still open
+    assert asked.wait(10) and not up.is_set()
+    up.set()
+    time.sleep(0.1)
+    assert login_state(bw) == "removal_pending" and row(bw, bw.d1)[0] == "revoked"
+
+
+def test_a_core_that_is_not_the_broker_writer_leaves_the_login_pending(bw, caplog):
+    bw.hook.admin.writer = False
+    sent = len(bw.dynsec.payloads)
+    change(bw, bw.d1, "revoke")
+    end = time.monotonic() + 10
+    while "stays removal_pending" not in caplog.text and time.monotonic() < end:
+        time.sleep(0.02)
+    assert "not_admin_writer" in caplog.text and login_state(bw) == "removal_pending"
+    assert len(bw.dynsec.payloads) == sent
 
 
 # -- the replay of a key ------------------------------------------------------------------------------------------------

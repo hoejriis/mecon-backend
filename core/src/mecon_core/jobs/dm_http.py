@@ -15,6 +15,8 @@ in the contract's order. The jobs are the caller's own, read and cancelled by th
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from starlette.routing import Route
 
 from .. import access
@@ -58,7 +60,9 @@ def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
     return None
 
 
-def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
+def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], None] | None = None) -> list[Route]:
+    """``device_ended(device_id, account_id)`` is called once a removal, a revocation or a report of loss has committed
+    (never for a replay or a refusal): the app then retires the device's broker login. It must not block or raise."""
     if jobs.clock is None:
         jobs.clock = identity.now
 
@@ -73,8 +77,19 @@ def dm_routes(identity, jobs: DeviceJobs) -> list[Route]:
 
     async def apply(allowed, body):
         ref = access.CallerRef(body["caller"]["user_id"], body["caller"]["session_ref"])
-        return await run(lambda c: jobs.apply(c, ref, allowed.account_id, body["preview_id"],
-                                              body["idempotency_key"], body.get("confirm_token")))
+        ended: list[str] = []
+
+        def fn(c):
+            status, answer = jobs.apply(c, ref, allowed.account_id, body["preview_id"], body["idempotency_key"],
+                                        body.get("confirm_token"))
+            if status == 202 and answer["job"] is None:
+                ended.append(jobs.device_of(c, body["preview_id"]))
+            return status, answer
+
+        out = await run(fn)
+        if ended and out[0] == 202 and device_ended is not None:  # the write has committed
+            device_ended(ended[0], allowed.account_id)
+        return out
 
     async def read(allowed, body):
         return await run(lambda c: jobs.job(c, allowed.account_id, body["job_id"]))

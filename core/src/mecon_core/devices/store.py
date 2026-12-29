@@ -375,15 +375,19 @@ PRESENCE_STALE_S = 600
 def record_presence(conn: sqlite3.Connection, device_id: str, online: bool, source: str, broker: str,
                     now: int) -> str:
     """Record a live status the Backend received now, in the caller's write transaction. Returns ``recorded`` or
-    ``ignored``: a status older than the one held, or an ``online: false`` from another broker than the one the device
+    ``ignored``: a status of a revoked or lost device (``dm-revoked``), one older than the one held, or an ``online: false`` from another broker than the one the device
     was last seen online on (a late offline from the old broker never overrides the new online). A retained copy is
     not a live status and is never passed here."""
     if source not in PRESENCE_SOURCES:
         raise ValueError(f"source must be one of {PRESENCE_SOURCES}")
     if not isinstance(broker, str) or not 1 <= len(broker) <= NAME_MAX:
         raise ValueError("a broker name is 1 to 64 characters")
-    if not device_exists(conn, device_id):
+    row = conn.execute("SELECT lifecycle FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                       (device_id,)).fetchone()
+    if row is None:
         raise DevicesRefused("not_found")
+    if row[0] != "active":
+        return "ignored"
     held = conn.execute("SELECT online, broker, live_at FROM devices_presence WHERE device_id = ?",
                         (device_id,)).fetchone()
     if held is not None:

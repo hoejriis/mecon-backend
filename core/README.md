@@ -528,7 +528,8 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
   as for every operation. Everything happens in one write transaction: the device's open jobs that nothing has sent
   end `refused` with `nothing_ran` (one `job_refused` entry each), its bridge, connector and other device tokens
   end (`enrolment_revoked`, for a removal `device_retired`), the assignment ends, a created broker login is marked
-  `removal_pending` (the broker call is made afterwards, see [Broker administration](#broker-administration)), the
+  `removal_pending` (deleted from the broker right after the commit, see
+  [Broker administration](#broker-administration)), the
   lifecycle becomes `revoked` (revocation), `lost` (report of loss) or, for a removal, `revoked` with the device out
   of its fleet and out of every view and read, and one audit entry names the operation, the assignee, the
   preview and the audit ids only. A failure at any step rolls the whole change back, so a repeat is safe. A job that
@@ -538,6 +539,8 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
   A removed or non-active device is no longer opened by the device-request verifier.
 - **Replay.** A replayed apply of these operations, and any key used for a preview of a removed device, is answered
   with the first answer before the device or the caller's right is looked at.
+- **Known gap.** The custody of the device's identity key (`contracts/identity-custody/v1`, "How custody ends") does
+  not end with these changes, nor with an unassignment, yet: Issue #135.
 - **Not held.** This core holds no offers and no contests, so there is no pending offer to withdraw and no contest to
   end; the audit has no contest member.
 - **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
@@ -578,7 +581,8 @@ writer = false                  # the default; true only on the one core that wr
   it from the config, given the enrolment path's `device_password(device_uid, node_key)` supplier), a completed
   enrolment creates the device's login and role after the enrolment has committed. A refusal there is logged by name
   and does not undo the enrolment. `DeviceEnrolment.removed` deletes them; a revocation, report of loss or
-  removal (see [Device lifecycle](#device-lifecycle)) only marks the login `removal_pending`, and the call below does the rest.
+  removal (see [Device lifecycle](#device-lifecycle)) marks the login `removal_pending` and, once that has committed,
+  removes it as below.
 - **Repairing a login.** An enrolment is stored first and its broker client created after it, so a stop between the
   two leaves an enrolled, active device with no login. The core records each login it created or found in
   `devices_broker_logins` (state `created`). `mecon-core broker ensure-client DEVICE` repairs one device: it reads the
@@ -599,7 +603,8 @@ writer = false                  # the default; true only on the one core that wr
   revocation never waits on the broker. The operation that revokes or removes a device calls
   `broker_ops.mark_login_removal` inside its own write transaction: a login in state `created` becomes
   `removal_pending` (the login stays on its row), and a device with no login or a `removed` one has nothing to do.
-  After the commit it calls `broker_ops.retire_login` (or, for several, `remove_pending_logins`), which deletes the
+  After the commit the app calls `broker_ops.retire_login` in a task of its own, so the answer does not wait for the
+  broker (or, for several, `remove_pending_logins`), which deletes the
   client and role (already gone on the broker counts as done) and writes state `removed` with an audit entry
   (`broker_login_removed`) in one write. A broker that is down leaves the login `removal_pending` and the call returns
   `removal_pending`, never an error. Only the broker's own "not found" answers count as already gone; any other refusal
@@ -609,7 +614,7 @@ writer = false                  # the default; true only on the one core that wr
   removal: N removed, M pending` when either is not zero; the same retry also picks up a `created` login whose device is
   no longer active (a revocation that landed during a repair). `mecon-core broker retry-removals` runs one retry and
   prints `N removed, M pending`; `mecon-core broker remove-login DEVICE` does the whole removal for one device (the
-  operator's path until the revoke operation calls it) and prints `removed`, `removal pending` or `none`; an active
+  operator's path) and prints `removed`, `removal pending` or `none`; an active
   device is refused (`device_active`), since deleting its login would lock a live device out. Both need
   `[broker_admin]` (`no_broker_admin`) and `writer = true` (else `broker_refused: not_admin_writer`); the periodic
   retry runs only on the core that has `writer = true`. `device_facts` reports the state as `broker_login` (None,

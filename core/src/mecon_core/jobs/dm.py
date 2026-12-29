@@ -20,14 +20,15 @@ in force at the apply, in the apply's one write transaction, and answer ``job: n
 together: its open jobs that nothing was sent for end ``refused`` (``nothing_ran``, one ``job_refused`` entry each; a
 job already sent ends ``unknown`` at its abandon deadline, and nothing is delivered any more), every device token
 bound to it ends (``device_retired`` for a removal, ``enrolment_revoked`` otherwise), its assignment ends (the
-assignee's authorization with it), its broker login is marked for removal (the broker is called afterwards, outside
-the transaction), its lifecycle becomes ``revoked`` or ``lost``, and a removal takes it out of its fleet and out of
+assignee's authorization with it), its broker login is marked for removal (the app deletes it from the
+broker as soon as the change has committed, outside the transaction), its lifecycle becomes ``revoked`` or ``lost``, and a removal takes it out of its fleet and out of
 every answer. One audit entry names the actor, the fleet, the device, the assignee and the preview. An audit that
 cannot be written refuses the whole change (``unavailable``). After a revocation only a removal and a report of loss
 are previewed; after a report of loss, only a removal; anything else is ``device_revoked``. A replay of one of the
 three is answered with the first answer before the device is looked at, since the change ended what the later checks
 look at (``dm-order``). This core holds no assignment offer and no contest of a device id yet, so the cascade ends
-neither.
+neither. **Known gap:** the custody of the device's identity key (``ic-follows-assignment``,
+contracts/identity-custody/v1) does not end here yet; Issue #135 ends it in this transaction and on an unassignment.
 
 **A preview** writes only itself: no job, no audit entry. It names the device's revision, an expiry (300 s) and a
 confirmation token (128 bits from a CSPRNG, kept with the preview and compared in constant time). **An apply**
@@ -281,6 +282,12 @@ class DeviceJobs:
         if change == "remove":
             out.update({"fleet_before": facts["fleet"], "fleet_after": None})
         return out
+
+    @staticmethod
+    def device_of(c: sqlite3.Connection, preview_id: str) -> str:
+        """The device of a preview that exists."""
+        return c.execute("SELECT device_id FROM jobs_dm_previews WHERE seq = ?",
+                         (int(preview_id.removeprefix("prv-")),)).fetchone()[0]
 
     # ---- applyPreview ---------------------------------------------------------------------------------------------
 

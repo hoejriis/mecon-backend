@@ -18,7 +18,8 @@ EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat"
 NO_RELAY = "the fake core serves no relay path: paths.relay, relay_origin on an attempt and on a message are absent where the case reads them"
 
 # Draft 29, contract only so far. The server parts are Issue #440 (the X-Request-Id header: diagnostics-09 to -11) and
-# Issue #441 (POST /diagnostics: diagnostics-01 to -08).
+# Issue #441 (POST /diagnostics: diagnostics-01 to -07). diagnostics-08 (signed out) passes: the facade's route answers
+# 401 before anything else and 404 `not_found` to a session until the core stores the records.
 NO_REQUEST_ID = "the facade sets no X-Request-Id header and does not take the request's as an error's request_id (Issue #440)"
 NO_DIAGNOSTICS = "the facade does not serve POST /diagnostics (Issue #441)"
 
@@ -29,7 +30,7 @@ NO_OFFERS_CAPABILITY = "the session does not advertise capabilities.assignment_o
 EXPECTED_FAILURES = {
     "relay-01": NO_RELAY,
     "offers-01": NO_OFFERS_CAPABILITY,
-    **{f"diagnostics-{n:02d}": NO_DIAGNOSTICS for n in range(1, 9)},
+    **{f"diagnostics-{n:02d}": NO_DIAGNOSTICS for n in range(1, 8)},
     **{f"diagnostics-{n:02d}": NO_REQUEST_ID for n in range(9, 12)},
     **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
 }

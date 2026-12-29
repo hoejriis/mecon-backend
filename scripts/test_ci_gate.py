@@ -285,6 +285,23 @@ class Statuses(unittest.TestCase):
         self.assertEqual(g.latest_statuses(api, "o/r", "s"), {"c": ("success", "d")})
         self.assertEqual(len(calls), 2)
 
+    def test_the_plan_is_read_past_500_rows(self):
+        # Issue #380: 758 rows on one pull request head; the plan, posted first, sits on the last page (newest first).
+        f = forge_with_plan("core")
+        for i in range(757):
+            f.put(f"shard/{i % 40}", "success", "")
+        f.put("verdict/core", "success", "tests=9")
+        st = g.latest_statuses(f, "o/r", "s")
+        self.assertEqual(st["gate/plan"], ("success", "core"))
+        self.assertEqual(g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success"))[0], "pass")
+        self.assertEqual(f.gate(), "success")
+
+    def test_a_read_that_hits_the_cap_is_red_not_short(self):
+        def api(method, path):
+            return [{"id": 1, "context": "c", "status": "success", "description": ""}] * 50
+        with self.assertRaises(g.PlanError):
+            g.latest_statuses(api, "o/r", "s", pages=3)
+
 
 class FakeForge:
     """In-memory commit statuses: POST appends a row with the next id, GET lists newest first (paged)."""

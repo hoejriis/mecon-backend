@@ -290,9 +290,17 @@ def count_tests(junit_files=(), logs=()):
     return total
 
 
-def latest_statuses(api, repo, sha, pages=10, per=50):
+# Every page is read: the forge lists the newest rows first and `gate/plan` is posted first of all, so a read that stops
+# early drops the plan on a commit with many rows (758 on one pull request with several mutation runs), and the gate
+# then posts nothing and stays pending for good (Issue #380). The cap only stops a runaway loop; reaching it is red.
+STATUS_PAGES_MAX = 400
+
+
+def latest_statuses(api, repo, sha, pages=STATUS_PAGES_MAX, per=50):
     latest = {}
-    for page in range(1, pages + 1):
+    for page in range(1, pages + 2):
+        if page > pages:
+            raise PlanError(f"more than {pages * per} statuses on {sha}: not all read")
         rows = api("GET", f"/repos/{repo}/commits/{sha}/statuses?page={page}&limit={per}&per_page={per}")
         if not isinstance(rows, list):
             raise PlanError("statuses answer is not a list")

@@ -1755,7 +1755,8 @@ export interface paths {
          *     more than 30 accepted batches in an hour for the session 429
          *     `throttled`, with `retry_after_s`. A refused batch does not count
          *     against the limit. A Backend that does not serve the operation answers
-         *     404.
+         *     404 `not_found` after the 401 and 403 checks and before the body is
+         *     read.
          */
         post: operations["submitDiagnostics"];
         delete?: never;
@@ -3449,8 +3450,11 @@ export interface components {
     parameters: {
         /**
          * @description (Draft 29) A UUID the client chooses for this request. The response's
-         *     `X-Request-Id` echoes it; an absent or malformed value is never
-         *     refused, and the response carries a UUID the server made instead.
+         *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+         *     or malformed value is never refused, and the response carries a UUID
+         *     the server made instead. The value is the client's choice, so it is
+         *     not unique: a retry may reuse it and a client may repeat it. A server
+         *     logs and indexes it, but never keys a record on it.
          */
         RequestId: string;
         /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
@@ -3480,8 +3484,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3509,8 +3516,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3552,8 +3562,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3585,8 +3598,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3681,8 +3697,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3710,8 +3729,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3740,8 +3762,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3828,8 +3853,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3861,8 +3889,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3893,8 +3924,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3925,8 +3959,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3959,8 +3996,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -3991,8 +4031,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4036,8 +4079,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4095,8 +4141,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4132,8 +4181,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4201,8 +4253,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4237,8 +4292,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4292,8 +4350,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4341,8 +4402,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4382,8 +4446,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4417,8 +4484,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4466,8 +4536,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4504,8 +4577,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4553,8 +4629,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4593,8 +4672,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4627,8 +4709,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4659,8 +4744,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4693,8 +4781,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4743,8 +4834,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4794,8 +4888,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4832,8 +4929,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4867,8 +4967,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4902,8 +5005,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4936,8 +5042,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -4975,8 +5084,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5011,8 +5123,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5052,8 +5167,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5089,8 +5207,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5125,8 +5246,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5174,8 +5298,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5211,8 +5338,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5265,8 +5395,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5311,8 +5444,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5361,8 +5497,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5402,8 +5541,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5451,8 +5593,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5490,8 +5635,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5541,8 +5689,11 @@ export interface operations {
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5593,8 +5744,11 @@ export interface operations {
                 "Last-Event-ID"?: string;
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5637,8 +5791,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5680,8 +5837,11 @@ export interface operations {
             header?: {
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };
@@ -5714,8 +5874,11 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /**
                  * @description (Draft 29) A UUID the client chooses for this request. The response's
-                 *     `X-Request-Id` echoes it; an absent or malformed value is never
-                 *     refused, and the response carries a UUID the server made instead.
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
                  */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
             };

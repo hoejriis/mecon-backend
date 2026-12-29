@@ -59,7 +59,7 @@ $(1)/.venv/.ok: $(1)/requirements-dev.lock
 endef
 $(foreach c,$(PY_COMPONENTS),$(eval $(call py_venv,$(c))))
 
-# core: pytest, then the checks core.yml's select job runs on the mutation lists and helpers.
+# core: pytest, then the checks on the mutation lists and helpers.
 check-core: ruff-setup core/.venv/.ok
 	$(call ruff_check,core)
 	cd core && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)

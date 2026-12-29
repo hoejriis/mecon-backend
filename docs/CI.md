@@ -21,6 +21,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
+- A cancelled job is no verdict: `gate` waits, and says which test job to run again when no newer run is queued. An
+  earlier green verdict of the same head does not count then. A job stopped at its time limit looks the same to the gate.
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.

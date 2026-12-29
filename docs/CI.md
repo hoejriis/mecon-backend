@@ -112,8 +112,9 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   under its pull request: the full set, with the mutants on the lines the batch changes. Each candidate run has its own
   concurrency group and is never cancelled. It posts the same `gate` and `verdict/<component>` contexts as any run,
   which is how the train reads the batch's verdict.
-- The candidate diffs against the `main` commit it was built on: the `Train-Base: <sha>` trailer of its head commit,
-  else its merge base with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
+- The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
+  message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
+  with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
 - While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
   build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
   does not ask for the `mutation` label. The candidate runs the mutants once per batch instead. With the variable off,

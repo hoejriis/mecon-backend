@@ -5,8 +5,9 @@ usage: ci_push_base.py <github.event.before>      prints the base SHA, or nothin
 
 - A push to `refs/heads/train/*` is a merge-train candidate: `main` at the time the batch was built, plus the batch's
   pull requests squashed on top. It is a new branch, so the push's `before` is all zeros. Its base is the `main` commit
-  it was built on: the `Train-Base: <sha>` trailer of the candidate's head commit, which the train writes, else the
-  merge base of HEAD and `origin/main` (fetched, deepened up to DEEPEN commits).
+  it was built on: the LAST `Train-Base: <sha>` line of the candidate's head commit message (the train appends it, so a
+  squashed PR message quoting one of its own does not win), taken only if that commit is on `origin/main` and an
+  ancestor of HEAD; else the merge base of HEAD and `origin/main` (fetched, deepened up to DEEPEN commits).
 - Any other push: `before` as given, unless it is empty or all zeros.
 Nothing found prints nothing, and the caller runs every mutant, as before. Errors print nothing too. GITHUB_REF names the
 ref; the working directory is the checkout.
@@ -28,12 +29,22 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=120).stdout.strip()
 
 
+def is_ancestor(a: str, b: str, run=git) -> bool:
+    """`git merge-base --is-ancestor a b`: exit 0 yes; exit 1 (no) or 128 (an unknown commit) is no."""
+    try:
+        run("merge-base", "--is-ancestor", a, b)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
 def train_base(run=git) -> str:
-    """The candidate's base: the head commit's Train-Base trailer, else its merge base with origin/main; '' if neither."""
-    m = TRAILER.search(run("log", "-1", "--format=%B", "HEAD"))
-    if m:
-        return m.group(1)
+    """The candidate's base: the head commit's last Train-Base trailer if it is on main and under HEAD, else its merge
+    base with origin/main; '' if neither."""
     run("fetch", "--no-tags", f"--deepen={DEEPEN}", "origin", "main")
+    found = TRAILER.findall(run("log", "-1", "--format=%B", "HEAD"))
+    if found and is_ancestor(found[-1], "FETCH_HEAD", run) and is_ancestor(found[-1], "HEAD", run):
+        return found[-1]
     base = run("merge-base", "HEAD", "FETCH_HEAD")
     return base if SHA.match(base) else ""
 

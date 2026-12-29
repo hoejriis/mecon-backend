@@ -21,7 +21,8 @@ def out(argv, env, run):
     return buf.getvalue().strip()
 
 
-def fake(message="", merge_base=B):
+def fake(message="", merge_base=B, on_main=(A,)):
+    """A git stand-in: `merge-base --is-ancestor x y` is true only for x in on_main."""
     calls = []
 
     def run(*args):
@@ -30,6 +31,10 @@ def fake(message="", merge_base=B):
             return message
         if args[:1] == ("fetch",):
             return ""
+        if args[:2] == ("merge-base", "--is-ancestor"):
+            if args[2] in on_main:
+                return ""
+            raise subprocess.CalledProcessError(1, args)
         if args[:1] == ("merge-base",):
             return merge_base
         raise AssertionError(args)
@@ -49,12 +54,24 @@ class Base(unittest.TestCase):
     def test_train_reads_the_trailer_first(self):
         run = fake(f"Batch 7\n\nTrain-Base: {A}\n")
         self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/7-1"}, run), A)
-        self.assertEqual([c[0] for c in run.calls], ["log"])
+        self.assertNotIn(("merge-base", "HEAD", "FETCH_HEAD"), run.calls)
 
     def test_train_without_trailer_takes_the_merge_base_with_main(self):
         run = fake("Batch 7\n")
         self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/7-1"}, run), B)
-        self.assertEqual([c[0] for c in run.calls], ["log", "fetch", "merge-base"])
+        self.assertEqual([c[0] for c in run.calls], ["fetch", "log", "merge-base"])
+
+    def test_the_last_trailer_wins_over_one_quoted_in_a_squashed_message(self):
+        """The train appends its line, so a PR message carrying its own Train-Base line must not decide the base."""
+        c = "c" * 40
+        run = fake(f"PR a (#1)\n\nTrain-Base: {c}\n\nTrain-Base: {A}\n", on_main=(A, c))
+        self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/7-1"}, run), A)
+
+    def test_a_trailer_not_on_main_falls_back_to_the_merge_base(self):
+        c = "c" * 40
+        run = fake(f"Batch 7\n\nTrain-Base: {c}\n")
+        self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/7-1"}, run), B)
+        self.assertIn(("merge-base", "--is-ancestor", c, "FETCH_HEAD"), run.calls)
 
     def test_train_ignores_before_even_when_set(self):
         self.assertEqual(out([A], {"GITHUB_REF": "refs/heads/train/7-2"}, fake("x", B)), B)
@@ -81,6 +98,8 @@ class RealGit(unittest.TestCase):
                                                cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
             os.mkdir(origin)
             g(origin, "init", "-q", "-b", "main")
+            g(origin, "commit", "-q", "--allow-empty", "-m", "zero")
+            older = g(origin, "rev-parse", "HEAD")
             g(origin, "commit", "-q", "--allow-empty", "-m", "one")
             tip = g(origin, "rev-parse", "HEAD")
             g(d, "clone", "-q", origin, work)
@@ -90,6 +109,14 @@ class RealGit(unittest.TestCase):
             cwd = os.getcwd()
             try:
                 os.chdir(work)
+                self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
+                # A trailer naming main's commit is taken; one naming a commit off main, or no commit at all, is not.
+                g(work, "commit", "-q", "--allow-empty", "-m", f"Batch\n\nTrain-Base: {older}")
+                self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), older)
+                off = g(work, "rev-parse", "HEAD~1")
+                g(work, "commit", "-q", "--allow-empty", "-m", f"Batch\n\nTrain-Base: {off}")
+                self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
+                g(work, "commit", "-q", "--allow-empty", "-m", f"Batch\n\nTrain-Base: {'d' * 40}")
                 self.assertEqual(out(["0" * 40], {"GITHUB_REF": "refs/heads/train/1"}, pb.git), tip)
             finally:
                 os.chdir(cwd)

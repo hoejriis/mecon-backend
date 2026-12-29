@@ -298,9 +298,22 @@ jobs:
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
   # The full sets (nightly, manual, full-ci) and a selection too large for one job, in shards.
-  mutation:
+  mutation-go:
+    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.core == 'shards' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  mutation:
+    needs: [mutation-go, test]
+    # no `if`: mutation-go decides (Issue #443)
     # Every mutant runs the whole suite, so the set is split across shards to stay well inside the timeout. The shards
     # split the selected mutants; none start when nothing is selected.
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
@@ -368,9 +381,22 @@ jobs:
   # The jobs mutants (core/scripts/mutation-jobs.py), split across shards so each stays well inside the timeout (CI
   # rule 5); they start only when the unit tests are green and something is selected (rule 4). Each shard runs its own
   # control run with the coverage map, then its share of the selected mutants.
-  jobs-mutation:
+  jobs-mutation-go:
+    # Decides whether the jobs-mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.jobs == 'shards' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  jobs-mutation:
+    needs: [jobs-mutation-go, test]
+    # no `if`: jobs-mutation-go decides (Issue #443)
     runs-on: mecon-public  # the broker tests need mosquitto, installed with apt as in the test job
     # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
     continue-on-error: ${{ github.event_name == 'schedule' }}

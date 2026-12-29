@@ -104,8 +104,8 @@ check-reader: reader/node_modules/.package-lock.json
 	python3 scripts/guarded_mutation.py check reader
 	cd reader && npm run typecheck
 	cd reader && npm run lint
-	cd reader && { RENDER_GIT_COMMIT=$$(git rev-parse HEAD) npm test >vitest.log 2>&1; status=$$?; cat vitest.log; exit $$status; }
-	cd reader && npm test
+	cd reader && { RENDER_GIT_COMMIT=$$(git rev-parse HEAD) npm test -- $(READER_TESTS) >vitest.log 2>&1; status=$$?; cat vitest.log; exit $$status; }
+	cd reader && npm test -- $(READER_TESTS)
 	cd reader && npm run build
 	@if grep -rIl -e '__bench' reader/dist; then echo "reader/dist contains a __bench string: bench code reached the production build" >&2; exit 1; fi
 

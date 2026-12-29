@@ -83,6 +83,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `ruff.toml` alone therefore starts `scaffolding`, `capture` and the gate, not every workflow.
   `scripts/test_trigger_paths.py` pins these lists. A mutation script's `always` list may still name a scaffolding file:
   when that component runs for its own change too, the selection still widens.
+- A pull request's Reader unit test step runs only the test files whose imports reach a changed file, plus every test
+  that reads files from disk (`reader/scripts/select-tests.ts`); the log says `N of M test files`. It runs them all
+  when the packages, a configuration, the test setup or an unknown file changed, when a source was deleted, when no
+  test reaches the change, and with the `full-ci` label. Main, the nightly and manual runs always run them all.
 - Cheap jobs run first: lint, typecheck, unit tests and build. The mutation shards and end-to-end tests need them
   to be green.
 - One run per pull request head. Every workflow's concurrency group is keyed on the pull request ref with

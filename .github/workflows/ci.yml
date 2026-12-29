@@ -38,6 +38,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      base: ${{ steps.scope.outputs.base }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
@@ -61,6 +62,8 @@ jobs:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [ "$EVENT" = pull_request ]; then
+            # where the pull request branched off: the unit test selection diffs against it (empty: every test runs)
+            echo "base=$(git merge-base "${PR_BASE:-NOBASE}" "$HEAD_SHA")" >> "$GITHUB_OUTPUT"
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/ci.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
           else
@@ -95,6 +98,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: reader/package-lock.json
+      # A pull request runs the unit test files that reach its changes (docs/CI.md); main, the nightly, a manual run and
+      # a pull request labelled full-ci run them all. An empty READER_TESTS means all.
+      - name: Which unit tests run
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+        env:
+          TEST_BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          make -C .. reader/node_modules/.package-lock.json
+          if [ -n "$TEST_BASE" ]; then git fetch --no-tags --depth=1 origin "$TEST_BASE" || true; fi
+          node scripts/select-tests.ts || echo "no selection: every unit test runs"
       - name: Guarded list, typecheck, lint, unit tests, build and the bench-code check
         working-directory: .
         env:

@@ -2749,7 +2749,7 @@ paths:
         **Checks, in this order** (the first that applies answers; nothing is
         recorded): no session 401; a failed CSRF or Origin check 403, as is an
         agent token, which has no session (`forbidden`); a body over 64 KiB
-        413 `payload_too_large`; a body that breaks its schema 400 `invalid`;
+        413 `payload_too_large`; a body that breaks its schema 422 `invalid`;
         more than 30 accepted batches in an hour for the session 429
         `throttled`, with `retry_after_s`. A refused batch does not count
         against the limit. A Backend that does not serve the operation answers
@@ -2774,11 +2774,11 @@ paths:
                 accepted: { externalValue: fixtures/diagnostics-accepted.json }
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
-        '400': { $ref: '#/components/responses/DiagnosticsInvalid' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/DiagnosticsTooLarge' }
+        '422': { $ref: '#/components/responses/DiagnosticsInvalid' }
         '429': { $ref: '#/components/responses/DiagnosticsThrottled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 

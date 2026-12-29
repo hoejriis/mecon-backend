@@ -2,7 +2,7 @@
 // test: each file matches cases.schema.json and names the document's version; every world and action exists
 // with its arguments; every request names a real operation with exactly its path parameters, only its query
 // parameters (its required ones included) and its required headers; a request body matches the operation's request schema unless the case
-// marks it `invalid`, in which case it must fail and expect 422, or 400 where the operation declares it (an operation without a request body takes one only so marked);
+// marks it `invalid`, in which case it must fail (an operation without a request body takes one only so marked);
 // a `count: 0` match is paired with a positive one at the same place; every expected status is declared for the operation, with
 // the schema and headers that status declares; captures are defined before use; and every operation has at
 // least one case. Called from validate.mjs. An implementation replays the same files (see cases/README.md).
@@ -143,9 +143,7 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
           if (s.request.invalid && valid) fail(`${at}: body is marked invalid but matches the request schema`);
           if (!s.request.invalid && !valid) fail(`${at}: body fails the request schema: ${ajv.errorsText(v.errors)}`);
         }
-        // 422 is the refusal of an invalid body; an operation that declares 400 (the diagnostics upload) refuses it with that.
-        const refusal = op.responses?.['400'] ? 400 : 422;
-        if (s.request.invalid && s.expect.status !== refusal) fail(`${at}: an invalid body must expect ${refusal}`);
+        if (s.request.invalid && s.expect.status !== 422) fail(`${at}: an invalid body must expect 422`);
         // Expectation against what the document declares for that status.
         const r = response(op, s.expect.status);
         if (!r) { fail(`${at}: ${s.expect.status} is not declared for ${s.request.operation}`); return; }

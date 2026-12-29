@@ -755,7 +755,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 - **Content-free.** No message text, no names, no keys and no filled paths. The `path` pattern refuses digits (other than a version segment) and anything that looks like a UUID, but cannot tell a literal segment from a name: the sender is bound by the rule.
 - **Retention and visibility.** Records are kept for 14 days and are visible only to the account that sent them and to operators.
-- **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 400 `invalid` for an unknown member or a bad value (other operations refuse an invalid body with 422); 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
+- **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 422 `invalid` for an unknown member or a bad value; 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
 
 **Cases.** `diagnostics-01` to `diagnostics-11` (`cases/diagnostics.json`).
 

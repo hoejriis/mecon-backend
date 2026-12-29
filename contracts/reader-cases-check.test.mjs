@@ -329,8 +329,6 @@ test('a body is checked only against JSON request content; any other is a body t
 test('a body marked invalid must fail the request schema and expect 422', () => {
   failsOnly(check(addCase([LOGIN({ email: 'alice@example.test' }, { status: 422, schema: 'Error' }, { invalid: true })])), /body is marked invalid but matches the request schema/);
   failsOnly(check(addCase([LOGIN({ mail: 'x' }, { status: 202, schema: 'LoginStarted' }, { invalid: true })])), /an invalid body must expect 422/);
-  // an operation that declares 400 refuses an invalid body with it (the diagnostics upload, draft 29)
-  fails(check(editJson('diagnostics.json', (d) => { d.cases[1].steps[1].expect.status = 422; })), /diagnostics-02 step 2: an invalid body must expect 400/);
   passes(check(addCase([LOGIN({ mail: 'x' }, { status: 422, schema: 'Error' }, { invalid: true })])));
 });
 

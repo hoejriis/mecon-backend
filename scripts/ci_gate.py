@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -464,8 +465,30 @@ def cmd_evaluate(a):
     print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, a.job, _job_state(a.state))))
 
 
+SHA40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def current_pr_base(api, repo, pr):
+    """The tip of the pull request's base branch as the forge has it now (Issue #404). A retarget moves a pull request
+    onto another base without a new head, so the head's statuses, the plan among them, stay; the gate runs again on
+    the `edited` event, and the plan must diff against the branch the pull request now targets, read here rather than
+    trusted from an event payload that may predate the retarget."""
+    ref = api("GET", f"/repos/{repo}/pulls/{int(pr)}")["base"]["ref"]
+    sha = api("GET", f"/repos/{repo}/branches/{urllib.parse.quote(ref, safe='')}")["commit"]["id"]
+    if not SHA40.match(sha or ""):
+        raise PlanError(f"base branch {ref!r} has no readable tip")
+    return sha
+
+
 def cmd_plan(a):
     api = make_api(a.api, os.environ["GH_TOKEN"])
+    if getattr(a, "pr", None):
+        try:
+            a.base = current_pr_base(api, a.repo, a.pr)
+            print(f"base: {a.base} (the pull request's base branch now)")
+        except Exception as e:  # cannot tell the base: every component must be tested
+            print(f"cannot read the pull request's base ({e}): treating every component as changed")
+            a.base = "NOBASE"
     try:
         paths = load_paths(a.workflows)
         try:
@@ -510,6 +533,7 @@ def main(argv=None):
     for s_ in (plan, ev, v):
         for k in ("--api", "--repo", "--sha"):
             s_.add_argument(k, required=True)
+    plan.add_argument("--pr")  # a pull request: the plan's base is its base branch's tip now (Issue #404)
     for k in ("--component", "--state"):
         v.add_argument(k, required=True)
         ev.add_argument(k, required=True)

@@ -27,6 +27,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Advisory jobs never gate: image builds, the mutation jobs of `connector`, `capture`, `coverage` and `processing`,
   connector VM jobs, nightly and manual sets, release.
 - A pull request from a fork cannot post statuses, so its `gate` stays pending.
+- On a pull request the plan diffs the head against its base branch's tip as the forge reports it when the plan job
+  runs, not the base in the event. Retargeting a pull request (for example a stacked one moved to `main` once its
+  base merged) keeps its head and its statuses, so `gate` runs again on that `edited` event and plans against the new
+  base. A title or body edit also sends `edited`; it runs nothing and cannot cancel a gate run. If the new plan adds a
+  component, `gate` stays pending until that component runs on the head: push or rebase. When the base cannot be read,
+  every component counts as changed.
 
 ## Pull requests
 

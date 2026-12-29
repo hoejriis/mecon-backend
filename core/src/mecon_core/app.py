@@ -71,10 +71,12 @@ from .devices import api as devices_api
 from .fleets import reads as fleet_reads
 from .federation import api as federation_api
 from . import endpoint_exchange
+from . import events
 from . import fleet_receivers
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
+from .logring import Ring
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
@@ -241,6 +243,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                device_jobs: "jobs_api.DeviceJobs | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                custody: "custody_api.Custody | None" = None,
+               ring: Ring | None = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
     ``[broker]`` configures (none without it; with it, a refused start unless ``[signer]`` is configured too).
@@ -251,6 +254,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
+    ``ring`` is the process's log ring: with it, the core serves its last log events (``events``).
     ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
     if identity is None:
@@ -395,6 +399,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             routes += jobs_api.dm_routes(identity, device_jobs)
         if custody is not None:
             routes += custody_api.routes(identity, custody)
+        if ring is not None:
+            routes.append(events.route(identity, ring))
     if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token
         routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
         routes += endpoint_exchange.routes(identity, discovery)

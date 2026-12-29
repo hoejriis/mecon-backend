@@ -8,7 +8,9 @@ Subcommands (standard library only):
   components   print the changed components, from `git diff` and each workflow's own `paths:` filter
   scope        a component workflow's first job: does the pull request's own diff touch this workflow's `paths:`;
                writes `run=true|false` to $GITHUB_OUTPUT, and `run=true` whenever it cannot tell. With --pr it also
-               writes `mutation=true|false`: whether the pull request carries the `mutation` (or `full-ci`) label
+               writes `mutation=true|false` (whether the pull request carries the `mutation` or `full-ci` label and a
+               review approves its head) and `mutation_marker=on|off|early`, which the verdict carries
+  unlabel      the gate job after a push: take the `mutation` label off unless a review approves the new head
   plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
   verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
   evaluate     a gating job's last step: re-evaluate the gate, counting this job as finished with --state
@@ -51,6 +53,9 @@ CANCELLED = "Has been cancelled"  # how the forge describes a cancelled job's st
 # every mutant, which the workflows read themselves.
 MUTATION_LABELS = ("mutation", "full-ci")
 NO_MUTATION_REASON = "mutation not run (no `mutation` label)"
+# The label counts only after a review approved the current head (Issue #400), so an early label gains nothing.
+EARLY_LABEL_REASON = "label before approval (add the `mutation` label again once a review approves this head)"
+NOT_RUN = {"off": NO_MUTATION_REASON, "early": EARLY_LABEL_REASON}
 
 
 class PlanError(Exception):
@@ -185,8 +190,8 @@ def tests_of(description):
 
 
 def mutation_of(description):
-    """`on`, `off` or `na` from a verdict's `mutation=` marker; None when the verdict carries none."""
-    m = re.search(r"\bmutation=(on|off|na)\b", description or "")
+    """`on`, `off`, `early` or `na` from a verdict's `mutation=` marker; None when the verdict carries none."""
+    m = re.search(r"\bmutation=(on|off|early|na)\b", description or "")
     return m.group(1) if m else None
 
 
@@ -206,6 +211,41 @@ def read_labels(api, repo, pr, payload=None):
     except Exception:
         pass
     return payload
+
+
+REVIEW_PAGES_MAX = 50
+
+
+def head_approved(api, repo, pr, head, per=50):
+    """Whether a review approves exactly this head: some reviewer's newest approval or change request on it is an
+    approval that was not dismissed. None when the reviews cannot be read. One reviewer's approval counts while another
+    asks for changes: this only decides whether the mutation jobs may run; the merge has its own check. Pages are read
+    until an empty one, since the forge may return fewer rows than asked."""
+    latest = {}
+    try:
+        for page in range(1, REVIEW_PAGES_MAX + 1):
+            rows = api("GET", f"/repos/{repo}/pulls/{pr}/reviews?page={page}&limit={per}")
+            if not isinstance(rows, list):
+                return None
+            for r in rows:
+                if r.get("commit_id") != head or r.get("dismissed") or r.get("state") not in ("APPROVED", "REQUEST_CHANGES"):
+                    continue
+                who = (r.get("user") or {}).get("login")
+                if who not in latest or r["id"] > latest[who][0]:
+                    latest[who] = (r["id"], r["state"])
+            if not rows:
+                return any(state == "APPROVED" for _id, state in latest.values())
+        return None  # no end in sight: not all read
+    except Exception:
+        return None
+
+
+def mutation_marker(labels, approved):
+    """`on`: the mutation jobs run; `off`: no label; `early`: a label, but no approval of the current head. An unknown
+    answer (None) counts as in order: when in doubt the jobs run."""
+    if not mutation_wanted(labels):
+        return "off"
+    return "early" if labels is not None and approved is False else "on"
 
 
 def decide(changed, statuses):
@@ -250,10 +290,10 @@ def decide(changed, statuses):
             if n is None or n <= 0:
                 fails.append(f"{name}: verdict reports no tests ({desc!r})")
                 continue
-            if mutation_of(desc) == "off":
+            if mutation_of(desc) in NOT_RUN:
                 # The mutation jobs were skipped (a skipped job reports success), so green here would be a claim
-                # about a set that did not run. Only a run of the labelled pull request on this head clears it.
-                fails.append(f"{name}: {NO_MUTATION_REASON}")
+                # about a set that did not run. Only a run of the labelled, approved pull request on this head clears it.
+                fails.append(f"{name}: {NOT_RUN[mutation_of(desc)]}")
                 continue
             open_ = [j for j, s in extras.items() if s in (None, "pending")]
             if open_:
@@ -376,22 +416,51 @@ def cmd_scope(a):
         run, why = True, f"cannot decide ({e}): running"
     lines = [f"run={'true' if run else 'false'}"]
     if a.pr:
+        labels = approved = None
         try:
             payload = json.loads(os.environ.get("PR_LABELS") or "null")
             if not isinstance(payload, list):
                 payload = None
-            labels = read_labels(make_api(a.api, os.environ["GH_TOKEN"]), a.repo, a.pr, payload)
-        except Exception:
-            labels = None
-        want = mutation_wanted(labels)
-        lines.append(f"mutation={'true' if want else 'false'}")
-        print(f"mutation={'true' if want else 'false'}: labels {'unknown' if labels is None else sorted(labels)}"
-              + ("" if want else f"; {NO_MUTATION_REASON}: add the label when the branch is ready for review"))
+            api = make_api(a.api, os.environ["GH_TOKEN"])
+            labels = read_labels(api, a.repo, a.pr, payload)
+            if mutation_wanted(labels):
+                approved = head_approved(api, a.repo, a.pr, a.head)
+        except Exception as e:
+            print(f"cannot read the labels or reviews ({e})")
+        marker = mutation_marker(labels, approved)
+        want = marker == "on"
+        lines += [f"mutation={'true' if want else 'false'}", f"mutation_marker={marker}"]
+        print(f"mutation={'true' if want else 'false'}: labels {'unknown' if labels is None else sorted(labels)}, "
+              f"head approved: {approved}" + ("" if want else f"; {NOT_RUN[marker]}"))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write("".join(l + "\n" for l in lines))
     print(f"run={'true' if run else 'false'}: {why}")
+    return 0
+
+
+def cmd_unlabel(a):
+    """After a push to a labelled pull request the approval is stale, so the `mutation` label comes off, with one
+    comment. It stays when a review already approves the new head (this job may start late) or the reviews cannot be
+    read; the scope job decides from the reviews in any case, so a failure here only leaves a label that counts for
+    nothing. `full-ci` is left alone: it chooses which mutants run, and needs the same approval."""
+    api = make_api(a.api, os.environ["GH_TOKEN"])
+    try:
+        ids = [l["id"] for l in api("GET", f"/repos/{a.repo}/issues/{a.pr}/labels") or [] if l.get("name") == "mutation"]
+        if not ids:
+            print("no `mutation` label")
+            return 0
+        approved = head_approved(api, a.repo, a.pr, a.head)
+        if approved is not False:
+            print(f"`mutation` label kept (head approved: {approved})")
+            return 0
+        api("DELETE", f"/repos/{a.repo}/issues/{a.pr}/labels/{ids[0]}")
+        api("POST", f"/repos/{a.repo}/issues/{a.pr}/comments", {"body": (
+            f"`mutation` label removed: {a.head[:8]} has no approval yet. Add it again after a review approves this head.")})
+        print("`mutation` label removed")
+    except Exception as e:
+        print(f"cannot take the `mutation` label off ({e})")
     return 0
 
 
@@ -538,6 +607,9 @@ def main(argv=None):
     sc.add_argument("--head", required=True)
     for k in ("--pr", "--api", "--repo"):  # given together: also decide `mutation` from the pull request's labels
         sc.add_argument(k)
+    un = sub.add_parser("unlabel")
+    for k in ("--pr", "--head", "--api", "--repo"):
+        un.add_argument(k, required=True)
     ev = sub.add_parser("evaluate")
     v = sub.add_parser("verdict")
     for s_ in (plan, ev, v):
@@ -548,14 +620,15 @@ def main(argv=None):
         v.add_argument(k, required=True)
         ev.add_argument(k, required=True)
     ev.add_argument("--job", required=True)
-    # `off`: a pull request without the label, whose mutation jobs were skipped; `on`: it ran them; `na`: not a pull request
-    v.add_argument("--mutation", choices=["on", "off", "na"], default="na")
+    # `off`: a pull request without the label, whose mutation jobs were skipped; `early`: skipped too, labelled before an
+    # approval of this head; `on`: it ran them; `na`: not a pull request
+    v.add_argument("--mutation", choices=["on", "off", "early", "na"], default="na")
     v.add_argument("--junit", action="append", default=[])
     v.add_argument("--log", action="append", default=[])
     a = p.parse_args(argv)
     try:
         return {"components": lambda x: cmd_components(x) or 0, "verdict": lambda x: cmd_verdict(x) or 0,
-                "evaluate": lambda x: cmd_evaluate(x) or 0, "scope": cmd_scope, "plan": cmd_plan}[a.cmd](a)
+                "evaluate": lambda x: cmd_evaluate(x) or 0, "scope": cmd_scope, "unlabel": cmd_unlabel, "plan": cmd_plan}[a.cmd](a)
     except PlanError as e:
         print(f"gate: fail ({e})")
         return 1

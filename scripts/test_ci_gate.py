@@ -143,6 +143,9 @@ class Plan(unittest.TestCase):
         nightly = ("${{ github.event_name }}-"
                    "${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}")
         pr_or_nightly = "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}"
+        # A workflow that label events start: such a run queues behind the head's run in progress (Issue #400).
+        labelled = ("${{ (github.event_name == 'pull_request' && !contains(github.event.action, 'label'))"
+                    " || github.event_name == 'schedule' }}")
         checked = 0
         for fname in sorted(os.listdir(WF)):
             if not fname.endswith((".yml", ".yaml")) or fname == "auto-tag.yml":
@@ -158,7 +161,8 @@ class Plan(unittest.TestCase):
             scheduled = re.search(r"^  schedule:", text, re.M) is not None
             self.assertTrue(group.group(1).endswith("-" + (nightly if scheduled else per_commit)), (fname, group.group(1)))
             self.assertIsNotNone(cancel, fname)
-            self.assertEqual(cancel.group(1), pr_or_nightly if scheduled else pr_only, fname)
+            want = labelled if re.search(r"^    types: .*\blabeled\b", text, re.M) else pr_or_nightly if scheduled else pr_only
+            self.assertEqual(cancel.group(1), want, fname)
         self.assertGreaterEqual(checked, len(g.COMPONENTS))
 
     def test_core_and_shared_paths(self):
@@ -778,17 +782,110 @@ class MutationLabel(unittest.TestCase):
             for k in ("GITHUB_OUTPUT", "PR_LABELS"):
                 os.environ.pop(k, None)
 
+    @staticmethod
+    def forge(labels, reviews):
+        """A read-only forge: the labels and the reviews (one page); an exception instance is raised."""
+        def api(m, p, b=None):
+            rows = reviews if "/pulls/7/reviews?" in p else labels
+            if "/pulls/7/reviews?" in p and "page=1&" not in p and isinstance(rows, list):
+                return []
+            if isinstance(rows, Exception):
+                raise rows
+            return rows
+        return api
+
+    APPROVED = [{"id": 1, "state": "APPROVED", "commit_id": "h", "user": {"login": "peer"}}]
+
     def test_scope_writes_the_mutation_output(self):
-        self.assertEqual(self._scope(lambda m, p, b=None: []), (0, "run=true\nmutation=false\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "mutation"}]), (0, "run=true\nmutation=true\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "full-ci"}]), (0, "run=true\nmutation=true\n"))
+        self.assertEqual(self._scope(self.forge([], self.APPROVED)),
+                         (0, "run=true\nmutation=false\nmutation_marker=off\n"))
+        for label in ("mutation", "full-ci"):
+            self.assertEqual(self._scope(self.forge([{"name": label}], self.APPROVED)),
+                             (0, "run=true\nmutation=true\nmutation_marker=on\n"), label)
+            # Issue #400: a label on a head no review approved gains nothing
+            self.assertEqual(self._scope(self.forge([{"name": label}], [])),
+                             (0, "run=true\nmutation=false\nmutation_marker=early\n"), label)
+
+    def test_scope_runs_when_the_reviews_cannot_be_read(self):
+        for bad in (OSError("down"), {"message": "no"}):
+            self.assertEqual(self._scope(self.forge([{"name": "mutation"}], bad))[1],
+                             "run=true\nmutation=true\nmutation_marker=on\n")
+
+    def test_head_approved(self):
+        def rows(*specs):
+            return [{"id": i, "state": s, "commit_id": c, "user": {"login": u}, "dismissed": d}
+                    for i, (s, c, u, d) in enumerate(specs)]
+
+        def ask(rs):
+            return g.head_approved(self.forge([], rs), "o/r", 7, "h")
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "old", "a", False))))  # stale: another head
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", True))))  # dismissed
+        self.assertFalse(ask(rows(("COMMENT", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", False), ("REQUEST_CHANGES", "h", "a", False))))
+        self.assertTrue(ask(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False), ("COMMENT", "h", "a", False))))  # a later comment keeps it
+        self.assertTrue(ask(list(reversed(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))))
+        self.assertFalse(ask([]))
+
+    def test_head_approved_reads_every_page(self):
+        full = [{"id": i, "state": "COMMENT", "commit_id": "h", "user": {"login": "a"}} for i in range(50)]
+
+        def api(m, p, b=None):
+            return full if "page=1&" in p else [{"id": 99, "state": "APPROVED", "commit_id": "h", "user": {"login": "b"}}] if "page=2&" in p else []
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        full = full[:3]  # a page shorter than asked is not the last one
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        self.assertIsNone(g.head_approved(lambda m, p, b=None: full, "o/r", 7, "h"))  # pages without end: not all read
+
+    def test_early_label_is_red_with_its_own_reason(self):
+        v, why = g.decide({"core"}, self.verdict("early"))
+        self.assertEqual(v, "fail")
+        self.assertIn("label before approval", why[0])
+        self.assertLessEqual(len(f"reader-backend: {g.EARLY_LABEL_REASON}"), g.DESCRIPTION_CAP)
+
+    def _unlabel(self, labels, reviews, fail_delete=False):
+        calls = []
+
+        def api(m, p, b=None):
+            if m == "GET":
+                return self.forge(labels, reviews)(m, p, b)
+            calls.append((m, p))
+            if fail_delete and m == "DELETE":
+                raise OSError("403")
+        old = g.make_api
+        g.make_api = lambda base, tok: api
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            self.assertEqual(g.main(["unlabel", "--pr", "7", "--head", "h", "--api", "u", "--repo", "o/r"]), 0)
+        finally:
+            g.make_api = old
+        return calls
+
+    def test_push_takes_the_label_off_with_one_comment(self):
+        labels = [{"id": 4, "name": "P1"}, {"id": 5, "name": "mutation"}, {"id": 6, "name": "full-ci"}]
+        stale = [{**self.APPROVED[0], "commit_id": "old"}]
+        self.assertEqual(self._unlabel(labels, stale), [("DELETE", "/repos/o/r/issues/7/labels/5"),
+                                                        ("POST", "/repos/o/r/issues/7/comments")])
+        self.assertEqual(self._unlabel(labels, self.APPROVED), [])  # this head is approved: the label is in order
+        self.assertEqual(self._unlabel(labels, OSError("down")), [])
+        self.assertEqual(self._unlabel([{"id": 4, "name": "P1"}], stale), [])
+        self.assertEqual(self._unlabel(labels, stale, fail_delete=True), [("DELETE", "/repos/o/r/issues/7/labels/5")])
+
+    def test_gate_workflow_takes_the_label_off_only_after_a_push(self):
+        with open(os.path.join(WF, "gate.yml"), encoding="utf-8") as f:
+            text = f.read()
+        step = text.split("- name: A push takes the mutation label off", 1)[1]
+        self.assertIn("startsWith(github.event.action, 'synchroni')", step)
+        self.assertIn("ci_gate.py unlabel", step)
+        self.assertRegex(text, r"(?m)^  issues: write")
 
     def test_scope_falls_back_to_the_payload_then_to_running(self):
         def boom(m, p, b=None):
             raise OSError("down")
-        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\n")
-        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\n")
-        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\n")
+        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\nmutation_marker=on\n")
+        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\nmutation_marker=off\n")
+        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\nmutation_marker=on\n")
 
     def test_scope_without_a_pull_request_writes_no_mutation_output(self):
         # the main-push path never passes --pr: the output stays unset and every mutation job's `!= 'false'` holds
@@ -827,6 +924,8 @@ class MutationLabel(unittest.TestCase):
                 continue
             self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
             self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+            self.assertIn("mutation_marker: ${{ steps.scope.outputs.mutation_marker }}", text, fname)
+            self.assertIn("(needs.scope.outputs.mutation_marker || 'on')", text, fname)
             self.assertIn("--pr \"$PR\"", text, fname)
             self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
             # parse_paths must still read the filter with `types:` beside it

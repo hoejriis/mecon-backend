@@ -23,7 +23,8 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A label event waits for the pull request's run in progress instead of cancelling it (Issue #400); a push cancels both.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.event.action, 'label')) || github.event_name == 'schedule' }}
 
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
@@ -41,6 +42,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -127,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component reader --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log reader/vitest.log
 
@@ -305,9 +307,10 @@ jobs:
             echo "mutation shards do not run on main"; exit 0
           fi
           if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
-            # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
+            # No `mutation` label, or one without an approval of this head: the mutation jobs are skipped on purpose. The verdict
+            # carries mutation=off or mutation=early, so the gate stays red.
             test "${{ needs.reader-mutation-shard.result }}" = skipped
-            echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
+            echo "mutation not run: the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
           fi
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then

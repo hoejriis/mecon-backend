@@ -152,6 +152,9 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
   keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
+- The go jobs and the mutation aggregates (`mutation-all` in core and contracts, `reader-mutation`) run on the `short`
+  runners, as the `scope` jobs do, so they do not wait in the shards' queue (Issue #479). `short` has little room: a job
+  there takes seconds, and `scripts/test_ci_gate.py` (`ShortRunners`) lists every one by name.
 
 ## Nightly runs
 

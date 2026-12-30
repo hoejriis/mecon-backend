@@ -324,7 +324,7 @@ jobs:
     # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.core == 'shards' }}
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
@@ -407,7 +407,7 @@ jobs:
     # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.jobs == 'shards' }}
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
@@ -502,7 +502,7 @@ jobs:
       statuses: write
     if: ${{ always() && github.event_name != 'schedule' && (needs.test.outputs.core == 'shards' || needs.test.outputs.jobs == 'shards') }}
     needs: [test, mutation, jobs-mutation]
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

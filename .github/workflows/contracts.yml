@@ -215,7 +215,7 @@ jobs:
     # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [plan, scope, validate]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
@@ -350,7 +350,7 @@ jobs:
     # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [plan, scope, validate]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
@@ -409,7 +409,8 @@ jobs:
       statuses: write
     if: ${{ always() && needs.scope.outputs.run != 'false' }}
     needs: [scope, validate, plan, mutation, mutation-changed]
-    runs-on: mecon-public
+    runs-on: short
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

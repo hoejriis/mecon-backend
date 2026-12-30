@@ -232,7 +232,7 @@ jobs:
     # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [scope, reader, reader-mutation-select]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: mecon-public
+    runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
@@ -334,7 +334,8 @@ jobs:
       statuses: write
     if: ${{ always() && needs.scope.outputs.run != 'false' }}
     needs: [scope, reader, reader-mutation-select, reader-mutation-shard]
-    runs-on: mecon-public
+    runs-on: short
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

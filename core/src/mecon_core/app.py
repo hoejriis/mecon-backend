@@ -12,7 +12,8 @@ With ``[identity]`` configured, the identity module's routes are served too (``m
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
 the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
 access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), and, with
-``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), and the two
+``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), with
+``[web_push]`` configured, the seven Web Push operations (``identity.webpush``), and the two
 native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
@@ -233,6 +234,25 @@ def build_custody(core: Core) -> "custody_api.Custody | None":
         raise StartRefused(str(e)) from None
 
 
+def build_web_push(core: Core) -> "identity_api.WebPush | None":
+    """Web Push when ``[web_push]`` is configured, else None. Refuses the start (``StartRefused``) on a key file that
+    fails its checks, or the identity module behind its head. Subscriptions made with another key are removed."""
+    cfg = core.cfg.web_push
+    if cfg is None:
+        return None
+    if identity_api.MODULE.name in core.at_head_missing():
+        raise StartRefused("[web_push] needs the identity module at its head")
+    if not cfg.enabled:
+        return identity_api.WebPush(False, None, "", (), clock=core.clock)
+    try:
+        key = identity_api.load_web_push_key(cfg.key_file)
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+    core.writers[identity_api.MODULE.file].call(
+        lambda c: identity_api.forget_web_push_keys(c, key.key_id), timeout=60)
+    return identity_api.WebPush(True, key, cfg.subject, cfg.hosts, clock=core.clock)
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
@@ -271,6 +291,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
     if custody is None:
         custody = build_custody(core)
+    if identity is not None and identity.web_push is None:
+        identity.web_push = build_web_push(core)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
@@ -390,6 +412,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += coverage_sources_api.routes(identity)
         routes += observations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
+        routes += identity_api.web_push_routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)

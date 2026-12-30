@@ -38,7 +38,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   and kept across restarts.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
-  [Native push tokens](#native-push-tokens)).
+  [Native push tokens](#native-push-tokens)), and, from step 4, the browsers' push subscriptions and each account's
+  push preferences (see [Web Push](#web-push)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
@@ -192,6 +193,9 @@ level = "info"                # debug, info, warn or error
   `[identity]`. Without it the enrolment routes answer 404.
 - The optional `[custody]` table (`kek_dir`) turns identity custody on (see [Identity custody](#identity-custody)). It
   needs `[endpoints]` (the instance key) and `[deployment]`, and `kek_dir` must not be inside `data_dir`.
+
+- The optional `[web_push]` table (`enabled`, `key_file`, `subject`, `hosts`) serves Web Push (see
+  [Web Push](#web-push)). It needs `[identity]`. The core refuses to start on a key file that fails its checks.
 
 ## Health
 
@@ -976,6 +980,36 @@ reports it `available` (`forbidden` to an agent token).
 - **The token is never shown.** It is stored in clear (the sender reads it back) and is in no answer, no log line (the
   two log lines name the platform, `app_id` and `environment` only) and no audit entry.
 
+## Web Push
+
+The core serves the Reader API's Web Push subscriptions, preferences and test push (reader-core draft 11, "Web Push").
+**It does not push new messages yet** (Issue #543, part 2): that needs the conversation history, which the core does not
+hold. So `[web_push]` gives a user a test notification and nothing more for now.
+
+    POST /reader/push/key/get                getPushKey              {caller}
+    POST /reader/push/subscriptions/list     listPushSubscriptions   {caller}
+    POST /reader/push/subscriptions/create   createPushSubscription  {caller, request}
+    POST /reader/push/subscriptions/delete   deletePushSubscription  {caller, subscription_id}
+    POST /reader/push/subscriptions/test     testPushSubscription    {caller, subscription_id}
+    POST /reader/push/preferences/get        getPushPreferences      {caller}
+    POST /reader/push/preferences/update     updatePushPreferences   {caller, request}
+
+- **Switch.** `[web_push] enabled = true` serves the operations and reports `web_push: available` in the session lookup;
+  `false` reports `unavailable` and each operation answers 404. A core with no such table does not report the
+  capability. An agent token has no session to bind a subscription to: its lookup says `forbidden`, and it gets 404.
+- **Where a push may go.** Only to `hosts`, over https on port 443: this is what keeps a client's endpoint from reaching
+  an internal address. `*.name` allows every host under `name`. There is no default list, so name the push services of
+  the browsers you support. The request follows no redirect, uses no proxy and checks the certificate.
+- **A subscription** ends with the session that registered it. An endpoint has one owner, and an account keeps its
+  newest 50. The endpoint and its two keys are stored in clear, because a push is encrypted with them, and are in no
+  answer and no log line.
+- **The VAPID key.** `mecon-core web-push keygen FILE` makes it (mode 600, never replaced). A push service takes a push
+  only from the key a subscription was made with. So **a start with a new key removes the subscriptions made with the old
+  one**, and each Reader subscribes again when it is next opened.
+- **The test push** is limited to 5 a minute for each account (429). A subscription the push service calls gone (404 or
+  410) is removed and answered 404. Any other answer, or none, is 503 and keeps the subscription.
+- **Muting** a conversation is refused (422) until the core can read conversations.
+
 ## Jobs
 
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
@@ -1614,6 +1648,7 @@ mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # 
 mecon-core [--config PATH] fleet | device | assign | unassign | access audit ...  # see Devices and access
 mecon-core [--config PATH] import-backend FILE --expect-format NAME [--dry-run]   # see Importing the Backend export
 mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]   # see The device-request signer
+mecon-core [--config PATH] web-push keygen FILE   # see Web Push
 mecon-core [--config PATH] deployment create ROOT_KEY_FILE RECOVERY_FILE  # see The Deployment authority
 mecon-core [--config PATH] deployment show
 mecon-core [--config PATH] enrolment status         # whether device enrolment is on (exit 0) or off (exit 1)
@@ -1657,6 +1692,7 @@ MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3 
 python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests
 python scripts/mutation.py bi1 bi2 bi3   # the Backend import's mutants bi1 to bi31, against tests/test_backend_import.py
 python scripts/mutation.py ic1 ic2 ic3   # identity custody: the copy at rest and the KEK (ic1 to ic20); the export (ie1 to ie41); the import of sealed identity secrets (im1 to im18)
+python scripts/mutation.py wp1 wp2 wp3   # Web Push's mutants wp1 to wp18, against their own tests
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

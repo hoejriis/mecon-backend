@@ -113,6 +113,8 @@ class Driver(Protocol):
     async def expire_invites(self) -> None: ...
     async def native_upload(self, value: str) -> None: ...
     async def delete_account(self, user: str) -> None: ...
+    async def push_service_gone(self, endpoint: str) -> None: ...
+    async def rotate_push_key(self) -> None: ...
     async def native_observations(self, name: str) -> list[dict]: ...
 
 
@@ -126,6 +128,7 @@ DRIVER_METHODS = {
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
     "set-reachability": "set_reachability", "read-inventory": "read_inventory", "expire-device-writes": "expire_device_writes",
     "expire-invites": "expire_invites", "native-upload": "native_upload", "delete-account": "delete_account",
+    "push-service-gone": "push_service_gone", "rotate-push-key": "rotate_push_key",
 }
 
 
@@ -205,6 +208,8 @@ class StubDriver:
         self.core_stub.coverage.delete_account(self.world.users[user].id)
 
     async def native_observations(self, name: str) -> list[dict]:
+        if name == "pushes":
+            raise NotApplicable("observe pushes: only the fake world's in-process replay reads its push log")
         if name == "native-push-tokens":
             return self.core_stub.native_push.tokens()
         cov = self.core_stub.coverage
@@ -372,6 +377,10 @@ class InteropReplay(Replay):
             await d.expire_device_writes()
         elif name == "expire-invites":
             await d.expire_invites()
+        elif name == "push-service-gone":
+            await d.push_service_gone(args["endpoint"])
+        elif name == "rotate-push-key":
+            await d.rotate_push_key()
         else:
             raise NotApplicable(f"action {name} is not mapped by this harness")
 
@@ -394,10 +403,10 @@ class InteropReplay(Replay):
             return r.json()["secret"]
 
     async def observe_async(self, i: int, step: dict) -> None:
-        """The native coverage credential observables and the native push tokens the core holds, read from the driver
-        (the core's side); no other is mapped."""
+        """The native coverage credential observables, the native push tokens the core holds and the Web Pushes a push
+        service took, read from the driver (the core's side); no other is mapped."""
         hook = getattr(self.driver, "native_observations", None)
-        if step["observe"] not in ("native-uploads", "retired-sources", "native-push-tokens") or not callable(hook):
+        if step["observe"] not in ("native-uploads", "retired-sources", "native-push-tokens", "pushes") or not callable(hook):
             raise NotApplicable(f"observe {step['observe']} is not mapped for reader-api")
         records = await hook(step["observe"])
         expect = step["expect"]

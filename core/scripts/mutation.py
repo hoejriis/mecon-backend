@@ -145,6 +145,7 @@ DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootsea
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
 LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
+WEB_PUSH_TESTS = ("tests/test_web_push.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
@@ -908,6 +909,45 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")], TOKENS_TESTS),
+    # ---- Web Push: where a push may go, whose a subscription is, and what a push service sees: their own tests ----
+    *[(mid, desc, f, edits, WEB_PUSH_TESTS) for mid, desc, f, edits in [
+        ("wp1", "an endpoint on any host is taken", "identity/webpush.py",
+         [('            or not host_allowed(host, hosts):', '            or False:')]),
+        ("wp2", "a wildcard host allows a name that only ends like it", "identity/webpush.py",
+         [('host.endswith(h[1:])', 'host.endswith(h[2:])')]),
+        ("wp3", "an endpoint that is not https is taken", "identity/webpush.py",
+         [('if u.scheme != "https" or host is None', 'if host is None')]),
+        ("wp4", "an endpoint with user information is taken", "identity/webpush.py",
+         [(' or "@" in u.netloc or ', ' or ')]),
+        ("wp5", "an endpoint on any port is taken", "identity/webpush.py",
+         [('port not in (None, 443)', 'False')]),
+        ("wp6", "an endpoint another account holds stays with it too", "identity/webpush.py",
+         [('host = ? AND target = ?", (host, target))\n', 'host = ? AND target = ? AND account_id = ?", (host, target, account_id))\n')]),
+        ("wp7", "anyone's subscription can be deleted and tested", "identity/webpush.py",
+         [('s.expires_at > ? AND p.account_id = ?', 's.expires_at > ? AND ? IS NOT NULL')]),
+        ("wp8", "a subscription outlives the end of its session", "identity/migrations.py",
+         [('    DELETE FROM identity_web_push WHERE session_id = NEW.session_id;', '    DELETE FROM identity_web_push WHERE 0;')]),
+        ("wp9", "a subscription of an expired session is still pushed to", "identity/webpush.py",
+         [('s.expires_at > ? AND p.account_id', '? IS NOT NULL AND p.account_id')]),
+        ("wp10", "a session that ended after the check registers a subscription", "identity/webpush.py",
+         [('"AND ended_at IS NULL AND expires_at > ?", (session_ref', '"AND ? IS NOT NULL", (session_ref')]),
+        ("wp11", "an agent token with the devices area manages subscriptions", "access.py",
+         [('"push_web.manage", "account", frozenset({"self"}), content=False, served=True, source="core")', '"push_web.manage", "account", frozenset({"self"}), content=False, served=True, source="core", area="devices")')]),
+        ("wp12", "a list shows the whole endpoint", "identity/webpush.py",
+         [('_COLUMNS = "p.subscription_id, p.host,', '_COLUMNS = "p.subscription_id, p.host || p.target,')]),
+        ("wp13", "a refused push is logged with its endpoint", "identity/webpush.py",
+         [('(status %d)", host, status)', '(status %d)", host + target, status)')]),
+        ("wp14", "any conversation can be muted", "identity/webpush.py",
+         [('if muted is not None and not push.readable(conn, account_id, muted):', 'if False:')]),
+        ("wp15", "every push uses the same salt", "identity/webpush_send.py",
+         [('os.urandom(16) if', 'bytes(16) if')]),
+        ("wp16", "the certificate of the push service is not checked", "identity/webpush_send.py",
+         [('context or ssl.create_default_context()', 'context or ssl._create_unverified_context()')]),
+        ("wp17", "another key's file may be the VAPID key", "config.py",
+         [('raise ConfigError("web_push.key_file is another key\'s file: Web Push has a key of its own")', 'pass')]),
+        ("wp18", "an IP address or a bare name may be an allowed host", "config.py",
+         [('PUSH_HOST.fullmatch(h)', 'h')]),
+    ]],
     # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
     *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
         ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",

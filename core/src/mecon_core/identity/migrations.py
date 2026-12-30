@@ -20,6 +20,10 @@ and one holder per token. A row is bound to its session and its account: it goes
 session's ``ended_at``, so logout, revocation, expiry and an account's disabling all remove it, whatever code path
 ended the session) and with the account (``ON DELETE CASCADE``). It holds no message content: only the token, the
 installation and the time. The token is the one column the sender (a later piece of work) must read back.
+
+Step 4 (Web Push, Issue #543): ``identity_web_push`` holds the browsers' push subscriptions, one owner per endpoint. It
+goes with its session and its account in the same two ways. The endpoint and the two keys are stored in clear, because a
+push is encrypted with them; they read nothing. ``identity_web_push_prefs`` holds what each account is pushed.
 """
 from __future__ import annotations
 
@@ -155,6 +159,47 @@ END;
 DROP TRIGGER identity_native_push_session_end;
 DROP INDEX identity_native_push_account;
 DROP TABLE identity_native_push;
+""",
+    ),
+    Step(
+        4,
+        up="""
+CREATE TABLE identity_web_push (
+    seq               INTEGER PRIMARY KEY,
+    subscription_id   TEXT    NOT NULL UNIQUE,
+    account_id        TEXT    NOT NULL REFERENCES identity_accounts (account_id) ON DELETE CASCADE,
+    session_id        TEXT    NOT NULL REFERENCES identity_sessions (session_id) ON DELETE CASCADE,
+    host              TEXT    NOT NULL,
+    target            TEXT    NOT NULL CHECK (length(target) BETWEEN 1 AND 2048),
+    p256dh            TEXT    NOT NULL CHECK (length(p256dh) = 87),
+    auth              TEXT    NOT NULL CHECK (length(auth) = 22),
+    key_id            TEXT    NOT NULL,
+    expiration_ms     INTEGER,
+    created_at        INTEGER NOT NULL,
+    last_delivered_at INTEGER,
+    UNIQUE (host, target)
+);
+CREATE INDEX identity_web_push_account ON identity_web_push (account_id);
+CREATE INDEX identity_web_push_session ON identity_web_push (session_id);
+CREATE TABLE identity_web_push_prefs (
+    account_id TEXT    PRIMARY KEY REFERENCES identity_accounts (account_id) ON DELETE CASCADE,
+    direct     INTEGER NOT NULL CHECK (direct IN (0, 1)),
+    channels   INTEGER NOT NULL CHECK (channels IN (0, 1)),
+    muted      TEXT    NOT NULL,
+    revision   INTEGER NOT NULL CHECK (revision > 0)
+) WITHOUT ROWID;
+CREATE TRIGGER identity_web_push_session_end AFTER UPDATE OF ended_at ON identity_sessions
+WHEN NEW.ended_at IS NOT NULL
+BEGIN
+    DELETE FROM identity_web_push WHERE session_id = NEW.session_id;
+END;
+""",
+        down="""
+DROP TRIGGER identity_web_push_session_end;
+DROP TABLE identity_web_push_prefs;
+DROP INDEX identity_web_push_session;
+DROP INDEX identity_web_push_account;
+DROP TABLE identity_web_push;
 """,
     ),
 )

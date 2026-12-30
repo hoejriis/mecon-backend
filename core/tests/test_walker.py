@@ -39,6 +39,9 @@ ROUTES = {
     ("/coverage-sources/revoke", "POST", "coverage"),
     ("/observations/sources/list", "POST", "sources"),
     ("/observations/sources/create", "POST", "sources"),
+    *((f"/reader/push/{p}", "POST", "web_push") for p in ("key/get", "subscriptions/list", "subscriptions/create",
+                                                         "subscriptions/delete", "subscriptions/test",
+                                                         "preferences/get", "preferences/update")),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
@@ -206,7 +209,8 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)  # a source's id, credential id, value; a push token
+    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native) + 4 * len(w.web)
+    # a source's id, credential id and value; a push token; the id and the endpoint of two browser subscriptions
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -227,7 +231,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if op is not None:
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
-                    "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
+                    "coverage_sources.write", "push_native.manage", "push_web.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory", "sources.read", "sources.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:

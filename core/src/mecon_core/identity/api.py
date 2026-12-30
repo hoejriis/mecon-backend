@@ -4,6 +4,8 @@
 - ``Identity`` and ``routes``: the service and its HTTP routes (session lookup, the revocation feed, and the
   reader-core session operations), built by the app when ``[identity]`` is configured.
 - ``native_push_routes``: the two native push token operations (Reader API draft 28), built with the service.
+- ``web_push_routes``, ``WebPush``, ``load_web_push_key``, ``generate_web_push_key`` and ``forget_web_push_keys``: the
+  seven Web Push operations and what the app builds them from (``[web_push]``).
 - ``commands``: the operator commands ``bootstrap-admin``, ``invite``, ``recover`` and ``disable``.
 - ``IdentityRefused``: what a command raises when it cannot do what it was asked.
 - ``find_account``: an account id from an id or an address, for another module's operator commands.
@@ -20,6 +22,11 @@ from ..migrations import ModuleSpec
 from . import commands
 from .http import routes
 from .nativepush import routes as native_push_routes
+from .webpush import WebPush
+from .webpush import forget_other_keys as forget_web_push_keys
+from .webpush import routes as web_push_routes
+from .webpush_send import generate_key_file as generate_web_push_key
+from .webpush_send import load_key as load_web_push_key
 from .limits import RateLimit
 from .migrations import STEPS
 from .service import Identity, Limits
@@ -79,4 +86,5 @@ def address(conn: sqlite3.Connection, account_id: str) -> str | None:
 
 __all__ = ["MODULE", "Identity", "Limits", "RateLimit", "routes", "native_push_routes", "commands", "IdentityRefused", "find_account",
            "Standing", "normalize_address", "import_account", "audit_note", "live_caller", "active_account",
-           "announce_revocation", "display_name", "address"]
+           "announce_revocation", "display_name", "address", "web_push_routes", "WebPush", "load_web_push_key",
+           "generate_web_push_key", "forget_web_push_keys"]

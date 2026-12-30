@@ -71,11 +71,25 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
+# Web Push: all but the cases with a new message (Issue #543, part 2), with a conversation to mute (push-30), and with
+# a session the core renews (push-35: it renews none).
+PUSH_WAITING = {"push-06", "push-18", *(f"push-{n}" for n in range(22, 28)), "push-30", *(f"push-{n}" for n in range(33, 41))}
+PUSH_CASES = [c for f, c in load_cases() if f == "push" and c["id"] not in PUSH_WAITING]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", PUSH_CASES, ids=[c["id"] for c in PUSH_CASES])
+def test_the_web_push_cases_against_the_core(case):
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
 CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
+              *(f"push-{n:02d}" for n in range(1, 25) if n != 21),  # push-21 needs a conversation to mute
               *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 

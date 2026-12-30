@@ -19,13 +19,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 
 from devices_helpers import tx
 from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.coverage_sources import store as cstore
+from mecon_core.identity import api as identity_api
 from mecon_core.identity import nativepush as nstore
+from mecon_core.identity import webpush as wstore
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
@@ -35,7 +38,10 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
-              "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
+              "deregisterNativePush": "native_push",
+              "getPushKey": "web_push", "listPushSubscriptions": "web_push", "createPushSubscription": "web_push",
+              "deletePushSubscription": "web_push", "testPushSubscription": "web_push",
+              "getPushPreferences": "web_push", "updatePushPreferences": "web_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listSources": "sources", "createSource": "sources"}
@@ -47,6 +53,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
+                         "deletePushSubscription", "testPushSubscription",  # 204 and 202, checked as a success below
                          "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
@@ -55,10 +62,10 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "sources", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "sources", "logout"})
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "web_push", "grant",
+         "fleet_reads", "sources", "logout")
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "web_push", "grant",
+                           "fleet_reads", "sources", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -201,6 +208,19 @@ class Walker:
             tokens = [mine, *others] if route.operation == "registerNativePush" else others
             return [{"caller": ref, "body": {"platform": "apns", "token": t, "app_id": "com.example.walk",
                                              "environment": "sandbox"}} for t in tokens]
+        if route.cls == "web_push":
+            # Each caller's own two subscriptions (made by ``prepare``; one is deleted), then every other caller's: the
+            # same 404 for each, holding nothing of it.
+            mine, others = self.w.web[who], [s for owner, s in self.w.web.items() if owner != who]
+            if route.operation == "createPushSubscription":  # an endpoint of its own, registered again
+                return [{"caller": ref, "request": mine["request"]}]
+            if route.operation == "deletePushSubscription":
+                return [{"caller": ref, "subscription_id": s} for s in (mine["spare"], *(o["id"] for o in others))]
+            if route.operation == "testPushSubscription":
+                return [{"caller": ref, "subscription_id": s["id"]} for s in (mine, *others)]
+            if route.operation == "updatePushPreferences":
+                return [{"caller": ref, "request": {"channels": True}}]
+            return [{"caller": ref}]
         if route.cls == "grant":
             return [{"caller": ref, "audience_instance_id": "walk-instance"}]
         if route.cls == "fleet_reads":
@@ -290,7 +310,7 @@ class Walker:
             if not mine:
                 rep.problems.append(f"{route.method} {route.path}: never called")
             if route.cls in SCOPED_CLASSES and route.operation in ANY_SUCCESS:
-                if not any(c.status in (200, 201) for c in mine):
+                if not any(200 <= c.status < 300 for c in mine):
                     rep.problems.append(f"{route.method} {route.path}: never answered a success to anyone")
             elif route.cls in SCOPED_CLASSES and route.operation in NOT_CONFIGURED:
                 for who in CALLERS:
@@ -311,6 +331,10 @@ def prepare(w: World) -> None:
     w.tokens = {}
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
     w.coverage = {}
+    key = identity_api.generate_web_push_key(os.path.join(w.rig.core.cfg.data_dir, "walk-web-push-key"))
+    w.rig.identity.web_push = identity_api.WebPush(True, key, "mailto:walk@example.org", ("push.example.org",),
+                                                   clock=w.rig.clock, send=lambda *a: 201)
+    w.web = {}  # each caller's browser subscriptions; the endpoint and the id are canaries
     w.native = {}  # each caller's registered push token (a canary)
     for who in CALLERS:
         _, made = tx(w.c, cstore.create, w.id[who], f"prep-{who}", {"label": "world"}, int(w.rig.clock()))
@@ -319,6 +343,13 @@ def prepare(w: World) -> None:
         tx(w.c, nstore.register, w.id[who], w.ref[who]["session_ref"], {
             "platform": "apns", "token": w.native[who], "app_id": "com.example.walk", "environment": "sandbox"},
            int(w.rig.clock()))
+        made = []
+        for n in ("keep", "spare"):
+            path = hashlib.sha256(f"walk-web-{who}-{n}".encode()).hexdigest()
+            request = {"endpoint": f"https://push.example.org/{path}", "keys": {"p256dh": key.public_key, "auth": path[:22]}}
+            made.append((request, tx(w.c, wstore.subscribe, w.rig.identity.web_push, w.id[who],
+                                     w.ref[who]["session_ref"], request, int(w.rig.clock()))[1]["id"], path))
+        w.web[who] = {"request": made[0][0], "id": made[0][1], "spare": made[1][1], "paths": [m[2] for m in made]}
 
     def bridge(key: str) -> None:
         who = w.holder(key)

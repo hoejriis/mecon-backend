@@ -40,6 +40,14 @@ port = 8080
 # [coverage_sources]
 # enabled = true
 
+# Web Push to browsers (core/README.md, "Web Push"). Without this table the capability is not reported and the routes
+# answer 404. A push goes to these hosts only: name the push services of the browsers you support. Needs [identity].
+# [web_push]
+# enabled = true
+# key_file = "/run/secrets/web-push-key"             # made by mecon-core web-push keygen, mode 600
+# subject = "mailto:operator@example.org"            # whom a push service may contact
+# hosts = ["push.example.org", "*.push.example.net"]
+
 # The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
 # It needs [signer] below: without it a core with [broker] refuses to start and says why.
 # [broker]

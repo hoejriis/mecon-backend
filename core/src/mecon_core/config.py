@@ -32,6 +32,12 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [web_push]                    # optional; Web Push to browsers. Without it the capability is not reported
+    enabled = true                # false: reported unavailable, and every operation answers 404
+    key_file = "/run/secrets/web_push_key"              # the VAPID key mecon-core web-push keygen made (mode 600)
+    subject = "mailto:operator@example.org"            # whom a push service may contact (mailto: or https:)
+    hosts = ["push.example.org", "*.push.example.net"]  # the push services a push may go to, and no other host
+
     [fleet_receivers]             # optional; without it GET /fleet-receivers (the public map feed's question) is not served
     token_file = "/run/secrets/fleet_receivers_token"  # this operation's own service token (mode 600, 32+ bytes), never the facade's
     owner_account_id = "acc_..."  # the instance's owner: their fleets' receivers are `own`
@@ -137,6 +143,12 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "web_push": {
+        "enabled": (bool, True, None),
+        "key_file": (str, False, None),
+        "subject": (str, False, None),
+        "hosts": (list, False, (1, 50)),
+    },
     "fleet_receivers": {
         "token_file": (str, True, None),
         "owner_account_id": (str, True, None),
@@ -180,7 +192,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
 }
 # absent: the feature is off
 OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
-                   "deployment", "enrolment", "endpoints", "custody")
+                   "deployment", "enrolment", "endpoints", "custody", "web_push")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -191,6 +203,9 @@ LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
 INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # the endpoint-discovery contract's instance_id
+# A DNS name whose last label is a word, so no IP address is one; ``*.`` needs two labels after it.
+PUSH_HOST = re.compile(r"(\*\.)?([a-z0-9-]+\.)+[a-z][a-z0-9-]*")
+PUSH_SUBJECT = re.compile(r"mailto:[^\s@]+@[^\s@]+|https://[^\s/]+\S*")
 BROKER_HOST = re.compile(r"[A-Za-z0-9.-]+")  # a DNS name or an IPv4 literal; host:port at most 64 characters, as [broker]
 
 
@@ -294,6 +309,16 @@ class CustodyConfig:
 
 
 @dataclass(frozen=True)
+class WebPushConfig:
+    """Web Push: the switch, the VAPID key's file, the operator's contact and the only hosts a push may go to. An entry
+    ``*.name`` allows every host under ``name``. Off, the other three are empty."""
+    enabled: bool
+    key_file: str = ""
+    subject: str = ""
+    hosts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class FleetReceiversConfig:
     """``[fleet_receivers]``: the public map feed's ``GET /fleet-receivers`` (contracts/fleet-receivers/v1). The token is
     this operation's own and is accepted for nothing else; ``owner_account_id`` is the instance's owner, whose fleets'
@@ -324,6 +349,7 @@ class Config:
     enrolment: EnrolmentConfig | None = None
     custody: CustodyConfig | None = None
     fleet_receivers: FleetReceiversConfig | None = None
+    web_push: WebPushConfig | None = None  # None: not configured (not served, not reported)
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -611,10 +637,35 @@ def parse(data: dict) -> Config:
     return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
                   broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
+                  web_push=_web_push(tables, identity, (signer and signer.manager_key_file,
+                                                        deployment and deployment.root_key_file,
+                                                        endpoints and endpoints.instance_key_file)),
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]
+
+
+def _web_push(values: dict[str, dict[str, object]], identity: IdentityConfig | None,
+              others: tuple[str | None, ...]) -> WebPushConfig | None:
+    t = values.get("web_push")
+    if t is None:
+        return None
+    if identity is None:
+        raise ConfigError("[web_push] needs [identity]: a subscription belongs to a signed-in session")
+    if not t["enabled"]:
+        return WebPushConfig(enabled=False)
+    for key in ("key_file", "subject", "hosts"):
+        if key not in t:
+            raise ConfigError(f"web_push.{key} is missing")
+    path, subject, hosts = str(t["key_file"]), str(t["subject"]), tuple(t["hosts"])  # type: ignore[arg-type]
+    if os.path.abspath(path) in {os.path.abspath(o) for o in others if o is not None}:
+        raise ConfigError("web_push.key_file is another key's file: Web Push has a key of its own")
+    if PUSH_SUBJECT.fullmatch(subject) is None:
+        raise ConfigError("web_push.subject must be a mailto: address or an https: URL")
+    if not all(isinstance(h, str) and PUSH_HOST.fullmatch(h) for h in hosts):
+        raise ConfigError("web_push.hosts holds an entry that is not a lower-case DNS name, or *. and one")
+    return WebPushConfig(enabled=True, key_file=path, subject=subject, hosts=hosts)
 
 
 def _present(data: dict, table: str) -> bool:

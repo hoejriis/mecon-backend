@@ -107,6 +107,7 @@ class CoreDriver:
             self._open_coverage(tmp, world)
             if "push_native" in world.get("switches", {}):
                 self.identity.push_native = world["switches"]["push_native"] == "on"
+            self._open_web_push(tmp, world)
             await self._seed(world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
@@ -135,6 +136,38 @@ class CoreDriver:
                 self.core.close()
             shutil.rmtree(tmp, ignore_errors=True)
             self.accounts, self.devices, self._uploads = {}, {}, []
+
+    def _open_web_push(self, tmp: pathlib.Path, world: dict) -> None:
+        """A world with ``push_hosts`` serves Web Push to them. The push service is a
+        stand-in: it keeps what the core sealed for it, beside the plain payload the core sealed (the cases' browsers
+        have no private key to open it with). Its clock stands at the time the cases expect (their README)."""
+        self._web_dir, self._pushes, self._gone = tmp, [], set()
+        if "push_hosts" not in world:
+            return
+        self.identity.clock = lambda: 1893456000  # 2030-01-01T00:00:00Z
+        self.identity.web_push = identity_api.WebPush(
+            True, self._vapid_key(), "mailto:operator@example.test",
+            tuple(world["push_hosts"]), clock=time.time, send=self._push_service)
+
+    def _vapid_key(self):
+        return identity_api.generate_web_push_key(str(self._web_dir / f"vapid-{secrets.token_hex(4)}"))
+
+    def _push_service(self, host: str, target: str, headers: dict, body: bytes) -> int:
+        endpoint = f"https://{host}{target}"
+        if endpoint in self._gone:
+            return 410
+        self._pushes.append({"endpoint": endpoint, "topic": headers.get("Topic"), "urgency": headers["Urgency"],
+                             "ttl": int(headers["TTL"]), "kind": "test"})  # the core sends no other kind yet
+        return 201
+
+    async def push_service_gone(self, endpoint: str) -> None:
+        self._gone.add(endpoint)
+
+    async def rotate_push_key(self) -> None:
+        """What an operator does: a new key file, and a start with it."""
+        push = self.identity.web_push
+        push.key = self._vapid_key()
+        await self.identity.write(lambda c: identity_api.forget_web_push_keys(c, push.key.key_id))
 
     def _open_coverage(self, tmp: pathlib.Path, world: dict) -> None:
         """A world that lists the `coverage_sources` switch serves native coverage credentials: the core's capability
@@ -171,6 +204,13 @@ class CoreDriver:
         if switch == "push_native":
             self.identity.push_native = value == "on"
             return
+        if switch == "web_push" and self.identity.web_push is not None:
+            self.identity.web_push.enabled = value == "on"
+            return
+        if switch == "push_throttle" and self.identity.web_push is not None:
+            limit = self.identity.web_push.test_limit
+            limit.limit = 0 if value == "on" else limit.limit
+            return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
         self.identity.coverage_sources = value == "on"
@@ -201,6 +241,8 @@ class CoreDriver:
         await self.identity.write(lambda c: cs_api.retire_account(c, account_id, now))
 
     async def native_observations(self, name: str) -> list[dict]:
+        if name == "pushes":
+            return [dict(p) for p in self._pushes]
         if name == "native-push-tokens":
             names = {account_id: user for user, account_id in self.accounts.items()}
             rows = await self.identity.read(lambda c: c.execute(

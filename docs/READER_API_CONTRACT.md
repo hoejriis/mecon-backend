@@ -399,7 +399,7 @@ All three are design choices of this draft.
 
 ## Web Push (M6 draft)
 
-**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
+**Draft, additive, built in part.** Part of the OpenAPI document. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public core serves the subscriptions, the preferences and the test push where it is configured to. It does not push new messages yet, and no deployment has it on. The public facade forwards the seven operations to a core whose session lookup says `web_push: available`, and answers 404 otherwise.
 
 What it adds, so the Reader can notify a user of a new message while it is closed: the Backend's VAPID public key, registering and unregistering a browser's push subscription, listing the user's subscriptions, a test push, the user's preferences (direct messages, channel messages, muted conversations), and what one push carries (`PushPayload`).
 

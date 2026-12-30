@@ -21,9 +21,9 @@ from .config import ConfigError
 KEY_FILE_TEXT = re.compile(rb"([0-9a-f]{64})\n?")
 
 
-def read_seed_file(path: str, *, what: str, uid: int | None = None) -> bytes:
+def read_seed_file(path: str, *, what: str, uid: int | None = None, holds: str = "an Ed25519 seed") -> bytes:
     """The 32-byte seed from its key file, or ``ConfigError`` naming ``what``. ``uid`` is the owner it must have (the
-    running user by default)."""
+    running user by default). ``holds`` is what the 32 bytes are, for the error of a file with something else."""
     if not path:
         raise ConfigError(f"{what} is not set")
     uid = os.geteuid() if uid is None else uid
@@ -53,7 +53,7 @@ def read_seed_file(path: str, *, what: str, uid: int | None = None) -> bytes:
         os.close(fd)
     m = KEY_FILE_TEXT.fullmatch(data)
     if m is None:
-        raise ConfigError(f"{what}: the file does not hold an Ed25519 seed as 64 lowercase hex characters")
+        raise ConfigError(f"{what}: the file does not hold {holds} as 64 lowercase hex characters")
     return bytes.fromhex(m.group(1).decode("ascii"))
 
 

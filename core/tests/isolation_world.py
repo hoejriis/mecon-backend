@@ -115,6 +115,8 @@ class World:
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         for n, token in getattr(self, "native", {}).items():  # a registered native push token
             out[token] = n
+        for n, made in getattr(self, "web", {}).items():  # a browser's subscriptions: their ids and endpoints
+            out.update(dict.fromkeys((made["id"], made["spare"], *made["paths"]), n))
         return out
 
     def _owned_fleets(self, who: str | None) -> list[str]:

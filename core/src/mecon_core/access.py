@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .config import read_secret_file
@@ -117,6 +117,8 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # native push tokens (Reader API draft 28): the caller's own registrations, bound to the session. No area: an agent
     # token has no session, so no token reaches it.
     Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # Web Push (reader-core draft 11): the caller's own subscriptions, bound to the session, and preferences. No area.
+    Capability("push_web.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
@@ -519,7 +521,7 @@ def refusal(r: Refused) -> JSONResponse:
     return _json(404, NOT_FOUND)
 
 
-Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict]]]
+Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict | None]]]  # no body: a 204
 
 
 Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
@@ -567,7 +569,7 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
             return refuse(r)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
-        return _json(status, out)
+        return Response(status_code=status, headers=NO_STORE) if out is None else _json(status, out)
 
     endpoint.core_operation = (operation, capability)  # type: ignore[attr-defined]
     return Route(path, endpoint, methods=["POST"])

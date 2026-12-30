@@ -2,7 +2,7 @@ name: core
 on:
   pull_request:
     paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
@@ -31,6 +31,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      run: ${{ steps.scope.outputs.run }}
       base: ${{ steps.mutants.outputs.base }}
       core: ${{ steps.mutants.outputs.core }}
       jobs: ${{ steps.mutants.outputs.jobs }}
@@ -44,8 +45,9 @@ jobs:
         with:
           fetch-depth: 0  # the scope step diffs against the base branch's commit
       # A pull request: does its own diff touch this workflow's paths, and do its mutants run (ci_gate.py scope)? A push to
-      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). With no
-      # answer everything runs; when `run` is false every later step is skipped.
+      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). A nightly on
+      # the commit the last finished nightly already tested answers run=false (schedule_moved.py, Issue #384). With no
+      # answer everything runs; when `run` is false every later step is skipped, and no mutation job starts.
       - name: Scope
         id: scope
         continue-on-error: true
@@ -64,6 +66,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/core.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py core.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -200,7 +204,7 @@ jobs:
           if [ "$CORE" = shards ] || [ "$JOBS" = shards ]; then await="$await,mutation-all"; fi
           case "$EVENT" in schedule) await="" ;; esac
           python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}" --await "${await#,}" \
-            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}" \
+            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
             --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml \
             --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
@@ -314,9 +318,22 @@ jobs:
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
   # The full sets (nightly, manual, full-ci) and a selection too large for one job, in shards.
-  mutation:
+  mutation-go:
+    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.core == 'shards' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  mutation:
+    needs: [mutation-go, test]
+    # no `if`: mutation-go decides (Issue #443)
     # Every mutant runs the whole suite, so the set is split across shards to stay well inside the timeout. The shards
     # split the selected mutants; none start when nothing is selected.
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
@@ -384,9 +401,22 @@ jobs:
   # The jobs mutants (core/scripts/mutation-jobs.py), split across shards so each stays well inside the timeout (CI
   # rule 5); they start only when the unit tests are green and something is selected (rule 4). Each shard runs its own
   # control run with the coverage map, then its share of the selected mutants.
-  jobs-mutation:
+  jobs-mutation-go:
+    # Decides whether the jobs-mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner.
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.jobs == 'shards' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  jobs-mutation:
+    needs: [jobs-mutation-go, test]
+    # no `if`: jobs-mutation-go decides (Issue #443)
     runs-on: mecon-public  # the broker tests need mosquitto, installed with apt as in the test job
     # The nightly run is advisory: a failed shard there does not fail the run. A pull request's shards block.
     continue-on-error: ${{ github.event_name == 'schedule' }}
@@ -497,7 +527,7 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.test.outputs.run != 'false' }}
     needs: [test, mutation, jobs-mutation]
     runs-on: mecon-public
     timeout-minutes: 10

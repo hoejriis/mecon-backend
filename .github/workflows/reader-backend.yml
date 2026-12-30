@@ -2,7 +2,7 @@ name: reader-backend
 on:
   pull_request:
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'scripts/reader_backend_process_check.sh', 'scripts/smoke.sh', 'deploy/first-block/eligibility/**', 'deploy/first-block/processing.toml', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'scripts/reader_backend_process_check.sh', 'scripts/smoke.sh', 'deploy/first-block/eligibility/**', 'deploy/first-block/processing.toml', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
@@ -44,8 +44,9 @@ jobs:
         with:
           fetch-depth: 0  # the scope step diffs against the base branch's commit
       # A pull request: does its own diff touch this workflow's paths, and do its mutants run (ci_gate.py scope)? A push to
-      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). With no
-      # answer everything runs; when `run` is false every later step is skipped.
+      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). A nightly on
+      # the commit the last finished nightly already tested answers run=false (schedule_moved.py, Issue #384). With no
+      # answer everything runs; when `run` is false every later step is skipped, and no mutation job starts.
       - name: Scope
         id: scope
         continue-on-error: true
@@ -64,6 +65,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/reader-backend.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py reader-backend.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -207,7 +210,7 @@ jobs:
           if [ "$MUTANTS" = on ]; then await="mutation-1,mutation-2"; fi
           case "$EVENT" in schedule) await="" ;; esac
           python3 scripts/ci_gate.py verdict --component reader-backend --state "${{ job.status }}" --await "$await" \
-            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}" \
+            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
             --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml \
             --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
@@ -293,7 +296,7 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.test.outputs.run != 'false' }}
     needs: [test, mutation]
     runs-on: mecon-public
     timeout-minutes: 10

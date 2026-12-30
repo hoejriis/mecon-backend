@@ -38,15 +38,24 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 
 ## Pull requests
 
-- The mutation jobs run on a pull request only while it carries the `mutation` label. Without it they are skipped (the
-  log says "mutation not run (no `mutation` label)") and `gate` stays red with that text, so add the label when the
-  branch is ready for review. Adding the label starts the mutation jobs on the current head; a push to a labelled
-  pull request runs them on the new head; removing the label stops them on later pushes. Lint, unit tests and build
-  run on every push as before. The label (like `full-ci`, which counts as having it) is read by each workflow's
-  `scope` job (in core a step of the `test` job), which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
-  gate fails a verdict that says `off`, since a skipped job reports success. Pushes to `main`, nightly runs and manual
-  runs do not read the label. Adding or removing any label starts the workflows again on the same head. Adding
-  `mutation` or `full-ci` cancels the run in progress; any other label event waits for it.
+- The mutation jobs run on a pull request only while it carries the `mutation` label and a review approves its current
+  head. Add the label after the approval, not before: until then `gate` is red, which is expected. Lint, unit tests
+  and build run on every push without it.
+  - Without the label the mutation jobs are skipped and `gate` says "mutation not run (no `mutation` label)". With the
+    label but no approval of this head they are skipped too, and `gate` says "label before approval". A label added too
+    early must be removed and added again after the approval, since an approval starts no run.
+  - A push makes the approval stale, so the `gate` workflow then removes the `mutation` label and says so in a comment.
+    It keeps the label if a review already approves the new head.
+  - An approval counts when it names the head commit, is not dismissed, and is that reviewer's newest approval or change
+    request on that commit. `full-ci` needs the same approval, but a push does not remove it.
+  - Each workflow's `scope` job (in core and reader-backend a step of the `test` job) reads the label and the reviews and writes the outputs `mutation` and
+    `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
+    `early`, since a skipped job reports success. When the labels or the reviews cannot be read, the jobs run. Pushes to
+    `main`, nightly runs and manual runs read neither.
+  - Adding any label starts the workflows again on the same head; removing one starts nothing, and the results at the
+    head stay (Issue #472). Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
+    it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
+    same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
   only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core and reader-backend have it in their one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
@@ -134,6 +143,13 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   ran the mutants on its changed lines and the nightly runs the guarded sets, so the mutation aggregates pass with
   their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
   unchanged.
+- Each set of mutation shards has no `if` of its own and needs one small go job (`mutation-go`, `jobs-mutation-go`,
+  `mutation-changed-go`, `reader-mutation-go`) that carries the condition. The forge hands every job with an `if` to a
+  runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
+  push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
+  for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
+  keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
+  the connector's go job forwards the two `scope` outputs its shard steps read.
 
 ## Nightly runs
 
@@ -152,6 +168,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
   waiting or running.
+- A nightly on the commit that the same workflow's last finished nightly (green or red) already tested skips every
+  job and ends within minutes: its `scope` job runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
+  runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
+  different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant.
 - Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
@@ -202,6 +222,7 @@ From the repository root, the checks for the scripts in `scripts/`:
 python3 scripts/guarded_mutation.py check
 python3 -m unittest scripts/test_guarded_mutation.py
 python3 -m unittest scripts/test_ci_main_scope.py
+python3 -m unittest scripts/test_schedule_moved.py
 python3 -m unittest scripts/test_mutation_select.py
 python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py

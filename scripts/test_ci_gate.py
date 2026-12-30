@@ -15,6 +15,17 @@ def ok(name, n=5):
     return {f"verdict/{name}": ("success", f"tests={n}")}
 
 
+
+# Issue #443: each set of mutation shards and the go job that decides for it. Reader-backend has no set: its two mutation
+# jobs carry their own `if`, as a go job would save one runner turn and cost one in every run with mutants.
+SHARDS = {
+    "core.yml": {"mutation": "mutation-go", "jobs-mutation": "jobs-mutation-go"},
+    "connector.yml": {"mutation": "mutation-go"},
+    "contracts.yml": {"mutation": "mutation-go", "mutation-changed": "mutation-changed-go"},
+    "ci.yml": {"reader-mutation-shard": "reader-mutation-go"},
+}
+
+
 class Decide(unittest.TestCase):
     def test_docs_only_green_without_component_jobs(self):
         paths = g.load_paths(WF)
@@ -143,6 +154,7 @@ class Plan(unittest.TestCase):
         nightly = ("${{ github.event_name }}-"
                    "${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}")
         pr_or_nightly = "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}"
+        # A workflow that label events start: such a run queues behind the head's run in progress (Issue #400).
         checked = 0
         for fname in sorted(os.listdir(WF)):
             if not fname.endswith((".yml", ".yaml")) or fname == "auto-tag.yml":
@@ -645,8 +657,12 @@ class Scope(unittest.TestCase):
                 continue
             needs = re.search(r"(?m)^    needs:(.*)$", blk)
             self.assertIsNotNone(needs, f"{fname}: {name} has no needs")
+            if name in SHARDS.get(fname, {}):
+                continue  # needs its go job instead, which needs scope (Issue #443, pinned in MainSkip)
             self.assertIn("scope", re.findall(r"[A-Za-z0-9_-]+", needs.group(1)), f"{fname}: {name} needs")
             cond = re.search(r"(?m)^    if:(.*)$", blk)
+            if cond is None and name in SHARDS.get(fname, {}):
+                continue  # a shard job: its go job carries the scope check (Issue #443, pinned in MainSkip)
             self.assertIsNotNone(cond, f"{fname}: {name} has no if")
             self.assertIn("needs.scope.outputs.run != 'false'", cond.group(1), f"{fname}: {name} if")
 
@@ -785,15 +801,19 @@ class OneJobCore(unittest.TestCase):
 
     def test_jobs_start_only_after_a_green_test_job(self):
         for job, out, how in (("mutation-changed", "core", "one"), ("jobs-mutation-changed", "jobs", "one"),
-                              ("mutation", "core", "shards"), ("jobs-mutation", "jobs", "shards")):
+                              ("mutation-go", "core", "shards"), ("jobs-mutation-go", "jobs", "shards")):
             cond = re.search(r"(?m)^    if:(.*)$", self.jobs[job]).group(1)
             self.assertIn("!failure() && !cancelled()", cond, job)
             self.assertIn(f"needs.test.outputs.{out} == '{how}'", cond, job)
             self.assertRegex(self.jobs[job], r"(?m)^    needs: test$", job)
+        for shard in ("mutation", "jobs-mutation"):  # no `if`: each follows its go job (Issue #443)
+            self.assertNotRegex(self.jobs[shard], r"(?m)^    if:", shard)
+            self.assertRegex(self.jobs[shard], rf"(?m)^    needs: \[{shard}-go, test\]$", shard)
         for job in ("mutation-changed", "jobs-mutation-changed", "mutation-all"):  # each gating job ends with an evaluation
             self.assertIn(f"evaluate --component core --job {job} ", self.jobs[job])
         self.assertEqual(sorted(self.jobs), sorted(["test", "mutation-changed", "jobs-mutation-changed", "mutation",
-                                                    "jobs-mutation", "mutation-all", "mutation-report"]))
+                                                    "jobs-mutation", "mutation-go", "jobs-mutation-go", "mutation-all",
+                                                    "mutation-report"]))
 
     def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
         steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
@@ -1057,17 +1077,110 @@ class MutationLabel(unittest.TestCase):
             for k in ("GITHUB_OUTPUT", "PR_LABELS"):
                 os.environ.pop(k, None)
 
+    @staticmethod
+    def forge(labels, reviews):
+        """A read-only forge: the labels and the reviews (one page); an exception instance is raised."""
+        def api(m, p, b=None):
+            rows = reviews if "/pulls/7/reviews?" in p else labels
+            if "/pulls/7/reviews?" in p and "page=1&" not in p and isinstance(rows, list):
+                return []
+            if isinstance(rows, Exception):
+                raise rows
+            return rows
+        return api
+
+    APPROVED = [{"id": 1, "state": "APPROVED", "commit_id": "h", "user": {"login": "peer"}}]
+
     def test_scope_writes_the_mutation_output(self):
-        self.assertEqual(self._scope(lambda m, p, b=None: []), (0, "run=true\nmutation=false\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "mutation"}]), (0, "run=true\nmutation=true\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "full-ci"}]), (0, "run=true\nmutation=true\n"))
+        self.assertEqual(self._scope(self.forge([], self.APPROVED)),
+                         (0, "run=true\nmutation=false\nmutation_marker=off\n"))
+        for label in ("mutation", "full-ci"):
+            self.assertEqual(self._scope(self.forge([{"name": label}], self.APPROVED)),
+                             (0, "run=true\nmutation=true\nmutation_marker=on\n"), label)
+            # Issue #400: a label on a head no review approved gains nothing
+            self.assertEqual(self._scope(self.forge([{"name": label}], [])),
+                             (0, "run=true\nmutation=false\nmutation_marker=early\n"), label)
+
+    def test_scope_runs_when_the_reviews_cannot_be_read(self):
+        for bad in (OSError("down"), {"message": "no"}):
+            self.assertEqual(self._scope(self.forge([{"name": "mutation"}], bad))[1],
+                             "run=true\nmutation=true\nmutation_marker=on\n")
+
+    def test_head_approved(self):
+        def rows(*specs):
+            return [{"id": i, "state": s, "commit_id": c, "user": {"login": u}, "dismissed": d}
+                    for i, (s, c, u, d) in enumerate(specs)]
+
+        def ask(rs):
+            return g.head_approved(self.forge([], rs), "o/r", 7, "h")
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "old", "a", False))))  # stale: another head
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", True))))  # dismissed
+        self.assertFalse(ask(rows(("COMMENT", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", False), ("REQUEST_CHANGES", "h", "a", False))))
+        self.assertTrue(ask(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False), ("COMMENT", "h", "a", False))))  # a later comment keeps it
+        self.assertTrue(ask(list(reversed(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))))
+        self.assertFalse(ask([]))
+
+    def test_head_approved_reads_every_page(self):
+        full = [{"id": i, "state": "COMMENT", "commit_id": "h", "user": {"login": "a"}} for i in range(50)]
+
+        def api(m, p, b=None):
+            return full if "page=1&" in p else [{"id": 99, "state": "APPROVED", "commit_id": "h", "user": {"login": "b"}}] if "page=2&" in p else []
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        full = full[:3]  # a page shorter than asked is not the last one
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        self.assertIsNone(g.head_approved(lambda m, p, b=None: full, "o/r", 7, "h"))  # pages without end: not all read
+
+    def test_early_label_is_red_with_its_own_reason(self):
+        v, why = g.decide({"core"}, self.verdict("early"))
+        self.assertEqual(v, "fail")
+        self.assertIn("label before approval", why[0])
+        self.assertLessEqual(len(f"reader-backend: {g.EARLY_LABEL_REASON}"), g.DESCRIPTION_CAP)
+
+    def _unlabel(self, labels, reviews, fail_delete=False):
+        calls = []
+
+        def api(m, p, b=None):
+            if m == "GET":
+                return self.forge(labels, reviews)(m, p, b)
+            calls.append((m, p))
+            if fail_delete and m == "DELETE":
+                raise OSError("403")
+        old = g.make_api
+        g.make_api = lambda base, tok: api
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            self.assertEqual(g.main(["unlabel", "--pr", "7", "--head", "h", "--api", "u", "--repo", "o/r"]), 0)
+        finally:
+            g.make_api = old
+        return calls
+
+    def test_push_takes_the_label_off_with_one_comment(self):
+        labels = [{"id": 4, "name": "P1"}, {"id": 5, "name": "mutation"}, {"id": 6, "name": "full-ci"}]
+        stale = [{**self.APPROVED[0], "commit_id": "old"}]
+        self.assertEqual(self._unlabel(labels, stale), [("DELETE", "/repos/o/r/issues/7/labels/5"),
+                                                        ("POST", "/repos/o/r/issues/7/comments")])
+        self.assertEqual(self._unlabel(labels, self.APPROVED), [])  # this head is approved: the label is in order
+        self.assertEqual(self._unlabel(labels, OSError("down")), [])
+        self.assertEqual(self._unlabel([{"id": 4, "name": "P1"}], stale), [])
+        self.assertEqual(self._unlabel(labels, stale, fail_delete=True), [("DELETE", "/repos/o/r/issues/7/labels/5")])
+
+    def test_gate_workflow_takes_the_label_off_only_after_a_push(self):
+        with open(os.path.join(WF, "gate.yml"), encoding="utf-8") as f:
+            text = f.read()
+        step = text.split("- name: A push takes the mutation label off", 1)[1]
+        self.assertIn("startsWith(github.event.action, 'synchroni')", step)
+        self.assertIn("ci_gate.py unlabel", step)
+        self.assertRegex(text, r"(?m)^  issues: write")
 
     def test_scope_falls_back_to_the_payload_then_to_running(self):
         def boom(m, p, b=None):
             raise OSError("down")
-        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\n")
-        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\n")
-        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\n")
+        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\nmutation_marker=on\n")
+        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\nmutation_marker=off\n")
+        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\nmutation_marker=on\n")
 
     def test_scope_without_a_pull_request_writes_no_mutation_output(self):
         # the main-push path never passes --pr: the output stays unset and every mutation job's `!= 'false'` holds
@@ -1087,6 +1200,10 @@ class MutationLabel(unittest.TestCase):
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
                 self.assertIn(self.REASON, [r for r in f.rows if r["context"] == "gate"][-1]["description"])
+                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "early", "--api", "u",
+                        "--repo", "o/r", "--sha", "s", "--junit", xml])
+                self.assertEqual(f.gate(), "failure")
+                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/connector"][-1]["description"])
                 f.put("connector / test (pull_request)", "pending")
                 g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "on", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
@@ -1104,20 +1221,99 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("labeled", text, fname)
                 self.assertNotIn("--mutation", text, fname)
                 continue
-            self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
-            if comp not in ("core", "reader-backend"):
+            self.assertIn("types: [opened, synchronize, reopened, labeled]", text, fname)
+            one_job = comp in ("core", "reader-backend")
+            if not one_job:
                 self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+                self.assertIn("mutation_marker: ${{ steps.scope.outputs.mutation_marker }}", text, fname)
+            self.assertIn(f"({'steps' if one_job else 'needs'}.scope.outputs.mutation_marker || 'on')", text, fname)
             self.assertIn("--pr \"$PR\"", text, fname)
             self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
-        for fname, jobs in {"ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
-                            "contracts.yml": ["mutation", "mutation-changed"], "connector.yml": ["mutation"]}.items():
+        for fname, shards in SHARDS.items():
+            if fname == "core.yml":
+                continue  # its test job plans the sets (OneJobCore)
+            jobs = (["reader-mutation-select"] if fname == "ci.yml" else []) + list(shards.values())
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 blocks = Scope._jobs(f.read())
             for j in jobs:
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
                 self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")
+
+    def test_a_removed_label_starts_no_workflow_and_an_added_one_is_never_filtered_by_name(self):
+        """Issue #472. A run started by removing a label could never make the head ready, and threw its results away.
+        A run for an added label must not be skipped by the label's name: its skipped jobs report success on the same
+        contexts and would cover a red or waiting `mutation-all`, as the second half shows."""
+        for fname in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            self.assertNotRegex(text, r"\bunlabeled\b", fname)
+            # the concurrency rule may name a label (Issue #455): it decides which run is cancelled, not which jobs run
+            self.assertNotIn("github.event.label.", re.sub(r"(?m)^  cancel-in-progress:.*$", "", text), fname)
+        rows = {"contracts / validate (pull_request)": ("success", ""), "verdict/contracts": ("success", "tests=953 mutation=on")}
+        aggregate = "contracts / mutation-all (pull_request)"
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("failure", "Failing after 3m")}))[0], "fail")
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("success", "Has been skipped")}))[0], "pass")
+
+
+
+class MainSkip(unittest.TestCase):
+    """Issue #443: this forge hands every job that has an `if` to a runner to evaluate, even one that is going to be
+    skipped, but skips a job with no `if` on the server once a job it needs is skipped. So each set of mutation shards
+    has no `if` and needs one go job that decides for it; a push to main or an unlabelled pull request then skips the
+    go job once and the shards with it, without queueing them for runners."""
+
+    def _blocks(self, fname):
+        with open(os.path.join(WF, fname), encoding="utf-8") as f:
+            return Scope._jobs(f.read())
+
+    @staticmethod
+    def _needs(blk):
+        return re.findall(r"[A-Za-z0-9_-]+", re.search(r"(?m)^    needs:(.*)$", blk).group(1))
+
+    def test_shards_have_no_if_and_need_their_go_job(self):
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard, go in shards.items():
+                self.assertIsNone(re.search(r"(?m)^    if:", blocks[shard]), f"{fname}: {shard} must have no if")
+                self.assertIn(go, self._needs(blocks[shard]), f"{fname}: {shard} needs {go}")
+
+    def test_shards_need_nothing_a_manual_run_skips(self):
+        # a manual run skips `scope`, so a shard needing it would be skipped in every manual run
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard in shards:
+                for need in self._needs(blocks[shard]):
+                    self.assertNotEqual(need, "scope", f"{fname}: {shard}")
+                    cond = re.search(r"(?m)^    if:(.*)$", blocks[need])
+                    if cond:
+                        self.assertNotIn("github.event_name == 'pull_request' ||", cond.group(1), f"{fname}: {need}")
+
+    def test_go_jobs_skip_on_main_and_without_the_label(self):
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            if fname == "core.yml":
+                continue  # the test job's plan says no shards there (OneJobCore)
+            for go in shards.values():
+                cond = re.search(r"(?m)^    if:(.*)$", blocks[go]).group(1)
+                self.assertIn("!(github.event_name == 'push' && github.ref == 'refs/heads/main')", cond, f"{fname}: {go}")
+                self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {go}")
+                self.assertIn("needs.scope.outputs.run != 'false'", cond, f"{fname}: {go}")
+                self.assertIn("scope", self._needs(blocks[go]), f"{fname}: {go}")
+
+    def test_no_shard_step_reads_scope(self):
+        # scope is not among the shards' needs, so a step reading it would read nothing; the go job forwards outputs
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard in shards:
+                self.assertNotIn("needs.scope.", blocks[shard], f"{fname}: {shard}")
+
+    def test_every_matrix_mutation_job_is_listed(self):
+        for fname in SHARDS:  # reader-backend: see SHARDS
+            for name, blk in self._blocks(fname).items():
+                if "mutation" in name and "matrix:" in blk and not name.endswith("-go"):
+                    self.assertIn(name, SHARDS[fname], f"{fname}: {name} is a shard set without a go job")
 
 
 class CommitForge(FakeForge):
@@ -1309,7 +1505,7 @@ class Inherit(unittest.TestCase):
             self.assertIn('--sha "${{ github.event.pull_request.head.sha }}"', step, fname)
             self.assertIn(f'--inherited-tests "${{{{ {run_tests[1:]} }}}}"', jobs[job], fname)
             steps = re.split(r"(?m)^(?=      - )", jobs[job])[1:]
-            suites = [s for s in steps if re.search(r"make check-|npm run e2e|_process_check\.sh|app_test", s)]
+            suites = [s for s in steps if re.search(r"make check-|npm run e2e|_process_check\.sh|app_test_replay\.py|compose_check\.py", s)]
             self.assertTrue(any("make check-" in s for s in suites), fname)
             for s in suites:
                 self.assertIn(run_tests, re.search(r"(?m)^        if: (.*)$", s).group(1), f"{fname}: {s[:80]}")

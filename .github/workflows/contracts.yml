@@ -2,7 +2,7 @@ name: contracts
 on:
   pull_request:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['contracts/**', '.github/workflows/contracts.yml']
@@ -32,7 +32,8 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -44,6 +45,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -66,6 +68,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/contracts.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py contracts.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -128,7 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log
           --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
@@ -204,9 +208,23 @@ jobs:
 
   # Each contract's mutation check runs as its own job, in parallel. Run one after another in a
   # single job they took over four hours; each is independent of the others.
-  mutation:
+  mutation-go:
+    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [plan, scope, validate]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  mutation:
+    needs: [mutation-go, plan, validate]
+    # no `if`: mutation-go decides (Issue #443)
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
@@ -325,9 +343,23 @@ jobs:
   # Pull requests and pushes: one job, every script in turn, each on the lines changed since `base`. Most scripts have
   # nothing to mutate, so a job per script cost more in queueing and setup than in work. It also runs beside the shards
   # when the plan runs only some scripts whole, so the other scripts' changed lines are still mutated.
-  mutation-changed:
+  mutation-changed-go:
+    # Decides whether the mutation-changed shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [plan, scope, validate]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  mutation-changed:
+    needs: [mutation-changed-go, plan, validate]
+    # no `if`: mutation-changed-go decides (Issue #443)
     # Same label and image as the matrix shards.
     runs-on: [mecon-be-ci]
     timeout-minutes: 45
@@ -393,10 +425,11 @@ jobs:
             echo "mutation shards do not run on main"; exit 0
           fi
           if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
-            # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
+            # No `mutation` label, or one without an approval of this head: the mutation jobs are skipped on purpose. The verdict
+            # carries mutation=off or mutation=early, so the gate stays red.
             test "${{ needs.mutation.result }}" = skipped
             test "${{ needs.mutation-changed.result }}" = skipped
-            echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
+            echo "mutation not run: the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
           fi
           test "${{ needs.plan.result }}" = success
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac

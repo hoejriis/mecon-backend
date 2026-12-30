@@ -6,7 +6,7 @@ on:
   # patterns drop Markdown and docs/ (the last pattern that matches a file decides; a change of nothing else starts nothing).
   pull_request:
     paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
@@ -34,7 +34,8 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -46,6 +47,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -68,6 +70,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/ci.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py ci.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -147,7 +151,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component reader --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log reader/vitest.log
           --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
@@ -221,9 +225,23 @@ jobs:
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
   # when every shard did. Every shard runs on the mecon-be-ci label (no keys, no Docker), see below.
   # None start when nothing is selected (reader-mutation-select counts).
-  reader-mutation-shard:
+  reader-mutation-go:
+    # Decides whether the reader-mutation-shard shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [scope, reader, reader-mutation-select]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.reader-mutation-select.outputs.count != '0' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo "the shards run"
+
+  reader-mutation-shard:
+    needs: [reader-mutation-go, reader, reader-mutation-select]
+    # no `if`: reader-mutation-go decides (Issue #443)
     permissions:
       contents: read
       pull-requests: read
@@ -330,9 +348,10 @@ jobs:
             echo "mutation shards do not run on main"; exit 0
           fi
           if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
-            # No `mutation` label: the mutation jobs are skipped on purpose. The verdict carries mutation=off, so the gate stays red.
+            # No `mutation` label, or one without an approval of this head: the mutation jobs are skipped on purpose. The verdict
+            # carries mutation=off or mutation=early, so the gate stays red.
             test "${{ needs.reader-mutation-shard.result }}" = skipped
-            echo "mutation not run (no \`mutation\` label): add the label when the branch is ready for review"; exit 0
+            echo "mutation not run: the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
           fi
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then

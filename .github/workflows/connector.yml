@@ -2,7 +2,7 @@ name: connector
 on:
   pull_request:
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
@@ -27,7 +27,8 @@ jobs:
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
@@ -39,6 +40,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -61,6 +63,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/connector.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py connector.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -161,16 +165,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component connector --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml
           --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
-  mutation:
+  mutation-go:
+    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: mecon-public
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:  # the shards' steps read these, and `scope` is not among their needs
+      full: ${{ needs.scope.outputs.full }}
+      mutation: ${{ needs.scope.outputs.mutation }}
+    steps:
+      - run: echo "the shards run"
+
+  mutation:
+    needs: [mutation-go, test]
+    # no `if`: mutation-go decides (Issue #443)
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
     # the image label stays first, because the runner takes its image from the first label it knows.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-public", "nightly"]') || 'mecon-public' }}
@@ -210,7 +231,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
         # helper ('scripts/mutation_select.py'), the coverage helper ('core/scripts/mutation_cov.py'), the tests, their fixtures or the pytest configuration.
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        if: needs.mutation-go.outputs.full != 'false' && needs.mutation-go.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}

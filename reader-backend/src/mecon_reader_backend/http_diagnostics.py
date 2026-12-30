@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from .accesslog import outgoing
+from .accesslog import outgoing
 from .http_core import HttpReaderCore, caller_ref
 from .ports import Caller, CoreError
 

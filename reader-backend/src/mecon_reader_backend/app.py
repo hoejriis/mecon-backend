@@ -24,7 +24,8 @@ from starlette.routing import Route
 from .accesslog import AccessLog
 from .bodies import MAX_BODY_BYTES, MAX_DIAGNOSTICS_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
-from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
+from .logring import Ring
+from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
                     SessionLookup, TokenCore, CoverageCore, DiagnosticsCore, NativePushCore)
 from .sessions import SessionResolver
 from .sse import event_stream
@@ -311,9 +312,11 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                token_core: TokenCore | None = None,
                coverage_core: CoverageCore | None = None,
                native_push_core: NativePushCore | None = None,
+               event_core: EventCore | None = None, log_ring: Ring | None = None,
                diagnostics_core: DiagnosticsCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
-    the access-token routes of contracts/access-tokens/v1."""
+    the access-token routes of contracts/access-tokens/v1; given an event core and this process's log ring, readEvents of
+    contracts/admin-api/v1."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -1093,6 +1096,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         from . import tokens
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
+    token_end = len(routes)
+    if (event_core is None) != (log_ring is None):
+        raise ValueError("the log events need both: an EventCore and this process's log ring")
+    if event_core is not None and log_ring is not None:
+        from . import admin_events
+
+        routes += admin_events.event_routes(authenticate, event_core, log_ring, core_timeout_s=cfg.core_timeout_s)
 
     if cfg.endpoint_discovery:
         from . import endpoint_discovery as discovery
@@ -1118,5 +1128,5 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                                             for r in routes[len(table):len(table) + observation_count]}
     if token_core is not None:
         app.state.token_operations = {r.name: (next(iter(r.methods - {"HEAD"})), r.path)
-                                      for r in routes[len(table) + observation_count:]}
+                                      for r in routes[len(table) + observation_count:token_end]}
     return app

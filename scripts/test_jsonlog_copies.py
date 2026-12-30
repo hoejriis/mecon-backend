@@ -1,11 +1,11 @@
-"""The core, the Reader facade and the coverage service each carry jsonlog.py, and the first two accesslog.py: separate
-packages, so copies. The copies are identical."""
+"""The core, the Reader facade and the coverage service each carry jsonlog.py, and the first two accesslog.py and
+logring.py: separate packages, so copies. The copies are identical."""
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CORE, COVERAGE, FACADE = "core/src/mecon_core", "coverage/src/mecon_coverage", "reader-backend/src/mecon_reader_backend"
-COPIES = {"jsonlog.py": (CORE, COVERAGE, FACADE), "accesslog.py": (CORE, FACADE)}
+COPIES = {"jsonlog.py": (CORE, COVERAGE, FACADE), "accesslog.py": (CORE, FACADE), "logring.py": (CORE, FACADE)}
 
 
 class JsonlogCopies(unittest.TestCase):

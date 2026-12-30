@@ -175,6 +175,12 @@ level = "info"                # debug, info, warn or error
   is the account a lookup resolved or the caller the facade named, else `null`. The id is the `X-Request-Id` the facade
   sent, or one made here; the response carries it. The path, the query string, the bodies and the other headers are never
   in the line. `/healthz` and `/readyz` write theirs at `debug` unless they fail. The gateway WebSocket writes none.
+- **The last log events.** `serve` also keeps its newest events from info up in memory (`[log] ring_events`, 2000 by
+  default, at most 20000), and `POST /admin/events` answers them to the facade for an Instance Admin, or its agent token
+  with the area `admin` and no fleet. They are the lines above without tracebacks (only the exception's class), with a
+  message cut to 500 characters, and without any library's lines. An event is kept only when `[log] level` lets it be
+  written. A device's presence is logged when it changes between online and offline, and a job at each state it enters,
+  once the change is committed. A device that goes silent writes no line: nothing arrives that says so.
 - A secret is named only by the path of a file holding it, in a key ending in `_file`, never by value. A test checks
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity

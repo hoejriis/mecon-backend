@@ -134,6 +134,19 @@ An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/REA
 - **Revocation.** A revoked agent token arrives on the revocation feed with its id as `session_ref`. A stream open on it gets `session_revoked` and closes, as a session's does; nothing of it is cached to drop.
 - **Logs.** The token is never logged: the facade's log lines name an operation and an exception's class, never a header or a credential (a test captures every log line).
 
+### The last log events
+
+`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), the one operation of it served here), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
+
+```sh
+curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/events?device=$DEVICE_ID&limit=50"
+```
+
+- **What is kept.** Each process keeps its own newest events from info up in memory ([`logring.py`](src/mecon_reader_backend/logring.py), `--log-ring`), and loses them when it restarts. `sources` says for each since when it runs (`started_at`) and from when it still holds every event (`held_from`). A line the configured log level leaves out is not there either.
+- **Reading on.** Send the answer's `next_since` as the next `since`: no event is missed or repeated.
+- **Without the core.** A session gets the facade's events with the core shown `unavailable`. An agent token gets 503, because only the core knows whether the token names a fleet. [`http_events.py`](src/mecon_reader_backend/http_events.py) reads the core's events and checks every answer.
+- **One process.** With several facade or core processes behind one address, an answer holds the events of the ones that answered it.
+
 ### The token routes
 
 `POST /api/tokens/v1/tokens` (`mintToken`), `GET /api/tokens/v1/tokens` (`listTokens`) and `POST /api/tokens/v1/tokens/{token_id}/revoke` (`revokeToken`), in [`tokens.py`](src/mecon_reader_backend/tokens.py). `create_app(lookup, core, config, token_core=)` mounts them; without a `TokenCore` they do not exist.
@@ -285,6 +298,7 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 | `--host` | `MECON_READER_HOST` | 127.0.0.1 |
 | `--origin` | `MECON_READER_ORIGIN` | http://127.0.0.1:8787 |
 | `--log-level` | `MECON_READER_LOG_LEVEL` | info |
+| `--log-ring` (how many of the facade's last log events are kept in memory, 1 to 20000) | `MECON_READER_LOG_RING` | 2000 |
 
 `--world` wins over `MECON_READER_CORE_URL` when both are set.
 

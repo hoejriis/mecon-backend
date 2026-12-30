@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the mutants of one Python component (Issue #402): python scripts/mutation_run.py <component> [ids...] [options]
+"""Runs the mutants of one component (Issue #402): python scripts/mutation_run.py <component> [ids...] [options]
 
 A mutant is a small break of the source that the component's tests must notice. There are two kinds:
 
@@ -30,8 +30,9 @@ With `narrow` in the data file a mutant runs only the tests that reach its lines
 one does not, and one that no test is recorded to reach is listed without a run.
 mutation.json: `src` and `tests` (pytest arguments), `always`, optionally `narrow`,
 and `groups` of {group, reason, mutants}, optionally with `tests`, the pytest arguments its mutants run in place of the
-suite (their own control run comes first), and `nights`, over how many nights the generated ones are spread (7);
-a mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
+suite (their own control run comes first), and `nights`, over how many nights the generated ones are spread (7).
+`kind: vitest` is a TypeScript component: its scripts/mutants_ts.mjs generates its mutants, and `narrow` runs the test files
+that import the changed file. A mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
 """
 import argparse
 import ast
@@ -40,6 +41,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -183,12 +185,19 @@ class Component:
         self.control_s: float | None = None  # what the control run took, once it has run
         self.hand = [m | {"tests": g["tests"]} if "tests" in g else m for g in self.data["groups"] for m in g["mutants"]]
         self.nights = self.data.get("nights", NIGHTS)
-        self.generated = generated(self.src)
+        self.generated = self.generate()
+
+    def generate(self) -> list[dict]:
+        return generated(self.src)
 
     def texts(self, m: dict) -> dict[pathlib.Path, str]:
         """The changed files of a mutant, as they read with it."""
         if "text" in m:
             return {self.src / m["file"]: m["text"]}
+        if "splice" in m:
+            start, end, new = m["splice"]
+            raw = (self.src / m["file"]).read_bytes()
+            return {self.src / m["file"]: (raw[:start] + new.encode() + raw[end:]).decode("utf-8")}
         out: dict[pathlib.Path, str] = {}
         for old, new, *other in m["edits"]:
             path = self.src / (other[0] if other else m["file"])
@@ -228,6 +237,10 @@ class Component:
         r = subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True)
         return r.stdout if r.returncode == 0 else None
 
+    def always(self, changed: dict) -> list[str]:
+        """More paths whose change selects every hand-written mutant."""
+        return ["core/scripts/mutation_cov.py"] if self.data.get("narrow") else []
+
     def changed(self, base: str, log=print) -> list[dict]:
         base = mutation_select.merge_base(base, log)  # what the base branch gained meanwhile selects nothing (Issue #315)
         diff = self.git("diff", "--unified=0", "--no-renames", "--no-color", base, "HEAD")
@@ -235,9 +248,7 @@ class Component:
             log(f"cannot diff against {base}: every hand-written mutant runs, and the night's share of the generated ones")
             return self.nightly(guarded_mutation.night_of(time.time()), log)
         lines = mutation_select.parse_diff(diff)
-        always = [*self.data["always"], "scripts/mutation_run.py", "scripts/mutation_select.py"]
-        if self.data.get("narrow"):
-            always.append("core/scripts/mutation_cov.py")
+        always = [*self.data["always"], "scripts/mutation_run.py", "scripts/mutation_select.py", *self.always(lines)]
 
         def content(path):
             p = self.repo / path
@@ -307,7 +318,7 @@ class Component:
         """("killed" | "survived" | "no verdict", by what)."""
         own = m.get("tests")
         only = own or (self.reaching(m, cmap) if cmap else None)  # read before any edit is made
-        advisory = cmap and "text" in m
+        advisory = cmap and "lines" in m
         if advisory and not only:
             return "survived", "no test is recorded to reach it"
         texts = self.texts(m)
@@ -378,6 +389,65 @@ class Component:
         return 0
 
 
+class VitestComponent(Component):
+    """A TypeScript component whose tests vitest runs."""
+
+    def generate(self) -> list[dict]:
+        p = subprocess.run(["node", "scripts/mutants_ts.mjs", str(self.src)], cwd=self.root, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise DataError(f"{self.name}: no generated mutants; run npm ci there first\n{p.stderr.strip()[-500:]}")
+        out, seen = [], {}
+        for f in json.loads(p.stdout):
+            base = f"{f['file']}{'#' if f['scope'] else ''}{f['scope']}:{f['op']}"
+            seen[base] = seen.get(base, 0) + 1
+            old = " ".join((self.src / f["file"]).read_bytes()[f["start"]:f["end"]].decode("utf-8").split())
+            out.append({"id": f"{base}:{seen[base]}", "breaks": f"line {f['first']}: {old[:60]!r} becomes {f['new']!r}",
+                        "file": f["file"], "lines": (f["first"], f["last"]), "splice": (f["start"], f["end"], f["new"])})
+        return out
+
+    def tests(self, only: list[str] | None = None) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = pathlib.Path(tmp) / "report.json"
+            p = subprocess.Popen(["npx", "vitest", *(only or ["run", *self.data["tests"]]), "--bail=1", "--passWithNoTests",
+                                  "--reporter=json", f"--outputFile={report}"], cwd=self.root, text=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True,
+                                 env=dict(os.environ, CI="1"))
+            try:
+                err = p.communicate(timeout=self.limit())[1]
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)  # vitest's workers too
+                p.communicate()
+                return 124, "timeout: the suite hung under this mutant"
+            try:
+                files = json.loads(report.read_text("utf-8"))["testResults"]
+            except (OSError, ValueError, KeyError):
+                return p.returncode or 1, f"{err[-2000:]}\nno readable vitest report"
+        failed = [f"FAILED {os.path.relpath(f['name'], self.root)} > {a['fullName']}"
+                  for f in files for a in f["assertionResults"] if a["status"] == "failed"]
+        return p.returncode, "\n".join([err[-2000:], *failed])
+
+    def always(self, changed: dict) -> list[str]:
+        # the tests lie beside the sources; a deleted one counts too
+        return [f"{self.name}/scripts/mutants_ts.mjs", *(p for p in changed if p.startswith(f"{self.name}/") and re.search(r"\.test\.tsx?$", p))]
+
+    def control(self) -> tuple[int, str, dict | None]:
+        return *self.tests(), {"by": "import"} if self.data.get("narrow") else None
+
+    def reaching(self, m: dict, cmap: dict | None) -> list[str] | None:
+        files = {e[2] if len(e) == 3 else m["file"] for e in m.get("edits", [])} or {m["file"]}
+        if any(not f.endswith((".ts", ".tsx")) for f in files):
+            return None  # a style sheet or the service worker: tests read those from disk, so no import shows them
+        return ["related", "--run", *(os.path.relpath(self.src / f, self.root) for f in sorted(files))]
+
+
+def component(name: str, repo: pathlib.Path = REPO) -> Component:
+    try:
+        kind = json.loads((repo / name / "mutation.json").read_text("utf-8")).get("kind")
+    except (OSError, ValueError) as e:
+        raise DataError(f"{name}/mutation.json: {e}") from None
+    return (VitestComponent if kind == "vitest" else Component)(name, repo)
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("component")
@@ -386,7 +456,7 @@ def main(argv: list[str]) -> int:
         ap.add_argument(f"--{flag}", action="store_true")
     a = ap.parse_args(argv)
     try:
-        c = Component(a.component)
+        c = component(a.component, REPO)
         problems = c.check()
     except DataError as e:
         print(e)

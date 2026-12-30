@@ -2,7 +2,7 @@
 
 The web Reader for Device Users: a React and TypeScript single-page app built with Vite, with Chats, Map, Fleet and Settings navigation, Web Bluetooth and Web Serial access to a supported Companion, and authorized online history and messaging through a Backend's Reader API. It is Apache-2.0 and original work.
 
-This directory holds the source, its unit tests (Vitest), the headless end-to-end tests (Playwright, `e2e/`), the acceptance suite (`acceptance/`), a benchmark build (`bench/`), the mutation script for the Reader's security rules (`scripts/mutation.mjs`) and the generator for the API types (`scripts/gen-api.mjs`).
+This directory holds the source, its unit tests (Vitest), the headless end-to-end tests (Playwright, `e2e/`), the acceptance suite (`acceptance/`), a benchmark build (`bench/`), the mutants of the Reader's guarded code (`mutation.json`, run by `scripts/mutation_run.py` of the repository) and the generator for the API types (`scripts/gen-api.mjs`).
 
 ## Run it
 

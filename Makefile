@@ -103,7 +103,7 @@ check-connector: ruff-setup connector/.venv/.ok
 
 # reader: ci.yml's `reader` job without the end-to-end steps (build and bench-string check included).
 check-reader: reader/node_modules/.package-lock.json
-	python3 scripts/guarded_mutation.py check reader
+	python3 scripts/mutation_run.py reader --check
 	cd reader && npm run typecheck
 	cd reader && npm run lint
 	cd reader && { RENDER_GIT_COMMIT=$$(git rev-parse HEAD) npm test >vitest.log 2>&1; status=$$?; cat vitest.log; exit $$status; }

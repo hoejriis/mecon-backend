@@ -155,10 +155,103 @@ class Data(Case):
         found = [p.parent.name for p in r.REPO.glob("*/mutation.json")]
         self.assertIn("capture", found)
         for name in found:
-            c = r.Component(name)
+            with mock.patch.object(r.VitestComponent, "generate", return_value=[]):  # needs the component's packages
+                c = r.component(name)
             self.assertEqual(c.check(), [])
             ids = [m["id"] for m in c.hand + c.generated]
             self.assertEqual(len(ids), len(set(ids)))
+
+
+FAKE_NPX = """#!/usr/bin/env python3
+import json, pathlib, sys, time
+args = sys.argv[1:]
+with open("ran.txt", "a") as f:
+    print(" ".join(a for a in args if not a.startswith("--outputFile")), file=f)
+text = pathlib.Path("src/gate.ts").read_text()
+if "hang" in text:
+    time.sleep(60)
+whole = args[1] == "run"
+bad = "BROKEN" in text or ("DEEP" in text and whole)
+if "CRASH" not in text:
+    out = next(a for a in args if a.startswith("--outputFile=")).split("=", 1)[1]
+    pathlib.Path(out).write_text(json.dumps({"testResults": [{"name": str(pathlib.Path("src/gate.test.ts").resolve()),
+        "assertionResults": [{"status": "failed" if bad else "passed", "fullName": "the gate holds"}]}]}))
+sys.exit(1 if bad or "CRASH" in text else 0)
+"""
+
+
+class Vitest(Case):
+    """The TypeScript kind, with a stand-in for vitest and for the generator (that one's tests are the Reader's)."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("gate/src/gate.ts", "const \u00e6 = 1;\nif (a) go();\n")
+        self.write("gate/src/gate.test.ts", "x\n")
+        self.write("gate/src/app.css", "a { b: c }\n")
+        start = len("const \u00e6 = 1;\nif (".encode())
+        self.write("gate/scripts/mutants_ts.mjs", "process.stdout.write(JSON.stringify([{scope: 'f', op: 'logic', file: 'gate.ts', "
+                   f"start: {start}, end: {start + 1}, new: 'BROKEN', first: 2, last: 2}}]));")
+        self.write("gate/bin/npx", FAKE_NPX)
+        (self.repo / "gate/bin/npx").chmod(0o755)
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.repo / 'gate/bin'}{os.pathsep}{os.environ['PATH']}"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.mutant("DEEP")
+
+    def mutant(self, new, file="gate.ts", old="go()"):
+        self.data({"kind": "vitest", "src": "src", "narrow": True, "tests": [], "always": ["gate/vite.config.ts"], "groups": [
+            {"group": "ban", "reason": "auth: a ban is honoured", "mutants": [
+                {"id": "g1", "breaks": "x", "file": file, "edits": [[old, new]]}]}]})
+
+    def component(self):
+        return r.component("gate", self.repo)
+
+    def run_all(self):
+        c = self.component()
+        (self.repo / "gate/ran.txt").unlink(missing_ok=True)
+        rc, out = quiet(c.run, c.hand + c.generated)
+        return rc, out, [line.split(" --")[0] if " run" in line[:11] else line.split(" --bail")[0]
+                         for line in (self.repo / "gate/ran.txt").read_text().splitlines()]
+
+    def test_the_tests_that_import_the_file_run_then_the_whole_suite_for_a_hand_written_one(self):
+        rc, out, ran = self.run_all()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("killed   g1: x\n         by FAILED src/gate.test.ts > the gate holds", out)
+        self.assertIn("killed   gate.ts#f:logic:1: line 2: 'a' becomes 'BROKEN'", out)
+        related = "vitest related --run src/gate.ts"
+        self.assertEqual(ran, ["vitest run", related, "vitest run", related, "vitest run"])
+
+    def test_a_file_no_import_shows_runs_the_whole_suite(self):
+        self.mutant("x", "app.css", "b: c")
+        rc, out, ran = self.run_all()
+        self.assertEqual(rc, 1)
+        self.assertIn("SURVIVED g1", out)
+        self.assertEqual(ran[:2], ["vitest run", "vitest run"])
+
+    def test_a_crash_and_a_hang_are_no_verdict(self):
+        self.mutant("CRASH")
+        rc, out, _ = self.run_all()
+        self.assertEqual(rc, 1)
+        self.assertIn("g1: NO VERDICT: x\n         no readable vitest report", out)
+        self.mutant("hang")
+        with mock.patch.object(r, "TIMEOUT_FLOOR_S", 1):
+            rc, out, _ = self.run_all()
+        self.assertEqual(rc, 1)
+        self.assertIn("the suite hung", out)
+
+    def test_a_changed_or_deleted_test_or_setting_selects_every_hand_written_mutant(self):
+        self.base = self.commit()
+        self.write("gate/src/app.css", "a { b: d }\n")
+        self.assertEqual(self.changed(), [])
+        self.write("gate/vite.config.ts", "x\n")
+        self.assertEqual(self.changed(), ["g1"])
+        self.base = self.git("rev-parse", "HEAD")
+        (self.repo / "gate/src/gate.test.ts").unlink()
+        self.assertEqual(self.changed(), ["g1"])
+
+    def test_a_generator_that_fails_is_told(self):
+        self.write("gate/scripts/mutants_ts.mjs", "throw new Error('no typescript')")
+        self.assertRaisesRegex(r.DataError, "run npm ci there first", self.component)
 
 
 class Selection(Case):

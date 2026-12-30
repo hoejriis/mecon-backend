@@ -1,0 +1,860 @@
+{
+ "kind": "vitest",
+ "src": "src",
+ "narrow": true,
+ "tests": [],
+ "nights": 28,
+ "always": ["reader/vite.config.ts", "reader/src/test/"],
+ "groups": [
+  {"group": "send-safety",
+   "reason": "irreversible: a send is never repeated, an uncertain send is never posted again to another instance",
+   "mutants": [
+    {"id": "msg1", "file": "messaging/MessagingContext.tsx", "breaks": "send-again skips the sendState check on the Backend path", "edits": [
+     ["        if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };\n        // Again in the same region scope", "        // Again in the same region scope"]]},
+    {"id": "msg2", "file": "messaging/MessagingContext.tsx", "breaks": "send skips the sendState check on the Backend path", "edits": [
+     ["        if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };\n        consume();", "        consume();"]]},
+    {"id": "msg3", "file": "messaging/MessagingContext.tsx", "breaks": "send-again re-sends an attempt that was already sent again", "edits": [
+     ["if (!old || old.supersededBy) return", "if (!old) return"]]},
+    {"id": "lnk1", "file": "ble/adapter.ts", "breaks": "a send whose link dropped mid-write is marked not sent instead of unknown", "edits": [
+     ["else await this.settleUnknown(a, code);", "else this.touchAttempt(a, { notSent: true, reason: code });"]]},
+    {"id": "cw9", "file": "writes/deviceWrites.tsx", "breaks": "an ambiguous contact write is resent automatically with a new key", "edits": [
+     ["if (e instanceof AmbiguousSendError) patch(key, { phase: 'unknown' });", "if (e instanceof AmbiguousSendError) { patch(key, { phase: 'unknown' }); setTimeout(() => void run(newWriteKey(), req), 1000); }"]]},
+    {"id": "disc22", "file": "discovery/monitor.ts", "breaks": "a send in flight does not become ambiguous when the endpoint is lost", "edits": [
+     ["this.d.onActiveLost?.(r.id, r.instanceId);", ""]]},
+    {"id": "disc23", "file": "discovery/attempts.ts", "breaks": "an attempt may be bound to a second instance", "edits": [
+     ["return held.instanceId === instanceId ? { ok: true, entry: held } : { ok: false, boundTo: held.instanceId };", "return { ok: true, entry: held };"]]},
+    {"id": "disc24", "file": "discovery/attempts.ts", "breaks": "an attempt may be checked at an endpoint of another instance", "edits": [
+     ["return !!e && e.phase === 'ambiguous' && e.instanceId === endpointInstanceId;", "return !!e && e.phase === 'ambiguous';"]]},
+    {"id": "disc25", "file": "messaging/sendFlow.ts", "breaks": "an uncertain send is posted again after a switch to another instance", "edits": [
+     ["      await sleep(delays[i]!);\n      if (opts.binding && opts.binding.current() !== opts.binding.instanceId) return { phase: 'ambiguous' };", "      await sleep(delays[i]!);"]]},
+    {"id": "disc26", "file": "messaging/sendFlow.ts", "breaks": "an attempt is first posted while another instance is in use", "edits": [
+     ["  // An attempt is never posted to an instance other than the one it is bound to, not even the first time.\n  if (opts.binding && opts.binding.current() !== opts.binding.instanceId) return { phase: 'ambiguous' };\n", ""]]},
+    {"id": "hand15", "file": "discovery/attempts.ts", "breaks": "an attempt that arrived in a handoff is rebound to another instance by a second one", "edits": [
+     ["    if (this.entries.has(attemptId)) return;\n    await this.save({ attemptId, draftId: ''", "    await this.save({ attemptId, draftId: ''"]]},
+    {"id": "hand16", "file": "discovery/attempts.ts", "breaks": "an imported posting attempt stays posting", "edits": [
+     ["phase: phase === 'posting' ? 'ambiguous' : phase, replaces: null", "phase, replaces: null"]]},
+    {"id": "hand34", "file": "messaging/MessagingContext.tsx", "breaks": "the send is posted whatever instance is in use", "edits": [
+     ["        ...(binding ? { binding } : {}),\n", ""]]},
+    {"id": "hand36", "file": "messaging/MessagingContext.tsx", "breaks": "an attempt is not bound to the instance it is first posted to", "edits": [
+     ["        const bound = await ledger.bind(a.clientAttemptId, a.draftId, binding.instanceId);", "        const bound = { ok: true as const };"]]}
+   ]},
+  {"group": "device-session-authority",
+   "reason": "authority: device ownership, device session tokens, lease keys, the offline send guard",
+   "mutants": [
+    {"id": "own1", "file": "messaging/localPath.ts", "breaks": "ownsIdentity always returns true", "edits": [
+     ["  if (!identity || !d.ownKey || identity.public_key_prefix === '') return false;\n  return d.ownKey.toLowerCase().startsWith(identity.public_key_prefix.toLowerCase());", "  return true;"]]},
+    {"id": "own2", "file": "messaging/localPath.ts", "breaks": "ownsIdentity accepts an empty identity prefix", "edits": [
+     ["if (!identity || !d.ownKey || identity.public_key_prefix === '') return false;", "if (!identity || !d.ownKey) return false;"]]},
+    {"id": "own3", "file": "device/session.ts", "breaks": "DeviceSession.authorize skips the device-ownership check", "edits": [
+     ["if (!own || want === '' || !own.startsWith(want)) throw new BleError('wrong_device'", "if (false as boolean) throw new BleError('wrong_device'"]]},
+    {"id": "own4", "file": "device/session.ts", "breaks": "DeviceSession.authorize accepts an empty identity prefix", "edits": [
+     ["if (!own || want === '' || !own.startsWith(want)) throw new BleError('wrong_device'", "if (!own || !own.startsWith(want)) throw new BleError('wrong_device'"]]},
+    {"id": "tok1", "file": "device/session.ts", "breaks": "verifyToken accepts a token this session did not mint", "edits": [
+     ["if (!token || typeof token !== 'object' || !this.minted.has(token)) return bad(", "if (!token) return bad("]]},
+    {"id": "tok2", "file": "device/session.ts", "breaks": "verifyToken accepts a token of another kind", "edits": [
+     ["if (token.kind !== kind) return bad(", "if (false as boolean) return bad("]]},
+    {"id": "tok3", "file": "device/session.ts", "breaks": "verifyToken accepts a token mapped for another target", "edits": [
+     ["if (!auth.targetId || token.targetId !== auth.targetId) return bad(", "if (false as boolean) return bad("]]},
+    {"id": "tok4", "file": "device/session.ts", "breaks": "verifyToken does not re-match against the device's current tables", "edits": [
+     ["if (!now.ok || !sameDestination(now.destination, token.destination)) return bad(", "if (!now.ok) return bad("]]},
+    {"id": "tok5", "file": "device/session.ts", "breaks": "verifyToken always succeeds", "edits": [
+     ["    if (!token || typeof token !== 'object' || !this.minted.has(token)) return bad('the destination was not chosen by the device mapping for this target');\n    if (token.kind !== kind) return bad('the destination is for another kind of message');\n    if (!auth.targetId || token.targetId !== auth.targetId) return bad('the destination was mapped for another target');\n    const now = this.resolve(token.dest, token.pick);\n    if (!now.ok || !sameDestination(now.destination, token.destination)) return bad('the device no longer matches this target to that destination');\n    return now.destination;", "    return token!.destination;"]]},
+    {"id": "tok6", "file": "device/session.ts", "breaks": "authorize accepts a lease operation that does not match the send kind", "edits": [
+     ["if (auth.op !== (kind === 'direct' ? 'send.direct' : 'send.channel')) throw", "if (false as boolean) throw"]]},
+    {"id": "lse1", "file": "offline/leaseManager.ts", "breaks": "a key refresh keeps the keys it had (a revoked key stays trusted)", "edits": [
+     ["await this.cache.putLeaseKeys(keys.keys);", "await this.cache.putLeaseKeys([...(await this.cache.getLeaseKeys<LeaseKey>()), ...keys.keys]);"]]},
+    {"id": "gate1", "file": "device/session.ts", "breaks": "DeviceSession.authorize ignores the offline guard decision", "edits": [
+     ["if (!decision.allowed) throw new OfflineSendBlocked(decision);", "void decision;"]]},
+    {"id": "gate2", "file": "offline/gate.ts", "breaks": "offlineSendGuard allows every send", "edits": [
+     ["return (current ?? new OfflineGate()).guard(q);", "return { allowed: true, basis: 'lease', reason: '' };"]]},
+    {"id": "gate3", "file": "offline/gate.ts", "breaks": "offline guard allows a send the lease does not permit", "edits": [
+     ["return { allowed: r.allowed, basis: r.allowed ? 'lease' : 'no-lease', reason: r.reason };", "return { allowed: true, basis: 'lease', reason: r.reason };"]]},
+    {"id": "gate4", "file": "offline/gate.ts", "breaks": "offline guard allows a send while locked (no lease attached)", "edits": [
+     ["if (!this.#leases) return { allowed: false, basis: 'locked', reason: 'Offline and locked: unlock first.' };", "if (!this.#leases) return { allowed: true, basis: 'lease', reason: '' };"]]},
+    {"id": "gate5", "file": "offline/gate.ts", "breaks": "offline mode treats a lease that is not valid as valid", "edits": [
+     ["if (s.lease?.state === 'valid') return", "if (s.lease) return"]]},
+    {"id": "gate6", "file": "messaging/localSend.ts", "breaks": "the local-send preflight ignores the offline guard", "edits": [
+     ["  if (!d.allowed) return { ok: false, reason: d.reason };\n  return { ok: true, auth, mapping: m.token };", "  return { ok: true, auth, mapping: m.token };"]]}
+   ]},
+  {"group": "csrf",
+   "reason": "auth: CSRF token sent, rotated and cleared at sign-out",
+   "mutants": [
+    {"id": "csrf1", "file": "api/client.ts", "breaks": "after csrf_failed the client retries without fetching the rotated token", "edits": [
+     ["    await getSession();\n    return attempt();", "    return attempt();"]]},
+    {"id": "csrf2", "file": "api/client.ts", "breaks": "the client retries after any 403, not only csrf_failed", "edits": [
+     ["if (err.code !== 'csrf_failed') return first;", "void err;"]]},
+    {"id": "csrf3", "file": "api/client.ts", "breaks": "the client sends no CSRF token on a state-changing request", "edits": [
+     ["headers: { ...init.headers, ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) },", "headers: { ...init.headers },"]]},
+    {"id": "csrf4", "file": "api/client.ts", "breaks": "reset() keeps the CSRF token after sign-out", "edits": [
+     ["    reset() {\n      csrfToken = null;\n", "    reset() {\n"]]},
+    {"id": "csrf5", "file": "api/client.ts", "breaks": "reset() keeps the capabilities after sign-out", "edits": [
+     ["      csrfToken = null;\n      capabilities = null;", "      csrfToken = null;"]]},
+    {"id": "ch3", "file": "api/client.ts", "breaks": "an invite is minted without the CSRF token", "edits": [
+     ["res = await write(`/channels/${encodeURIComponent(channelId)}/invites`, {", "res = await send(`/channels/${encodeURIComponent(channelId)}/invites`, {"]]}
+   ]},
+  {"group": "probe-allowlist",
+   "reason": "irreversible: only read-only frames and CLI lines reach a device in a probe",
+   "mutants": [
+    {"id": "probe1", "file": "device/guard.ts", "breaks": "probe allowlist admits a send-text command frame", "edits": [
+     ["Object.freeze([CMD.APP_START, CMD.DEVICE_QUERY])", "Object.freeze([CMD.APP_START, CMD.DEVICE_QUERY, CMD.SEND_TXT_MSG])"]]},
+    {"id": "probe2", "file": "device/guard.ts", "breaks": "probe allowlist admits a send-channel-text command frame", "edits": [
+     ["Object.freeze([CMD.APP_START, CMD.DEVICE_QUERY])", "Object.freeze([CMD.APP_START, CMD.DEVICE_QUERY, CMD.SEND_CHANNEL_TXT_MSG])"]]},
+    {"id": "probe3", "file": "device/guard.ts", "breaks": "probe admits any command code", "edits": [
+     ["  throw new BleError('bad_argument', `probe refused a write: command code ${code}`);", "  return { label: `frame:${code}` };"]]},
+    {"id": "probe4", "file": "device/guard.ts", "breaks": "interface request is not checked against the read-only op list", "edits": [
+     ["MECON_READ_OPS.includes(e.op) &&", "true &&"]]},
+    {"id": "probe5", "file": "device/guard.ts", "breaks": "interface request may carry arguments or auth fields", "edits": [
+     ["    keys.every((k) => k === 'v' || k === 'id' || k === 'op') && // no args, no auth: a read with nothing attached\n    keys.length === 3;", "    keys.length >= 3;"]]},
+    {"id": "probe6", "file": "device/guard.ts", "breaks": "an interface request that fails the check is let through", "edits": [
+     ["  if (!ok) throw new BleError('bad_argument', `probe refused interface op", "  if (false as boolean) throw new BleError('bad_argument', `probe refused interface op"]]},
+    {"id": "probe7", "file": "device/guard.ts", "breaks": "an interface request may be split over several frames", "edits": [
+     ["if (p.length < 5 || p[2] !== 0 || p[3] !== 1) throw", "if (p.length < 5) throw"]]},
+    {"id": "probe8", "file": "device/guard.ts", "breaks": "a text line not on the CLI read-only list is let through", "edits": [
+     ["if (!CLI_READ_ONLY_LINES.includes(line)) return refuse(", "if (false as boolean) return refuse("]]},
+    {"id": "probe9", "file": "device/guard.ts", "breaks": "a serial frame whose declared length does not match its bytes is let through", "edits": [
+     ["if (len > MAX_FRAME_SIZE || bytes.length !== SERIAL_HEADER_SIZE + len) return refuse(", "if (len > MAX_FRAME_SIZE) return refuse("]]},
+    {"id": "probe10", "file": "device/guard.ts", "breaks": "a text line with a control or non-ASCII byte is let through", "edits": [
+     ["if (b < 0x20 || b > 0x7e) return refuse(", "if (false as boolean) return refuse("]]},
+    {"id": "probe11", "file": "device/guard.ts", "breaks": "the BLE write guard does not classify frames", "edits": [
+     ["      const c = classifyProbeFrame(frame);", "      const c = { label: 'unchecked' };"]]},
+    {"id": "probe12", "file": "device/guard.ts", "breaks": "the serial write guard does not classify bytes", "edits": [
+     ["      const c = classifyProbeWrite(bytes);", "      const c = { label: 'unchecked' };"]]}
+   ]},
+  {"group": "endpoint-discovery-trust",
+   "reason": "authority: catalogue signature, version, root chain, identity answers, probe allowlist",
+   "mutants": [
+    {"id": "disc1", "file": "discovery/catalogue.ts", "breaks": "a catalogue of another Deployment is accepted", "edits": [
+     ["if (!expected || doc.deployment_id !== expected) return", "if (!expected) return"]]},
+    {"id": "disc2", "file": "discovery/catalogue.ts", "breaks": "a catalogue signature is not checked", "edits": [
+     ["if (!(await verifyDocument(doc.root_key, doc as unknown as Record<string, unknown>))) return { ok: false, reason: 'bad_signature' };", "if (false as boolean) return { ok: false, reason: 'bad_signature' };"]]},
+    {"id": "disc3", "file": "discovery/catalogue.ts", "breaks": "a lower catalogue version is accepted (rollback)", "edits": [
+     ["if (doc.version < pinned.version) return", "if (false as boolean) return"]]},
+    {"id": "disc4", "file": "discovery/catalogue.ts", "breaks": "a different document under the held version is accepted", "edits": [
+     ["if (held !== undefined && held !== signedText(", "if (false as boolean && held !== signedText("]]},
+    {"id": "disc5", "file": "discovery/catalogue.ts", "breaks": "the genesis key is not tied to the Deployment id", "edits": [
+     [": (await deploymentIdOf(doc.genesis_key)) !== doc.deployment_id) return", ": false as boolean) return"]]},
+    {"id": "disc32", "file": "discovery/catalogue.ts", "breaks": "an invitation's genesis key is not compared with the catalogue's (a given id is accepted with any key)", "edits": [
+     ["if (ctx.invitedGenesis ? doc.genesis_key !== ctx.invitedGenesis :", "if (ctx.invitedGenesis ? false as boolean :"]]},
+    {"id": "disc33", "file": "discovery/catalogue.ts", "breaks": "an invitation's genesis key is ignored (a given id is refused even when the key matches)", "edits": [
+     ["if (ctx.invitedGenesis ? doc.genesis_key", "if (false as boolean ? doc.genesis_key"]]},
+    {"id": "disc34", "file": "discovery/catalogue.ts", "breaks": "an enrolled Reader judges the genesis key by the id again (a given-id Deployment refused at every refresh)", "edits": [
+     ["  if (!pinned) {\n    if (ctx.invitedGenesis", "  if (true as boolean) {\n    if (ctx.invitedGenesis"]]},
+    {"id": "disc6", "file": "discovery/catalogue.ts", "breaks": "the root chain is not followed", "edits": [
+     ["if (at !== doc.root_key) return { ok: false, reason: 'bad_chain' };\n  }\n  if (!(await verifyDocument", "  }\n  if (!(await verifyDocument"]]},
+    {"id": "disc7", "file": "discovery/catalogueStore.ts", "breaks": "a stale catalogue is no longer used", "edits": [
+     ["if (!h || this.state() === 'dead') return [];", "if (!h || this.state() !== 'valid') return [];"]]},
+    {"id": "disc8", "file": "discovery/catalogueStore.ts", "breaks": "a dead catalogue is still used", "edits": [
+     ["if (!h || this.state() === 'dead') return [];", "if (!h) return [];"]]},
+    {"id": "disc9", "file": "discovery/identity.ts", "breaks": "a local endpoint may be probed", "edits": [
+     ["return (e.kind === 'cloud' || e.kind === 'proxy') && e.tls.mode === 'public_ca';", "return e.tls.mode === 'public_ca';"]]},
+    {"id": "disc10", "file": "discovery/identity.ts", "breaks": "a pinned-key endpoint may be probed", "edits": [
+     ["return (e.kind === 'cloud' || e.kind === 'proxy') && e.tls.mode === 'public_ca';", "return e.kind === 'cloud' || e.kind === 'proxy';"]]},
+    {"id": "disc11", "file": "discovery/monitor.ts", "breaks": "the monitor probes endpoints a web client may not use", "edits": [
+     ["const supported = webMayUse(e);", "const supported = true as boolean;"]]},
+    {"id": "disc12", "file": "discovery/identity.ts", "breaks": "the identity nonce is the same on every probe", "edits": [
+     ["const nonce = (d.nonce ?? freshNonce)();", "const nonce = d.nonce?.() ?? 'fixed-nonce-0001';"]]},
+    {"id": "disc13", "file": "discovery/identity.ts", "breaks": "a replayed identity answer (another nonce) is accepted", "edits": [
+     ["if (b.nonce !== nonce) return", "if (false as boolean) return"]]},
+    {"id": "disc14", "file": "discovery/identity.ts", "breaks": "an identity signature is not checked", "edits": [
+     ["if (!(await verifyDocument(e.instance_key, b as Record<string, unknown>))) return", "if (false as boolean) return"]]},
+    {"id": "disc15", "file": "discovery/identity.ts", "breaks": "a relayed identity answer (another host) is accepted", "edits": [
+     ["if (b.host !== hostOf(e.origin)) return", "if (false as boolean) return"]]},
+    {"id": "disc16", "file": "discovery/identity.ts", "breaks": "an identity answer of another Deployment is accepted", "edits": [
+     ["if (b.deployment_id !== deploymentId) return", "if (false as boolean) return"]]},
+    {"id": "disc21", "file": "discovery/monitor.ts", "breaks": "an endpoint that names a newer catalogue is trusted without fetching it", "edits": [
+     ["if (out.answer.catalogue_version > this.d.heldVersion()) {", "if (false as boolean) {"]]}
+   ]},
+  {"group": "handoff-origin",
+   "reason": "auth: handoff only from known origins, target origins pinned, frame-ancestors policy",
+   "mutants": [
+    {"id": "hand1", "file": "discovery/handoff.ts", "breaks": "a handoff from an origin that is not in the receiver's catalogue is accepted", "edits": [
+     ["e.origin === origin && e.id !== ctx.ownEndpointId", "e.id !== ctx.ownEndpointId"]]},
+    {"id": "hand2", "file": "discovery/handoff.ts", "breaks": "a handoff of another Deployment is accepted", "edits": [
+     ["if (deployment_id !== ctx.deploymentId) return", "if (false as boolean) return"]]},
+    {"id": "hand3", "file": "discovery/handoff.ts", "breaks": "a posting attempt arrives as posting, not ambiguous", "edits": [
+     ["state: a.state === 'posting' ? 'ambiguous' : (a.state as HandoffAttemptState)", "state: a.state as HandoffAttemptState"]]},
+    {"id": "hand4", "file": "discovery/handoff.ts", "breaks": "a handoff with a member the schema does not name (a cursor, a session id) is accepted", "edits": [
+     ["!isObj(raw) || !onlyKeys(raw, HANDOFF_FIELDS) ||", "!isObj(raw) ||"]]},
+    {"id": "hand5", "file": "discovery/handoff.ts", "breaks": "the origin left is not checked against where the message came from", "edits": [
+     ["if (left.origin !== senderOrigin) return", "if (false as boolean) return"]]},
+    {"id": "hand6", "file": "discovery/handoff.ts", "breaks": "a handoff addressed to another endpoint is accepted", "edits": [
+     ["if (to !== ctx.ownEndpointId) return", "if (false as boolean) return"]]},
+    {"id": "hand9", "file": "discovery/handoffTransport.ts", "breaks": "the sender takes a reply from any window or origin", "edits": [
+     ["if (!win || e.source !== win || e.origin !== a.target.origin) return;", "if (!win) return;"]]},
+    {"id": "hand10", "file": "discovery/handoffTransport.ts", "breaks": "the receiver takes a message from a window that did not open it", "edits": [
+     ["if (finished || e.source !== opener) return;", "if (finished) return;"]]},
+    {"id": "hand11", "file": "discovery/handoffTransport.ts", "breaks": "the receiver acknowledges to the target origin \"*\"", "edits": [
+     ["opener.postMessage({ type: MSG_ACK, ok: true }, e.origin);", "opener.postMessage({ type: MSG_ACK, ok: true }, '*');"]]},
+    {"id": "hand12", "file": "discovery/handoffTransport.ts", "breaks": "the receiver says it is ready to the target origin \"*\"", "edits": [
+     ["for (const origin of new Set(targets)) opener.postMessage({ type: MSG_READY }, origin);", "for (const origin of new Set(targets)) opener.postMessage({ type: MSG_READY }, origin === '' ? origin : '*');"]]},
+    {"id": "hand13", "file": "discovery/handoffTransport.ts", "breaks": "the receiver says it is ready to a local endpoint's origin too", "edits": [
+     ["filter((e: CatalogueEndpoint) => webMayUse(e) && e.origin !== env.ownOrigin)", "filter((e: CatalogueEndpoint) => e.origin !== env.ownOrigin)"]]},
+    {"id": "hand28", "file": "discovery/csp.ts", "breaks": "an unconfigured policy lets another origin frame the Reader", "edits": [
+     ["origins.length > 0 ? `frame-ancestors${list}` : \"frame-ancestors 'none'\"", "origins.length > 0 ? `frame-ancestors${list}` : \"frame-ancestors 'self'\""]]},
+    {"id": "hand29", "file": "discovery/csp.ts", "breaks": "a plain-http origin is accepted for the policy", "edits": [
+     ["const ORIGIN = /^https:\\/\\/", "const ORIGIN = /^https?:\\/\\/"]]},
+    {"id": "hand30", "file": "discovery/csp.ts", "breaks": "the policy of a configured deployment gets no frame-src for priming", "edits": [
+     ["...(origins.length > 0 ? [`frame-src${list}`] : []),", "...(origins.length > 0 ? [`frame-src 'self'`] : []),"]]},
+    {"id": "hand31", "file": "../../deploy/reader-headers.caddy", "breaks": "the Caddy file widens frame-ancestors to a wildcard", "edits": [
+     ["frame-ancestors {$MECON_ENDPOINT_ORIGINS};", "frame-ancestors *;"]]},
+    {"id": "hand32", "file": "../../deploy/reader-headers.caddy", "breaks": "the Caddy file widens whenever the variable is set, whatever it holds", "edits": [
+     ["@endpoint_origins expression \"'{$MECON_ENDPOINT_ORIGINS:}'.matches('^https://[a-z0-9.-]+(:[0-9]+)?( https://[a-z0-9.-]+(:[0-9]+)?)*$')\"", "@endpoint_origins expression \"'{$MECON_ENDPOINT_ORIGINS:}' != ''\""]]}
+   ]},
+  {"group": "firmware-apply",
+   "reason": "irreversible: a firmware update is applied only after a fresh confirmed preview and once",
+   "mutants": [
+    {"id": "fwc1", "file": "fleet/DeviceChanges.tsx", "breaks": "a preview is applied without the confirmation", "edits": [
+     ["if (alive.current) setFlow({ s: 'preview', preview: p });", "if (alive.current) apply(p, newIdempotencyKey());"]]},
+    {"id": "fwc2", "file": "fleet/DeviceChanges.tsx", "breaks": "an apply answered stale is applied again on its own, once (bounded, so that the run settles)", "edits": [
+     ["        else setFlow({ s: 'failed', step: 'apply', failure });", "        else if (failure.kind === 'stale' && key !== 'dm-auto') apply(p, 'dm-auto');\n        else setFlow({ s: 'failed', step: 'apply', failure });"]]},
+    {"id": "fwc3", "file": "fleet/DeviceChanges.tsx", "breaks": "a preview made before the device revision moved is offered for apply", "edits": [
+     ["if (previewIsStale(p, latestRev)) {", "if (false as boolean) {"]]},
+    {"id": "fwc8", "file": "fleet/DeviceChanges.tsx", "breaks": "a double press applies twice", "edits": [
+     ["    if (inFlight.current) return;\n    inFlight.current = true;\n    setFlow({ s: 'applying'", "    setFlow({ s: 'applying'"]]}
+   ]},
+  {"group": "update-follow-regressions",
+   "reason": "regression of Issue #526: a firmware update is followed to its end, and the page reads again after it",
+   "mutants": [
+    {"id": "fwr25", "file": "fleet/reads.ts", "breaks": "a firmware update is followed for 2 minutes like a read (Issue #526)", "edits": [
+     ["  if (!LONG_JOB_OPERATIONS.has(job.operation)) return JOB_POLL_LIMIT_MS;", "  return JOB_POLL_LIMIT_MS;"]]},
+    {"id": "fwr28", "file": "fleet/DeviceReads.tsx", "breaks": "a spent follow is not remembered, so showing the page reads nothing (Issue #526)", "edits": [
+     ["        spent.current.set(key, { job, onJob });\n", ""]]}
+   ]},
+  {"group": "contact-open-regression",
+   "reason": "regression of Issue #529: a contact never messaged opens its own conversation",
+   "mutants": [
+    {"id": "dm1", "file": "routes/ChatsPage.tsx", "breaks": "Contacts opens no conversation for a contact never messaged (Issue #529)", "edits": [
+     ["        <Route path=\"contact/:contactId\" element={<ContactRoute />} />\n", ""]]}
+   ]},
+  {"group": "send-paths",
+   "reason": "authority: which sender and path the composer offers, a wrong choice sends from the wrong identity",
+   "mutants": [
+    {"id": "path1", "file": "messaging/localPath.ts", "breaks": "availablePaths offers backend while offline", "edits": [
+     ["if (i.sendState === 'available' && i.online) out.push('backend');", "if (i.sendState === 'available') out.push('backend');"]]},
+    {"id": "path2", "file": "messaging/localPath.ts", "breaks": "availablePaths offers backend when send is not available", "edits": [
+     ["if (i.sendState === 'available' && i.online) out.push('backend');", "if (i.online) out.push('backend');"]]},
+    {"id": "path3", "file": "messaging/localPath.ts", "breaks": "availablePaths offers a local path for a device that is not connected", "edits": [
+     ["    const d = i.devices.find((x) => x.path === path);\n    if (!d || !d.connected || !d.capabilities.includes(need) || !ownsIdentity(d, i.identity)) continue;\n    // Only a target", "    const d = i.devices.find((x) => x.path === path);\n    if (!d || !d.capabilities.includes(need) || !ownsIdentity(d, i.identity)) continue;\n    // Only a target"]]},
+    {"id": "path4", "file": "messaging/localPath.ts", "breaks": "availablePaths offers a local path for a device without the send capability", "edits": [
+     ["    const d = i.devices.find((x) => x.path === path);\n    if (!d || !d.connected || !d.capabilities.includes(need) || !ownsIdentity(d, i.identity)) continue;\n    // Only a target", "    const d = i.devices.find((x) => x.path === path);\n    if (!d || !d.connected || !ownsIdentity(d, i.identity)) continue;\n    // Only a target"]]},
+    {"id": "path5", "file": "messaging/localPath.ts", "breaks": "availablePaths offers a local path for an unmapped destination", "edits": [
+     ["if (m && (m.ok || (i.target.kind === 'contact' && m.code === 'ambiguous'))) out.push(path);", "if (m || !m) out.push(path);"]]},
+    {"id": "dpf1", "file": "messaging/localPath.ts", "breaks": "a device path that needs a contact picked is chosen over the Backend", "edits": [
+     ["avail.find((p): p is LocalPath => p !== 'backend' && ready.includes(p));", "avail.find((p): p is LocalPath => p !== 'backend');"]]},
+    {"id": "dpf2", "file": "messaging/localPath.ts", "breaks": "a ready device path is not preferred over the Backend", "edits": [
+     ["  if (direct) return direct;\n", ""]]},
+    {"id": "dpf3", "file": "routes/SendPathControls.tsx", "breaks": "a device default that goes away is silently replaced by the Backend", "edits": [
+     ["const wanted = picked ?? heldPath ?? defaultPath(", "const wanted = picked ?? defaultPath("]]},
+    {"id": "dpf4", "file": "routes/SendPathControls.tsx", "breaks": "a device hold follows the user to another sender", "edits": [
+     ["const heldPath = held && held.sender === senderId ? held.path : null;", "const heldPath = held ? held.path : null;"]]},
+    {"id": "dpf5", "file": "routes/ChatsPage.tsx", "breaks": "the summary does not say that a device send goes in the device's own region", "edits": [
+     ["{path.route && path.route.path !== 'backend' && (", "{false && ("]]},
+    {"id": "scp1", "file": "routes/ChatsPage.tsx", "breaks": "a scope wider than the default is sent without the confirmation", "edits": [
+     ["((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone)", "(options.scopeRefused || scope.pickGone)"]]},
+    {"id": "scp2", "file": "messaging/MessagingContext.tsx", "breaks": "send again drops the scope of the first send", "edits": [
+     ["next = startAttempt(old.draftId, { identity_id, target, content, ...(scope_id ? { scope_id } : {}) });", "next = startAttempt(old.draftId, { identity_id, target, content });"]]},
+    {"id": "scp3", "file": "messaging/MessagingContext.tsx", "breaks": "a chosen scope is dropped instead of refused where the extensions are not served", "edits": [
+     ["      if (scopeId && caps?.send_extensions !== 'available') {\n        return { ok: false, reason: 'This Backend cannot send in a chosen region.' };\n      }\n", ""]]},
+    {"id": "scp4", "file": "routes/ChatsPage.tsx", "breaks": "the chosen scope is not sent", "edits": [
+     ["{ scopeId: onBackend ? (scope.chosen?.id ?? null) : null }", "{ scopeId: null }"]]},
+    {"id": "scp5", "file": "routes/ChatsPage.tsx", "breaks": "a scope the Backend refused does not block the send", "edits": [
+     ["((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone)", "((scope.needsConfirm && !pick?.widerConfirmed) || scope.pickGone)"]]},
+    {"id": "scp6", "file": "routes/ChatsPage.tsx", "breaks": "a pick that is no longer offered does not block the send", "edits": [
+     [" || options.scopeRefused || scope.pickGone);", " || options.scopeRefused);"]]},
+    {"id": "scp7", "file": "messaging/regionScope.ts", "breaks": "a pick that is no longer offered falls back to the default", "edits": [
+     ["const chosen = scopes.find((s) => s.id === picked) ?? null;", "const chosen = scopes.find((s) => s.id === picked) ?? fallback;"]]},
+    {"id": "snd1", "file": "routes/ChatsPage.tsx", "breaks": "Send is enabled before anyone is chosen to send", "edits": [
+     ["disabled={!chosen || text.trim() === ''", "disabled={text.trim() === ''"]]},
+    {"id": "snd2", "file": "messaging/sender.ts", "breaks": "a receive-only identity is offered as a sender", "edits": [
+     ["i.send_authorization !== 'receive_only' && ", ""]]},
+    {"id": "snd3", "file": "messaging/sender.ts", "breaks": "with no primary marked, the first identity is chosen anyway", "edits": [
+     ["(extensions ? null : (i.offered[0] ?? null))", "(i.offered[0] ?? null)"]]},
+    {"id": "snd4", "file": "messaging/sender.ts", "breaks": "the device's identity is chosen even when it is not offered", "edits": [
+     ["byId(i.ownedByDevice?.id ?? null)", "i.ownedByDevice"]]}
+   ]},
+  {"group": "capability-and-role-gating",
+   "reason": "authority: UI gating on capabilities and roles, the Backend enforces authority again",
+   "mutants": [
+    {"id": "cap1", "file": "api/client.ts", "breaks": "need() accepts state \"unknown\" as available", "edits": [
+     ["if (state !== 'available') throw new CapabilityError(name, state);", "if (state !== 'available' && state !== 'unknown') throw new CapabilityError(name, state);"]]},
+    {"id": "cap2", "file": "api/client.ts", "breaks": "need() never throws", "edits": [
+     ["if (state !== 'available') throw new CapabilityError(name, state);", "if (false as boolean) throw new CapabilityError(name, state);"]]},
+    {"id": "cap3", "file": "api/client.ts", "breaks": "need() accepts state \"unavailable\" as available", "edits": [
+     ["if (state !== 'available') throw new CapabilityError(name, state);", "if (state !== 'available' && state !== 'unavailable') throw new CapabilityError(name, state);"]]},
+    {"id": "cap4", "file": "api/client.ts", "breaks": "need() checks only the first capability asked for", "edits": [
+     ["if (state !== 'available') throw new CapabilityError(name, state);", "if (state !== 'available') throw new CapabilityError(name, state);\n      break;"]]},
+    {"id": "flt1", "file": "tabs.ts", "breaks": "Fleet shows whatever the session roles say", "edits": [
+     ["TABS.filter((t) => !t.roles || hasRole(capabilities, t.roles))", "TABS.filter(() => true)"]]},
+    {"id": "flt2", "file": "tabs.ts", "breaks": "any role state other than unavailable shows Fleet", "edits": [
+     ["capabilities?.[r] === 'available'", "capabilities?.[r] !== 'unavailable'"]]},
+    {"id": "set1", "file": "routes/SettingsPage.tsx", "breaks": "Fleet Settings shows to every session", "edits": [
+     ["{ id: 'fleet', label: 'Fleet Settings', roles: ['fleet'] }", "{ id: 'fleet', label: 'Fleet Settings' }"]]},
+    {"id": "set2", "file": "routes/SettingsPage.tsx", "breaks": "User Admin and System Settings show to every session", "edits": [
+     ["{ id: 'users', label: 'User Admin', roles: ['admin'] }", "{ id: 'users', label: 'User Admin' }"],
+     ["{ id: 'system', label: 'System Settings', roles: ['admin'] }", "{ id: 'system', label: 'System Settings' }"]]},
+    {"id": "set3", "file": "tabs.ts", "breaks": "a forbidden role counts as available for Settings sections", "edits": [
+     ["return roles.some((r) => capabilities?.[r] === 'available');", "return roles.some((r) => capabilities?.[r] === 'available' || capabilities?.[r] === 'forbidden');"]]},
+    {"id": "set4", "file": "routes/SettingsPage.tsx", "breaks": "a gated Settings route renders instead of redirecting", "edits": [
+     ["if (!section || (section.roles && !hasRole(session?.capabilities, section.roles))) return <Navigate to=\"/settings\" replace />;", "if (!section) return <Navigate to=\"/settings\" replace />;"]]},
+    {"id": "flt3", "file": "routes/FleetPage.tsx", "breaks": "a direct /fleet renders the workspace when the session does not show the tab", "edits": [
+     ["if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;", "if (false as boolean) return <FleetRefused />;"]]},
+    {"id": "fws1", "file": "routes/FleetPage.tsx", "breaks": "the Fleet gate passes for any visible tab, not the Fleet tab", "edits": [
+     ["some((t) => t.id === 'fleet')) return <FleetRefused />;", "some((t) => t.id !== 'fleet')) return <FleetRefused />;"]]}
+   ]},
+  {"group": "push-client",
+   "reason": "security: sign-out cleans push, notification click URL, privacy and open redirect",
+   "mutants": [
+    {"id": "wp1", "file": "auth/AuthContext.tsx", "breaks": "sign-out does not clean up push", "edits": [
+     ["    await pushOnSignOut(api, browserPushEnv());\n", ""]]},
+    {"id": "wp3", "file": "push/webPush.ts", "breaks": "sign-out leaves the browser subscribed", "edits": [
+     ["    try {\n      await sub.unsubscribe();\n    } catch {", "    try {\n      void sub;\n    } catch {"]]},
+    {"id": "wp5", "file": "sw/sw.js", "breaks": "a notification click opens any URL", "edits": [
+     ["return typeof url === 'string' && /^\\/(chats|settings)(\\/|$)/.test(url) ? url : '/chats';", "return typeof url === 'string' ? url : '/chats';"]]}
+   ]},
+  {"group": "cancel-and-confirm",
+   "reason": "irreversible: cancel of a device operation and write confirmation, irreversible device operations at the UI",
+   "mutants": [
+    {"id": "cw7", "file": "writes/deviceWrites.tsx", "breaks": "Check again mints a new Idempotency-Key", "edits": [
+     ["if (rec.req !== null) void run(rec.key, rec.req);", "if (rec.req !== null) void run(newWriteKey(), rec.req);"]]},
+    {"id": "cw8", "file": "writes/deviceWrites.tsx", "breaks": "an ambiguous contact write is shown as refused", "edits": [
+     ["if (e instanceof AmbiguousSendError) patch(key, { phase: 'unknown' });\n        else ", ""]]},
+    {"id": "fwr4", "file": "fleet/reads.ts", "breaks": "the cancel is offered on a finished job", "edits": [
+     ["if (isTerminal(job) || job.cancel_requested_at !== null) return false;", "if (job.cancel_requested_at !== null) return false;"]]},
+    {"id": "fwr5", "file": "fleet/reads.ts", "breaks": "the cancel is offered on any dispatched job, a read too", "edits": [
+     ["return job.operation === 'firmware.update' && !!job.update && CANCELLABLE_PHASES.has(job.update.phase);", "return true;"]]},
+    {"id": "fwr6", "file": "fleet/reads.ts", "breaks": "a second cancel is offered while the first is pending", "edits": [
+     ["if (isTerminal(job) || job.cancel_requested_at !== null) return false;", "if (isTerminal(job)) return false;"]]},
+    {"id": "fwr12", "file": "fleet/DeviceReads.tsx", "breaks": "a cancel is sent without its confirmation", "edits": [
+     ["onClick={() => setCancel({ phase: 'confirm' })}", "onClick={doCancel}"]]},
+    {"id": "fwr16", "file": "fleet/reads.ts", "breaks": "the cancel is offered on an enrolment another account opened", "edits": [
+     ["  if (job.operation === 'device.enrol' && job.caller_id !== callerId) return false;\n", ""]]}
+   ]},
+  {"group": "enrolment-guard",
+   "reason": "security: during an enrolment only the permitted writes reach the device, in order, once, for the verified key and inside the bound window",
+   "mutants": [
+    {"id": "drv1", "file": "device/enrolGuard.ts", "breaks": "the enrolment write guard lets every write through (widened globally)", "edits": [
+     ["      if (label === null) return refuse('these bytes are not a request the enrolment permitted');", "      if (false as boolean) return refuse('these bytes are not a request the enrolment permitted');"]]},
+    {"id": "drv2", "file": "device/enrolGuard.ts", "breaks": "the enrolment capability permits another write (a reboot)", "edits": [
+     ["const OPS = ['hello', 'deployment.get', 'config.schema', 'config.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;", "const OPS = ['hello', 'deployment.get', 'config.schema', 'config.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision', 'device.reboot'] as const;"]]},
+    {"id": "drv12", "file": "device/enrolGuard.ts", "breaks": "a permission is kept after clear", "edits": [
+     ["  clear(): void {\n    this.#units = [];", "  clear(): void {"]]},
+    {"id": "drv17", "file": "device/enrolGuard.ts", "breaks": "a request that names a member twice passes the guard", "edits": [
+     ["  if (hasDuplicateMember(text)) return refuse('the request names a member twice');", ""]]},
+    {"id": "drv18", "file": "device/enrolGuard.ts", "breaks": "the duplicate check misses a name escaped differently (compares raw text)", "edits": [
+     ["const name = JSON.parse(text.slice(i, j + 1)) as string;", "const name = text.slice(i + 1, j);"]]},
+    {"id": "drv19", "file": "device/enrolGuard.ts", "breaks": "the duplicate check looks only at the top level", "edits": [
+     ["      stack.push(new Set());\n      expectKey = true;", "      stack.push(stack.length === 0 ? new Set() : null);\n      expectKey = true;"]]},
+    {"id": "drv20", "file": "device/enrolGuard.ts", "breaks": "a permitted unit can be sent again (not consumed)", "edits": [
+     ["    this.#next += 1;\n    return u.label;", "    return u.label;"]]},
+    {"id": "drv21", "file": "device/enrolGuard.ts", "breaks": "permitted units pass in any order", "edits": [
+     ["    const u = this.#units[this.#next];\n    if (!u || !same(u.bytes, bytes)) return null;", "    const u = this.#units.slice(this.#next).find((x) => same(x.bytes, bytes));\n    if (!u) return null;"]]},
+    {"id": "drv22", "file": "device/enrolGuard.ts", "breaks": "config.apply may set any key", "edits": [
+     ["    if (!ENROL_SETUP_KEY.test(k)) return refuse(", "    if (false as boolean) return refuse("]]},
+    {"id": "drv23", "file": "device/enrolGuard.ts", "breaks": "config.apply may carry confirm, dry or another member beside set", "edits": [
+     ["if (!isObj(args) || Object.keys(args).length !== 1 || !('set' in args))", "if (!isObj(args) || !('set' in args))"]]},
+    {"id": "drv24", "file": "device/enrolGuard.ts", "breaks": "config.apply may set any number of keys", "edits": [
+     ["keys.length < 1 || keys.length > ENROL_APPLY_MAX_KEYS", "keys.length < 1"]]},
+    {"id": "drv25", "file": "device/enrolGuard.ts", "breaks": "a setup value may be of any type", "edits": [
+     ["    if (!(typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isInteger(v)))) return refuse(", "    if (v === undefined) return refuse("]]},
+    {"id": "drv26", "file": "device/enrolGuard.ts", "breaks": "an anchor may be cleared or carry any other form", "edits": [
+     ["  } else return refuse('mqtt.profile.anchor carries a form an enrolment does not send');", "  }"]]},
+    {"id": "drv27", "file": "device/enrolGuard.ts", "breaks": "an anchor may carry two forms", "edits": [
+     ["if (forms.length !== 1 || form === undefined)", "if (forms.length < 1 || form === undefined)"]]},
+    {"id": "drv28", "file": "device/enrolGuard.ts", "breaks": "a CA in one request may be of any length", "edits": [
+     ["v.length < 1 || v.length > ENROL_CA_MAX_CHARS || !BASE64.test(v)", "v.length < 1 || !BASE64.test(v)"]]},
+    {"id": "drv29", "file": "device/enrolGuard.ts", "breaks": "an anchor may name any profile", "edits": [
+     ["!isWhole(args.profile, 0, 99)", "args.profile === undefined"]]},
+    {"id": "drv30", "file": "device/enrolGuard.ts", "breaks": "the setup steps are not checked at all", "edits": [
+     ["    checkApply(args);\n", ""],
+     ["    checkAnchor(args);\n", ""]]},
+    {"id": "drv33", "file": "device/enrolDriver.ts", "breaks": "an anchor answer is not checked", "edits": [
+     ["      checkSetupAnswer(a.env, r);\n", ""]]},
+    {"id": "drv34", "file": "device/enrolDriver.ts", "breaks": "the steps are written in list order, not step order", "edits": [
+     ["[...before].sort((a, b) => a.step - b.step)", "[...before]"]]},
+    {"id": "drv35", "file": "device/enrolDriver.ts", "breaks": "a Wi-Fi step from the Backend is taken", "edits": [
+     ["    if (s.kind === 'wifi_profile') notTaken(", "    if (false as boolean) notTaken("]]},
+    {"id": "drv36", "file": "device/enrolDriver.ts", "breaks": "an anchor for a profile no earlier step wrote is sent", "edits": [
+     ["if (!written.has(profile)) notTaken(", "if (false as boolean) notTaken("]]},
+    {"id": "drv37", "file": "device/enrolDriver.ts", "breaks": "an inherited name passes as a broker key", "edits": [
+     ["if (t === undefined || !Object.hasOwn(BROKER_KEYS, k)) notTaken(", "if (t === undefined) notTaken("]]},
+    {"id": "drv38", "file": "device/enrolDriver.ts", "breaks": "any broker key is sent", "edits": [
+     ["if (t === undefined || !Object.hasOwn(BROKER_KEYS, k)) notTaken(", "if (false as boolean) notTaken("]]},
+    {"id": "drv39", "file": "device/enrolDriver.ts", "breaks": "a broker value of the wrong type is sent", "edits": [
+     ["if (!keyValueOk(t, v)) notTaken(", "if (false as boolean) notTaken("]]},
+    {"id": "drv40", "file": "device/enrolDriver.ts", "breaks": "a port out of range is sent", "edits": [
+     ["if (t === 'port') return isWhole(v, 1, 65535);", "if (t === 'port') return typeof v === 'number';"]]},
+    {"id": "drv41", "file": "device/enrolDriver.ts", "breaks": "a fingerprint not of 64 hex characters is sent", "edits": [
+     ["!FINGERPRINT.test(step.fingerprint)) notTaken(", "false) notTaken("]]},
+    {"id": "drv42", "file": "device/enrolDriver.ts", "breaks": "an anchor with both a CA and a fingerprint is sent", "edits": [
+     ["if (hasCa === hasFp) notTaken(", "if (!hasCa && !hasFp) notTaken("]]},
+    {"id": "drv47", "file": "device/enrolDriver.ts", "breaks": "more than eight steps are taken", "edits": [
+     ["before.length > MAX_STEPS) notTaken(", "before.length > 99) notTaken("]]},
+    {"id": "drv48", "file": "device/enrolDriver.ts", "breaks": "two steps with one number are taken", "edits": [
+     [" || seen.has(s.step)) notTaken(", ") notTaken("]]},
+    {"id": "drv50", "file": "device/enrolDriver.ts", "breaks": "an anchor for profile 100 is planned", "edits": [
+     ["if (!isWhole(step.profile, 0, PROFILE_MAX)) notTaken(", "if (!isWhole(step.profile, 0, 100)) notTaken("]]},
+    {"id": "drv51", "file": "device/enrolGuard.ts", "breaks": "a setup text value of any length is let through", "edits": [
+     ["if (typeof v === 'string' && v.length > ENROL_VALUE_MAX_CHARS) return refuse", "if (false as boolean) return refuse"]]},
+    {"id": "drv52", "file": "device/enrolGuard.ts", "breaks": "a setup text value of 257 characters is let through", "edits": [
+     ["export const ENROL_VALUE_MAX_CHARS = 256;", "export const ENROL_VALUE_MAX_CHARS = 257;"]]},
+    {"id": "drv53", "file": "device/enrolGuard.ts", "breaks": "a CA piece may run past 1,920 base64 characters", "edits": [
+     ["if (v.offset + v.data.length > ENROL_CA_MAX_CHARS) return refuse", "if (v.offset + v.data.length > ENROL_CA_MAX_CHARS + 1) return refuse"]]},
+    {"id": "drv60", "file": "device/enrolGuard.ts", "breaks": "a hello may carry a cursor past the firmware's 255", "edits": [
+     ["export const ENROL_HELLO_CURSOR_MAX = 255;", "export const ENROL_HELLO_CURSOR_MAX = 256;"]]},
+    {"id": "drv61", "file": "device/enrolGuard.ts", "breaks": "a hello may carry a cursor of 0 beside the nonce", "edits": [
+     ["isWhole((args as { cursor?: unknown }).cursor, 1, ENROL_HELLO_CURSOR_MAX)", "isWhole((args as { cursor?: unknown }).cursor, 0, ENROL_HELLO_CURSOR_MAX)"]]},
+    {"id": "drv70", "file": "device/enrolGuard.ts", "breaks": "config.get may read any setting", "edits": [
+     ["typeof k !== 'string' || !ENROL_READ_KEY.test(k)", "typeof k !== 'string'"]]},
+    {"id": "drv71", "file": "device/enrolGuard.ts", "breaks": "config.get may name any number of keys", "edits": [
+     ["args.keys.length < 1 || args.keys.length > ENROL_GET_MAX_KEYS", "args.keys.length < 1"]]},
+    {"id": "drv72", "file": "device/enrolGuard.ts", "breaks": "connectivity.mode and wifi.enabled may be set to any text", "edits": [
+     ["if (v !== CONNECTIVITY_VALUES[k]) return refuse(", "if (typeof v !== 'string') return refuse("]]},
+    {"id": "drv73", "file": "device/enrolGuard.ts", "breaks": "config.apply may set connectivity.mode to ble", "edits": [
+     ["if (v !== CONNECTIVITY_VALUES[k]) return refuse(", "if (v !== CONNECTIVITY_VALUES[k] && v !== 'ble') return refuse("]]},
+    {"id": "drv74", "file": "device/enrolGuard.ts", "breaks": "the switch to Wi-Fi may carry any other setup key before the bind", "edits": [
+     ["return Object.keys(set).every((k) => Object.hasOwn(CONNECTIVITY_VALUES, k) || WIFI_PROFILE_KEY.test(k));", "return true;"]]},
+    {"id": "drv75", "file": "device/enrolGuard.ts", "breaks": "any config.apply is written before the bind", "edits": [
+     ["const switching = op === 'config.apply' && isWifiSwitch(env.args);", "const switching = op === 'config.apply';"]]},
+    {"id": "drv76", "file": "device/enrolGuard.ts", "breaks": "the switch to Wi-Fi is written after the device is provisioned", "edits": [
+     ["    if (switching && this.#finished) return refuse('the device is already provisioned');\n", ""]]},
+    {"id": "drv77", "file": "device/enrolGuard.ts", "breaks": "wifi.enabled alone is written before the bind", "edits": [
+     ["if (!set || !Object.hasOwn(set, 'connectivity.mode')) return false;", "if (!set) return false;"]]},
+    {"id": "wid1", "file": "device/enrolGuard.ts", "breaks": "a capability that names no enrolment permits requests", "edits": [
+     ["    if (this.#nonce === null) return refuse('no enrolment is named');\n    const env", "    const env"]]},
+    {"id": "wid2", "file": "device/enrolGuard.ts", "breaks": "a hello for another enrolment's nonce is permitted", "edits": [
+     ["if (op === 'hello' && env.args?.nonce !== this.#nonce) return refuse", "if (false as boolean) return refuse"]]},
+    {"id": "wid3", "file": "device/enrolGuard.ts", "breaks": "a capability can be moved to another enrolment", "edits": [
+     ["    if (this.#nonce !== null && this.#nonce !== nonce) return refuse('this session serves another enrolment');\n", ""]]},
+    {"id": "wid4", "file": "device/enrolGuard.ts", "breaks": "the writes are permitted before the bind and after the window", "edits": [
+     ["      if (!this.writable) return refuse('the enrolment is not bound, or its time to write has passed');", "      if (false as boolean) return refuse('the enrolment is not bound, or its time to write has passed');"]]},
+    {"id": "wid5", "file": "device/enrolGuard.ts", "breaks": "the bound window never closes", "edits": [
+     ["this.#boundUntil !== null && this.now() < this.#boundUntil;", "this.#boundUntil !== null;"]]},
+    {"id": "wid6", "file": "device/enrolGuard.ts", "breaks": "the bound window is still open at its end", "edits": [
+     ["this.#boundUntil !== null && this.now() < this.#boundUntil;", "this.#boundUntil !== null && this.now() <= this.#boundUntil;"]]},
+    {"id": "wid7", "file": "device/enrolGuard.ts", "breaks": "the bound window is longer than the contract's 900 seconds", "edits": [
+     ["export const ENROL_BOUND_WINDOW_MS = 900_000;", "export const ENROL_BOUND_WINDOW_MS = 900_001;"]]},
+    {"id": "wid8", "file": "device/enrolGuard.ts", "breaks": "a later bind restarts the window", "edits": [
+     ["if (this.#boundUntil === null) this.#boundUntil = this.now() + ENROL_BOUND_WINDOW_MS;", "this.#boundUntil = this.now() + ENROL_BOUND_WINDOW_MS;"]]},
+    {"id": "wid9", "file": "device/enrolGuard.ts", "breaks": "a bind after the window has closed is taken", "edits": [
+     ["    if (this.#boundUntil !== null && this.now() >= this.#boundUntil) return refuse('the time to write has passed');\n", ""]]},
+    {"id": "wid10", "file": "device/enrolGuard.ts", "breaks": "a bind opens the writes for a key whose signature was not verified", "edits": [
+     ["if (this.#nonce === null || this.#nodeKey === null || nodeKey !== this.#nodeKey) return refuse", "if (this.#nonce === null) return refuse"]]},
+    {"id": "wid11", "file": "device/enrolGuard.ts", "breaks": "a provisioning for another node key is permitted", "edits": [
+     ["if (op === 'deployment.provision' && (env.args?.deployment as { node_public_key?: unknown }).node_public_key !== this.#nodeKey)", "if (false as boolean)"]]},
+    {"id": "wid12", "file": "device/enrolGuard.ts", "breaks": "a session may verify a second node key", "edits": [
+     ["    if (this.#nodeKey !== null && this.#nodeKey !== nodeKey) return refuse('this session verified another node key');\n", ""]]},
+    {"id": "wid13", "file": "device/enrolGuard.ts", "breaks": "the writes stay open after the device is provisioned", "edits": [
+     ["  finish(): void {\n    this.#finished = true;\n  }", "  finish(): void {}"]]},
+    {"id": "wid14", "file": "device/enrolGuard.ts", "breaks": "a bind reopens the writes after the device is provisioned", "edits": [
+     ["    if (this.#finished) return refuse('the device is already provisioned');\n", ""]]},
+    {"id": "wid15", "file": "device/enrolGuard.ts", "breaks": "a write unit permitted before the window closed is let through after it", "edits": [
+     ["    if (u.write && !this.writable) return null;\n", ""]]},
+    {"id": "wid16", "file": "device/enrolGuard.ts", "breaks": "the provisioning is treated as a read (permitted before the bind)", "edits": [
+     ["new Set<EnrolOp>(['config.apply', 'mqtt.profile.anchor', 'deployment.provision'])", "new Set<EnrolOp>(['config.apply', 'mqtt.profile.anchor'])"]]},
+    {"id": "wid17", "file": "device/enrolGuard.ts", "breaks": "the setup writes are treated as reads (permitted before the bind)", "edits": [
+     ["new Set<EnrolOp>(['config.apply', 'mqtt.profile.anchor', 'deployment.provision'])", "new Set<EnrolOp>(['deployment.provision'])"]]},
+    {"id": "wid18", "file": "device/enrolGuard.ts", "breaks": "the guard wraps a link that is not the USB cable", "edits": [
+     ["  if (inner.kind !== 'usb') return refuse('an enrolment writes over the USB cable only');\n  return {", "  return {"]]},
+    {"id": "wid19", "file": "device/enrolGuard.ts", "breaks": "a write is let through once the link is no longer the USB cable", "edits": [
+     ["      if (inner.kind !== 'usb') return refuse('an enrolment writes over the USB cable only');\n      const label", "      const label"]]},
+    {"id": "wid20", "file": "device/enrolGuard.ts", "breaks": "a closed session can still be named for an enrolment", "edits": [
+     ["  scope(nonce: string): void {\n    if (!this.#live) return refuse('the enrolment session is closed');\n", "  scope(nonce: string): void {\n"]]},
+    {"id": "wid21", "file": "device/enrolGuard.ts", "breaks": "a closed session can still be bound", "edits": [
+     ["  bind(nodeKey: string): void {\n    if (!this.#live) return refuse('the enrolment session is closed');\n", "  bind(nodeKey: string): void {\n"]]},
+    {"id": "wid22", "file": "device/enrolGuard.ts", "breaks": "a closed session's writes are still open", "edits": [
+     ["return this.#live && !this.#finished && this.#boundUntil !== null", "return !this.#finished && this.#boundUntil !== null"]]},
+    {"id": "wifi1", "file": "device/enrolGuard.ts", "breaks": "config.schema may carry any args", "edits": [
+     ["    if ('args' in e && !(argKeys && argKeys.length === 1 && argKeys[0] === 'cursor'", "    if (false as boolean && !(argKeys && argKeys.length === 1 && argKeys[0] === 'cursor'"]]},
+    {"id": "wifi2", "file": "device/enrolGuard.ts", "breaks": "a config.schema cursor may be any number", "edits": [
+     ["isWhole((args as { cursor?: unknown }).cursor, 0, ENROL_SCHEMA_CURSOR_MAX)", "typeof (args as { cursor?: unknown }).cursor === 'number'"]]},
+    {"id": "wifi3", "file": "device/enrolGuard.ts", "breaks": "config.schema may carry another member beside the cursor", "edits": [
+     ["argKeys.length === 1 && argKeys[0] === 'cursor' && isWhole(", "argKeys.includes('cursor') && isWhole("]]}
+   ]},
+  {"group": "enrolment-identity",
+   "reason": "security: the device's own signature binds the enrolment, over the exact message, before anything is written",
+   "mutants": [
+    {"id": "drv10", "file": "device/enrolDriver.ts", "breaks": "the signature shape of the device's answer is not checked", "edits": [
+     ["if (typeof o.device_id_sig_nonce !== 'string' || !B64_SIG.test(o.device_id_sig_nonce)) return shape('signature');", "if (false as boolean) return shape('signature');"]]},
+    {"id": "drv11", "file": "device/enrolDriver.ts", "breaks": "the nonce the device echoes is not compared with the enrolment's", "edits": [
+     ["  if (o.nonce !== nonce) return shape(", "  if (false as boolean) return shape("]]},
+    {"id": "drv14", "file": "device/enrolDriver.ts", "breaks": "an unsigned answer is handed on as the read-back", "edits": [
+     ["if (got.env.status !== 'ok' || !USIG_TAIL.test(got.raw)) throw", "if (got.env.status !== 'ok') throw"]]},
+    {"id": "drv15", "file": "device/enrolDriver.ts", "breaks": "a provisioning for another node key is written", "edits": [
+     ["(dep as { node_public_key?: unknown }).node_public_key !== this.nodeKey)", "false)"]]},
+    {"id": "drv16", "file": "device/enrolDriver.ts", "breaks": "a device refusal of the provisioning is not reported as one", "edits": [
+     ["\n    if (a.env.status !== 'ok') return { outcome: 'refused', code: codeOf(a.env) };", "\n    if (false as boolean) return { outcome: 'refused', code: codeOf(a.env) };"]]},
+    {"id": "drv64", "file": "device/enrolDriver.ts", "breaks": "a next hello page from another node key is joined", "edits": [
+     [" || r.device_id !== head.device_id || r.node_key !== head.node_key) bad();", ") bad();"]]},
+    {"id": "dvb1", "file": "device/enrolDriver.ts", "breaks": "the device's binding signature is not checked before the bind", "edits": [
+     ["    if (!proven) throw new EnrolDeviceError(", "    if (false as boolean) throw new EnrolDeviceError("]]},
+    {"id": "dvb2", "file": "device/enrolDriver.ts", "breaks": "a browser that cannot check the signature binds anyway", "edits": [
+     ["    } catch {\n      throw new EnrolDeviceError(\"This browser cannot check the device's signature, so the device is not bound.\", 'binding');\n    }", "    } catch {\n      proven = true;\n    }"]]},
+    {"id": "dvb3", "file": "device/deviceIdBinding.ts", "breaks": "the nonce is left out of the signed binding message", "edits": [
+     ["out.set(tail, domain.length + 1 + 16 + 32);", "void tail;"]]},
+    {"id": "dvb4", "file": "device/deviceIdBinding.ts", "breaks": "the binding message leaves out the 0x00 after the domain", "edits": [
+     ["const out = new Uint8Array(domain.length + 1 + 16 + 32 + tail.length);\n  out.set(domain, 0);\n  out[domain.length] = 0;\n  out.set(hexBytes(deviceId), domain.length + 1);\n  out.set(hexBytes(nodeKey), domain.length + 1 + 16);\n  out.set(tail, domain.length + 1 + 16 + 32);", "const out = new Uint8Array(domain.length + 16 + 32 + tail.length);\n  out.set(domain, 0);\n  out.set(hexBytes(deviceId), domain.length);\n  out.set(hexBytes(nodeKey), domain.length + 16);\n  out.set(tail, domain.length + 16 + 32);"]]},
+    {"id": "dvb5", "file": "device/deviceIdBinding.ts", "breaks": "the node key is left out of the binding message", "edits": [
+     ["  out.set(hexBytes(nodeKey), domain.length + 1 + 16);\n", ""]]},
+    {"id": "dvb6", "file": "device/deviceIdBinding.ts", "breaks": "a signature whose bytes are not 64 long is verified", "edits": [
+     ["const SIG_B64 = /^[A-Za-z0-9+/]{86}==$/;", "const SIG_B64 = /^[A-Za-z0-9+/]+={0,2}$/;"],
+     ["  if (sigBytes.length !== 64) return false;\n", ""]]},
+    {"id": "dvb7", "file": "device/deviceIdBinding.ts", "breaks": "the firmware's lowercase hex is not required", "edits": [
+     ["const HEX32 = /^[0-9a-f]{32}$/;\nconst HEX64 = /^[0-9a-f]{64}$/;", "const HEX32 = /^[0-9a-fA-F]{32}$/;\nconst HEX64 = /^[0-9a-fA-F]{64}$/;"]]},
+    {"id": "dvb8", "file": "device/deviceIdBinding.ts", "breaks": "a nonce outside the firmware's alphabet is signed over", "edits": [
+     ["const NONCE = /^[0-9A-Za-z._-]{0,32}$/;", "const NONCE = /^.{0,64}$/;"]]},
+    {"id": "dvb9", "file": "device/deviceIdBinding.ts", "breaks": "a key WebCrypto will not take is reported as no Ed25519 (throws) whatever the reason", "edits": [
+     ["if (e instanceof DOMException && e.name === 'NotSupportedError') throw", "if (e instanceof DOMException) throw"]]},
+    {"id": "dvb10", "file": "device/deviceIdBinding.ts", "breaks": "a browser with no Ed25519 reads as a bad signature, not as unable to check", "edits": [
+     ["if (e instanceof DOMException && e.name === 'NotSupportedError') throw", "if (false as boolean) throw"]]},
+    {"id": "dvb11", "file": "device/enrolDriver.ts", "breaks": "the driver does not record the verified key, so the bind cannot open the writes", "edits": [
+     ["    this.cap.verified(answer.node_key);\n", ""]]},
+    {"id": "dvb12", "file": "device/enrolDriver.ts", "breaks": "a bind the capability refuses does not stop the provisioning", "edits": [
+     ["      throw new EnrolDeviceError(\"This connection may not write to the device any more: the enrolment's time to write has passed, or the device is already provisioned. Nothing was written.\", 'closed');", "      /* ignored */"]]},
+    {"id": "dvb13", "file": "device/enrolDriver.ts", "breaks": "the writes are not closed once the device is provisioned", "edits": [
+     ["    this.cap.finish();\n", ""]]},
+    {"id": "dvb14", "file": "device/enrolDriver.ts", "breaks": "a hello for another enrolment in the same connection goes ahead", "edits": [
+     ["      throw new EnrolDeviceError('This connection is for another enrolment. Nothing was written.', 'closed');", "      /* ignored */"]]}
+   ]},
+  {"group": "enrolment-outcome",
+   "reason": "irreversible: a provisioning that did not happen is never told as done, and none is started or repeated unasked",
+   "mutants": [
+    {"id": "drv7", "file": "device/enrolDriver.ts", "breaks": "a device that does not answer the provisioning is reported as provisioned", "edits": [
+     ["    if (!a) throw new EnrolDeviceError('The device did not answer the provisioning. It is not shown as added.', 'no_answer');", "    if (!a) return { outcome: 'provisioned', read_back: '{}' };"]]},
+    {"id": "drv31", "file": "device/enrolDriver.ts", "breaks": "a refused setup step does not end the provisioning", "edits": [
+     ["      if (a.env.status !== 'ok') return { outcome: 'refused', code: codeOf(a.env) };\n      checkSetupAnswer", "      checkSetupAnswer"]]},
+    {"id": "drv32", "file": "device/enrolDriver.ts", "breaks": "a setup step with no answer is passed over", "edits": [
+     ["      if (!a) throw new EnrolDeviceError(`The device did not answer ${r.label}. The provisioning was not written.`, 'no_answer');", "      if (!a) continue;"]]},
+    {"id": "drv49", "file": "device/enrolDriver.ts", "breaks": "a refusal of a broker step names its values", "edits": [
+     ["notTaken(`${label} has a broker value of the wrong type`)", "notTaken(`${label} has a broker value of the wrong type ${JSON.stringify(keys)}`)"]]},
+    {"id": "fwa1", "file": "fleet/AddDevice.tsx", "breaks": "a double press opens two enrolments (no guard)", "edits": [
+     ["    if (lock.current) return;\n    lock.current = true;\n    try {\n      await fn();", "    lock.current = true;\n    try {\n      await fn();"]]},
+    {"id": "fwa9", "file": "fleet/enrol.ts", "breaks": "a completed enrolment whose job has not succeeded is counted as added", "edits": [
+     ["if (r.state === 'completed' && r.job.state === 'succeeded') return", "if (r.state === 'completed') return"]]},
+    {"id": "fwa10", "file": "fleet/AddDevice.tsx", "breaks": "a confirmation that is not an \"added\" is shown as added", "edits": [
+     ["if (v.kind === 'added') finishAdded();", "if (v.kind === 'added' || v.kind === 'not_added') finishAdded();"]]},
+    {"id": "fwa16", "file": "fleet/AddDevice.tsx", "breaks": "an unknown create is sent again by \"Check again\"", "edits": [
+     ["const { jobs } = await dm.listJobs();", "await dm.createEnrolment(fleetId, { role: 'companion' }, newIdempotencyKey()).catch(() => {});\n        const { jobs } = await dm.listJobs();"]]},
+    {"id": "fwa17", "file": "fleet/AddDevice.tsx", "breaks": "\"Check again\" after an unknown bind sends a different body", "edits": [
+     ["await dm.bindEnrolment(e.enrolment_id, box.bindRequest!);", "await dm.bindEnrolment(e.enrolment_id, { ...box.bindRequest!, binding_nonce: '0'.repeat(32) });"]]},
+    {"id": "fwa18", "file": "fleet/AddDevice.tsx", "breaks": "\"Check again\" after an unknown confirmation sends the confirmation", "edits": [
+     ["      const v = await readJob();\n      if (v === 'open' || v === 'bound' || v === 'unknown') set({ phase: { k: 'confirm_unknown'", "      await doConfirm(stRef.current.enrolment!);\n      const v = await readJob();\n      if (v === 'open' || v === 'bound' || v === 'unknown') set({ phase: { k: 'confirm_unknown'"]]},
+    {"id": "fwa19", "file": "fleet/AddDevice.tsx", "breaks": "an expired enrolment opens a new one on its own", "edits": [
+     ["else if (v === 'expired') over('expired', 'This enrolment has expired. Nothing was added.');", "else if (v === 'expired') { over('expired', 'This enrolment has expired. Nothing was added.'); void dm.createEnrolment(fleetId, { role: 'companion' }, newIdempotencyKey()).catch(() => {}); }"]]},
+    {"id": "wifi23", "file": "fleet/AddDevice.tsx", "breaks": "the Wi-Fi asked for again after a refusal binds the device a second time", "edits": [
+     ["      if (stRef.current.bound) {\n        set({ phase: { k: 'open', busy: null } });", "      if (false) {\n        set({ phase: { k: 'open', busy: null } });"]]}
+   ]},
+  {"group": "enrolment-offer",
+   "reason": "authority: Add Device is offered only to a Fleet Owner whose Backend serves it",
+   "mutants": [
+    {"id": "fwa2", "file": "fleet/enrol.ts", "breaks": "enrolment is offered for a fleet the caller does not own", "edits": [
+     ["if (!i.caps.caller.owned_fleets.includes(i.fleetId))", "if (false as boolean)"]]},
+    {"id": "fwa3", "file": "fleet/enrol.ts", "breaks": "enrolment is offered when the Backend says it is not enabled", "edits": [
+     ["if (f.state !== 'available') return", "if ((f.state as string) === 'never') return"]]},
+    {"id": "fwa4", "file": "fleet/enrol.ts", "breaks": "enrolment is offered when the Backend does not list the feature", "edits": [
+     ["if (!f) return { kind: 'not_offered', reason: 'This Backend does not say that it offers enrolment.' };", "if (!f) return { kind: 'available' };"]]},
+    {"id": "fwa5", "file": "fleet/enrol.ts", "breaks": "enrolment is offered without the Fleet Owner role in the session", "edits": [
+     ["if (!i.sessionFleet) return", "if (!i.sessionFleet && false) return"]]}
+   ]},
+  {"group": "enrolment-secrets",
+   "reason": "security: the enrolment code, nonce, Wi-Fi password and broker values are never shown, logged or kept",
+   "mutants": [
+    {"id": "drv3", "file": "device/enrolDriver.ts", "breaks": "the enrolment nonce is logged", "edits": [
+     ["    if (!ENROL_NONCE.test(nonce)) throw new EnrolDeviceError('The enrolment code is not in the form the device takes.', 'shape');", "    if (!ENROL_NONCE.test(nonce)) throw new EnrolDeviceError('The enrolment code is not in the form the device takes.', 'shape');\n    console.log(nonce);"]]},
+    {"id": "drv4", "file": "device/enrolGuard.ts", "breaks": "the request text (with the nonce) goes into the write log", "edits": [
+     ["label: `enrol:${op}`, write }));", "label: `enrol:${op}:${text}`, write }));"]]},
+    {"id": "drv91", "file": "fleet/AddDevice.tsx", "breaks": "the Wi-Fi fields and password are not emptied when the switch is pressed", "edits": [
+     ["      box.hold({ wifi: null });\n      resetWifi();\n      if (!sess.switchToWifi) {", "      box.hold({ wifi: null });\n      if (!sess.switchToWifi) {"]]},
+    {"id": "fwa12", "file": "fleet/AddDevice.tsx", "breaks": "the secrets are not emptied when the page goes away", "edits": [
+     ["      box.clear();\n    };\n  }, [box]);", "    };\n  }, [box]);"]]},
+    {"id": "fwa13", "file": "fleet/AddDevice.tsx", "breaks": "the secrets are kept after the device is added", "edits": [
+     ["const finishAdded = () => {\n    box.clear();", "const finishAdded = () => {"]]},
+    {"id": "fwa14", "file": "fleet/AddDevice.tsx", "breaks": "the secrets are kept after an enrolment ends", "edits": [
+     ["const over = (why: 'expired' | 'cancelled' | 'failed' | 'gone', text: string) => {\n    box.clear();", "const over = (why: 'expired' | 'cancelled' | 'failed' | 'gone', text: string) => {"]]},
+    {"id": "fwa15", "file": "fleet/AddDevice.tsx", "breaks": "the enrolment code is shown in the page", "edits": [
+     ["Enrolment {e!.enrolment_id} is open", "Enrolment {e!.enrolment_id} ({box.nonce}) is open"]]},
+    {"id": "wifi10", "file": "fleet/AddDevice.tsx", "breaks": "the person's Wi-Fi is not passed to the write", "edits": [
+     ["(box.wifi ? sess.provision(box.provisioning, box.wifi) : sess.provision(box.provisioning))", "sess.provision(box.provisioning)"]]},
+    {"id": "wifi12", "file": "fleet/AddDevice.tsx", "breaks": "the password stays in its field after the press", "edits": [
+     ["      if (wifiPwd.current) wifiPwd.current.value = '';\n      setWifiPwdBytes(0);\n      // After a device refusal", "      setWifiPwdBytes(0);\n      // After a device refusal"]]},
+    {"id": "wifi13", "file": "fleet/AddDevice.tsx", "breaks": "the password is echoed in the page", "edits": [
+     ["        box.hold({ wifi: step });\n", "        box.hold({ wifi: step });\n        set({ note: `Wi-Fi ${step.ssid} (${step.pwd}) will be written.` });\n"]]},
+    {"id": "wifi14", "file": "fleet/AddDevice.tsx", "breaks": "the password is logged", "edits": [
+     ["        box.hold({ wifi: step });\n", "        box.hold({ wifi: step });\n        console.debug('wifi step', step);\n"]]},
+    {"id": "wifi15", "file": "fleet/AddDevice.tsx", "breaks": "a failed write names the password in its error text", "edits": [
+     ["      if (!alive.current) return;\n      set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'}`", "      if (!alive.current) return;\n      set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'} ${box.wifi?.pwd ?? ''}`"]]},
+    {"id": "wifi16", "file": "fleet/enrol.ts", "breaks": "the Wi-Fi is kept after the box is emptied", "edits": [
+     ["    this.wifi = null;\n", ""]]},
+    {"id": "wifi21", "file": "fleet/AddDevice.tsx", "breaks": "the Wi-Fi stays in the box after the write ends", "edits": [
+     ["    } finally {\n      box.hold({ wifi: null });\n    }\n", "    }\n"]]},
+    {"id": "wifi22", "file": "fleet/AddDevice.tsx", "breaks": "\"Write again\" writes without asking for the Wi-Fi again", "edits": [
+     ["      if (wifiFields.current) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current, conn: null, warn: false } });", "      if (false) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current!, conn: null, warn: false } });"]]}
+   ]},
+  {"group": "switch-regressions",
+   "reason": "regression of Issue #119: the Wi-Fi switch sends what the firmware takes and names its refusal",
+   "mutants": [
+    {"id": "drv94", "file": "device/enrolDriver.ts", "breaks": "the switch sends wifi.enabled as the string on, which the firmware refuses (Issue #119)", "edits": [
+     ["{ [MODE_KEY]: 'wifi', [ENABLED_KEY]: true, ...", "{ [MODE_KEY]: 'wifi', [ENABLED_KEY]: 'on', ..."]]},
+    {"id": "drv95", "file": "device/enrolDriver.ts", "breaks": "a refusal with a detail after a colon reads unknown (Issue #119)", "edits": [
+     ["const c = raw.split(':')[0]!.toLowerCase()", "const c = raw.toLowerCase()"]]},
+    {"id": "drv96", "file": "device/enrolGuard.ts", "breaks": "the guard lets wifi.enabled through as the string on (Issue #119)", "edits": [
+     ["'wifi.enabled': true };", "'wifi.enabled': 'on' };"]]}
+   ]},
+  {"group": "channel-secrets",
+   "reason": "security: a channel key stays out of the address, its field and memory, and only a channel the Backend lets share is shared",
+   "mutants": [
+    {"id": "ch4", "file": "api/client.ts", "breaks": "a channel key is put in the URL of the add", "edits": [
+     ["return deviceWrite<ChannelWrite>('/channels', 'POST', key, req);", "return deviceWrite<ChannelWrite>(req.source.kind === 'key' ? `/channels?key=${req.source.key}` : '/channels', 'POST', key, req);"]]},
+    {"id": "ch6", "file": "api/client.ts", "breaks": "an answer that is not an invite link is shown as an invite", "edits": [
+     ["if (!invite || typeof invite.invite !== 'string' || !INVITE_LINK.test(invite.invite)) {", "if (!invite || typeof invite.invite !== 'string') {"]]},
+    {"id": "ch8", "file": "routes/ChannelsPage.tsx", "breaks": "the key input is not cleared after the add is submitted", "edits": [
+     ["    setName('');\n    setKey('');", "    setName('');"]]},
+    {"id": "ch12", "file": "routes/ChannelsPage.tsx", "breaks": "Share is offered for a channel the Backend does not grant sharing", "edits": [
+     ["const mayShare = ch.can_share === true;", "const mayShare = true;"]]},
+    {"id": "ch13", "file": "routes/ChannelsPage.tsx", "breaks": "Leave sends at once, without the confirmation naming the Companion", "edits": [
+     ["                setPicked('');\n                setMsg(null);\n                setMode('leave');", "                if (idents[0]) onLeave(ch, idents[0]);"]]},
+    {"id": "ch15", "file": "writes/deviceWrites.tsx", "breaks": "a refused or applied write keeps its request (and a channel key) in memory", "edits": [
+     ["patch(key, { phase: 'accepted', write: w, req: null });", "patch(key, { phase: 'accepted', write: w });"]]}
+   ]},
+  {"group": "write-capability",
+   "reason": "authority: a write or a push key is asked for only with its capability",
+   "mutants": [
+    {"id": "cw2", "file": "api/client.ts", "breaks": "add and remove contact skip the contact_channel_writes check", "edits": [
+     ["    need('contact_channel_writes');\n    const ctl = new AbortController();", "    const ctl = new AbortController();"]]},
+    {"id": "cw3", "file": "api/client.ts", "breaks": "updateContact skips the contact_channel_writes check", "edits": [
+     ["    async updateContact(contactId, update) {\n      need('contact_channel_writes');", "    async updateContact(contactId, update) {"]]},
+    {"id": "ch1", "file": "api/client.ts", "breaks": "the channel catalogue is read without the contact_channel_writes check", "edits": [
+     ["    async listChannelCatalogue() {\n      need('contact_channel_writes');", "    async listChannelCatalogue() {"]]},
+    {"id": "ch2", "file": "api/client.ts", "breaks": "an invite is minted without the contact_channel_writes check", "edits": [
+     ["    async createChannelInvite(channelId, req) {\n      need('contact_channel_writes');", "    async createChannelInvite(channelId, req) {"]]},
+    {"id": "wp8", "file": "api/client.ts", "breaks": "the push key is read without the capability check", "edits": [
+     ["    async getPushKey() {\n      need('web_push');", "    async getPushKey() {"]]},
+    {"id": "cw10", "file": "routes/ContactsPage.tsx", "breaks": "write controls are shown without contact_channel_writes", "edits": [
+     ["const writes = available && session?.capabilities.contact_channel_writes === 'available';", "const writes = available;"]]},
+    {"id": "cw16", "file": "writes/deviceWrites.tsx", "breaks": "an identity that may not use its Companion is offered for a write", "edits": [
+     ["return items.filter((i) => i.can_send && i.device_id !== null);", "return items.filter((i) => i.device_id !== null);"]]},
+    {"id": "cw17", "file": "writes/deviceWrites.tsx", "breaks": "an identity without a device is offered for a write", "edits": [
+     ["return items.filter((i) => i.can_send && i.device_id !== null);", "return items.filter((i) => i.can_send);"]]},
+    {"id": "ch7", "file": "routes/ChannelsPage.tsx", "breaks": "channel write controls are shown without contact_channel_writes", "edits": [
+     ["const writes = available && session?.capabilities.contact_channel_writes === 'available';", "const writes = available;"]]}
+   ]},
+  {"group": "write-outcome",
+   "reason": "rule of AGENTS.md: a write is sent once under one key, and an uncertain outcome is told as unknown",
+   "mutants": [
+    {"id": "cw1", "file": "api/client.ts", "breaks": "a contact device write sends no Idempotency-Key", "edits": [
+     ["          'Idempotency-Key': key,\n", ""]]},
+    {"id": "cw4", "file": "api/client.ts", "breaks": "a 5xx on a contact device write is a refusal, not ambiguous", "edits": [
+     ["if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on a device write'));", "if (res.status >= 500) throw new ApiError(res.status, null, 'Server error on a device write');"]]},
+    {"id": "cw5", "file": "api/client.ts", "breaks": "a network error on a contact device write is a refusal, not ambiguous", "edits": [
+     ["      if (e instanceof ApiError) throw e;\n      throw new AmbiguousSendError(e);\n    } finally {", "      throw e;\n    } finally {"]]},
+    {"id": "cw6", "file": "api/client.ts", "breaks": "a 2xx without a device write is taken as an outcome", "edits": [
+     ["if (!parsed || typeof parsed !== 'object' || !parsed.device_write || typeof parsed.device_write.id !== 'string') {", "if (false as boolean) {"]]},
+    {"id": "ch5", "file": "api/client.ts", "breaks": "a lost invite answer is a refusal, not ambiguous", "edits": [
+     ["if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on an invite'));", "if (res.status >= 500) throw new ApiError(res.status, null, 'Server error on an invite');"]]},
+    {"id": "fwc12", "file": "fleet/DeviceChanges.tsx", "breaks": "a double press previews twice", "edits": [
+     ["    if (inFlight.current) return;\n    inFlight.current = true;\n    asked.current = req;", "    asked.current = req;"]]},
+    {"id": "fwc13", "file": "fleet/DeviceChanges.tsx", "breaks": "checking an unknown apply again sends a new key", "edits": [
+     ["onClick={() => apply(flow.preview, flow.key)}", "onClick={() => apply(flow.preview, newIdempotencyKey())}"]]},
+    {"id": "fwr1", "file": "fleet/reads.ts", "breaks": "a dispatched read is shown as success", "edits": [
+     ["return 'Sent to the device, no answer yet. Sent is not done.';", "return 'Succeeded.';"]]},
+    {"id": "fwr2", "file": "fleet/DeviceReads.tsx", "breaks": "silence (polling gave up) is shown as done", "edits": [
+     ["const done = isTerminal(job);", "const done = isTerminal(job) || stale;"]]},
+    {"id": "fwr3", "file": "fleet/DeviceReads.tsx", "breaks": "a job still open when polling gives up is shown as succeeded", "edits": [
+     ["        onJob(job, true);\n      };", "        onJob({ ...job, state: 'succeeded' }, true);\n      };"]]},
+    {"id": "fwc6", "file": "fleet/changes.ts", "breaks": "an update that ended unknown is shown as updated", "edits": [
+     ["    case 'succeeded':\n      return target", "    case 'unknown':\n    case 'succeeded':\n      return target"]]},
+    {"id": "fwc7", "file": "fleet/changes.ts", "breaks": "a dispatched update is shown as updated", "edits": [
+     ["    case 'succeeded':\n      return target", "    case 'dispatched':\n    case 'succeeded':\n      return target"]]},
+    {"id": "fwb10", "file": "fleet/FleetActions.tsx", "breaks": "every device is applied under the same Idempotency-Key", "edits": [
+     ["return { id, r, key: newIdempotencyKey() };", "return { id, r, key: 'dm-same' };"]]},
+    {"id": "fwb12", "file": "fleet/FleetActions.tsx", "breaks": "an apply whose outcome is not known is shown as failed", "edits": [
+     ["if (failure.kind === 'ambiguous') put('upgrade'", "if (false as boolean) put('upgrade'"]]},
+    {"id": "fwb13", "file": "fleet/FleetActions.tsx", "breaks": "Check again sends the apply under a new key", "edits": [
+     ["void applyOne(id, row.preview, row.release, row.key)", "void applyOne(id, row.preview, row.release, newIdempotencyKey())"]]},
+    {"id": "fwb14", "file": "fleet/FleetActions.tsx", "breaks": "Check again on a start sends it under a new key", "edits": [
+     ["void startOne(id, row.key);", "void startOne(id, newIdempotencyKey());"]]},
+    {"id": "fwb15", "file": "fleet/FleetActions.tsx", "breaks": "a second press of the Health Ping confirmation starts the reads again", "edits": [
+     ["    if (!todo) return;\n    dropPingAsk();", "    if (!todo) return;"]]},
+    {"id": "fwb16", "file": "fleet/FleetActions.tsx", "breaks": "every Health Ping read is started under the same key", "edits": [
+     ["const jobs = todo.map((id) => ({ id, key: newIdempotencyKey() }));", "const jobs = todo.map((id) => ({ id, key: 'dm-same' }));"]]},
+    {"id": "fwb17", "file": "fleet/FleetActions.tsx", "breaks": "Health Ping starts the reads before the confirmation", "edits": [
+     ["    setPingAsk(pingAskRef.current);\n  };", "    setPingAsk(pingAskRef.current);\n    confirmPing();\n  };"]]},
+    {"id": "fwb18", "file": "fleet/bulk.ts", "breaks": "a job sent to the device and not answered is shown as succeeded", "edits": [
+     ["        case 'dispatched':\n          return 'Sent, no answer yet';", "        case 'dispatched':\n          return 'Succeeded';"]]},
+    {"id": "fwb19", "file": "fleet/bulk.ts", "breaks": "silence past the poller's limit is not shown as unknown", "edits": [
+     ["if (row.stale && !isTerminal(job)) return 'Unknown';", ";"]]},
+    {"id": "fwb20", "file": "fleet/bulk.ts", "breaks": "an unknown send is shown as failed", "edits": [
+     ["    case 'unknown_send':\n      return 'Unknown';", "    case 'unknown_send':\n      return 'Failed';"]]},
+    {"id": "fwb39", "file": "fleet/FleetActions.tsx", "breaks": "Check again on an apply starts a read instead", "edits": [
+     ["if (row.step === 'start') void startOne(id, row.key);", "if (true as boolean) void startOne(id, row.key);"]]},
+    {"id": "disc19", "file": "discovery/selector.ts", "breaks": "a return does not wait for a send in flight", "edits": [
+     ["if (i.sendInFlight) continue;", "if (false as boolean) continue;"]]},
+    {"id": "hand18", "file": "discovery/runtime.ts", "breaks": "the send binding does not follow the endpoint in use", "edits": [
+     ["current: () => this.monitor.getState().choice?.instanceId ?? o.instance_id }", "current: () => o.instance_id }"]]}
+   ]},
+  {"group": "firmware-update",
+   "reason": "irreversible: an update is previewed, newer, for a device that can take it, and applied once",
+   "mutants": [
+    {"id": "fwc4", "file": "fleet/changes.ts", "breaks": "an older release (a downgrade) is offered", "edits": [
+     ["current) ?? 0) > 0);", "current) ?? 0) > -1000);"]]},
+    {"id": "fwc5", "file": "fleet/DeviceChanges.tsx", "breaks": "a device that needs a recovery is offered an update", "edits": [
+     ["const recovery = needsRecovery(view, offers.status === 'ready' ? offers.device?.needs_recovery : undefined, lastUpdate);", "const recovery = false as boolean;"]]},
+    {"id": "fwc15", "file": "fleet/changes.ts", "breaks": "an apply answered stale_preview is shown as a plain refusal with no fresh preview", "edits": [
+     ["new Set(['stale_preview', 'preview_expired'])", "new Set(['preview_expired'])"]]},
+    {"id": "fwc16", "file": "fleet/DeviceChanges.tsx", "breaks": "a second update is offered while one is open", "edits": [
+     [") : openUpdate ? (", ") : (false as boolean) ? ("]]},
+    {"id": "fwc30", "file": "fleet/changes.ts", "breaks": "a device that never reported its version is offered every release", "edits": [
+     ["  if (current === null) return { offered: [], notOffered: list.releases.length };\n", ""],
+     ["(compareVersions(r.version, current) ?? 0) > 0", "current === null || (compareVersions(r.version, current) ?? 0) > 0"]]},
+    {"id": "fwb4", "file": "fleet/bulk.ts", "breaks": "a device that needs recovery is eligible", "edits": [
+     ["if (facts.needsRecovery) return 'needs_recovery';", ";"]]},
+    {"id": "fwb5", "file": "fleet/bulk.ts", "breaks": "a device with an update open is eligible for Upgrade All", "edits": [
+     ["if (action === 'upgrade' && facts.openUpdate) return 'open_update';", ";"]]},
+    {"id": "fwb7", "file": "fleet/bulk.ts", "breaks": "a preview that is not an upgrade is accepted", "edits": [
+     ["return c === null || c <= 0;", "return false;"]]},
+    {"id": "fwb8", "file": "fleet/bulk.ts", "breaks": "a stale preview is applied by the confirmation", "edits": [
+     ["r.k === 'previewed' && !isStale(id, r.preview)", "r.k === 'previewed'"]]},
+    {"id": "fwb9", "file": "fleet/FleetActions.tsx", "breaks": "the confirmation does not take every device out of \"previewed\" before the first request", "edits": [
+     ["    for (const { id } of jobs) put('upgrade', id, { k: 'working', what: 'Applying' });\n    void mapBounded(jobs, BULK_CONCURRENCY, ({ id, r, key }) => applyOne(id, r.preview, r.release, key));", "    void mapBounded(jobs, BULK_CONCURRENCY, ({ id, r, key }) => applyOne(id, r.preview, r.release, key));"]]},
+    {"id": "fwb11", "file": "fleet/FleetActions.tsx", "breaks": "an apply answered stale is shown as a failure, not as stale", "edits": [
+     ["else if (failure.kind === 'stale') put('upgrade'", "else if (false as boolean) put('upgrade'"]]},
+    {"id": "fwb33", "file": "fleet/FleetActions.tsx", "breaks": "a preview older than the device revision is not stale", "edits": [
+     ["const isStale = (id: string, p: DmPreview) => previewIsStale(p, latestRev(id));", "const isStale = (id: string, p: DmPreview) => (previewIsStale(p, latestRev(id)) && false);"]]},
+    {"id": "fwb37", "file": "fleet/bulk.ts", "breaks": "a refusal of the preview excludes the device from the apply no longer", "edits": [
+     ["    .filter(([id, r]) => r.k === 'previewed' && !isStale(id, r.preview))", "    .filter(([id, r]) => r.k !== 'working' && !isStale(id, (r as never as { preview: DmPreview }).preview ?? ({} as DmPreview)))"]]}
+   ]},
+  {"group": "node-actions",
+   "reason": "destructive: an infrastructure action is confirmed or previewed, sent once, for a node it applies to, and told as it ended",
+   "mutants": [
+    {"id": "fwi201", "file": "fleet/NodeActions.tsx", "breaks": "a direct action is sent without its confirmation", "edits": [
+     ["else setFlow({ s: 'confirming', action });", "else send(action, null, newAdminIdempotencyKey(), false);"]]},
+    {"id": "fwi202", "file": "fleet/NodeActions.tsx", "breaks": "a destructive action is run without a preview", "edits": [
+     ["if (destructive) makePreview(action);", "if (false as boolean) makePreview(action);"]]},
+    {"id": "fwi203", "file": "fleet/NodeActions.tsx", "breaks": "a lapsed preview is sent, not shown as stale", "edits": [
+     ["                if (Date.now() - flow.receivedAt >= ttlMs) {", "                if (false as boolean) {"],
+     ["    if (previewAt === null) return;\n", "    return;\n    if (previewAt === null) return;\n"]]},
+    {"id": "fwi204", "file": "fleet/NodeActions.tsx", "breaks": "a stale preview is replaced by a fresh one without being asked", "edits": [
+     ["    else setFlow({ s: 'failed', action, step, failure });\n  }, []);", "    else if (failure.kind === 'stale' && step === 'apply') makePreview(action);\n    else setFlow({ s: 'failed', action, step, failure });\n  }, []);"]]},
+    {"id": "fwi205", "file": "fleet/NodeActions.tsx", "breaks": "a double press sends twice", "edits": [
+     ["  const send = (action: NodeAction, preview: AdminPreview | null, key: string, checked: boolean) => {\n    if (inFlight.current) return;\n", "  const send = (action: NodeAction, preview: AdminPreview | null, key: string, checked: boolean) => {\n"]]},
+    {"id": "fwi206", "file": "fleet/NodeActions.tsx", "breaks": "Check again sends a new key", "edits": [
+     ["onClick={() => send(flow.action, flow.preview, flow.key, true)}", "onClick={() => send(flow.action, flow.preview, newAdminIdempotencyKey(), true)}"]]},
+    {"id": "fwi207", "file": "fleet/nodeActionRules.ts", "breaks": "an action is offered for a kind it does not apply to", "edits": [
+     ["if (!listed.node_kinds.includes(node.kind)) return", "if (false as boolean) return"]]},
+    {"id": "fwi208", "file": "fleet/nodeActionRules.ts", "breaks": "an action the Backend does not list is offered", "edits": [
+     ["if (!listed) return { kind: 'not_offered', action, reason: 'The Backend does not list it for you.' };", "if (false as boolean) return { kind: 'not_offered', action, reason: 'The Backend does not list it for you.' };"],
+     ["destructive: listed.destructive", "destructive: listed?.destructive ?? false"]]},
+    {"id": "fwi209", "file": "fleet/nodeActionRules.ts", "breaks": "a drain is offered for a node that is draining", "edits": [
+     ["if (action === 'node.drain' && node.admin_state !== 'in_service')", "if (false as boolean)"]]},
+    {"id": "fwi210", "file": "fleet/nodeActionRules.ts", "breaks": "a requested action is shown as done", "edits": [
+     ["`Requested, not done: the Backend recorded", "`Done: the Backend recorded"]]},
+    {"id": "fwi211", "file": "fleet/NodeActions.tsx", "breaks": "a requested state of the node ends the follow as done", "edits": [
+     ["if (o === 'succeeded' || o === 'failed') {", "if (o !== 'none') {"]]},
+    {"id": "fwi212", "file": "fleet/nodeActionRules.ts", "breaks": "an earlier action's end is taken for this one's", "edits": [
+     ["if (!la || la.action_id !== result.action_id) return 'none';", "if (!la || la.action !== result.action) return 'none';"]]},
+    {"id": "fwi215", "file": "fleet/NodeActions.tsx", "breaks": "following never stops at its limit", "edits": [
+     ["if (Date.now() - startedAt >= ACTION_POLL_LIMIT_MS) {", "if (false as boolean) {"]]},
+    {"id": "fwi218", "file": "api/adminApi.ts", "breaks": "the client sends a name that is not an action of the contract", "edits": [
+     ["if (!ADMIN_ACTIONS.has(action)) throw new AdminArgumentError('not an action of the contract');", ""]]},
+    {"id": "fwi219", "file": "api/adminApi.ts", "breaks": "the client sends a token that is not a confirmation token", "edits": [
+     ["if (typeof confirmToken !== 'string' || !CONFIRM_TOKEN.test(confirmToken)) throw new AdminArgumentError('not a confirmation token');", ""]]},
+    {"id": "fwi220", "file": "api/adminApi.ts", "breaks": "the client sends a preview id that is not one", "edits": [
+     ["if (typeof previewId !== 'string' || !PREVIEW_ID.test(previewId)) throw new AdminArgumentError('not a preview id');", ""]]},
+    {"id": "fwi221", "file": "api/adminApi.ts", "breaks": "a direct action is sent without its Idempotency-Key", "edits": [
+     ["{ action, target_id: targetId }, { 'Idempotency-Key': idempotencyKey });\n    },\n    async previewAction", "{ action, target_id: targetId });\n    },\n    async previewAction"]]},
+    {"id": "fwi222", "file": "api/adminApi.ts", "breaks": "a write is sent without the CSRF token", "edits": [
+     ["...(token ? { 'X-CSRF-Token': token } : {}) },\n          body: JSON.stringify(body),", "},\n          body: JSON.stringify(body),"]]},
+    {"id": "fwi223", "file": "api/adminApi.ts", "breaks": "a bad gateway on a write is taken for a settled refusal", "edits": [
+     ["  if (res.status < 500) return true;\n  return isErrorBody(body)", "  return true;\n  return isErrorBody(body)"]]},
+    {"id": "fwi226", "file": "fleet/NodeActions.tsx", "breaks": "an unknown outcome of an apply is shown as a failure", "edits": [
+     ["if (failure.kind === 'ambiguous' && step === 'apply')", "if (false as boolean)"]]},
+    {"id": "fwi228", "file": "api/adminApi.ts", "breaks": "a Check again after a csrf refusal sends a new key", "edits": [
+     ["headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers,", "headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers, ...(headers['Idempotency-Key'] ? { 'Idempotency-Key': `${headers['Idempotency-Key']}${token ?? ''}`.slice(0, 64) } : {}),"]]},
+    {"id": "fwi229", "file": "fleet/nodeActionRules.ts", "breaks": "an action whose kinds the Backend does not name is offered on a guess", "edits": [
+     ["    if (!listed.node_kinds) return { kind: 'not_offered', action, reason: 'The Backend does not say which kinds of node it applies to.' };\n    if (!listed.node_kinds.includes(node.kind))", "    if (listed.node_kinds && !listed.node_kinds.includes(node.kind))"]]},
+    {"id": "fwi230", "file": "fleet/nodeActionRules.ts", "breaks": "a node's last action with no id is taken for this one's", "edits": [
+     ["if (!la || la.action_id !== result.action_id) return 'none';", "if (!la || (la.action_id !== undefined && la.action_id !== result.action_id)) return 'none';"]]},
+    {"id": "fwi225", "file": "fleet/nodeActionRules.ts", "breaks": "a stale preview is not told apart from a refusal", "edits": [
+     ["new Set(['stale_preview', 'preview_expired'])", "new Set<string>([])"]]}
+   ]},
+  {"group": "infrastructure-access",
+   "reason": "authority: the infrastructure pages and reads are for an Instance Admin, and an unknown credential state is told as unknown",
+   "mutants": [
+    {"id": "fwi101", "file": "routes/FleetPage.tsx", "breaks": "the Infrastructure group is shown to every session", "edits": [
+     ["const adminOn = session?.capabilities?.admin === 'available';", "const adminOn = true as boolean;"]]},
+    {"id": "fwi102", "file": "routes/FleetPage.tsx", "breaks": "the Fleet Owner capability shows the Infrastructure group", "edits": [
+     ["const adminOn = session?.capabilities?.admin === 'available';", "const adminOn = session?.capabilities?.admin === 'available' || session?.capabilities?.fleet === 'available';"]]},
+    {"id": "fwi103", "file": "routes/FleetPage.tsx", "breaks": "a direct link to the infrastructure overview without admin is not refused", "edits": [
+     ["return adminOn ? <InfraOverview infra={infra} online={online} /> : <InfraRefused />;", "return <InfraOverview infra={infra} online={online} />;"]]},
+    {"id": "fwi104", "file": "routes/FleetPage.tsx", "breaks": "a direct link to a node page without admin is not refused", "edits": [
+     ["return adminOn ? <InfraNodePage", "return true ? <InfraNodePage"]]},
+    {"id": "fwi106", "file": "fleet/Infra.tsx", "breaks": "a missing credential is shown as not set", "edits": [
+     ["if (!n.credential) return NOT_REPORTED;", "if (!n.credential) return 'Not set';"]]},
+    {"id": "fwi111", "file": "fleet/Infra.tsx", "breaks": "a node page offers a control that names no node", "edits": [
+     ["          <NodeActionControls node={node} caps={caps.value}", "          <button type=\"button\">Run</button>\n          <NodeActionControls node={node} caps={caps.value}"]]},
+    {"id": "fwi122", "file": "fleet/useInfra.ts", "breaks": "the inventory is read without the admin capability", "edits": [
+     ["  useEffect(() => {\n    if (!enabled || !online) return;\n    let live = true;\n    const before", "  useEffect(() => {\n    if (!online) return;\n    let live = true;\n    const before"]]},
+    {"id": "fwi127", "file": "api/adminApi.ts", "breaks": "the client sends a node id that is not the contract's", "edits": [
+     ["if (typeof nodeId !== 'string' || !ID.test(nodeId) || DOT_SEGMENT.test(nodeId))", "if (false as boolean)"]]},
+    {"id": "fwi128", "file": "api/adminApi.ts", "breaks": "the client sends a dot segment as a node id", "edits": [
+     ["|| DOT_SEGMENT.test(nodeId))", "|| false)"]]}
+   ]},
+  {"group": "address-offer",
+   "reason": "security: an offer by address does not tell whether the address has an account",
+   "mutants": [
+    {"id": "fwo6", "file": "api/deviceManagement.ts", "breaks": "the client sends an offer that names both targets", "edits": [
+     ["if ((o.account_id === undefined) === (o.address === undefined)) throw", "if (o.account_id === undefined && o.address === undefined) throw"]]},
+    {"id": "fwo7", "file": "api/deviceManagement.ts", "breaks": "the client sends an address that is not one", "edits": [
+     ["normalizeAddress(o.address) ?? fail('address is not an email address')", "(o.address as string)"]]},
+    {"id": "fwo8", "file": "fleet/changes.ts", "breaks": "the dialog sends the account id when an address was typed", "edits": [
+     ["if (target === 'address') {", "if (false) {"]]},
+    {"id": "fwo10", "file": "fleet/DeviceChanges.tsx", "breaks": "the offer by address may be previewed with an account id as its address", "edits": [
+     ["offerTarget === 'address' ? normalizeAddress(offerTyped) !== null : isAccountId(offerTyped)", "isAccountId(offerTyped) || normalizeAddress(offerTyped) !== null"]]},
+    {"id": "fwo11", "file": "fleet/DeviceChanges.tsx", "breaks": "the offer wording tells whether the address has an account", "edits": [
+     ["If this address has no account yet, an invitation is sent with the offer.", "This address has no account, so an invitation is sent with the offer."]]},
+    {"id": "fwo12", "file": "fleet/DeviceChanges.tsx", "breaks": "a pending offer by address is withdrawn under no address", "edits": [
+     ["${pending.offered_to ?? pending.account_id}", "${pending.account_id}"]]}
+   ]},
+  {"group": "log-line-text",
+   "reason": "security: a device's log line is shown as text, never as HTML",
+   "mutants": [
+    {"id": "fwr24", "file": "fleet/DeviceReads.tsx", "breaks": "a log line is rendered as HTML", "edits": [
+     ["<li key={i}>{line}</li>", "<li key={i} dangerouslySetInnerHTML={{ __html: line }} />"]]}
+   ]},
+  {"group": "discovery-origins",
+   "reason": "security: a cursor, a draft or a handoff goes only to the origin it is for, and only cloud endpoints enter the policy",
+   "mutants": [
+    {"id": "disc27", "file": "discovery/cursors.ts", "breaks": "an event cursor is handed to another instance", "edits": [
+     ["load: () => this.get(instanceId),", "load: () => [...this.cursors.values()][0] ?? null,"]]},
+    {"id": "disc30", "file": "sw/sw.js", "breaks": "the service worker answers navigations to /.well-known/ with the app shell", "edits": [
+     ["  if (isDiscoveryRoute(new URL(req.url).pathname)) return;\n", ""],
+     ["  if (url.pathname.startsWith('/.well-known/')) return;\n", ""]]},
+    {"id": "disc31", "file": "sw/sw.js", "breaks": "the service worker handles the endpoint-discovery API routes", "edits": [
+     ["  if (isDiscoveryRoute(new URL(req.url).pathname)) return;\n", ""],
+     ["if (url.pathname.startsWith('/api/')) return;", "if (url.pathname.startsWith('/apix/')) return;"]]},
+    {"id": "hand7", "file": "discovery/handoff.ts", "breaks": "the handoff copies every member of a draft, not only its id and text", "edits": [
+     ["drafts: i.drafts.map((d) => ({ id: d.id, text: d.text })),", "drafts: i.drafts.map((d) => ({ ...d })),"]]},
+    {"id": "hand8", "file": "discovery/handoffTransport.ts", "breaks": "the sender hands over with the target origin \"*\"", "edits": [
+     ["win.postMessage({ type: MSG_HANDOFF, handoff: a.handoff }, a.target.origin);", "win.postMessage({ type: MSG_HANDOFF, handoff: a.handoff }, '*');"]]},
+    {"id": "hand14", "file": "discovery/handoffTransport.ts", "breaks": "the handoff is put in the address of the window it opens", "edits": [
+     ["const url = new URL('/', a.target.origin).href + HANDOFF_FRAGMENT;", "const url = new URL('/', a.target.origin).href + HANDOFF_FRAGMENT + '?h=' + encodeURIComponent(JSON.stringify(a.handoff));"]]},
+    {"id": "hand17", "file": "discovery/runtime.ts", "breaks": "the Reader navigates to its own origin as if it were another", "edits": [
+     ["    if (c.origin === this.d.ownOrigin) {\n      this.pending = null;", "    if (false as boolean) {\n      this.pending = null;"]]},
+    {"id": "hand19", "file": "discovery/runtime.ts", "breaks": "the event cursor is that of another instance", "edits": [
+     ["return o ? this.cursors.forInstance(o.instance_id) : null;", "return o ? this.cursors.forInstance(this.store.endpoints()[0]!.instance_id) : null;"]]},
+    {"id": "hand20", "file": "discovery/runtime.ts", "breaks": "handed-over drafts are written to storage", "edits": [
+     ["    this.d.receive?.clearFragment();\n", "    for (const x of h.drafts) await this.d.kv.put('discovery:draft:' + x.id, x.text);\n    this.d.receive?.clearFragment();\n"]]},
+    {"id": "hand21", "file": "discovery/runtime.ts", "breaks": "the catalogue refresh also calls the exchange route", "edits": [
+     ["        const doc = await fetchCatalogueFrom(e, { fetch: d.fetch, ownOrigin: d.ownOrigin });", "        await d.fetch(e.origin + '/api/endpoints/v1/exchange', { method: 'POST' });\n        const doc = await fetchCatalogueFrom(e, { fetch: d.fetch, ownOrigin: d.ownOrigin });"]]},
+    {"id": "hand23", "file": "discovery/priming.ts", "breaks": "a local or pinned endpoint is primed", "edits": [
+     ["if (webMayUse(e) && e.origin !== ownOrigin && !out.includes(e.origin))", "if (e.origin !== ownOrigin && !out.includes(e.origin))"]]},
+    {"id": "hand24", "file": "discovery/priming.ts", "breaks": "the origin being primed is the Reader's own", "edits": [
+     ["if (webMayUse(e) && e.origin !== ownOrigin && !out.includes(e.origin))", "if (webMayUse(e) && !out.includes(e.origin))"]]},
+    {"id": "hand25", "file": "discovery/enrol.ts", "breaks": "a refused catalogue still primes the other origins", "edits": [
+     ["primed: result.ok ? i.prime(store.endpoints(), i.ownOrigin) : []", "primed: i.prime(store.endpoints(), i.ownOrigin)"]]},
+    {"id": "hand26", "file": "discovery/csp.ts", "breaks": "a local endpoint's origin is taken for the policy", "edits": [
+     ["if ((e.kind === 'cloud' || e.kind === 'proxy') && e.tls.mode === 'public_ca' && !out.includes(e.origin))", "if (e.tls.mode === 'public_ca' && !out.includes(e.origin))"]]},
+    {"id": "hand27", "file": "discovery/csp.ts", "breaks": "a pinned-key endpoint's origin is taken for the policy", "edits": [
+     ["if ((e.kind === 'cloud' || e.kind === 'proxy') && e.tls.mode === 'public_ca' && !out.includes(e.origin))", "if ((e.kind === 'cloud' || e.kind === 'proxy') && !out.includes(e.origin))"]]}
+   ]}
+ ]
+}

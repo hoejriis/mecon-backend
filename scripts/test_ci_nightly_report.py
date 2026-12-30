@@ -258,7 +258,7 @@ class Filing(unittest.TestCase):
 class Workflows(unittest.TestCase):
     """Every scheduled workflow records its mutant runs' outcomes and ends with the report job."""
     MUTANT_CMDS = (r"python scripts/mutation\.py \$MUTATION_IDS", r"python scripts/mutation-jobs\.py",
-                   r"node scripts/mutation\.mjs$", r"node scripts/\$\{\{ matrix\.script \}\}",
+                   r"node scripts/\$\{\{ matrix\.script \}\}",
                    r"python scripts/mutation_run\.py \S+ --ci")
 
     def scheduled(self):

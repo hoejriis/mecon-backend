@@ -1,7 +1,7 @@
 /**
  * Selects the mutants a pull request has to run: those with an edit on a line the pull request changed.
  *
- * Used by every mutation script in contracts/scripts and by the Reader's reader/scripts/mutation.mjs. With
+ * Used by every mutation script in contracts/scripts (the Reader's mutants run in scripts/mutation_run.py). With
  * MUTATION_BASE unset (the nightly run, a manual run, a pull request labelled full-ci, a local run, and for the
  * Reader a push to main) every mutant is selected, so a full run is the default. contracts.yml sets it on a push to
  * main too, to the commit main was at before the push. With MUTATION_BASE set to a commit, a mutant is selected when:

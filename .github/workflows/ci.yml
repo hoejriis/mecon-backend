@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
-  # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation.yml); a manual run covers every mutant.
+  # The nightly run covers the guarded mutants (reader/mutation.json) and a 28th of the generated ones, and so does a manual run.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
     - cron: '30 22 * * *'
@@ -107,10 +107,6 @@ jobs:
           python3 scripts/ci_gate.py evaluate --component reader --job reader --state pending
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
-      - name: Guarded mutants list is current
-        if: ${{ !needs.scope.outputs.inherited_tests }}
-        working-directory: .
-        run: python3 scripts/guarded_mutation.py check reader
       - uses: actions/setup-node@v4
         if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
@@ -189,8 +185,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
-            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: the full set runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: the full set runs"; exit 0; }
             echo "push changes since $BEFORE"
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
@@ -199,27 +195,22 @@ jobs:
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
             || labels=full-ci
-          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: the full set runs"; exit 0; fi
           # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
-          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          # Diff against the base branch's commit instead; when it cannot be resolved, the full set runs.
           base="$BASE_SHA"
-          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
-          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          if [ -z "$base" ]; then echo "no base commit: the full set runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: the full set runs"; exit 0; }
           # From where the head left that commit, so that what the base branch gained meanwhile selects nothing (Issue #315).
-          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: every mutant runs"; exit 0; }
+          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: the full set runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
-        if: github.event_name == 'schedule'
-        working-directory: .
-        run: |
-          ids=$(python3 scripts/guarded_mutation.py ids reader --sep , --rotate 7)
-          echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
       - name: Count the selected mutants
         id: count
-        working-directory: reader
-        run: node scripts/mutation.mjs --count
+        working-directory: .
+        run: |
+          (cd reader && npm ci --ignore-scripts)  # the generator needs the TypeScript parser
+          python3 scripts/mutation_run.py reader --count --ci
 
   # Node only, and the longest job most pull requests run.
   # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
@@ -283,8 +274,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
-            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: the full set runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: the full set runs"; exit 0; }
             echo "push changes since $BEFORE"
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
@@ -293,32 +284,30 @@ jobs:
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
             || labels=full-ci
-          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: the full set runs"; exit 0; fi
           # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
-          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          # Diff against the base branch's commit instead; when it cannot be resolved, the full set runs.
           base="$BASE_SHA"
-          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
-          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          if [ -z "$base" ]; then echo "no base commit: the full set runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: the full set runs"; exit 0; }
           # From where the head left that commit, so that what the base branch gained meanwhile selects nothing (Issue #315).
-          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: every mutant runs"; exit 0; }
+          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: the full set runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # MUTATION_ONLY takes exact ids and prefixes; the list gives exact ids. A manual run still runs every mutant.
-        if: github.event_name == 'schedule'
+      - name: Mutation check (send safety, CSRF, probe allowlist, enrolment, node actions; generated for the rest)
+        # reader/mutation.json holds the mutants of guarded code; the others are generated from the source (see
+        # scripts/mutation_run.py). A run with no base commit takes every guarded mutant and a 28th of the generated ones.
         working-directory: .
-        run: |
-          ids=$(python3 scripts/guarded_mutation.py ids reader --sep , --rotate 7)
-          echo "MUTATION_ONLY=$ids" >> "$GITHUB_ENV"
-      - name: Mutation check (send safety, CSRF, probe allowlist)
-        # A shared runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
-          MUTATION_TIMEOUT_MINUTES: '30'
+          # A shared runner is slower: one full-suite vitest run can pass 10 minutes there.
+          MUTATION_TIMEOUT_S: '1800'
           # Vitest reads this itself. Its default (cores minus one) let each shard take a whole shared host; two workers
           # keep one shard to about two cores, so the hosts can take more jobs side by side.
           VITEST_MAX_WORKERS: '2'
-        run: python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "reader-mutation-shard (${{ matrix.shard }})" --out "$RUNNER_TEMP/mutation-outcome" -- node scripts/mutation.mjs
+        run: |
+          python3 scripts/mutation_outcome.py --job "reader-mutation-shard (${{ matrix.shard }})" --out "$RUNNER_TEMP/mutation-outcome" -- \
+            python scripts/mutation_run.py reader --ci
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)

@@ -31,6 +31,7 @@ SCRIPTS = {
     "capture": ["capture/mutation.json"],
     "coverage": ["coverage/mutation.json"],
     "processing": ["processing/mutation.json"],
+    "reader": ["reader/mutation.json"],
 }
 
 # The representative component: the one workflow besides scaffolding that a scaffolding change starts, and the shared

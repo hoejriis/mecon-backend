@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .bodies import scalar_values_only
+from .bodies import MAX_BODY_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
                     SessionLookup, TokenCore, CoverageCore, NativePushCore)
@@ -114,6 +114,7 @@ class FacadeConfig:
     lookup_cache_max: int = 10_000
     lookup_timeout_s: float = 2.0
     core_timeout_s: float = 10.0
+    max_body_bytes: int = MAX_BODY_BYTES  # a larger request body is refused with 413 (Issue #486)
     feed_down_close_s: float = 30.0  # open streams close once the revocation feed is down this long
     feed_retry_s: float = 1.0
     cookie_secure: bool = True  # off only with test_mode: create_app refuses it otherwise
@@ -145,6 +146,11 @@ class Refusal(Exception):
         self.status, self.code, self.message, self.retryable = status, code, message, retryable
         self.extra = extra or {}  # further members of the Error body (a send refusal's `budget`, `used_bytes`)
         self.clear_cookie, self.headers = clear_cookie, headers or {}
+
+
+def body_too_large() -> Refusal:
+    """Any operation's answer to a body over the bound, as the proxy in front gives one: 413, and nothing was done."""
+    return Refusal(413, "body_too_large", "the request body is too large")
 
 
 def _base_headers() -> dict[str, str]:
@@ -356,7 +362,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return answer
 
     async def json_body(request: Request) -> Any:
-        raw = await request.body()
+        return parsed(await read_body(request, cfg.max_body_bytes))
+
+    def parsed(raw: bytes) -> Any:
         try:
             return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError):
@@ -401,6 +409,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 if is_bearer(request):
                     r.clear_cookie = False  # a bearer has no cookie: nothing is cleared for it
                 return error_response(rid, r)
+            except BodyTooLarge:
+                return error_response(rid, body_too_large())
             except v.Invalid as e:
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001
@@ -558,11 +568,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         media = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if media != "application/x-www-form-urlencoded":
             return None
-        raw = bytearray()
-        async for chunk in request.stream():
-            raw.extend(chunk)
-            if len(raw) > LINK_FORM_MAX_BYTES:
-                return None
+        try:
+            raw = await read_body(request, LINK_FORM_MAX_BYTES)
+        except BodyTooLarge:
+            return None
         try:
             pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True,
                               max_num_fields=4)
@@ -776,8 +785,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         c = await authenticate(request, "write")
         require_contact_channel_writes(c)
         chid = v.opaque_id(request.path_params["channel_id"], "path.channel_id")
-        raw = await request.body()
-        asked = v.channel_invite_request(await json_body(request)) if raw else None  # the body is optional
+        raw = await read_body(request, cfg.max_body_bytes)
+        asked = v.channel_invite_request(parsed(raw)) if raw else None  # the body is optional
         return ok(await call_core("createChannelInvite", core.create_channel_invite(c, chid, asked)), 201)
 
     async def get_device_write(request: Request) -> Response:
@@ -886,7 +895,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return coverage_core
 
     async def lenient_body(request: Request) -> Any:
-        raw = await request.body()
+        raw = await read_body(request, cfg.max_body_bytes)
         try:
             return scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
@@ -989,7 +998,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     async def create_lease(request: Request) -> Response:
         c = await authenticate(request, "write")
-        if await request.body():
+        if await read_body(request, cfg.max_body_bytes):
             raise Refusal(422, "invalid", "a lease request has no body")
         return ok(await call_core("createLease", core.create_lease(c)))
 
@@ -1076,6 +1085,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         routes += discovery.discovery_routes(sessions, core, core_timeout_s=cfg.core_timeout_s,
                                              rate_per_min=cfg.identity_rate_per_min, address_of=address_of)
         routes += discovery.exchange_routes(authenticate, core, cookie_secure=cfg.cookie_secure,
+                                            max_body_bytes=cfg.max_body_bytes,
                                             core_timeout_s=cfg.core_timeout_s, address_of=address_of)
 
     async def not_found(request: Request, exc: Exception) -> Response:

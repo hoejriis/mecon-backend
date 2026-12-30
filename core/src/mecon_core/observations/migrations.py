@@ -56,4 +56,32 @@ DROP TRIGGER observations_sources_retired_is_final;
 DROP TABLE observations_sources;
 """,
     ),
+    # Step 2: the module's audit log (admin-api ``AuditEntry``: an action, its scope and subject, who and when; never a
+    # value). An entry is never changed or removed (triggers refuse both).
+    Step(
+        2,
+        up="""
+CREATE TABLE observations_audit (
+    seq        INTEGER PRIMARY KEY,
+    at         INTEGER NOT NULL CHECK (at >= 0),
+    actor_id   TEXT    NOT NULL CHECK (length(actor_id) BETWEEN 1 AND 128),
+    action     TEXT    NOT NULL CHECK (action IN ('source_created', 'source_paused', 'source_resumed', 'source_retired')),
+    scope      TEXT    NOT NULL CHECK (scope = 'source'),
+    subject_id TEXT    NOT NULL REFERENCES observations_sources (source_id)
+);
+CREATE TRIGGER observations_audit_no_update BEFORE UPDATE ON observations_audit
+BEGIN
+    SELECT RAISE(ABORT, 'an audit entry is never changed');
+END;
+CREATE TRIGGER observations_audit_no_delete BEFORE DELETE ON observations_audit
+BEGIN
+    SELECT RAISE(ABORT, 'an audit entry is never removed');
+END;
+""",
+        down="""
+DROP TRIGGER observations_audit_no_delete;
+DROP TRIGGER observations_audit_no_update;
+DROP TABLE observations_audit;
+""",
+    ),
 )

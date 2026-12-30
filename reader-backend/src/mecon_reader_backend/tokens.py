@@ -25,7 +25,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .app import Refusal, error_response
-from .bodies import scalar_values_only
+from .bodies import BodyTooLarge, read_body, scalar_values_only
 from .ports import Caller, CoreError, TokenCore
 
 log = logging.getLogger("mecon_reader_backend.tokens")
@@ -88,11 +88,10 @@ def token_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core
             raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
 
     async def mint_body(request: Request) -> dict[str, Any]:
-        raw = bytearray()
-        async for chunk in request.stream():
-            raw.extend(chunk)
-            if len(raw) > MAX_BODY:
-                raise Refusal(422, "invalid_value", "the request is too large")
+        try:
+            raw = await read_body(request, MAX_BODY)
+        except BodyTooLarge:  # this contract's own bound and answer
+            raise Refusal(422, "invalid_value", "the request is too large") from None
         try:
             body = scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):

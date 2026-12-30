@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { mockBackend } from './backend';
 import { mockMessagingBackend } from './messagingBackend';
 import { buildReader, startSwapServer, type SwapServer } from './swapServer';
-import { newestWorkerReaches } from './swWait';
+import { ACTIVATION_LIMIT_MS, newestWorkerReaches } from './swWait';
 
 /*
  * Rollback below the first service-worker release. The host rolls back by
@@ -140,6 +140,7 @@ test('rollback to a build that predates /version.json too (v0.1.0): the host ans
 });
 
 test('kill-switch /sw.js on the rollback target: the worker and caches go, open tabs are not reloaded, the next navigation is the old build', async ({ page }) => {
+  test.setTimeout(ACTIVATION_LIMIT_MS + 90_000); // normally a few seconds; see ACTIVATION_LIMIT_MS
   await mockMessagingBackend(page);
   await page.goto(`${srv.url}/chats`);
   await controlled(page);
@@ -150,9 +151,9 @@ test('kill-switch /sw.js on the rollback target: the worker and caches go, open 
   // what the browser does on a navigation or its periodic check
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
   // Wait on the kill-switch worker itself: 'activated' is reached only after its activate handler has deleted the
-  // caches and unregistered. How long the browser takes to fetch and install it depends on the runner's load.
+  // caches and unregistered. How long that takes depends on the runner's load and on the old worker's unfinished work.
   // 'none': on an idle runner it may already have finished and unregistered; the poll below asserts the end state.
-  expect(['activated', 'none']).toContain(await newestWorkerReaches(page, ['activated']));
+  expect(['activated', 'none']).toContain(await newestWorkerReaches(page, ['activated'], ACTIVATION_LIMIT_MS));
   await expect.poll(() => workerState(page), { timeout: RECOVERY_MS }).toEqual({ registrations: 0, caches: [] });
 
   // the worker cannot see the draft, so it must not have reloaded the tab

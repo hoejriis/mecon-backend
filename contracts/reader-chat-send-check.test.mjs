@@ -2,9 +2,9 @@
 // the reference's rules hold when asked directly (byte counting, the budget arithmetic, the scope order, each refusal,
 // the key shared by a send and a local report), that the extension is compatible (an older client against this Backend,
 // this client against an older Backend, the existing schemas unchanged but for optional members), and that the validator
-// refuses what it must (an expectation that is not met, a duplicate transmission, a duplicate message). The mutation
-// script (scripts/mutation-reader-chat-send.mjs) breaks the reference, the validator and the published files one rule at
-// a time and requires a test here to fail for each.
+// refuses what it must (an expectation that is not met, a duplicate transmission, a duplicate message). The mutation script
+// (scripts/mutation-reader-chat-send.mjs) breaks the safety rules of the reference one at a time and requires a test here to
+// fail for each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

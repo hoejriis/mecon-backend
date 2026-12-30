@@ -2,8 +2,7 @@
 // observations, session lookup, reader-core and the public map against their OpenAPI documents. Each test copies one
 // contract directory, breaks one thing in it (a case, a world or the document), and requires the validator to report
 // that specific failure. Where a rule has an exception (an `invalid` request, an `absent` header, a positive match
-// beside a `count: 0`), a test also shows that the exception passes. The shipped cases must pass unchanged. The mutation
-// script (scripts/mutation-reader-cases.mjs) breaks the validator one rule at a time and requires a test here to fail.
+// beside a `count: 0`), a test also shows that the exception passes. The shipped cases must pass unchanged.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

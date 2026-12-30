@@ -3,8 +3,8 @@
 // and their order, the revision, the key that is never returned), that the extension is compatible (an older client
 // against this Backend, this client against an older Backend, the existing schemas unchanged but for optional members),
 // and that the validator refuses what it must (a case that is not met, a missing refusal, a key in an answer, a
-// Companion that is overfull). The mutation script (scripts/mutation-reader-writes.mjs) breaks the reference, the
-// validator and the published files one rule at a time and requires a test here to fail for each.
+// Companion that is overfull). The mutation script (scripts/mutation-reader-writes.mjs) breaks the safety
+// rules of the reference one at a time and requires a test here to fail for each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

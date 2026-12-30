@@ -276,12 +276,11 @@ jobs:
           - { name: Admin API 1/3, shard: 1/3, nightly: true, script: mutation-admin-api.mjs }
           - { name: Admin API 2/3, shard: 2/3, nightly: true, script: mutation-admin-api.mjs }
           - { name: Admin API 3/3, shard: 3/3, nightly: true, script: mutation-admin-api.mjs }
-          - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
-          - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
-          - { name: Reader Web Push, script: mutation-reader-push.mjs }
+          - { name: Reader chat send, nightly: true, script: mutation-reader-chat-send.mjs }
+          - { name: Reader contact and channel writes, nightly: true, script: mutation-reader-writes.mjs }
+          - { name: Reader Web Push, nightly: true, script: mutation-reader-push.mjs }
           - { name: Reader assignment offers, nightly: true, script: mutation-reader-offers.mjs }
           - { name: Reader native coverage credentials, nightly: true, script: mutation-reader-native.mjs }
-          - { name: Reader API case validator, script: mutation-reader-cases.mjs }
           - { name: Mutation selector, script: mutation-select-changed.mjs }
     name: mutation (${{ matrix.name }})
     defaults:

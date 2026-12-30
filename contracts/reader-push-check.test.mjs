@@ -4,8 +4,8 @@
 // older client against this Backend, this client against an older Backend), that the replayer and the static validator
 // handle the `observe` step, and that the validators refuse what they must (a case that is not met, a missing refusal, a
 // push that leaks a key or an id, a subscription that outlives its session). The mutation script
-// (scripts/mutation-reader-push.mjs) breaks the reference, the validators and the published files one rule at a time and
-// requires a test here to fail for each.
+// (scripts/mutation-reader-push.mjs) breaks the safety rules of the reference one at a time and requires a test here to
+// fail for each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

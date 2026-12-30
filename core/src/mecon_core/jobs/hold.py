@@ -204,9 +204,10 @@ class HoldTransport:
         return None
 
     def send(self, device: str, request_id: str, payload: bytes, ack: tuple[str, str], *,
-             retry: bool = False) -> dict:
+             retry: bool = False, hold_id: str | None = None) -> dict:
         """Write one delivery's bytes as an ``iface_req``, or refuse naming why. ``ack`` is what ``Sink.accepted``
-        gets back once the frame is queued on the socket. An explicit retry sends the bytes stored at the first send."""
+        gets back once the frame is queued on the socket. An explicit retry sends the bytes stored at the first send. With
+        ``hold_id`` it goes on that hold or nowhere: a hold that took its place is ``no_hold``."""
         why = self._token_holds(device)
         with self.lock:
             if request_id in self.sent:
@@ -216,7 +217,7 @@ class HoldTransport:
             if why is not None:
                 return {"outcome": "refused", "reason": why}
             hold = self.by_device.get(device)
-            if hold is None or not hold.armed:
+            if hold is None or not hold.armed or hold_id not in (None, hold.id):
                 return {"outcome": "refused", "reason": "no_hold"}
             try:
                 wire = payload.decode("utf-8")

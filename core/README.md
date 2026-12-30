@@ -1017,7 +1017,8 @@ handed.
 - **In the schema.** Triggers refuse a move outside the transition table, any change to a terminal job's state or
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
   that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
-  that is not the attempt's latest or comes after a transport acceptance or a device answer.
+  that is not the attempt's latest, or that a transport accepted or the device answered. A request handed to a second
+  transport after one carried it is refused too.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
@@ -1079,7 +1080,8 @@ poll_s = 1                    # how often the worker looks for due jobs
   delivery is settled `ineligible`. An attempt whose every handover was refused counts as not yet delivered: a later
   round hands over the identical stored bytes once a broker sees the device online, or the job ends `refused`
   (nothing ran) at its expiry, not `unknown`, and a cancel ends it at once. A handover a transport accepted or a
-  device answered is never settled so (a trigger refuses the record too), a publish lost in flight stays uncertain,
+  device answered is never settled so (a trigger refuses the record too); an
+  earlier handover that went out does not stop a refused repeat from being settled, a publish lost in flight stays uncertain,
   and the transport's guard against publishing a request id twice is never read as "not sent": the bytes went out.
 - **What comes in.** Per device id (a Backend login has no wildcard device level), `resp`, `status` and `ev/+` of the
   devices the `DeviceIds` port names. A live `status` is recorded by `devices.record_presence` (only its `online`
@@ -1133,8 +1135,13 @@ ends by the device's answer, by a status read or `unknown` at the abandon deadli
 
 - **The token is asked at every send**, not only every 10 s. A request to a revoked token's socket is not sent, and the
   socket is closed. A revoked or lost device is refused by the store before every delivery.
-- **One `busy` asks for one more delivery**, on either transport. A repeat with no answer of its own is not sent a third
-  time. Nor is a repeat the transport refused: that job ends `unknown`, although nothing ran.
+- **A repeat stays on its transport.** After a plain `busy` the identical bytes go out again at most every 60 s, only
+  over the transport that first carried them: the broker, or that very hold. Which one is stored
+  (`jobs_handovers`), and the schema refuses a second. When that hold is gone, the repeat waits and the job ends at its
+  abandon deadline. A new job goes where the device is then.
+- **A refusal before sending never makes a job `unknown`.** A repeat that was refused is tried again on the next
+  minute. If everything that did go out was answered `busy`, the job ends `refused` (`nothing_ran`) at the abandon
+  deadline. It ends `unknown` when something may have run.
 - **A held device is online while it is held.** Each round records it again when a broker status said otherwise, and a
   start ends the sightings a stopped core left behind.
 

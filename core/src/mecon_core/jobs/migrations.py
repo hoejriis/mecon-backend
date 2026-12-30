@@ -36,6 +36,13 @@ of its end is written). The schema holds:
   consumed once and never back.
 - An apply's first answer is kept as it was and never changes; a key is one caller's own.
 - A job's operation, fleet and preview never change, and its audit mark only rises.
+
+Step 5: which transport each delivery of an attempt was handed to (``jobs_handovers``: ``broker``, or one hold). The
+schema holds:
+
+- An attempt's request goes to one transport only: the first that did not refuse it unsent. The row never changes.
+- A repeat can be recorded as refused unsent too (``jobs_untransmitted``), judged by its own delivery's facts: no
+  transport took it and no device answered it. An attempt with no routed delivery keeps step 3's rule.
 """
 from __future__ import annotations
 
@@ -420,4 +427,52 @@ DROP TABLE jobs_dm_previews;
 """,
 )
 
-STEPS = STEPS + (STEP_2, STEP_3, STEP_4)
+_UNTRANSMITTED_FIRST = STEP_3.up[STEP_3.up.index("CREATE TRIGGER jobs_untransmitted_before"):
+                               STEP_3.up.index("CREATE TRIGGER jobs_untransmitted_is_fixed")]
+
+STEP_5 = Step(
+    5,
+    up="""
+CREATE TABLE jobs_handovers (
+    attempt_seq INTEGER NOT NULL REFERENCES jobs_attempts (seq),
+    delivery    INTEGER NOT NULL CHECK (delivery >= 1),
+    transport   TEXT    NOT NULL CHECK (transport = 'broker' OR transport GLOB 'hold:?*'),
+    PRIMARY KEY (attempt_seq, delivery)
+) WITHOUT ROWID;
+CREATE TRIGGER jobs_handover_stays_on_its_transport BEFORE INSERT ON jobs_handovers
+WHEN EXISTS (SELECT 1 FROM jobs_handovers h WHERE h.attempt_seq = NEW.attempt_seq AND h.transport IS NOT NEW.transport
+             AND NOT EXISTS (SELECT 1 FROM jobs_untransmitted u
+                             WHERE u.attempt_seq = h.attempt_seq AND u.delivery = h.delivery))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_handover_on_another_transport');
+END;
+CREATE TRIGGER jobs_handover_is_fixed BEFORE UPDATE ON jobs_handovers
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_handover_is_fixed');
+END;
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+CREATE TRIGGER jobs_untransmitted_before_any_transmission BEFORE INSERT ON jobs_untransmitted
+WHEN NEW.delivery IS NOT (SELECT deliveries FROM jobs_attempts WHERE seq = NEW.attempt_seq)
+  OR EXISTS (SELECT 1 FROM jobs_deliveries d WHERE d.seq = (
+                 SELECT max(x.seq) FROM jobs_deliveries x JOIN jobs_attempts a ON a.request_seq = x.request_seq
+                 WHERE a.seq = NEW.attempt_seq)
+             AND (d.transport_accepted IS NOT NULL OR d.settled IS NOT NULL AND d.settled IS NOT 'ineligible'))
+  OR (NOT EXISTS (SELECT 1 FROM jobs_deliveries x JOIN jobs_attempts a ON a.request_seq = x.request_seq
+                  WHERE a.seq = NEW.attempt_seq)
+      AND ((SELECT answered_at FROM jobs_attempts WHERE seq = NEW.attempt_seq) IS NOT NULL
+           OR json_extract((SELECT dispositions FROM jobs_attempts WHERE seq = NEW.attempt_seq),
+                           '$.transport_accepted') IS NOT NULL))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_untransmitted_after_transmission');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_FIRST + """
+DROP TRIGGER jobs_handover_is_fixed;
+DROP TRIGGER jobs_handover_stays_on_its_transport;
+DROP TABLE jobs_handovers;
+""",
+)
+
+STEPS = STEPS + (STEP_2, STEP_3, STEP_4, STEP_5)

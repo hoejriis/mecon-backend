@@ -12,8 +12,11 @@ Send safety, held here and by the schema's triggers:
   (``duplicate``, a ``message.get`` that found nothing), and at most every ``redeliver_s``.
 - A handover the transport refused before anything was transmitted (``handover_refused``) is settled as never
   transmitted: the delivery count stays, the refusal is recorded beside it, and the attempt counts as not yet
-  delivered, so a later round hands over the identical stored bytes again. Never once a transport took the bytes or
-  any device answer arrived; a publish that may have reached a transport stays uncertain.
+  delivered, so a later round hands over the identical stored bytes again. Never once a transport took that handover's
+  bytes or a device answered it; a publish that may have reached a transport stays uncertain. A repeat refused so is
+  tried again on the same cadence, and never ends the job ``unknown``: when all that went out was answered ``busy``, the
+  abandon deadline ends the job ``refused``, ``nothing_ran``.
+- A request is repeated only over the transport it first went out on (``deliver``'s ``over``, ``jobs_handovers``).
 - A job gets at most one new attempt, and only after a ``replay`` to an attempt delivered exactly once.
 - An uncertain outcome ends ``unknown`` (the abandon deadline, ``unknown-job``, a device-reported ``unknown``) and
   is never sent again or sent another way. ``failed`` is only ever the device's own word.
@@ -221,8 +224,10 @@ class JobStore:
     def sign(self, worker: str, job_id: str) -> Answer:
         return self._run(lambda tx: tx.sign(worker, job_id))
 
-    def deliver(self, worker: str, job_id: str) -> Answer:
-        return self._run(lambda tx: tx.deliver(worker, job_id))
+    def deliver(self, worker: str, job_id: str, over: str | None = None) -> Answer:
+        """``over``: the transport the caller will hand the delivery to, by a name that is never used for another
+        (``broker``, or one hold). A request that went out on another is not delivered: ``pinned``, with its name."""
+        return self._run(lambda tx: tx.deliver(worker, job_id, over))
 
     def transport_ack(self, job_id: str, target: str) -> Answer:
         return self._run(lambda tx: tx.transport_ack(job_id, target))
@@ -463,7 +468,10 @@ class _Tx:
                     answered = cur["dispositions"]["device_answered"] if cur else None
                     self.set_state(j, "refused", "nothing_ran", answered["status"] if answered else None)
             elif not undelivered and self.now >= cur["signed_at"] + self.cfg.abandon_s:
-                self.set_state(j, "unknown", "abandon_deadline")
+                if self.nothing_left(cur):
+                    self.set_state(j, "refused", "nothing_ran", "busy")
+                else:
+                    self.set_state(j, "unknown", "abandon_deadline")
 
     # -- attempts and controls --------------------------------------------------------------------------------------
 
@@ -505,7 +513,7 @@ class _Tx:
             return {"outcome": "route_refused", "reason": r["reason"]}
         return r
 
-    def send_attempt(self, j: _Job, a: dict) -> dict | None:
+    def send_attempt(self, j: _Job, a: dict, over: str | None = None) -> dict | None:
         """Hand the attempt's stored bytes to a transport: never new ones. With routes, None when it went out, else
         why the route rules held it back (nothing is counted then)."""
         held = self.route(j, a["request_seq"])
@@ -519,6 +527,10 @@ class _Tx:
                   a["deliveries"])
         if j.state == "accepted":
             self.set_state(j, "dispatched")
+        if over is not None:
+            self.flush()
+            self.c.execute("INSERT INTO jobs_handovers (attempt_seq, delivery, transport) VALUES (?, ?, ?)",
+                           (a["seq"], a["deliveries"], over))
         return None
 
     def send_control(self, j: _Job, a: dict, op: str) -> dict:
@@ -640,7 +652,7 @@ class _Tx:
             return {"outcome": "refused"}
         return {"outcome": "signed", "attempt": f"att_{self.make_attempt(j)['seq']}"}
 
-    def deliver(self, worker: str, job_id: str) -> dict:
+    def deliver(self, worker: str, job_id: str, over: str | None = None) -> dict:
         j = self.find(job_id)
         if j is None:
             return {"outcome": "unknown_job"}
@@ -660,7 +672,7 @@ class _Tx:
             return {"outcome": "halted"}
         if first:
             a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]
-            held = self.send_attempt(j, a)
+            held = self.send_attempt(j, a, over)
             if held is not None:
                 return held
             return {"outcome": "delivered", "attempt": f"att_{a['seq']}", "delivery": a["deliveries"]}
@@ -686,23 +698,37 @@ class _Tx:
         # A transport retry of the identical bytes: only while no answer opened the job or may mean it ran.
         if j.state == "dispatched" and not cur["read_only"] \
                 and self.now - cur["last_delivery_at"] >= self.cfg.redeliver_s \
-                and (self.cfg.redeliver_unanswered or self.retry_asked(cur)):
-            held = self.send_attempt(j, cur)
+                and (self.cfg.redeliver_unanswered or _asked_again(cur)):
+            pin, _ = self.handed(cur)
+            if over is not None and pin != over:
+                return {"outcome": "pinned", "transport": pin}
+            held = self.send_attempt(j, cur, over)
             if held is not None:
                 return held
             return {"outcome": "redelivered", "attempt": f"att_{cur['seq']}", "delivery": cur["deliveries"]}
         later = j.state == "dispatched" and not cur["read_only"] \
-            and (self.cfg.redeliver_unanswered or self.retry_asked(cur))
+            and (self.cfg.redeliver_unanswered or _asked_again(cur))
         return {"outcome": "too_soon" if later else "idle"}
 
-    def retry_asked(self, a: dict) -> bool:
-        """The device's ``busy`` is its answer to the latest delivery (or came after it). One ``busy`` asks for one more
-        delivery: a repeat with no answer of its own may have left, and is not sent again. Nor is a repeat the transport
-        refused: the schema records no refusal after an answer, so that job ends ``unknown`` at the abandon deadline."""
-        if not _asked_again(a):
+    def handed(self, a: dict) -> tuple[str | None, set[int]]:
+        """(the transport the request first went out on, None before that; the deliveries refused unsent)."""
+        unsent = {d for (d,) in self.c.execute("SELECT delivery FROM jobs_untransmitted WHERE attempt_seq = ?",
+                                               (a["seq"],))}
+        if _sent(a) == 0:
+            return None, unsent
+        row = self.c.execute("SELECT transport FROM jobs_handovers h WHERE attempt_seq = ? AND NOT EXISTS (SELECT 1 FROM "
+                             "jobs_untransmitted u WHERE u.attempt_seq = h.attempt_seq AND u.delivery = h.delivery) "
+                             "ORDER BY delivery LIMIT 1", (a["seq"],)).fetchone()
+        return ("broker" if row is None else row[0]), unsent  # no row: sent before holds carried jobs
+
+    def nothing_left(self, a: dict) -> bool:
+        """A repeat was refused before it was sent, and every delivery that did go out was answered ``busy``: nothing of
+        the attempt can have run."""
+        if not a["untransmitted"] or not _asked_again(a) or self.rt is None:
             return False
-        ds = [] if self.rt is None else self.rt.deliveries(a["request_seq"])
-        return not ds or ds[-1]["settled"] == "device_answered" or a["answered_at"] > a["last_delivery_at"]
+        _, unsent = self.handed(a)
+        return all(n in unsent or d["settled"] == "device_answered"
+                   for n, d in enumerate(self.rt.deliveries(a["request_seq"]), 1))
 
     def transport_ack(self, job_id: str, target: str) -> dict:
         j = self.find(job_id)
@@ -734,9 +760,10 @@ class _Tx:
         d = ds[-1] if ds else None
         if self.rt is not None and d is None:
             return {"outcome": "unknown_target"}
-        # Send safety: once a transport took the bytes or a device answered, the handover is never undone.
-        if a["dispositions"]["transport_accepted"] is not None or a["answered_at"] is not None \
-                or d is not None and (d["transport_accepted"] is not None or d["settled"] not in (None, "ineligible")):
+        # Send safety: once a transport took this handover's bytes or a device answered it, it is never undone. An
+        # earlier handover that went out says nothing about this one, which only its own delivery's facts can tell.
+        if (a["dispositions"]["transport_accepted"] is not None or a["answered_at"] is not None) if d is None \
+                else (d["transport_accepted"] is not None or d["settled"] not in (None, "ineligible")):
             return {"outcome": "transmitted"}
         if d is not None and d["settled"] is None:
             self.rt.settle(d, "ineligible")  # section 7.6: its route went before a transport took it; nothing was sent

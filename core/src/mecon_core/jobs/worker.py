@@ -12,11 +12,12 @@ One round (``step``):
    deliver, and hand each delivery's stored bytes to that transport once the store has committed it. A job whose
    device neither can reach is not delivered at all (nothing is counted); the reason is logged once per change.
 
-**One transport per delivery.** A device with an armed hold is reached over the hold and over nothing else, also while
-the hold waits for an earlier answer (``hold_busy``: the job waits too). Any other device is reached over the broker. The
-choice is made once per delivery: a transport that refuses is never followed by the other in the same round, so the
-bytes are never on both. The next round chooses again, and only for a handover that was settled as never transmitted
-or answered ``busy``.
+**One transport per request.** A new request to a device with an armed hold goes over the hold and over nothing else,
+also while the hold waits for an earlier answer (``hold_busy``: the job waits too). Any other device is reached over the
+broker. A transport that refuses is never followed by the other in the same round. Once a request went out, it is
+repeated (after a ``busy``, at most every 60 s) only over the same transport: the broker, or that very hold. The store
+keeps which (``jobs_handovers``), so a restart does not forget it. When that transport cannot reach the device the
+repeat waits, and the job ends at its abandon deadline; a status read is a request of its own, and goes where a new one goes.
 
 The store runs with ``redeliver_unanswered`` off (``WORKER_SETTINGS``): the broker contract forbids publishing the
 same request again by itself, so an unanswered request is never re-sent; it is read with a status read when quiet and
@@ -26,7 +27,8 @@ bytes out again, as an explicit retry. A delivery on a route this transport does
 one over the broker's request bound, a sensitive operation with no channel nonce) rolls the delivery back: nothing is
 numbered, stored or counted, the reason is logged once per change, and the job ends at its expiry if it never clears.
 
-A handover the transport refused before anything went out (``NEVER_SENT``: the hold ended, or its token no longer holds; no broker counts the device online any
+A handover the transport refused before anything went out (``NEVER_SENT``: the hold ended, or its token no longer holds;
+no broker counts the device online any
 more, its presence is unknown, the route is not ``direct``, the device has no topic id, or the link refused the publish)
 is settled with the store as never transmitted (``handover_refused``): the job stays deliverable, and a
 later round hands the identical stored bytes over once a transport reaches the device. A publish that may have
@@ -90,16 +92,34 @@ class BrokerWorker:
 
     # -- the deliverer ------------------------------------------------------------------------------------------------
 
-    def pick(self, device: str) -> tuple["BrokerTransport | HoldTransport | None", str | None]:
-        """(the one transport a request for the device goes to now, None) or (None, why there is none)."""
+    def pick(self, device: str) -> tuple[str | None, str | None]:
+        """(the one transport a new request for the device goes to now, None) or (None, why there is none)."""
         if self.hold is not None:
             held, why = self.hold.route(device)
             if held is not None:
-                return self.hold, None
+                return self._hold_name(held), None
             if why != "no_hold":
                 return None, why
         broker, why = self.transport.route(device)
-        return (None, why) if broker is None else (self.transport, None)
+        return (None, why) if broker is None else ("broker", None)
+
+    def _hold_name(self, hold_id: str) -> str:
+        return f"hold:{self.store.boot}:{hold_id}"  # a hold's id is of one start of the core
+
+    def reachable(self, device: str, over: str) -> bool:
+        """The transport ``over`` can carry a request to the device now."""
+        if over == "broker":
+            return self.transport.route(device)[0] is not None
+        held = None if self.hold is None else self.hold.route(device)[0]
+        return held is not None and over == self._hold_name(held)
+
+    def deliver(self, job_id: str, device: str, over: str) -> tuple[str, Answer]:
+        """Ask the store to deliver over ``over``, or, for a repeat, over the transport its request went out on."""
+        a = self._store(lambda s: s.deliver(self.name, job_id, over))
+        if a.response["outcome"] == "pinned" and self.reachable(device, a.response["transport"]):
+            over = a.response["transport"]
+            a = self._store(lambda s: s.deliver(self.name, job_id, over))
+        return over, a
 
     def keep_held_online(self) -> None:
         """Record every armed device online that is not: a broker's own status is of another link."""
@@ -125,8 +145,8 @@ class BrokerWorker:
         open_ids = {job_id for job_id, _ in due}
         self.held = {j: why for j, why in self.held.items() if j in open_ids}
         for job_id, device in due:
-            transport, why = self.pick(device)
-            if transport is None:
+            over, why = self.pick(device)
+            if over is None:
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
                     self.log.info("job %s not delivered now: %s", job_id, why, extra={"job": job_id, "device": device})
@@ -134,7 +154,7 @@ class BrokerWorker:
             if self._store(lambda s: s.claim(self.name, job_id)).response["outcome"] != "claimed":
                 continue
             try:
-                a: Answer = self._store(lambda s: s.deliver(self.name, job_id))
+                over, a = self.deliver(job_id, device, over)
             except SignerRefused as e:
                 # Nothing was signed, numbered or counted (the operation rolled back); the job stays as it was and
                 # ends at its expiry unless the refusal clears (a device enrolled, a nonce wired).
@@ -147,10 +167,10 @@ class BrokerWorker:
             self.held.pop(job_id, None)
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
             for h in a.deliveries:
-                out.append(self.hand(transport, device, h, retry))
+                out.append(self.hand(over, device, h, retry))
         return out
 
-    def hand(self, transport: "BrokerTransport | HoldTransport", device: str, h: dict, retry: bool) -> dict:
+    def hand(self, over: str, device: str, h: dict, retry: bool) -> dict:
         route = h.get("route") or {}
         if route.get("kind") != "direct":
             self.log.warning("job %s: request %s went out on route %s, which this transport does not carry",
@@ -159,7 +179,11 @@ class BrokerWorker:
                                     "route": route.get("kind")})
             r = {"outcome": "refused", "reason": "route_not_carried"}
         else:
-            r = transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]), retry=retry)
+            args = (device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]))
+            if over == "broker" or self.hold is None:
+                r = self.transport.send(*args, retry=retry)
+            else:
+                r = self.hold.send(*args, retry=retry, hold_id=over.rpartition(":")[2])
             if r["outcome"] == "refused":
                 self.log.warning("job %s: request %s not sent: %s", h["job"], h["request_id"], r["reason"],
                                  extra={"job": h["job"], "request": h["request_id"], "device": device,

@@ -6,6 +6,7 @@ online for as long as it is held. In process on the real store, worker and both 
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 
 import pytest
@@ -181,41 +182,152 @@ def test_a_frame_that_may_have_left_is_never_sent_again(w):
     assert first not in [r["id"] for r in b.requests()] and w.reqs() == []
 
 
-def test_a_plain_busy_brings_the_identical_bytes_out_again_over_the_hold(w):
+def sent_to(a: FakeAgent, w: HW, job: str) -> int:
+    """How often the agent got the job's own request (status reads are requests of their own)."""
+    return [r["id"] for r in a.requests()].count(w.view(job)["attempts"][0]["request_id"])
+
+
+def published(w: HW, job: str) -> int:
+    return [m["payload"].decode() for m in w.reqs()].count(w.view(job)["attempts"][0]["bytes"])
+
+
+def busy_on_the_hold(w: HW) -> tuple[FakeAgent, str]:
     a, job = w.agent(), w.job()
-    w.worker.step()
+    assert w.worker.step() == SENT
     a.answer(w.result(job, status="busy"))
-    w.rounds(2)
-    assert len(a.requests()) == 2 and a.requests()[0] == a.requests()[1] and w.reqs() == []
-    a.close()  # one busy asks for one more try: that one may have left, so neither transport gets it again
+    return a, job
+
+
+def test_a_busy_repeats_the_identical_bytes_every_minute_until_answered_and_only_over_the_hold(w):
+    a, job = busy_on_the_hold(w)
+    w.devices[w.dev].connect("cloud")
+    w.rounds(4)
+    assert len(a.requests()) == 5 and all(r == a.requests()[0] for r in a.requests())
+    assert len(w.env.signed) == 1 and w.reqs() == []
+    a.answer(w.result(job, status="ok", state="applied"))
+    assert w.view(job)["state"] == "succeeded"
+
+
+def test_a_repeat_never_goes_from_the_hold_to_the_broker_or_to_a_hold_that_took_its_place(w):
+    a, job = busy_on_the_hold(w)
+    a.close()
+    w.devices[w.dev].connect("cloud")
+    w.rounds(3)
+    assert w.reqs() == []
     b = w.agent()
+    w.rounds(66)
+    assert sent_to(b, w, job) == 0 == published(w, job) and sent_to(a, w, job) == 1
+    v = w.view(job)
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"  # its hold is gone for good
+
+
+def test_a_repeat_never_goes_from_the_broker_to_a_hold_and_goes_on_over_the_broker(w):
+    w.devices[w.dev].connect("cloud")
+    job = w.job()
+    assert w.worker.step() == [{"outcome": "published", "broker": "cloud"}]
+    w.links["cloud"].accept()
+    w.devices[w.dev].send("resp", TestOnlyEnvelopes.answer(w.dev, w.result(job, status="busy")))
+    w.later(1)
+    a = w.agent()
+    w.later(60)
+    w.devices[w.dev].status()  # online on both, and the hold is where a new request goes
+    assert w.worker.step() == [{"outcome": "published", "broker": "cloud"}]
+    assert published(w, job) == 2 and a.requests() == []
+    other = w.job()
+    assert w.worker.step() == SENT and sent_to(a, w, other) == 1
+
+
+def test_a_repeat_stays_on_its_transport_after_a_restart(w):
+    _, job = busy_on_the_hold(w)
+    w.hold = HoldTransport(w.env, w.clock, lambda d: NODE_KEY)
+    w.boot()
+    b = w.agent()  # the first hold of the new start has the id the old one had
+    assert b.hold_id == "hold_1"
     w.devices[w.dev].connect("cloud")
     w.rounds(10)
-    assert b.requests() == [] and w.reqs() == []
+    assert sent_to(b, w, job) == 0 == published(w, job)
 
 
-def test_a_busy_that_answers_the_retry_asks_for_one_more(w):
-    a, job = w.agent(), w.job()
+def test_a_request_sent_before_the_transports_were_kept_repeats_over_the_broker(w):
+    w.devices[w.dev].connect("cloud")
+    job = w.job()
     w.worker.step()
-    for n in (2, 3):
-        a.answer(w.result(job, status="busy", epoch=n))
-        w.rounds(3)
-        assert len(a.requests()) == n
-    assert len(w.env.signed) == 1
-
-
-def test_a_retry_the_transport_refused_is_not_tried_again_and_ends_unknown(w):
-    a, job = w.agent(), w.job()
+    w.links["cloud"].accept()
+    with transaction(w.conn):
+        w.conn.execute("DELETE FROM jobs_handovers")
+    w.devices[w.dev].send("resp", TestOnlyEnvelopes.answer(w.dev, w.result(job, status="busy")))
+    a = w.agent()
+    w.later(60)
+    w.devices[w.dev].status()
     w.worker.step()
-    a.answer(w.result(job, status="busy"))
-    before_send(w, a.close)
+    assert published(w, job) == 2 and a.requests() == []
+
+
+def test_a_hold_replaced_between_the_choice_and_the_send_gets_nothing(w):
+    a, job = busy_on_the_hold(w)
+    new = []
+
+    def replace():
+        a.close()
+        new.append(w.agent())
+    before_send(w, replace)
     w.later(60)
     assert w.worker.step() == [{"outcome": "refused", "reason": "no_hold"}]
-    b = w.agent()
+    assert new[0].requests() == [] and w.view(job)["state"] == "dispatched"
+
+
+def test_a_repeat_refused_before_it_was_sent_is_tried_again_a_minute_later(w):
+    a, job = busy_on_the_hold(w)
+    real, w.hold.send = w.hold.send, lambda *x, **kw: {"outcome": "refused", "reason": "token_unchecked"}
     w.rounds(3)
-    assert b.requests() == []
+    assert sent_to(a, w, job) == 1 and w.view(job)["attempts"][0]["deliveries"] == 4
+    w.hold.send = real
+    w.rounds(1)
+    assert sent_to(a, w, job) == 2 and w.view(job)["state"] == "dispatched"
+
+
+@pytest.mark.parametrize("over", ["hold", "broker"])
+def test_repeats_refused_before_they_were_sent_never_end_the_job_unknown(w, over):
+    if over == "hold":
+        _, job = busy_on_the_hold(w)
+        w.hold.send = lambda *x, **kw: {"outcome": "refused", "reason": "hold_closed"}
+        w.rounds(70)
+    else:
+        w.devices[w.dev].connect("cloud")
+        job = w.job()
+        w.worker.step()
+        w.links["cloud"].accept()
+        w.devices[w.dev].send("resp", TestOnlyEnvelopes.answer(w.dev, w.result(job, status="busy")))
+        w.transport.send = lambda *x, **kw: {"outcome": "refused", "reason": "link_down"}
+        for _ in range(70):
+            w.later(60)
+            w.devices[w.dev].status()
+            w.worker.step()
+    v = w.view(job)
+    assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran" and v["outcome"]["device_status"] == "busy"
+
+
+def test_a_repeat_that_may_have_left_still_ends_unknown_when_a_later_one_is_refused(w):
+    a, job = busy_on_the_hold(w)
+    w.rounds(1)
+    assert sent_to(a, w, job) == 2  # queued, and never answered
+    w.hold.send = lambda *x, **kw: {"outcome": "refused", "reason": "hold_closed"}
     w.rounds(70)
-    assert w.view(job)["state"] == "unknown" and len(a.requests()) == 1
+    v = w.view(job)
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
+
+
+def test_the_schema_holds_a_request_to_its_transport_and_a_sent_repeat_to_having_been_sent(w):
+    busy_on_the_hold(w)
+    w.rounds(1)
+    for sql, why in (
+            ("INSERT INTO jobs_handovers VALUES (1, 3, 'broker')", "jobs_handover_on_another_transport"),
+            ("INSERT INTO jobs_handovers VALUES (1, 3, 'hold:1:hold_2')", "jobs_handover_on_another_transport"),
+            ("UPDATE jobs_handovers SET transport = 'broker'", "jobs_handover_is_fixed"),
+            ("INSERT INTO jobs_untransmitted VALUES (1, 1, 0)", "jobs_untransmitted_after_transmission"),
+            ("INSERT INTO jobs_untransmitted VALUES (1, 2, 0)", "jobs_untransmitted_after_transmission")):
+        with pytest.raises(sqlite3.IntegrityError, match=why), transaction(w.conn):
+            w.conn.execute(sql)
 
 
 # -- the token ---------------------------------------------------------------------------------------------------------

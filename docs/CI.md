@@ -50,8 +50,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     request on that commit. `full-ci` needs the same approval, but a push does not remove it.
   - Each workflow's `scope` job (in core and reader-backend a step of the `test` job) reads the label and the reviews and writes the outputs `mutation` and
     `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
-    `early`, since a skipped job reports success. When the labels or the reviews cannot be read, the jobs run. Pushes to
-    `main`, nightly runs and manual runs read neither.
+    `early`, since a skipped job reports success. While a newer run of the same workflow on the same head has not
+    ended (the label event's run), the gate waits for it instead ("a newer run is queued"); a failed test or a
+    failed verdict stays red. When the labels or the reviews cannot be read, the jobs run. Pushes to `main`, nightly
+    runs and manual runs read neither.
   - Adding any label starts the workflows again on the same head; removing one starts nothing, and the results at the
     head stay (Issue #472). Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
@@ -156,6 +158,21 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   runners, as the `scope` jobs do, so they do not wait in the shards' queue (Issue #479). `short` has little room: a job
   there takes seconds, and `scripts/test_ci_gate.py` (`ShortRunners`) lists every one by name.
 
+## The merge train
+
+- A push to a `train/*` branch is a merge-train candidate: `main` as it was when the batch was built, with the batch's
+  pull requests squashed on top. Every component workflow and `gate` run on it, like on a push to `main` that moved
+  under its pull request: the full set, with the mutants on the lines the batch changes. Each candidate run has its own
+  concurrency group and is never cancelled. It posts the same `gate` and `verdict/<component>` contexts as any run,
+  which is how the train reads the batch's verdict.
+- The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
+  message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
+  with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
+- While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
+  build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
+  does not ask for the `mutation` label. The candidate runs the mutants once per batch instead. With the variable off,
+  pull requests run as described above.
+
 ## Nightly runs
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
@@ -229,6 +246,7 @@ python3 scripts/guarded_mutation.py check
 python3 -m unittest scripts/test_guarded_mutation.py
 python3 -m unittest scripts/test_ci_main_scope.py
 python3 -m unittest scripts/test_schedule_moved.py
+python3 -m unittest scripts/test_ci_push_base.py
 python3 -m unittest scripts/test_mutation_select.py
 python3 -m unittest scripts/test_release_next.py
 python3 -m unittest scripts/test_ci_gate.py

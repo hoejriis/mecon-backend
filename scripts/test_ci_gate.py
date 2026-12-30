@@ -337,8 +337,9 @@ class FakeForge:
     def gate(self):
         return [r for r in self.rows if r["context"] == "gate"][-1]["status"]
 
-    def put(self, ctx, state, desc=""):
-        self.rows.append({"id": len(self.rows) + 1, "context": ctx, "status": state, "description": desc})
+    def put(self, ctx, state, desc="", url=""):
+        self.rows.append({"id": len(self.rows) + 1, "context": ctx, "status": state, "description": desc,
+                          "target_url": url})
 
 
 def forge_with_plan(plan="core"):
@@ -1724,3 +1725,167 @@ class PrForge(FakeForge):
                 raise OSError("404")
             return {"commit": {"id": self.tips[ref]}}
         return super().__call__(method, path, body)
+
+
+def run_url(run, job):
+    return f"/o/r/actions/runs/{run}/jobs/{job}"
+
+
+class NewerRunQueued(unittest.TestCase):
+    """Issue #454: a verdict without the mutation set waits, not red, while a newer run of its workflow on the same head
+    has not ended (the label event's run). The rows follow PR 408's head on 2026-12-29."""
+
+    REASON = "mutation not run (no `mutation` label)"
+    T, S, R = "capture / test (pull_request)", "capture / scope (pull_request)", "capture / mutation-report (pull_request)"
+
+    def first_run(self, f, run=3994):
+        f.put(self.S, "pending", "Waiting to run", run_url(run, 0))
+        f.put(self.T, "pending", "Blocked by required conditions", run_url(run, 1))
+        f.put(self.R, "pending", "Blocked by required conditions", run_url(run, 2))
+        f.put(self.S, "success", "Successful in 7s", run_url(run, 0))
+        f.put(self.T, "pending", "Waiting to run", run_url(run, 1))
+
+    def second_run_queued(self, f, run=4005):
+        f.put(self.S, "pending", "Waiting to run", run_url(run, 0))
+        f.put(self.T, "pending", "Blocked by required conditions", run_url(run, 1))
+
+    def verdict_of_first(self, f, state="success", desc="tests=140 mutation=off"):
+        f.put(self.T, "pending", "Has started running", run_url(3994, 1))
+        f.put("verdict/capture", state, desc)
+
+    def forge(self, second=True):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        if second:
+            self.second_run_queued(f)
+        self.verdict_of_first(f)
+        return f
+
+    def test_the_three_steps_wait_for_the_newer_run(self):
+        f = self.forge()
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual(v, "wait")
+        self.assertEqual(why, ["capture: a newer run is queued (run 4005)"])
+        self.assertEqual(f.gate(), "pending")
+
+    def test_without_the_second_run_it_is_red_as_today(self):
+        v, why = g.evaluate_and_post(self.forge(second=False), "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("fail", [f"capture: {self.REASON}"]))
+
+    def test_a_label_before_approval_waits_too_and_is_red_without_the_newer_run(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, desc="tests=140 mutation=early")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("wait", ["capture: a newer run is queued (run 4005)"]))
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.verdict_of_first(f, desc="tests=140 mutation=early")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("fail", [f"capture: {g.EARLY_LABEL_REASON}"]))
+
+    def test_after_the_second_run_ended_without_a_verdict_it_is_red(self):
+        f = self.forge()
+        f.put(self.T, "success", "Successful in 1m3s", run_url(3994, 1))
+        f.put(self.R, "success", "Has been skipped", run_url(3994, 2))
+        f.put(self.S, "success", "Successful in 5s", run_url(4005, 0))
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        f.put(self.R, "success", "Has been skipped", run_url(4005, 2))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s")), ("fail", [f"capture: {self.REASON}"]))
+
+    def test_a_cancelled_second_run_has_ended(self):
+        f = self.forge()
+        f.put(self.T, "success", "Successful in 1m3s", run_url(3994, 1))
+        f.put(self.S, "failure", g.CANCELLED, run_url(4005, 0))
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_a_failed_test_in_the_first_run_stays_red(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        f.put(self.T, "failure", "Failure", run_url(3994, 1))
+        v, why = g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))
+        self.assertEqual(v, "fail")
+        self.assertNotIn("newer run", why[0])
+
+    def test_a_failed_verdict_stays_red_while_its_job_is_finishing(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "failure"))
+        self.assertEqual(v, "fail")
+        self.assertNotIn("newer run", why[0])
+
+    def test_a_failed_verdict_with_a_green_job_stays_red(self):
+        # the job itself reads green and older than the verdict, so only the verdict's own state decides
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        v, why = g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))
+        self.assertEqual(v, "fail")
+        self.assertIn("verdict failure", why[0])
+
+    def test_the_verdict_s_run_is_read_from_its_own_job_only(self):
+        # the newer run's scope starts between the first run's test start and its verdict: the verdict is still 3994's
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        f.put(self.T, "pending", "Has started running", run_url(3994, 1))
+        f.put(self.S, "pending", "Has started running", run_url(4005, 0))
+        f.put("verdict/capture", "success", "tests=140 mutation=off")
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "wait")
+
+    def test_the_verdict_s_run_is_read_from_rows_before_it_only(self):
+        # a row of the newer run's test job after the verdict does not make the verdict that run's
+        f = self.forge()
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s")),
+                         ("wait", ["capture: a newer run is queued (run 4005)"]))
+
+    def test_no_verdict_row_answers_none(self):
+        st = g.Statuses({}, rows=[(1, self.T, "pending", "", run_url(4005, 1))])
+        self.assertIsNone(g.newer_run_open(st, "capture", "test", "verdict/capture"))
+
+    def test_a_queued_run_of_another_workflow_does_not_count(self):
+        f = self.forge(second=False)
+        f.put("images / smoke (capture, mecon-capture)", "pending", "Waiting to run", run_url(4006, 6))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_an_older_run_still_open_does_not_count(self):
+        # the verdict came from the newer run; the older run's rows still read pending
+        f = forge_with_plan("capture")
+        self.first_run(f, 3994)
+        self.first_run(f, 4005)
+        f.put(self.T, "pending", "Has started running", run_url(4005, 1))
+        f.put("verdict/capture", "success", "tests=140 mutation=off")
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_the_newer_run_s_own_verdict_decides(self):
+        f = self.forge()
+        f.put(self.T, "pending", "Has started running", run_url(4005, 1))
+        f.put("verdict/capture", "success", "tests=140 mutation=on")
+        f.put(self.T, "success", "Successful in 2m3s", run_url(4005, 1))
+        f.put(self.S, "success", "Successful in 5s", run_url(4005, 0))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "pass")
+
+    def test_rows_without_run_numbers_keep_today_s_red(self):
+        # plain dicts and rows with no target_url (older forge rows, other tests) cannot tell: red as before
+        st = {"verdict/capture": ("success", "tests=4 mutation=off"), self.T: ("success", "")}
+        self.assertEqual(g.decide({"capture"}, st)[0], "fail")
+        f = forge_with_plan("capture")
+        f.put(self.T, "pending", "Has started running")
+        f.put("verdict/capture", "success", "tests=4 mutation=off")
+        f.put(self.S, "pending", "Waiting to run", run_url(4005, 0))  # not the test job: that would read as running
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_run_of(self):
+        self.assertEqual(g.run_of("/o/r/actions/runs/4005/jobs/1"), 4005)
+        self.assertEqual(g.run_of("https://h/o/r/actions/runs/12"), 12)
+        self.assertIsNone(g.run_of("/o/r/actions/runs/12x/jobs/1"))
+        self.assertIsNone(g.run_of(""))
+        self.assertIsNone(g.run_of(None))

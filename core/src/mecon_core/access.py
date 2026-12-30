@@ -108,7 +108,8 @@ CAPABILITIES: dict[str, Capability] = _rows(
                source="core", area="events"),
     # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
     # and the caller's read mark (markConversationRead). Message text: the assignee only. ``messaging.read`` also reads
-    # the caller's own identities (listIdentities), with these devices as the Companions it names.
+    # the caller's own identities (listIdentities), with these devices as the Companions it names, and the
+    # channels these devices carry (listChannels).
     Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,

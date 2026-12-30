@@ -152,6 +152,7 @@ EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180
 HISTORY_TESTS = ("tests/test_history.py",)
 DIRECTORY_TESTS = ("tests/test_directory.py",)
 CONTACT_TESTS = ("tests/test_contacts.py",)
+CHANNEL_TESTS = ("tests/test_channels.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -2290,6 +2291,17 @@ MUTANTS = [
      [('cursors.decode(allowed, CONTACTS, body["cursor"])', 'cursors.decode(allowed, "listDevices", body["cursor"])')], CONTACT_TESTS),
     ("mk11", "an Instance Admin reads every fleet's contacts", "access.py",
      [('Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member"})', 'Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member", "instance_admin"})')], CONTACT_TESTS),
+    # the channels: the caller's own devices', without a key
+    ("mx1", 'the channels of every device are listed', "messaging/directory.py",
+     [('WHERE device_id IN ({scope_sql})) ORDER', 'WHERE 1 OR device_id IN ({scope_sql})) ORDER')], CHANNEL_TESTS),
+    ("mx2", 'slots read again keep what the device no longer carries', "messaging/directory.py",
+     [('"DELETE FROM messaging_channel_carriers WHERE device_id = ?"', '"DELETE FROM messaging_channel_carriers WHERE device_id = ? AND 0"')], CHANNEL_TESTS),
+    ("mx3", 'a hash the device did not report is answered as an empty one', "messaging/directory_http.py",
+     [('"hash": c.key_hash or None', '"hash": c.key_hash')], CHANNEL_TESTS),
+    ("mx4", 'more of a key than its one-byte hash can be stored', "messaging/migrations.py",
+     [('(length(key_hash) = 2 AND', '(length(key_hash) >= 2 AND')], CHANNEL_TESTS),
+    ("mx5", 'a private channel is one record in two fleets', "messaging/directory.py",
+     [('key = (row[0], name', 'key = ("", name')], CHANNEL_TESTS),
 ]
 
 

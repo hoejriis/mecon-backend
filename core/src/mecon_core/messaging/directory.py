@@ -1,5 +1,5 @@
-"""The messaging module's directory: the messaging identities of each account and the contacts of each fleet. Internal
-to the module.
+"""The messaging module's directory: the messaging identities of each account, the contacts of each fleet and the
+channels its devices carry. Internal to the module.
 
 **Identities.** An identity belongs to one account (``account_id``) and names the Companion that carries it (``device_id``, or none). A
 read names both in its query: the row is the caller's own, and its ``device_id`` is shown only when that device is in the
@@ -12,6 +12,11 @@ A Companion carries at most one identity that may send (the schema holds it); an
 nothing of one fleet's record (its name, when it was heard, that it exists) is in the other's. A caller sees the records
 of a fleet in its scope subquery that a device now in that fleet holds or that the fleet's observers heard in the last
 ``HEARD_S``; and, whoever holds them, the peers of its own conversations (``history``'s rule of whose those are).
+
+**Channels.** A channel is what a device reports of it: its name, its visibility and the one-byte hash of its key. The
+key is never given to this module and has no column. Devices of one fleet that report the same three carry one channel,
+with one id; devices of two fleets carry two. A caller sees the channels carried by the devices in its scope subquery,
+and an answer never says who else carries one.
 """
 from __future__ import annotations
 
@@ -121,3 +126,42 @@ def contacts_page(conn: sqlite3.Connection, account_id: str, fleets: tuple[str, 
         f"AND v.holder_id = ? AND v.device_id IN ({devices[0]}))) ORDER BY c.seq LIMIT ?",
         (after, *fleets[1], now - HEARD_S, account_id, *devices[1], n)).fetchall()
     return [Contact(*r) for r in rows]
+
+
+@dataclass(frozen=True)
+class Channel:
+    channel_id: str
+    name: str
+    visibility: str
+    key_hash: str  # two lowercase hex digits, or empty when the device did not report it
+
+
+def record_carried_channels(conn: sqlite3.Connection, device_id: str,
+                            channels: Iterable[tuple[str, str, str | None]]) -> list[str]:
+    """All the channels a device carries, as its slots were read: ``(name, visibility, one-byte key hash or None)``
+    each, in the caller's write transaction. They replace what was recorded for the device. Their ids, in the order
+    given. A device never read here carries none."""
+    conn.execute("DELETE FROM messaging_channel_carriers WHERE device_id = ?", (device_id,))
+    row = conn.execute("SELECT fleet_id FROM devices_v_principals WHERE device_id = ? LIMIT 1", (device_id,)).fetchone()
+    if row is None:
+        return []
+    ids = []
+    for name, visibility, key_hash in channels:
+        key = (row[0], name, visibility, key_hash or "")
+        conn.execute("INSERT INTO messaging_channels (channel_id, fleet_id, name, visibility, key_hash) "
+                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT (fleet_id, name, visibility, key_hash) DO NOTHING",
+                     (f"chn_{secrets.token_hex(16)}", *key))
+        ids.append(conn.execute("SELECT channel_id FROM messaging_channels WHERE fleet_id = ? AND name = ? "
+                                "AND visibility = ? AND key_hash = ?", key).fetchone()[0])
+    conn.executemany("INSERT INTO messaging_channel_carriers (channel_id, device_id) VALUES (?, ?)",
+                     [(i, device_id) for i in dict.fromkeys(ids)])
+    return ids
+
+
+def channels(conn: sqlite3.Connection, scope_sql: str, scope_params: tuple) -> list[Channel]:
+    """The channels a device in the scope carries, each once, in the order they were recorded."""
+    rows = conn.execute(
+        "SELECT channel_id, name, visibility, key_hash FROM messaging_channels WHERE channel_id IN ("
+        f"SELECT channel_id FROM messaging_channel_carriers WHERE device_id IN ({scope_sql})) ORDER BY seq",
+        scope_params).fetchall()
+    return [Channel(*r) for r in rows]

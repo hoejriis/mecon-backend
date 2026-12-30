@@ -1,7 +1,9 @@
-"""The directory's routes: reader-core ``listIdentities`` and ``listContacts`` (contracts/reader-core/v1).
+"""The directory's routes: reader-core ``listIdentities``, ``listContacts`` and ``listChannels``
+(contracts/reader-core/v1).
 
     POST /reader/identities/list   listIdentities   (capability ``messaging.read``)
     POST /reader/contacts/list     listContacts     (capability ``contacts.read``)
+    POST /reader/channels/list     listChannels     (capability ``messaging.read``)
 
 Each is declared through ``access.core_operation``.
 
@@ -16,6 +18,9 @@ says for a Backend that does not serve them.
 (``directory``). Its cursor is signed for the list and the account, and is the position of the last contact shown, so
 it never expires; one that is not this list's is 422 ``invalid``. ``label`` and ``revision`` are absent, as the Reader
 API says for a Backend that does not serve the contact writes.
+
+``listChannels`` is the whole list, never paged: the channels the caller's own devices carry, with the one-byte hash of
+the key (null when the device did not report it) and never a key. ``can_share`` is absent for the same reason.
 """
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ from .http import iso
 
 IDENTITIES = "listIdentities"
 CONTACTS = "listContacts"
+CHANNELS = "listChannels"
 CONTACTS_CAPABILITY = "contacts.read"
 
 
@@ -41,6 +47,10 @@ def contact_shape(c: directory.Contact) -> dict:
     return {"id": c.contact_id, "display_name": c.display_name,
             "public_key_prefix": c.public_key[:directory.PREFIX_LENGTH], "kind": c.kind,
             "last_heard_at": None if c.heard_at is None else iso(c.heard_at)}
+
+
+def channel_shape(c: directory.Channel) -> dict:
+    return {"id": c.channel_id, "name": c.name, "visibility": c.visibility, "hash": c.key_hash or None}
 
 
 def routes(identity, cursors: access.Cursors) -> list[Route]:
@@ -74,7 +84,17 @@ def routes(identity, cursors: access.Cursors) -> list[Route]:
         nxt = cursors.encode(allowed, CONTACTS, str(shown[-1].seq)) if len(rows) > limit else None
         return 200, {"items": [contact_shape(c) for c in shown], "next_cursor": nxt, "as_of": iso(now)}
 
+    async def list_channels(allowed: access.Allowed, body: dict) -> tuple[int, dict]:
+        now = identity.now()
+
+        def read(c):
+            s = access.scope(c, allowed)
+            return [channel_shape(x) for x in directory.channels(c, s.sql, s.params)]
+        return 200, {"items": await identity.read(read), "next_cursor": None, "as_of": iso(now)}
+
     return [access.core_operation(identity, "/reader/identities/list", IDENTITIES, capability=READ_CAPABILITY,
                                   request=request((), paged=False), answer=list_identities),
             access.core_operation(identity, "/reader/contacts/list", CONTACTS, capability=CONTACTS_CAPABILITY,
-                                  request=request((), paged=True), answer=list_contacts)]
+                                  request=request((), paged=True), answer=list_contacts),
+            access.core_operation(identity, "/reader/channels/list", CHANNELS, capability=READ_CAPABILITY,
+                                  request=request((), paged=False), answer=list_channels)]

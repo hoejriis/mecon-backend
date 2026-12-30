@@ -12,9 +12,9 @@ contract with the broker transport of its `direct` route (see [Jobs](#jobs)), wi
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead`, `listMessages`, `listIdentities` and `listContacts`; of the access-tokens contract it serves
+`markConversationRead`, `listMessages`, `listIdentities`, `listContacts` and `listChannels`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls; no route serves sends, channels, observations or
+operations as internal routes the facade calls; no route serves sends, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
@@ -48,7 +48,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
   and read marks), served as the four conversation operations (see [Message history](#message-history)); and the messaging identities
   (step 4), served as `listIdentities` (see [Messaging identities](#messaging-identities)); and the contacts of each
-  fleet (step 5), served as `listContacts` (see [Contacts](#contacts)).
+  fleet (step 5), served as `listContacts` (see [Contacts](#contacts)); and the channels its devices carry (step 6), served as
+  `listChannels` (see [Channels](#channels)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -657,8 +658,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-These, the [message history](#message-history), the [messaging identities](#messaging-identities) and the
-[contacts](#contacts) operations are `core_operation`s, so the service token, the body,
+These, the [message history](#message-history), the [messaging identities](#messaging-identities), the
+[contacts](#contacts) and the [channels](#channels) operations are `core_operation`s, so the service token, the body,
 the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
@@ -711,7 +712,7 @@ running core's history is empty.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
 - Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
-  `messaging` as `unavailable`, since channels and sends are not served.
+  `messaging` as `unavailable`, since the core receives no messages.
 
 ### Messaging identities
 
@@ -750,6 +751,21 @@ records contacts yet**, so a running core's list is empty.
 - **Order.** The order the contacts were recorded in, paged with signed cursors that never expire (`limit` 1 to 200,
   default 50); a cursor of another list or account is 422 `invalid`.
 - `label` and `revision` are absent until the core serves the contact writes.
+
+### Channels
+
+The core serves reader-core `listChannels` (`POST /reader/channels/list`, capability `messaging.read`), the whole list.
+Channels enter through `messaging.api.record_carried_channels` (all that a device carries, as its slots were read), in
+the caller's write transaction. **Nothing in the core records channels yet**, so a running core's list is empty.
+
+- **Scope.** The channels carried by the devices the caller holds now, each once. The device decides: a new holder sees
+  what the device still carries, and the former holder no longer does. A channel only others' devices carry is not
+  listed, and no answer says who else carries one.
+- **No key.** The core stores what a device reports: the name, `public` or `private`, and the one-byte hash of the key.
+  There is no column for a key, and the entry point takes none. Two devices of one fleet that report the same three
+  carry one channel with one id; devices of two fleets carry two, even of the same key. Two private channels of one
+  fleet with the same name whose hashes collide (1 in 256) are listed as one.
+- `hash` is null when the device did not report it. `can_share` is absent until the core serves the channel writes.
 
 ### Fleet reads
 

@@ -38,6 +38,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
               "listMessages": "history", "listIdentities": "directory", "listContacts": "directory",
+              "listChannels": "directory",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listSources": "sources", "createSource": "sources"}
@@ -344,6 +345,7 @@ def prepare(w: World) -> None:
     for key in w.dev:
         w.identity_of(key)
         w.contact_of(key)
+        w.channel_of(key)
         w.history_of(key)  # before dev_r moves: its history and identity stay alice's, who then holds it no more
         w.status(key)
         if w.holder(key) is not None:

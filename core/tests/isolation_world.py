@@ -44,6 +44,7 @@ class World:
         self.history: list[dict] = []  # the planted conversations (``history_of``)
         self.identities: list[dict] = []  # the planted messaging identities (``identity_of``)
         self.contacts: list[dict] = []  # the planted contacts (``contact_of``), each shared within its fleet
+        self.channels: list[dict] = []  # the planted channels (``channel_of``), each its device's holder's
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
         for i, n in enumerate(CALLERS):
@@ -124,6 +125,12 @@ class World:
         self.contacts.append({"fleet": self.south if key in ("c", "s") else self.north, "contact_id": ids[public_key],
                               "name": name, "prefix": public_key[:8]})
 
+    def channel_of(self, key: str) -> None:
+        """One private channel the device carries, with a canary name."""
+        name = _canary("channel")
+        [channel_id] = tx(self.c, messaging_api.record_carried_channels, self.dev[key], [(name, "private", None)])
+        self.channels.append({"key": key, "channel_id": channel_id, "name": name})
+
     def disable(self, who: str) -> None:
         tx(self.c, istore.disable, self.id[who], self.now)
 
@@ -151,6 +158,8 @@ class World:
             out[h["conversation_id"]] = out[h["title"]] = out[h["text"]] = owner
         for i in self.identities:  # its account's, with or without the device
             out[i["identity_id"]] = out[i["name"]] = out[i["prefix"]] = i["who"]
+        for x in self.channels:  # whoever holds the device that carries it now
+            out[x["channel_id"]] = out[x["name"]] = self.holder(x["key"])
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         for n, token in getattr(self, "native", {}).items():  # a registered native push token

@@ -23,6 +23,9 @@ key. Its Companion is ``device_id``, and a partial unique index gives a Companio
 Step 5: ``messaging_contacts``, the contacts of each fleet (``directory``): one row per fleet and public key, with when
 the fleet's observers last heard it (``heard_at``, NULL for never); and ``messaging_contact_holders``, which devices hold
 it.
+
+Step 6: ``messaging_channels``, the channels of each fleet as its devices report them (``directory``): name, visibility
+and the one-byte hash of the key, never the key; and ``messaging_channel_carriers``, which devices carry it.
 """
 from __future__ import annotations
 
@@ -151,6 +154,31 @@ CREATE INDEX messaging_contact_holders_device ON messaging_contact_holders (devi
 DROP INDEX messaging_contact_holders_device;
 DROP TABLE messaging_contact_holders;
 DROP TABLE messaging_contacts;
+""",
+    ),
+    Step(
+        6,
+        up="""
+CREATE TABLE messaging_channels (
+    seq        INTEGER PRIMARY KEY,
+    channel_id TEXT    NOT NULL UNIQUE,
+    fleet_id   TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    visibility TEXT    NOT NULL CHECK (visibility IN ('public', 'private')),
+    key_hash   TEXT    NOT NULL CHECK (key_hash = '' OR (length(key_hash) = 2 AND key_hash NOT GLOB '*[^0-9a-f]*')),
+    UNIQUE (fleet_id, name, visibility, key_hash)
+);
+CREATE TABLE messaging_channel_carriers (
+    channel_id TEXT NOT NULL REFERENCES messaging_channels (channel_id) ON DELETE CASCADE,
+    device_id  TEXT NOT NULL,
+    PRIMARY KEY (channel_id, device_id)
+) WITHOUT ROWID;
+CREATE INDEX messaging_channel_carriers_device ON messaging_channel_carriers (device_id);
+""",
+        down="""
+DROP INDEX messaging_channel_carriers_device;
+DROP TABLE messaging_channel_carriers;
+DROP TABLE messaging_channels;
 """,
     ),
 )

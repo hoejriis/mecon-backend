@@ -17,7 +17,7 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
 cases that use it as not applicable. The world's messages are put into the history of its Companions, and ``receive-channel`` (with a
-packet hash or without) adds one. Its identities and contacts are in the core's directory. Sends, channels and the other capabilities are not served by
+packet hash or without) adds one. Its identities, contacts and channels are in the core's directory. Sends and the other capabilities are not served by
 this core yet, so the cases that need them fail and say why.
 
 Run from reader-backend/, with this core on the path:
@@ -96,6 +96,7 @@ class CoreDriver:
         self.identities: dict[str, str] = {}  # world identity name -> identity id
         self.fleets: dict[str, str] = {}  # world fleet name -> fleet id
         self.contacts: dict[tuple[str, str], str] = {}  # (fleet id, world contact name) -> contact id
+        self.channels: dict[tuple[str, str], str] = {}  # (device id, world channel name) -> channel id
         self.world: dict = {}
         self._read = None
         self._uploads: list[dict] = []
@@ -144,7 +145,7 @@ class CoreDriver:
                 self.core.close()
             shutil.rmtree(tmp, ignore_errors=True)
             self.accounts, self.devices, self.identities, self._uploads = {}, {}, {}, []
-            self.fleets, self.contacts = {}, {}
+            self.fleets, self.contacts, self.channels = {}, {}, {}
 
     def _open_coverage(self, tmp: pathlib.Path, world: dict) -> None:
         """A world that lists the `coverage_sources` switch serves native coverage credentials: the core's capability
@@ -245,6 +246,7 @@ class CoreDriver:
         self.world = world
         await self.identity.write(self._seed_identities)
         await self.identity.write(lambda c: self._seed_contacts(c, self.identity.now()))
+        await self.identity.write(self._seed_channels)
         await self.identity.write(lambda c: self._seed_messages(c, self.identity.now()))
 
     def _seed_identities(self, c) -> None:
@@ -281,6 +283,20 @@ class CoreDriver:
                 self.contacts[self.fleets[f], n] = messaging_api.record_heard_contact(
                     c, fleet_id=self.fleets[f], public_key=key, display_name=display_name, kind=kind, heard_at=now)
 
+    def _seed_channels(self, c) -> None:
+        """The channels each of the world's Companions carries: its ``slots``, or else those of its user's fleet."""
+        channels = self.world.get("channels", {})
+        for user in self.world.get("users", {}).values():
+            for d in user.get("devices", []):
+                if d not in self.devices:
+                    continue
+                slots = self.world["devices"][d].get("slots") or [
+                    n for n, x in channels.items() if user.get("fleet") in x.get("fleets", [])]
+                ids = messaging_api.record_carried_channels(c, self.devices[d], [
+                    (channels[n]["name"], channels[n]["visibility"], hashlib.sha256(bytes.fromhex(
+                        channels[n]["secret"])).hexdigest()[:2] if "secret" in channels[n] else None) for n in slots])
+                self.channels.update({(self.devices[d], n): i for n, i in zip(slots, ids)})
+
     def _identity_user(self, identity: str) -> str:
         return next(n for n, u in self.world.get("users", {}).items() if identity in u.get("identities", []))
 
@@ -288,17 +304,17 @@ class CoreDriver:
                 direction: str = "inbound", sender_label: str | None = None, source_path: str = "backend",
                 packet_hash: str | None = None) -> tuple[str, str] | None:
         """One of the world's messages in the history of the identity's Companion: ``(conversation_id, message_id)``,
-        or None when the Companion is not registered. The ids of channels are made up from
-        the world's names."""
+        or None when the Companion is not registered."""
         device_id = self.devices.get(self.world.get("identities", {}).get(identity, {}).get("device"))
         if device_id is None:
             return None
         kind, name = ("contact", peer) if peer is not None else ("channel", channel)
-        target_id = f"channel_{name}"
         if kind == "contact":
             fleet_id = devices_api.device_facts(c, device_id, now)["fleet"]
             # a peer no device of the fleet holds has a record too, that only this conversation shows
             target_id = self.contacts.get((fleet_id, name)) or directory._contact(c, fleet_id, *self._described(name))
+        else:  # a channel the Companion does not carry any more has only its conversation
+            target_id = self.channels.get((device_id, name), f"channel_{name}")
         entry = self.world.get("contacts" if kind == "contact" else "channels", {}).get(name, {})
         message_id = messaging_api.record_message(
             c, device_id=device_id, identity_id=self.identities[identity], target_kind=kind, target_id=target_id,

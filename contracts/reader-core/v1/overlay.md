@@ -464,6 +464,42 @@ repeat's `reason` and `note` are ignored); (c) 201 with a new report. The target
 contact; the key is the caller and the target, so two users who report the same target have two reports. A refusal
 records nothing. The answer never carries the `note`.
 
+## Device assignment offers (draft 21)
+
+`listAssignmentOffers`, `acceptAssignmentOffer` and `declineAssignmentOffer` carry the Reader API's `GET
+/assignment-offers` and `POST /assignment-offers/{offer_id}/accept` and `/decline`. A core that serves them says so in
+the session lookup (`capabilities.assignment_offers`, session lookup draft 14); the facade serves the routes only for a
+session whose lookup says `available`, and a core that does not serve them need implement none of the three. The
+answers are the Reader API's `AssignmentOfferList` and `AssignmentOffer`, copied below and kept identical.
+
+**What is the facade's.** The session, the CSRF token and the Origin rule (the write lookup), the capability, and a
+missing or malformed `Idempotency-Key`. It sends the key as `idempotency_key`. Everything about the offer is the
+core's.
+
+**The list** holds the `pending` offers made to the caller's own account, newest first, not paged (`next_cursor` is
+null). An offer to another account is never listed, the offerer, a Fleet Owner and an Instance Admin included, and
+neither is one whose `expires_at` the core's clock has reached (`now >= expires_at`), whether or not anything swept it.
+
+**An answer.** After the session, in this order, and the first that applies answers:
+
+1. 404 `not_found` when the core does not serve offers.
+2. 404 `not_found` for an offer to another account and for one that does not exist, never 403.
+3. The key, scoped to the caller: the same key with the same operation and offer answers 200 with the first answer,
+   whatever the offer's state is now; with another operation or offer it is 409 `conflict`.
+4. 409 `offer_expired`, then `offer_answered` (already accepted or declined), then `offer_withdrawn`.
+5. An accept only: 409 `offer_authority_lost` when the offerer no longer holds `device.assign` on the device.
+6. An accept only: 409 `device_assigned` when another account holds the device.
+7. 200. An accept assigns the device to the caller, with the effect of the offerer's own assignment, and makes the
+   offer `accepted`, in one step. A decline makes it `declined` and assigns nothing.
+
+A refusal changes and records nothing, its key included: the offer stays as it was and the key may be used again. All
+the 409s are `retryable: false`. An answer the core cannot audit is 503 `core_unavailable`, and the offer stays
+`pending`.
+
+**Not established.** Device management refuses an accept for three more reasons (`dm-offer-answer`: the account left
+the fleet, it holds five devices, an update is open on the device). The Reader API names no code for them yet, so
+neither does this document. A core never accepts such an offer.
+
 <!-- EndpointCatalogueDocument -->
 Same as contracts/endpoint-discovery/v1/schemas/catalogue.schema.json (draft 17); contracts/validate-reader-core.mjs fails if it drifts.
 
@@ -938,6 +974,41 @@ Recorded
 <!-- createReport 200 -->
 The caller's existing report of this target, as first made
 
+<!-- listAssignmentOffers -->
+The device assignment offers made to the caller that are still open (draft 21)
+
+See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` when the core does not serve offers.
+
+<!-- listAssignmentOffers 200 -->
+The caller's `pending` offers, newest first; empty when there are none
+
+<!-- acceptAssignmentOffer -->
+Accept an offer; the device is assigned to the caller, idempotent by key (draft 21)
+
+See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` is one answer for an offer to another
+account and one that does not exist. 422 is `malformed_request` for a body that breaks the schema.
+
+<!-- acceptAssignmentOffer 200 -->
+The offer, now `accepted`, or the first answer to the same request under this key
+
+<!-- acceptAssignmentOffer 409 -->
+The offer is not accepted and nothing changed: `conflict`, `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost` or `device_assigned`
+
+<!-- declineAssignmentOffer -->
+Decline an offer; nothing is assigned, idempotent by key (draft 21)
+
+See "Device assignment offers" above. The refusals are those of the accept up to `offer_withdrawn`: a decline needs no
+authority of the offerer and does not look at who holds the device.
+
+<!-- declineAssignmentOffer 200 -->
+The offer, now `declined`, or the first answer to the same request under this key
+
+<!-- declineAssignmentOffer 409 -->
+The offer is not declined and nothing changed: `conflict`, `offer_expired`, `offer_answered` or `offer_withdrawn`
+
+<!-- AnswerOfferRequest.idempotency_key -->
+The Reader API's `Idempotency-Key`, one per answer to an offer, scoped to the caller
+
 <!-- listPushSubscriptions -->
 The caller's push subscriptions (Web Push)
 
@@ -1258,6 +1329,12 @@ reportLocalSend's 422. `invalid` is the Reader API's code for a report that brea
 
 <!-- MarkReadInvalid -->
 markConversationRead's 422. `validation_failed` is for `up_to` only.
+
+<!-- OfferAcceptRefused -->
+What a 409 on `acceptAssignmentOffer` carries
+
+<!-- OfferDeclineRefused -->
+What a 409 on `declineAssignmentOffer` carries
 
 <!-- RateLimited -->
 Over the login limit for `client_address`, or (draft 15) an agent-token caller over its per-minute rate.

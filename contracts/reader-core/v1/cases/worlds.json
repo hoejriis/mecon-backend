@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.20",
+ "contract": "mecon-reader-core/1.0.0-draft.21",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -43,7 +43,7 @@
     "switch",
     "value"
    ],
-   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. `endpoint_discovery` (every world, draft 17): on (the core serves the signed catalogue and identity answers of endpoint discovery for a synthetic Deployment with a catalogue at version 1) or off (the default: both operations answer 404 `not_found`). In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off. In the reports world (draft 19): `reports`: on, or off (the core does not serve reports: `createReport` answers 404)."
+   "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). A core that always offers leases reports the cases that use `absent` as not applicable, never as passed. In the contact and channel writes world: `contact_channel_writes`: on, or off (the core does not serve the writes: every write operation answers 404); `invite_max_uses`: the number of uses this core allows an invite (default 1); `invite_throttle`: on (a session that mints an invite is answered 429 `throttled`, and nothing is minted) or off. `endpoint_discovery` (every world, draft 17): on (the core serves the signed catalogue and identity answers of endpoint discovery for a synthetic Deployment with a catalogue at version 1) or off (the default: both operations answer 404 `not_found`). In the Web Push world: `web_push`: on, or off (the core does not serve Web Push: every push operation answers 404); `push_throttle`: on (a test push is answered 429 `throttled`, and nothing is sent) or off. In the reports world (draft 19): `reports`: on, or off (the core does not serve reports: `createReport` answers 404). In the assignment offers world (draft 21): `assignment_offers`: on, or off (the core does not serve offers: the three operations answer 404)."
   },
   "age-out-events": {
    "args": [],
@@ -118,6 +118,29 @@
     "device"
    ],
    "description": "Record a change of `device`'s status (its reachability or battery, as the core would on hearing from it), by whatever means the core's tests use (draft 14). A read answered after it carries a `device_status` envelope for the device to the user it is assigned to at that time, and to nobody else."
+  },
+  "advance-clock": {
+   "args": [
+    "to"
+   ],
+   "description": "The core's clock moves forward to `to` (an RFC 3339 time, never earlier than now), and nothing else happens: no sweep runs. A pending offer whose `expires_at` is at or before the new time is expired: it is no longer listed and an accept or a decline of it is 409 `offer_expired`."
+  },
+  "expire-offers": {
+   "args": [],
+   "description": "A sweep: the lifetime of every `pending` offer has ended, whatever the clock says. Each is now `expired`, is no longer listed, and is refused on an accept or a decline with 409 `offer_expired`."
+  },
+  "withdraw-offer": {
+   "args": [
+    "offer"
+   ],
+   "description": "The offerer withdraws this offer of the world (by the offer side of device management): it is now `withdrawn`, is no longer listed, and is refused on an accept or a decline with 409 `offer_withdrawn`."
+  },
+  "lose-assign-right": {
+   "args": [
+    "user",
+    "fleet"
+   ],
+   "description": "`user` no longer owns `fleet` (a co-owner removed, or the fleet handed on), so holds `device.assign` on none of its devices. Offers the user made stay `pending`; an accept of one is refused with 409 `offer_authority_lost`."
   }
  },
  "worlds": {
@@ -1387,6 +1410,118 @@
     "label_separator_bytes": 2,
     "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - scope_bytes - sender_label_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message. A core maps the profile onto its own limits for the replay."
    }
+  },
+  "assignment-offers": {
+   "service_token": "a per-deployment secret the runner holds; `valid` sends it, `wrong` sends a different string, `absent` sends no Authorization header",
+   "origin_allow_list": [
+    "https://reader.example.test"
+   ],
+   "description": "Device assignment offers (draft 21, the Reader API's world of the same name). The `north` fleet is owned by Olga, who has offered four Companions of it: three to Pia and one to Quinn, both ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
+   "fleets": [
+    "north",
+    "south"
+   ],
+   "users": {
+    "olga": {
+     "email": "olga@example.test",
+     "display_name": "Olga (synthetic)",
+     "fleet": "north",
+     "devices": [],
+     "identities": [],
+     "owns": [
+      "north"
+     ]
+    },
+    "pia": {
+     "email": "pia@example.test",
+     "display_name": "Pia (synthetic)",
+     "fleet": "north",
+     "devices": [],
+     "identities": []
+    },
+    "quinn": {
+     "email": "quinn@example.test",
+     "display_name": "Quinn (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "north_companion_4"
+     ],
+     "identities": []
+    }
+   },
+   "devices": {
+    "north_companion_1": {
+     "role": "companion",
+     "label": "North companion one (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "north_companion_2": {
+     "role": "companion",
+     "label": "North companion two (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "north_companion_3": {
+     "role": "companion",
+     "label": "North companion three (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    },
+    "north_companion_4": {
+     "role": "companion",
+     "label": "North companion four (synthetic)",
+     "fleet": "north",
+     "reachable": true
+    }
+   },
+   "identities": {
+    "pia_radio_id": {
+     "display_name": "Pia radio (synthetic)",
+     "public_key_prefix": "d4d4d4d4",
+     "device": "north_companion_1",
+     "can_send": true
+    }
+   },
+   "contacts": {},
+   "channels": {},
+   "messages": [],
+   "switches": {
+    "sending": "on",
+    "lease_signing": "on",
+    "assignment_offers": "on"
+   },
+   "offers": {
+    "pia_offer": {
+     "device": "north_companion_1",
+     "to": "pia",
+     "by": "olga",
+     "created_at": "2030-01-01T00:00:00Z",
+     "expires_at": "2030-01-08T00:00:00Z"
+    },
+    "pia_offer_two": {
+     "device": "north_companion_2",
+     "to": "pia",
+     "by": "olga",
+     "created_at": "2030-01-01T00:01:00Z",
+     "expires_at": "2030-01-08T00:00:00Z"
+    },
+    "quinn_offer": {
+     "device": "north_companion_3",
+     "to": "quinn",
+     "by": "olga",
+     "created_at": "2030-01-01T00:00:00Z",
+     "expires_at": "2030-01-08T00:00:00Z"
+    },
+    "pia_offer_held": {
+     "device": "north_companion_4",
+     "to": "pia",
+     "by": "olga",
+     "created_at": "2029-12-31T23:00:00Z",
+     "expires_at": "2030-01-08T00:00:00Z"
+    }
+   },
+   "now": "2030-01-01T00:00:00Z"
   }
  }
 }

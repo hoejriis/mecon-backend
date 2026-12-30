@@ -519,7 +519,7 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Device assignment offers (M8 draft)
 
-**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
+**Draft, additive, target, not built.** Part of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`. The calls between the facade and a core are published (reader-core draft 21, session lookup draft 14); neither side serves them yet.
 
 A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
 

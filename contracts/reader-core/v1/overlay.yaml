@@ -2,7 +2,7 @@
 # ../../scripts/gen_reader_core.py; the prose is in overlay.md. `Name` is a component; [Name, {example: file}] adds fixtures.
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.20
+  version: 1.0.0-draft.21
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
 servers:
@@ -19,6 +19,7 @@ tags:
   - {name: writes, description: Contact and channel writes and the device writes they start.}
   - {name: push, description: Web Push subscriptions and preferences.}
   - {name: reports, description: Reports of a message or a contact (draft 19).}
+  - {name: offers, description: Device assignment offers made to the caller (draft 21).}
   - {name: events, description: The caller's incremental updates.}
   - {name: leases, description: Offline leases and their verification keys.}
   - {name: endpoint-discovery, description: The signed endpoint catalogue and identity answers of contracts/endpoint-discovery/v1 (draft 17).}
@@ -111,6 +112,12 @@ operations:
   getPushKey: {path: /reader/push/key/get, tag: push, body: [CallerRequest, {caller: caller-request.json}],
     responses: {200: {key: push-key.json}}}
   createReport: {path: /reader/reports/create, tag: reports, body: CreateReportRequest}
+  listAssignmentOffers: {path: /reader/assignment-offers/list, tag: offers, body: [CallerRequest, {caller: caller-request.json}],
+    responses: {200: {one: assignment-offers.json}}}
+  acceptAssignmentOffer: {path: /reader/assignment-offers/accept, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
+    responses: {200: {accepted: assignment-offer-accepted.json}, 409: [OfferAcceptRefused, {authorityLost: refusal-offer-authority-lost.json}]}}
+  declineAssignmentOffer: {path: /reader/assignment-offers/decline, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
+    responses: {409: [OfferDeclineRefused, {expired: refusal-offer-expired.json}]}}
   listPushSubscriptions: {path: /reader/push/subscriptions/list, tag: push, body: CallerRequest}
   createPushSubscription: {path: /reader/push/subscriptions/create, tag: push, body: [CreatePushSubscriptionRequest, {create: push-subscription-request.json}],
     responses: {201: {subscription: push-subscription.json}, 422: [Refusal, {endpointRejected: refusal-push-endpoint-rejected.json}]}}
@@ -226,7 +233,7 @@ schemas:
           identity_device_absent, scope_not_available, path_conflict, invalid_link, already_held, not_held, already_member,
           not_member, revision_conflict, public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected,
           not_approved, unknown_issuer, foreign_deployment, bad_signature, wrong_audience, grant_expired, grant_replayed,
-          authorization_stale, user_not_authorized]
+          authorization_stale, user_not_authorized, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]
       retryable: {type: boolean}
       retry_after_s?: {type: integer, minimum: 1}
       budget?: {$ref: SendBudget}
@@ -255,6 +262,17 @@ schemas:
         properties: {code: {enum: [malformed_request, invalid]}}
         not: {anyOf: [{required: [budget]}, {required: [used_bytes]}]}
   MarkReadInvalid: {allOf: [{$ref: Refusal}, {properties: {code: {enum: [malformed_request, validation_failed]}}}]}
+  OfferAcceptRefused:
+    allOf:
+      - {$ref: Refusal}
+      -
+        properties:
+          code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]}
+          retryable: {const: false}
+  OfferDeclineRefused:
+    allOf:
+      - {$ref: Refusal}
+      - {properties: {code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn]}, retryable: {const: false}}}
   RateLimited:
     allOf:
       - {$ref: Refusal}

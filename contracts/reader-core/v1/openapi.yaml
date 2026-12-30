@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.20
+  version: 1.0.0-draft.21
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
   description: |
@@ -465,6 +465,42 @@ info:
     repeat's `reason` and `note` are ignored); (c) 201 with a new report. The target of a report is the message, or the
     contact; the key is the caller and the target, so two users who report the same target have two reports. A refusal
     records nothing. The answer never carries the `note`.
+
+    ## Device assignment offers (draft 21)
+
+    `listAssignmentOffers`, `acceptAssignmentOffer` and `declineAssignmentOffer` carry the Reader API's `GET
+    /assignment-offers` and `POST /assignment-offers/{offer_id}/accept` and `/decline`. A core that serves them says so in
+    the session lookup (`capabilities.assignment_offers`, session lookup draft 14); the facade serves the routes only for a
+    session whose lookup says `available`, and a core that does not serve them need implement none of the three. The
+    answers are the Reader API's `AssignmentOfferList` and `AssignmentOffer`, copied below and kept identical.
+
+    **What is the facade's.** The session, the CSRF token and the Origin rule (the write lookup), the capability, and a
+    missing or malformed `Idempotency-Key`. It sends the key as `idempotency_key`. Everything about the offer is the
+    core's.
+
+    **The list** holds the `pending` offers made to the caller's own account, newest first, not paged (`next_cursor` is
+    null). An offer to another account is never listed, the offerer, a Fleet Owner and an Instance Admin included, and
+    neither is one whose `expires_at` the core's clock has reached (`now >= expires_at`), whether or not anything swept it.
+
+    **An answer.** After the session, in this order, and the first that applies answers:
+
+    1. 404 `not_found` when the core does not serve offers.
+    2. 404 `not_found` for an offer to another account and for one that does not exist, never 403.
+    3. The key, scoped to the caller: the same key with the same operation and offer answers 200 with the first answer,
+       whatever the offer's state is now; with another operation or offer it is 409 `conflict`.
+    4. 409 `offer_expired`, then `offer_answered` (already accepted or declined), then `offer_withdrawn`.
+    5. An accept only: 409 `offer_authority_lost` when the offerer no longer holds `device.assign` on the device.
+    6. An accept only: 409 `device_assigned` when another account holds the device.
+    7. 200. An accept assigns the device to the caller, with the effect of the offerer's own assignment, and makes the
+       offer `accepted`, in one step. A decline makes it `declined` and assigns nothing.
+
+    A refusal changes and records nothing, its key included: the offer stays as it was and the key may be used again. All
+    the 409s are `retryable: false`. An answer the core cannot audit is 503 `core_unavailable`, and the offer stays
+    `pending`.
+
+    **Not established.** Device management refuses an accept for three more reasons (`dm-offer-answer`: the account left
+    the fleet, it holds five devices, an update is open on the device). The Reader API names no code for them yet, so
+    neither does this document. A core never accepts such an offer.
 servers:
   - url: http://core.internal
     description: |
@@ -481,6 +517,7 @@ tags:
   - {name: writes, description: Contact and channel writes and the device writes they start.}
   - {name: push, description: Web Push subscriptions and preferences.}
   - {name: reports, description: Reports of a message or a contact (draft 19).}
+  - {name: offers, description: Device assignment offers made to the caller (draft 21).}
   - {name: events, description: The caller's incremental updates.}
   - {name: leases, description: Offline leases and their verification keys.}
   - name: endpoint-discovery
@@ -1514,6 +1551,109 @@ paths:
         '429': {$ref: '#/components/responses/AgentRateLimited'}
         '503': {$ref: '#/components/responses/CoreUnavailable'}
 
+  /reader/assignment-offers/list:
+    post:
+      tags: [offers]
+      operationId: listAssignmentOffers
+      summary: The device assignment offers made to the caller that are still open (draft 21)
+      description: See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` when the core does
+        not serve offers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CallerRequest'}
+            examples:
+              caller: {externalValue: fixtures/caller-request.json}
+      responses:
+        '200':
+          description: The caller's `pending` offers, newest first; empty when there are none
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssignmentOfferList'}
+              examples:
+                one: {externalValue: fixtures/assignment-offers.json}
+        '401': {$ref: '#/components/responses/ServiceUnauthorized'}
+        '403': {$ref: '#/components/responses/SessionEnded'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Malformed'}
+        '429': {$ref: '#/components/responses/AgentRateLimited'}
+        '503': {$ref: '#/components/responses/CoreUnavailable'}
+
+  /reader/assignment-offers/accept:
+    post:
+      tags: [offers]
+      operationId: acceptAssignmentOffer
+      summary: Accept an offer; the device is assigned to the caller, idempotent by key (draft 21)
+      description: |
+        See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` is one answer for an offer to another
+        account and one that does not exist. 422 is `malformed_request` for a body that breaks the schema.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnswerOfferRequest'}
+            examples:
+              answer: {externalValue: fixtures/offer-answer-request.json}
+      responses:
+        '200':
+          description: The offer, now `accepted`, or the first answer to the same request under this key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssignmentOffer'}
+              examples:
+                accepted: {externalValue: fixtures/assignment-offer-accepted.json}
+        '401': {$ref: '#/components/responses/ServiceUnauthorized'}
+        '403': {$ref: '#/components/responses/SessionEnded'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: 'The offer is not accepted and nothing changed: `conflict`, `offer_expired`, `offer_answered`,
+            `offer_withdrawn`, `offer_authority_lost` or `device_assigned`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OfferAcceptRefused'}
+              examples:
+                authorityLost: {externalValue: fixtures/refusal-offer-authority-lost.json}
+        '422': {$ref: '#/components/responses/Malformed'}
+        '429': {$ref: '#/components/responses/AgentRateLimited'}
+        '503': {$ref: '#/components/responses/CoreUnavailable'}
+
+  /reader/assignment-offers/decline:
+    post:
+      tags: [offers]
+      operationId: declineAssignmentOffer
+      summary: Decline an offer; nothing is assigned, idempotent by key (draft 21)
+      description: |
+        See "Device assignment offers" above. The refusals are those of the accept up to `offer_withdrawn`: a decline needs no
+        authority of the offerer and does not look at who holds the device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnswerOfferRequest'}
+            examples:
+              answer: {externalValue: fixtures/offer-answer-request.json}
+      responses:
+        '200':
+          description: The offer, now `declined`, or the first answer to the same request under this key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssignmentOffer'}
+        '401': {$ref: '#/components/responses/ServiceUnauthorized'}
+        '403': {$ref: '#/components/responses/SessionEnded'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: 'The offer is not declined and nothing changed: `conflict`, `offer_expired`, `offer_answered`
+            or `offer_withdrawn`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OfferDeclineRefused'}
+              examples:
+                expired: {externalValue: fixtures/refusal-offer-expired.json}
+        '422': {$ref: '#/components/responses/Malformed'}
+        '429': {$ref: '#/components/responses/AgentRateLimited'}
+        '503': {$ref: '#/components/responses/CoreUnavailable'}
+
   /reader/push/subscriptions/list:
     post:
       tags: [push]
@@ -2379,6 +2519,11 @@ components:
             - grant_replayed
             - authorization_stale
             - user_not_authorized
+            - offer_expired
+            - offer_answered
+            - offer_withdrawn
+            - offer_authority_lost
+            - device_assigned
         retryable: {type: boolean}
         retry_after_s: {type: integer, minimum: 1, description: Only on a 429.}
         budget: {$ref: '#/components/schemas/SendBudget', description: Only on a 422 over_budget.}
@@ -2447,6 +2592,30 @@ components:
             code:
               enum: [malformed_request, validation_failed]
       description: markConversationRead's 422. `validation_failed` is for `up_to` only.
+
+    OfferAcceptRefused:
+      allOf:
+        - {$ref: '#/components/schemas/Refusal'}
+        - properties:
+            code:
+              enum:
+                - conflict
+                - offer_expired
+                - offer_answered
+                - offer_withdrawn
+                - offer_authority_lost
+                - device_assigned
+            retryable: {const: false}
+      description: What a 409 on `acceptAssignmentOffer` carries
+
+    OfferDeclineRefused:
+      allOf:
+        - {$ref: '#/components/schemas/Refusal'}
+        - properties:
+            code:
+              enum: [conflict, offer_expired, offer_answered, offer_withdrawn]
+            retryable: {const: false}
+      description: What a 409 on `declineAssignmentOffer` carries
 
     RateLimited:
       allOf:
@@ -2841,6 +3010,18 @@ components:
       properties:
         caller: {$ref: '#/components/schemas/CallerRef'}
         request: {$ref: '#/components/schemas/ReportRequest'}
+
+    AnswerOfferRequest:
+      type: object
+      required: [caller, offer_id, idempotency_key]
+      additionalProperties: false
+      properties:
+        caller: {$ref: '#/components/schemas/CallerRef'}
+        offer_id: {$ref: '#/components/schemas/OpaqueId'}
+        idempotency_key:
+          allOf:
+            - {$ref: '#/components/schemas/OpaqueId'}
+          description: The Reader API's `Idempotency-Key`, one per answer to an offer, scoped to the caller
 
     CreatePushSubscriptionRequest:
       type: object
@@ -3545,6 +3726,63 @@ components:
           required: [items]
           properties:
             items: { type: array, items: { $ref: '#/components/schemas/PushSubscription' } }
+
+    AssignmentOfferState:
+      type: string
+      enum: [pending, accepted, declined, withdrawn, expired]
+      description: |
+        The states of an offer, shared with the offer side of device
+        management. `pending` until it is answered or ends; `accepted` and
+        `declined` by the account it was made to; `withdrawn` by the offerer
+        or by a newer offer for the same device (a device has at most one
+        `pending` offer); `expired` once the Backend's clock reaches
+        `expires_at` (`now >= expires_at`) while `pending`. Every state but
+        `pending` is final.
+
+    AssignmentOffer:
+      description: |
+        An offer to assign one device to the caller's account, made by an
+        account that held `device.assign` on the device when it made it. It
+        names the offerer by display name only, never by email address or
+        account id: the offerer account's own display name, or `a fleet
+        owner` when it has none, and never anything derived from an email
+        address (its local part included).
+      type: object
+      required: [id, device, offered_by, created_at, expires_at, state]
+      additionalProperties: false
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The offer's id, the same at every peer of the Deployment and on the offer side of device management.
+        device:
+          type: object
+          required: [id, role, label]
+          additionalProperties: false
+          properties:
+            id:
+              allOf:
+                - $ref: '#/components/schemas/OpaqueId'
+              description: The id `GET /devices` lists the device by once it is assigned to the caller.
+            role: { type: string, enum: [companion, repeater, room_server, unknown] }
+            label: { type: string }
+        offered_by:
+          type: object
+          required: [display_name]
+          additionalProperties: false
+          properties:
+            display_name: { type: string, minLength: 1, maxLength: 64 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+        state: { $ref: '#/components/schemas/AssignmentOfferState' }
+
+    AssignmentOfferList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/AssignmentOffer' } }
 
     PushTestResult:
       type: object

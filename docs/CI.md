@@ -17,7 +17,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Otherwise `gate` starts pending. Each component's test job ends by posting a `verdict/<component>` status, and the
   mutation aggregate jobs re-evaluate too. The last job to finish sets the final state.
 - A changed component passes only when its verdict is success with more than zero tests. For `CI` (the Reader),
-  `reader-backend`, `core` and `contracts`, its mutation aggregate must also finish green; `connector`, `capture`,
+  `reader-backend`, `core` and `contracts`, its mutation jobs or their aggregate must also finish green; `connector`, `capture`,
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
@@ -67,8 +67,13 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   one install and one control run; a set with nothing selected starts no job. A selection of more than 300 or 200
   mutants, which would not fit in 45 minutes, runs in the shards instead; the same limits apply with `full-ci`, while
   nightly and manual runs always use the shards. The
-  verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The other components still
-  have separate `scope` and selection jobs.
+  verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
+- In reader-backend, a pull request runs one `test` job and two mutation jobs (Issue #401). The `test` job decides the
+  scope, runs lint, the tests, the interop harness and the app test endpoint, checks whether any mutant is selected and
+  posts the verdict. Then `mutation-1` and `mutation-2` each run half of the selected mutants, with one install and one control run; with
+  nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
+  use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The
+  other components still have separate `scope` and selection jobs.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -98,7 +103,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
-  (`scripts/ci_gate.py scope`; in core it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
+  (`scripts/ci_gate.py scope`; in core and reader-backend it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
   the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main

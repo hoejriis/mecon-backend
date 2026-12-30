@@ -618,7 +618,7 @@ class Scope(unittest.TestCase):
 
     def test_every_job_waits_for_scope(self):
         for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
-            if comp != "core":  # one job per component: its scope is a step of the test job (OneJobCore)
+            if comp not in ("core", "reader-backend"):  # one job per component: the scope is a step of the test job
                 self._check_workflow(fname)
         self._check_workflow("images.yml")
 
@@ -830,6 +830,143 @@ class OneJobCore(unittest.TestCase):
         self.assertLessEqual(len(text), g.DESCRIPTION_CAP)
 
 
+class OneJobReaderBackend(unittest.TestCase):
+    """Issue #401: reader-backend's test job also scopes, decides whether mutants run and names the two jobs that follow."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "reader-backend.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+
+    def _shell(self, step):
+        """The `run: |` text of a step of the test job."""
+        block = self.jobs["test"].split(f"      - name: {step}", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        return "".join(line[10:] if line.strip() else "\n" for line in body.splitlines(True))
+
+    def _plan(self, count=5, labels="[]", base="HEAD", **env):
+        """Runs the planning step in a scratch repository with stub `python`, `python3` and `curl`. -> (exit code, outputs,
+        the base commit, the MUTATION_BASE the count ran with)"""
+        with tempfile.TemporaryDirectory() as d:
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", d]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            os.makedirs(os.path.join(d, "reader-backend"))
+            os.makedirs(os.path.join(d, "bin"))
+            stubs = {
+                "python": '#!/bin/sh\ncase "$2" in\n--check-patterns) [ "$FAIL" = patterns ] && exit 3; echo ok ;;\n'
+                          '--count) [ "$FAIL" = count ] && exit 3; echo "$MUTATION_BASE" > "$RUNNER_TEMP/base"; echo "mutation selection"; '
+                          f'echo {count} ;;\n*) exit 9 ;;\nesac\n',
+                "python3": f'#!/bin/sh\n[ "$1" = -m ] && exit 0\nexec {sys.executable} "$@"\n',
+                "curl": "#!/bin/sh\nexit 7\n" if labels is None else f"#!/bin/sh\necho '{labels}'\n"}
+            for name, text in stubs.items():
+                path = os.path.join(d, "bin", name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(path, 0o755)
+            out = os.path.join(d, "out")
+            open(out, "w").close()
+            if base == "HEAD":
+                base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            full = {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_OUTPUT": out,
+                    "RUNNER_TEMP": d, "EVENT": "pull_request", "GITHUB_REF": "refs/pull/1/head", "PR": "1", "BASE": base,
+                    "FULL": "", "MUTATION": "true", "GH_TOKEN": "x", "GITHUB_API_URL": "u", "GITHUB_REPOSITORY": "o/r", **env}
+            p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self._shell("Whether any mutant runs")], cwd=d, env=full,
+                               capture_output=True, text=True)
+            with open(out, encoding="utf-8") as f:
+                got = dict(line.split("=", 1) for line in f.read().splitlines())
+            used = None
+            if os.path.exists(os.path.join(d, "base")):
+                with open(os.path.join(d, "base"), encoding="utf-8") as f:
+                    used = f.read().strip()
+            return p.returncode, got, base, used
+
+    def test_a_selection_starts_the_mutation_jobs_and_none_starts_nothing(self):
+        for count, want in ((1, "on"), (505, "on"), (0, "none")):
+            rc, got, base, used = self._plan(count)
+            self.assertEqual((rc, got, used), (0, {"base": base, "mutation": want}, base), count)
+
+    def test_full_ci_unknown_labels_and_an_unknown_base_select_every_mutant(self):
+        for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"base": "f" * 40}, {"base": ""}):
+            rc, got, _, used = self._plan(505, **kw)
+            self.assertEqual((rc, got, used), (0, {"base": "", "mutation": "on"}, ""), kw)
+
+    def test_runs_without_mutants(self):
+        for env in ({"MUTATION": "false"}, {"FULL": "false"}, {"EVENT": "push", "GITHUB_REF": "refs/heads/main", "MUTATION": ""}):
+            self.assertEqual(self._plan(**env)[:2], (0, {"mutation": "none"}), env)
+
+    def test_nightly_and_manual_runs_run_them(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(self._plan(EVENT=event, MUTATION="")[:2], (0, {"mutation": "on"}))
+
+    def test_a_failed_count_or_pattern_check_fails_the_job(self):
+        for what in ("count", "patterns"):
+            self.assertNotEqual(self._plan(FAIL=what)[0], 0, what)
+        self.assertNotEqual(self._plan(FAIL="patterns", MUTATION="false")[0], 0)  # checked without the label too
+
+    def test_the_verdict_awaits_exactly_the_jobs_that_follow(self):
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        parts = re.search(r"(?m)^        part: \[(.*)\]$", self.jobs["mutation"]).group(1).split(", ")
+        both = ",".join(f"mutation-{n}" for n in parts)
+        for event, mutants, want in (("pull_request", "on", both), ("pull_request", "none", ""), ("pull_request", "", ""),
+                                     ("push", "none", ""), ("schedule", "on", ""), ("workflow_dispatch", "on", both)):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "MUTANTS": mutants, "PATH": os.environ["PATH"]},
+                                 check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, mutants))
+        self.assertEqual(g.COMPONENTS["reader-backend"][3], both.split(","))  # a verdict that names none waits for them all
+
+    def test_the_parts_cover_the_whole_selection(self):
+        job = self.jobs["mutation"]
+        parts = [int(n) for n in re.search(r"(?m)^        part: \[(.*)\]$", job).group(1).split(",")]
+        self.assertEqual(parts, list(range(1, len(parts) + 1)))
+        self.assertIn(f"MUTATION_SHARD: ${{{{ matrix.part }}}}/{len(parts)}\n", job)
+        self.assertRegex(job, r"(?m)^    name: mutation-\$\{\{ matrix\.part \}\}$")
+
+    def test_the_mutation_jobs_start_only_after_a_green_test_job_and_end_with_an_evaluation(self):
+        job = self.jobs["mutation"]
+        cond = re.search(r"(?m)^    if:(.*)$", job).group(1)
+        self.assertIn("!failure() && !cancelled() && needs.test.outputs.mutation == 'on'", cond)
+        self.assertRegex(job, r"(?m)^    needs: test$")
+        self.assertIn("fail-fast: false", job)
+        last = re.split(r"(?m)^(?=      - )", job)[-1]
+        self.assertIn('evaluate --component reader-backend --job "mutation-${{ matrix.part }}" ', last)
+        self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
+        self.assertEqual(sorted(self.jobs), ["mutation", "mutation-report", "test"])
+
+    def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
+        steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
+        self.assertIn("continue-on-error: true", steps[1])  # no answer: everything runs
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', steps[1])
+        self.assertIn("--workflow-file .github/workflows/reader-backend.yml ", steps[1])
+        for s in steps[2:]:
+            self.assertRegex(s, r"(?m)^        if: .*steps\.scope\.outputs\.run != 'false'", s[:80])
+
+    def test_the_gate_waits_for_the_awaited_jobs_only(self):
+        def st(await_, one=None, two=None):
+            rows = {"verdict/reader-backend": ("success", f"tests=5 mutation=on await={await_}"),
+                    "reader-backend / test (pull_request)": ("success", "")}
+            rows.update({f"reader-backend / mutation-{n} (pull_request)": (s, "") for n, s in ((1, one), (2, two)) if s})
+            return g.decide({"reader-backend"}, rows)[0]
+        both = "mutation-1,mutation-2"
+        self.assertEqual(st("none"), "pass")
+        self.assertEqual(st(both), "wait")
+        self.assertEqual(st(both, "success"), "wait")
+        self.assertEqual(st(both, "success", "pending"), "wait")
+        self.assertEqual(st(both, "failure", "success"), "fail")
+        self.assertEqual(st(both, "success", "failure"), "fail")
+        self.assertEqual(st(both, "success", "success"), "pass")
+
+    def test_a_manual_run_on_a_pull_requests_head_does_not_turn_its_gate_green(self):
+        # Its verdict replaces the pull request's own; newest rows first, as the API lists them
+        for before in ("failure", "pending", "success"):  # a mutant survived; still running; skipped for want of the label
+            old = {f"reader-backend / mutation-{n} (pull_request)": (before, "") for n in (1, 2)}
+            rows = {"verdict/reader-backend": ("success", "tests=5 mutation=na await=mutation-1,mutation-2"),
+                    "reader-backend / test (workflow_dispatch)": ("success", "")}
+            for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+                new = {f"reader-backend / mutation-{n} (workflow_dispatch)": (state, "") for n in (1, 2)}
+                self.assertEqual(g.decide({"reader-backend"}, {**rows, **new, **old})[0], want, (before, state))
+
+
 class MutationLabel(unittest.TestCase):
     """Issue #338: a pull request's mutation jobs run only with the `mutation` (or `full-ci`) label; a skipped job
     reports success, so the verdict carries `mutation=on|off|na` and the gate reads it."""
@@ -961,14 +1098,13 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("--mutation", text, fname)
                 continue
             self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
-            if comp != "core":
+            if comp not in ("core", "reader-backend"):
                 self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
             self.assertIn("--pr \"$PR\"", text, fname)
             self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
-        for fname, jobs in {"reader-backend.yml": ["select", "mutation"],
-                            "ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
+        for fname, jobs in {"ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
                             "contracts.yml": ["mutation", "mutation-changed"], "connector.yml": ["mutation"]}.items():
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 blocks = Scope._jobs(f.read())

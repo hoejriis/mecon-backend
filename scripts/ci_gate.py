@@ -35,7 +35,7 @@ import xml.etree.ElementTree as ET
 # holds the gate. Advisory jobs are not listed: images, connector mutation and VM jobs, nightly and manual sets, release.
 COMPONENTS = {
     "reader": ("CI", "ci.yml", "reader", ["reader-mutation"]),
-    "reader-backend": ("reader-backend", "reader-backend.yml", "test", ["mutation-all"]),
+    "reader-backend": ("reader-backend", "reader-backend.yml", "test", ["mutation-1", "mutation-2"]),
     "core": ("core", "core.yml", "test", ["mutation-all"]),
     "connector": ("connector", "connector.yml", "test", []),
     "contracts": ("contracts", "contracts.yml", "validate", ["mutation-all"]),

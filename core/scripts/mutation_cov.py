@@ -3,8 +3,8 @@
 Once per run, the control run (the unmutated suite, which has to pass anyway) is made with this module loaded as a pytest
 plugin (``-p mutation_cov``): it records, with coverage.py, which test node ids execute which lines of the core's source.
 The result is a map ``{path relative to src/mecon_core: {line: {node id, ...}}}``. A mutant then runs only the node ids
-that reach the lines its edits replace (``locate`` finds them; ``select_tests`` takes the union over the lines and the
-edits). Nothing is guessed: when any edit has no line in the map (a file the map does not know, a line only a subprocess
+that reach the lines its edits change (``locate`` finds them and leaves out the unchanged lines an edit quotes only to
+be unique; ``select_tests`` takes the union over the lines and the edits). Nothing is guessed: when any edit has no line in the map (a file the map does not know, a line only a subprocess
 or a thread reaches, a line no test runs, an edit outside the source tree) the mutant falls back to the test selection it
 had before, and the fallback is printed. ``--all-tests`` or MUTATION_ALL_TESTS=1 turns the narrowing off.
 
@@ -146,11 +146,25 @@ def control_run(root, src, targets, timeout, tmp, extra_env=None):
 
 # ---- the lines a mutant's edit replaces, and the tests that reach them ----
 
-def locate(text, old):
-    """The 1-based (first line, last line) the text ``old`` occupies in ``text`` (which holds it once)."""
+def locate(text, old, new=None):
+    """The 1-based (first line, last line) the text ``old`` occupies in ``text`` (which holds it once). With ``new``, the
+    lines the edit changes: whole lines that open or close both texts are context that only makes ``old`` unique, and a
+    context line can be one every test runs (a ``def`` that runs whenever the app is built). An edit that only adds
+    lines changes none of the old ones, so it keeps the whole span."""
     start = text.index(old)
     first = text.count("\n", 0, start) + 1
-    return first, first + old.count("\n")
+    last = first + old.count("\n")
+    if new is None:
+        return first, last
+    was, now = old.split("\n"), new.split("\n")
+    shorter = min(len(was), len(now))
+    head = 0
+    while head < shorter and was[head] == now[head]:
+        head += 1
+    tail = 0
+    while tail < shorter - head and was[-1 - tail] == now[-1 - tail]:
+        tail += 1
+    return (first + head, last - tail) if head + tail < len(was) else (first, last)
 
 
 def rel_key(f):

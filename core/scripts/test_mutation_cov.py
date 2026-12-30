@@ -133,6 +133,29 @@ class Locate(unittest.TestCase):
         self.assertEqual(mc.locate(text, "b\nc d\ne"), (2, 4))
         self.assertEqual(mc.locate(text, "c d\n"), (3, 4))  # a trailing newline reaches the next line: harmless, wider
 
+    def test_with_the_new_text_the_unchanged_lines_around_the_edit_are_left_out(self):
+        text = "x\ndef f():\n    if bad():\n        return 1\n    return 2\n"
+        old = "def f():\n    if bad():\n        return 1\n"
+        self.assertEqual(mc.locate(text, old), (2, 5))
+        self.assertEqual(mc.locate(text, old, old.replace("bad()", "False")), (3, 3))
+        self.assertEqual(mc.locate(text, old, "def f():\n"), (3, 4))  # removed lines are changed lines
+        self.assertEqual(mc.locate(text, "bad()", "False"), (3, 3))  # a text that starts inside a line
+
+    def test_two_changed_lines_keep_the_lines_between_them(self):
+        self.assertEqual(mc.locate("a\nb\nc\nd\n", "a\nb\nc\nd", "a\nB\nc\nD"), (2, 4))
+
+    def test_an_edit_that_only_adds_lines_keeps_its_whole_span(self):
+        self.assertEqual(mc.locate("a\nb\nc\n", "a\nb", "a\nnew\nb"), (1, 2))
+        self.assertEqual(mc.locate("a\na\nb\n", "a\na\nb", "a\na\na\nb"), (1, 3))  # a repeated line is not counted twice
+
+    def test_a_def_line_that_only_anchors_an_edit_does_not_select_the_tests_that_build_the_app(self):
+        text = "def app():\n    def feed():\n        if not ok():\n            return 401\n    return feed\n"
+        old = "    def feed():\n        if not ok():\n"
+        first, last = mc.locate(text, old, "    def feed():\n        if False:\n")
+        cmap = {"a.py": {2: {"t::builds_the_app", "t::reads_the_feed"}, 3: {"t::reads_the_feed"}}}
+        loc = ("a.py", first, last, mc.statement_lines(text, first, last))
+        self.assertEqual(mc.select_tests(cmap, [loc]), (["t::reads_the_feed"], None))
+
 
 class Flag(unittest.TestCase):
     def test_flag_and_env(self):

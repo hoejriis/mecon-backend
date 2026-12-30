@@ -2235,7 +2235,7 @@ def mutant_tests(m, cmap, own):
         text = (SRC / f).read_text("utf-8")
         if text.count(e[0]) != 1:
             return None, f"fallback: the text to replace is not found once in {f}"
-        first, last = mutation_cov.locate(text, e[0])
+        first, last = mutation_cov.locate(text, e[0], e[1])
         locations.append((mutation_cov.rel_key(f), first, last, mutation_cov.statement_lines(text, first, last)))
     tests, note = mutation_cov.select_tests(cmap, locations)
     if tests is not None and own:  # a mutant with its own test files keeps to them: the mapped tests inside them

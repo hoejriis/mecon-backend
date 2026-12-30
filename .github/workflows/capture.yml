@@ -5,7 +5,7 @@ name: capture
 on:
   pull_request:
     paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation/capture.yml', '.github/ci/guarded-mutation-baseline.txt', 'deploy/first-block/capture.toml', '.github/workflows/capture.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['capture/**', 'contracts/raw-capture/**', 'contracts/observation-subscription/**', 'scripts/mutation_select.py', 'scripts/guarded_mutation.py', '.github/ci/guarded-mutation/capture.yml', '.github/ci/guarded-mutation-baseline.txt', 'deploy/first-block/capture.toml', '.github/workflows/capture.yml', 'Makefile', 'ruff.toml', 'requirements-ruff.lock', '!**/*.md', '!docs/**']
@@ -20,23 +20,30 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: capture-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
   # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -59,9 +66,22 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/capture.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py capture.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component capture
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     runs-on: mecon-public
@@ -104,6 +124,7 @@ jobs:
           command -v mosquitto
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Contract fixtures, unit and integration tests
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -111,9 +132,18 @@ jobs:
         run: |
           make check-capture
           echo "$GITHUB_WORKSPACE/capture/.venv/bin" >> "$GITHUB_PATH"
+      - name: Only the tests' environment, for the mutants (an earlier run of this head has the green tests)
+        if: needs.scope.outputs.inherited_tests && needs.scope.outputs.mutation != 'false'
+        working-directory: .
+        env:
+          PYTHON: python
+        run: |
+          make capture/.venv/.ok
+          echo "$GITHUB_WORKSPACE/capture/.venv/bin" >> "$GITHUB_PATH"
       # The image smoke test's config check (images.yml), without a Docker daemon: the capture the image runs, on the first
       # block's deploy config. capture/.venv holds only requirements-dev.lock, so the package comes from its source tree.
       - name: The first block's deploy config passes --check-config
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHONPATH: ${{ github.workspace }}/capture/src
@@ -196,9 +226,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component capture --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit capture/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
   # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps

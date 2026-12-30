@@ -243,15 +243,6 @@ def test_the_offer_of_another_device_stays_and_one_whose_time_is_up_is_not_withd
     assert [e[1] for e in entries(m)].count("offer_withdrawn") == 0
 
 
-def test_the_contracts_case_of_a_withdrawn_offer_replays_but_for_the_accepts(case_rig):  # noqa: F811
-    """``off-16`` without its accepts of a withdrawn offer: an answer to an offer is Issue #491's."""
-    case = next(c for c in json.loads((CASES / "offers.json").read_text("utf-8"))["cases"] if c["id"] == "off-16")
-    steps = [s for s in case["steps"] if s.get("op") != "offer-answered"]
-    assert len(case["steps"]) - len(steps) == 2
-    bad, ran, _ = replay(case_rig, {**case, "steps": steps})
-    assert bad == [] and ran == sum(s["do"] in ("preview", "apply", "offers") for s in steps) == 16
-
-
 # -- the audit, and a change that fails half way ------------------------------------------------------------------------
 
 def test_a_move_is_in_the_log_of_both_fleets_and_what_came_before_stays_with_the_one_left(m):

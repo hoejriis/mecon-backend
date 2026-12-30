@@ -334,9 +334,12 @@ scripts:
       - group: oa-offer-answer-once
         ids: [oa-k1, oa-k2, oa-k3, oa-k4, oa-u1, oa-u2, oa-m1]
         reason: "authority: one answer per offer, audited, repeated only to the same caller for the same request"
+      - group: oa-offer-accept-rules
+        ids: [oa-r1, oa-r2, oa-r3, oa-r4, oa-r5, oa-r6, oa-r7, oa-r8]
+        reason: "authority: an accept asks every rule of an assignment again, the offerer's right first, and assigns in the offerer's name"
       - group: oa-offer-capability-truth
         ids: [oa-c1, oa-c2]
-        reason: "authority: the lookup never promises an accept the core cannot make, and a facade that does not know the capability is not sent it"
+        reason: "authority: the lookup never promises offers the core does not serve, and a facade that does not know the capability is not sent it"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3, mv-r7]

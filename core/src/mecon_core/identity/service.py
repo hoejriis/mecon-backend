@@ -98,7 +98,6 @@ class Identity:
         self.coverage_sources: bool | None = getattr(core.cfg, "coverage_sources", None)
         # Device assignment offers, the offered account's half: None when the core has no ``[assignment_offers]`` (not
         # served, not reported: a facade before session lookup draft 14 refuses a lookup that names it), else its switch.
-        # Reported ``unavailable`` even when on, since ``available`` promises the accept too (Issue #491).
         self.assignment_offers: bool | None = getattr(core.cfg, "assignment_offers", None)
         # The native push token capability (Reader API draft 28): served while [identity] is, with no configuration. A
         # test or an operator hook may flip it while the core runs; off, every operation is 404 and the lookup says so.
@@ -169,7 +168,7 @@ class Identity:
         if capabilities is not None:
             capabilities = {**capabilities, "push_native": "available" if self.push_native else "unavailable"}
         if capabilities is not None and self.assignment_offers is not None:
-            capabilities = {**capabilities, "assignment_offers": "unavailable"}
+            capabilities = {**capabilities, "assignment_offers": "available" if self.assignment_offers else "unavailable"}
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}

@@ -31,6 +31,7 @@ then name the route and the delivery each handover went out on.
 - ``DeviceJobs`` and ``dm_routes``: the device-management operations that make and manage jobs over the store
   (contracts/device-management/v1: ``previewOperation``, ``applyPreview``, ``getJob``, ``listJobs`` and ``cancelJob``),
   served when the app is given a ``DeviceJobs`` (``dm``, ``dm_http``). Only ``device.reboot`` is carried.
+- ``update_open``: whether a firmware update of a device waits or runs, which the accept of an offer asks.
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ from .device_ports import BACKEND, DeviceAuthority, DeviceReach, DeviceTopicIds,
 from .dispatcher import Dispatcher, Sent
 from .migrations import STEPS
 from .broker import BrokerTransport, LinkDown
-from .dm import DeviceJobs
+from .dm import DeviceJobs, update_open
 from .dm_http import dm_routes
 from .ports import Authority, Clock, DeviceIds, Envelopes, Reach, Signer, Verifier, wall_clock
 from .service import BrokerService, device_envelopes
@@ -72,4 +73,5 @@ __all__ = ["HoldTransport", "HOLD_RECHECK_S", "hold_route", "MODULE", "JobStore"
            "RouteSettings", "ROUTE_DEFAULTS", "open_store", "open_dispatcher", "BACKEND", "BrokerService",
            "BrokerTransport", "BrokerWorker", "LinkDown", "WORKER_SETTINGS", "Envelopes", "Verifier", "DeviceIds",
            "DeviceTopicIds", "DeviceVerifier", "DeviceSigner", "ManagerKey", "SignerRefused", "generate_key_file",
-           "load_manager_key", "KeyGenerationFailed", "device_envelopes", "DeviceJobs", "dm_routes"]
+           "load_manager_key", "KeyGenerationFailed", "device_envelopes", "DeviceJobs", "dm_routes",
+           "update_open"]

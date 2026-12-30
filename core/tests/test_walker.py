@@ -44,11 +44,13 @@ ROUTES = {
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
     ("/device-management/offers/list", "POST", "fleet_reads"),
-    ("/reader/assignment-offers/list", "POST", "offers"), ("/reader/assignment-offers/decline", "POST", "offers"),
+    ("/reader/assignment-offers/list", "POST", "offers"), ("/reader/assignment-offers/accept", "POST", "offers"),
+    ("/reader/assignment-offers/decline", "POST", "offers"),
 }
 
 
 def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_callers_canary(w):
+    holder = {k: w.holder(k) for k in w.dev}  # when the tokens are walked: an accept later gives a device to its caller
     rep = Walker(w).walk(w.rig.client.app)
     assert rep.problems == [] and rep.leaks == [], describe(rep)
     assert {(r.path, r.method, r.cls) for r in rep.routes} == ROUTES
@@ -65,12 +67,19 @@ def test_every_route_is_walked_as_every_caller_and_no_answer_holds_another_calle
         assert [c.status for c in by[("/reader/logout", who)]] == [204], who
         # tokens: every caller lists; only the Instance Admin mints an agent token, each device holder a bridge
         # token for each device it holds; each revokes its last mint, and anyone else's token id is 404
-        held = sum(w.holder(k) == who for k in w.dev)
+        held = sum(h == who for h in holder.values())
         minted = who == "root" or held > 0
         assert [c.status for c in by[("/tokens/list", who)]] == [200], who
         assert [c.status for c in by[("/tokens/mint", who)]] == [201 if who == "root" else 403] + [201] * held, who
         others = sum(len(ids) for owner, ids in w.tokens.items() if owner != who)
         assert [c.status for c in by[("/tokens/revoke", who)]] == [200 if minted else 404] + [404] * others, who
+    # the offers: each caller lists its own; one accepts the first offer and one declines the second, and to anyone else
+    # each is not found
+    for path, account, n in (("accept", "bram", 1), ("decline", "carol", 2)):
+        for who in CALLERS:
+            got = {c.body["offer_id"]: c.status for c in by[(f"/reader/assignment-offers/{path}", who)]}
+            assert got[f"aoff-{n}"] == (200 if who == account else 404), (path, who)
+    assert w.holder("n") == "bram" and w.holder("s") is None
     # coverage sources: each caller lists and reads its own source, creates one, and gets not_found (404) for every
     # other caller's source and credential on the reads and writes alike.
     n_others = len(CALLERS) - 1

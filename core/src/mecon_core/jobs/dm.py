@@ -164,6 +164,14 @@ def store_seq(dm_id: object) -> int | None:
     return int(m.group(1)) - JOB_BASE if m is not None and int(m.group(1)) > JOB_BASE else None
 
 
+def update_open(conn: sqlite3.Connection, device_id: str, now: int) -> bool:
+    """Whether a firmware update of the device waits or runs, in the caller's transaction. One whose time is up before it was
+    sent is not open, whether or not a sweep has ended it."""
+    return conn.execute("SELECT 1 FROM jobs_dm_jobs d JOIN jobs_jobs j ON j.seq = d.job_seq WHERE j.device = ? "
+                        "AND d.operation = 'firmware.update' AND (j.state IN ('dispatched', 'running') "
+                        "OR (j.state = 'accepted' AND j.expires_at > ?)) LIMIT 1", (device_id, now)).fetchone() is not None
+
+
 @dataclass
 class DeviceJobs:
     """The device-management job operations of one peer. ``peer_id`` names the peer that owns these jobs;

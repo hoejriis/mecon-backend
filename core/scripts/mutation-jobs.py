@@ -62,6 +62,7 @@ DM_TESTS = ["tests/test_jobs_dm_routes.py", "tests/test_device_lifecycle.py", "t
 OF = "devices/offers.py"
 OA = "devices/offer_answers.py"  # the offered account's list and answer
 OA_TESTS = ["tests/test_offer_answers.py"]
+OC_TESTS = ["tests/test_offer_answers.py", "tests/test_reader_offer_cases.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -838,7 +839,7 @@ MUTANTS = [
      [('    rev = bump_revision(conn, device_id, now)\n    seq = audit(', '    rev = int(revision(conn, device_id))\n    seq = audit(')], DM_TESTS),
     ("mv-s1", "any entry of the log can name a fleet left, and a move none", G,
      [("WHEN (NEW.action = 'device_moved') != (NEW.from_fleet_id IS NOT NULL)", "WHEN 0", "devices/migrations.py")], DM_TESTS),
-    # ---- the offered account's list and decline (devices/offer_answers.py) ----
+    # ---- the offered account's list, accept and decline (devices/offer_answers.py) ----
     ("oa-a1", "the list shows the open offers of every account", OA,
      [('"WHERE o.account_id = ? AND o.state', '"WHERE (o.account_id = ? OR 1) AND o.state')], OA_TESTS),
     ("oa-a2", "an account declines an offer made to another", OA,
@@ -864,12 +865,28 @@ MUTANTS = [
      [('WHERE account_id = ? "\n                        "AND idem_key', 'WHERE (account_id = ? OR 1) "\n                        "AND idem_key')], OA_TESTS),
     ("oa-k4", "the answer is not kept under its key", OA,
      [("    conn.execute(\"INSERT INTO devices_offer_answers", "    0 and conn.execute(\"INSERT INTO devices_offer_answers")], OA_TESTS),
-    ("oa-u1", "a decline is not audited", OA,
-     [('    audit(conn, now, account_id, "offer_declined"', '    0 and audit(conn, now, account_id, "offer_declined"')], OA_TESTS),
-    ("oa-u2", "the entry of a decline does not name the fleet", OA,
-     [('"offer_declined", fleet_id=fleet_id', '"offer_declined", fleet_id=None')], OA_TESTS),
-    ("oa-c1", "the session lookup says offers are available though none can be accepted", "identity/service.py",
-     [('"assignment_offers": "unavailable"}', '"assignment_offers": "available"}')], OA_TESTS),
+    ("oa-u1", "an answer is not audited", OA,
+     [('    audit(conn, now, account_id, f"offer_{state}"', '    0 and audit(conn, now, account_id, f"offer_{state}"')], OA_TESTS),
+    ("oa-u2", "the entry of an answer does not name the fleet", OA,
+     [('f"offer_{state}", fleet_id=fleet_id', 'f"offer_{state}", fleet_id=None')], OA_TESTS),
+    ("oa-r1", "an offer is accepted though its offerer may no longer assign the device", OA,
+     [("    if not _may_assign(conn, offered_by, device_id):", "    if False:")], OC_TESTS),
+    ("oa-r2", "an offer is accepted though another account holds the device", OA,
+     [("    if holder is not None and holder != account_id:", "    if False:")], OC_TESTS),
+    ("oa-r3", "the fleet is not asked before the five devices", OA,
+     [("    if not may_hold(conn, fleet_id, account_id):", "    if False:")], OC_TESTS),
+    ("oa-r4", "the five devices are not asked before the open update", OA,
+     [("        offers.check_limit(conn, account_id)", "        pass")], OC_TESTS),
+    ("oa-r5", "an offer is accepted while an update is open on the device", OA,
+     [("    if update_open(conn, device_id, now):", "    if False:")], OC_TESTS),
+    ("oa-r6", "an update that runs is not open", "jobs/dm.py",
+     [("(j.state IN ('dispatched', 'running') ", "(j.state IN ('dispatched') ")], OC_TESTS),
+    ("oa-r7", "an accept answers a reason the contract has no code for", OA,
+     [("            if r.code not in REFUSALS:", "            if False:")], OC_TESTS),
+    ("oa-r8", "the assignment of an accept is recorded as the accepting account's own", OA,
+     [("assign(conn, device_id, account_id, now, offered_by)", "assign(conn, device_id, account_id, now, account_id)")], OC_TESTS),
+    ("oa-c1", "the session lookup says offers are available though the core does not serve them", "identity/service.py",
+     [('"available" if self.assignment_offers else "unavailable"}', '"available"}')], OA_TESTS),
     ("oa-c2", "the session lookup names the capability without its configuration", "identity/service.py",
      [('        if capabilities is not None and self.assignment_offers is not None:', '        if capabilities is not None:')], OA_TESTS),
     ("oa-m1", "a kept answer can be changed", "devices/migrations.py",

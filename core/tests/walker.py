@@ -40,6 +40,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listDeviceAssignmentOffers": "fleet_reads",
               "listAssignmentOffers": "offers", "declineAssignmentOffer": "offers",
+              "acceptAssignmentOffer": "offers",
               "listSources": "sources", "createSource": "sources"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
@@ -49,7 +50,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices", "listDeviceAssignmentOffers",
-                         "declineAssignmentOffer",  # the account an open offer was made to
+                         "acceptAssignmentOffer", "declineAssignmentOffer",  # the account an open offer was made to
                          "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
@@ -218,8 +219,11 @@ class Walker:
             return [{"caller": ref}]
         if route.cls == "offers":
             # The offers made to the caller, and an answer to each offer there is (the caller's or not).
-            if route.operation == "declineAssignmentOffer":
-                return [{"caller": ref, "offer_id": f"aoff-{n}", "idempotency_key": f"walk-{who}-{n}"} for n in (1, 2)]
+            # The world has one offer for the accept and one for the decline.
+            if route.operation in ("acceptAssignmentOffer", "declineAssignmentOffer"):
+                mine = [{"caller": ref, "offer_id": f"aoff-{n}", "idempotency_key": f"walk-{route.operation}-{who}-{n}"}
+                        for n in (1, 2)]
+                return mine[:1] if route.operation == "acceptAssignmentOffer" else mine
             return [{"caller": ref}]
         if route.cls == "sources":
             # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.

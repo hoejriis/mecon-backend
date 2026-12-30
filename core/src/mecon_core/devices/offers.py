@@ -77,6 +77,11 @@ def check(conn: sqlite3.Connection, device_id: str, account_id: str) -> None:
         raise DevicesRefused("user_not_in_fleet")
     if live_holder(conn, device_id) is not None:
         raise DevicesRefused("device_assigned")
+    check_limit(conn, account_id)
+
+
+def check_limit(conn: sqlite3.Connection, account_id: str) -> None:
+    """Refuse an account that holds as many devices as it may."""
     held = conn.execute("SELECT count(*) FROM devices_assignments WHERE account_id = ? AND ended_at IS NULL",
                         (account_id,)).fetchone()[0]
     if held >= SLOTS:

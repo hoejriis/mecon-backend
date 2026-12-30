@@ -609,26 +609,34 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
   previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
   pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
-- **The offered account** lists the open offers made to it and declines one, while `[assignment_offers]` is on
-  (`devices/offer_answers.py`, reader-core draft 21):
+- **The offered account** lists the open offers made to it and accepts or declines one, while `[assignment_offers]` is
+  on (`devices/offer_answers.py`, reader-core draft 22):
 
       POST /reader/assignment-offers/list     {caller}
+      POST /reader/assignment-offers/accept   {caller, offer_id, idempotency_key}
       POST /reader/assignment-offers/decline  {caller, offer_id, idempotency_key}
 
   - The list has the caller's own `pending` offers only, newest first. It names the offerer by display name, or `a fleet
     owner` when the account has none; never by address or account id.
+  - An accept assigns the device to the account, in the offerer's name, and makes the offer `accepted`, in one
+    transaction: one `device_assigned` and one `offer_accepted` entry, a new device revision. When the account holds the
+    device already, nothing is assigned again.
   - A decline makes the offer `declined` and writes one `offer_declined` entry. It assigns nothing, and asks nothing of the
     offerer or of who holds the device.
   - Refusals, in order: `not_found` (another account's offer too, for its offerer as well), `conflict` (the key was used
-    for another request), `offer_expired`, `offer_answered`, `offer_withdrawn`. A refusal records nothing, so its key may
-    be used again. The same request under its key gets the first answer again.
-  - No agent token reaches either operation.
-  - The session lookup reports `assignment_offers: unavailable` even when the table is on, because `available` promises
-    the accept too (Issue #491).
-- **Not built yet:** the accept (Issue #491), and the withdrawal when the account leaves the fleet (Issue #494).
-- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05`, `off-07`
-  and `off-17`
-  in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account. The hand mutants are
+    for another request), `offer_expired`, `offer_answered`, `offer_withdrawn`. An accept then asks again what may have
+    changed while the offer waited: `offer_authority_lost` (the offerer no longer holds `device.assign` on the device),
+    `device_assigned` (another account holds it), `user_not_in_fleet`, `assignment_limit` (five devices) and `device_busy`
+    (a firmware update of the device is open). A refusal records nothing, so its key may be used again. The same request
+    under its key gets the first answer again.
+  - No agent token reaches any of the three.
+  - The session lookup reports `assignment_offers` as `available` when the table is on and `unavailable` when it is off.
+- **Not built yet:** the identity job of an assignment, so an accepted device is not sent the account's identity
+  (Issue #501), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01` to `off-07`, `off-09`, `off-11` to
+  `off-13`, `off-16` and `off-17`
+  in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account, and all 21 of
+  reader-core's offer cases in `tests/test_reader_offer_cases.py`. The hand mutants are
   the `of-*`, `ow-*`, `oe-*` and `oa-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration

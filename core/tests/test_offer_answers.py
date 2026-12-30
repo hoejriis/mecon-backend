@@ -1,14 +1,16 @@
-"""The account a device is offered to lists its open offers and declines one (``listAssignmentOffers`` and
-``declineAssignmentOffer`` of contracts/reader-core/v1, ``devices.offer_answers``), against a real SQLite core with every
+"""The account a device is offered to lists its open offers and accepts or declines one (``listAssignmentOffers``,
+``acceptAssignmentOffer`` and ``declineAssignmentOffer`` of contracts/reader-core/v1, ``devices.offer_answers``), against a real SQLite core with every
 module at its head and the real resolver. The offers are made through the Fleet Owner's own routes.
 
-The device-management contract's case ``off-07`` is replayed in ``test_devices_enrolment_cases.py``. Every account and id is
+The device-management contract's cases are replayed in ``test_devices_enrolment_cases.py`` and reader-core's in
+``test_reader_offer_cases.py``. Every account and id is
 made up.
 """
 from __future__ import annotations
 
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -44,6 +46,15 @@ def listed(o: World, who: str) -> list[dict]:
 
 def decline(o: World, who: str, offer="aoff-1", key="k-d"):
     return post(o, who, "decline", offer_id=offer, idempotency_key=key)
+
+
+def accept(o: World, who: str, offer="aoff-1", key="k-d"):
+    return post(o, who, "accept", offer_id=offer, idempotency_key=key)
+
+
+def held(o: World, device_id=None) -> list[tuple]:
+    return o.rows("SELECT account_id, started_by FROM devices_assignments WHERE device_id = ? AND ended_at IS NULL",
+                  device_id or o.d2)
 
 
 def refused(code: str) -> tuple[int, dict]:
@@ -156,6 +167,188 @@ def test_an_offer_no_longer_open_is_refused_by_its_state(o):
     assert [e[1] for e in entries(o)].count("offer_declined") == 1
 
 
+# -- the accept -----------------------------------------------------------------------------------------------------------
+
+def test_an_accept_assigns_the_device_as_its_offerer_would_have_and_is_audited_by_ids(o):
+    offered(o, who=o.owner2)
+    o.rig.clock.advance(5)
+    open_offer = listed(o, o.member)[0]
+    rev = o.rows("SELECT revision FROM devices_devices WHERE device_id = ?", o.d2)[0][0]
+    assert accept(o, o.member) == (200, {**open_offer, "state": "accepted"})
+    assert held(o) == [(o.member, o.owner2)] and listed(o, o.member) == []
+    assert o.rows("SELECT revision FROM devices_devices WHERE device_id = ?", o.d2)[0][0] == rev + 1
+    assert [(i["state"], i["answered_at"]) for i in offers(o)[1]["items"]] == [("accepted", T0 + 5)]
+    assert entries(o)[1:] == [
+        (o.owner2, "device_assigned", o.north, o.d2, o.member, None, None, None, None),
+        (o.member, "offer_accepted", o.north, o.d2, o.member, None, "aoff-1", None, None)]
+    (assignment,) = o.rows("SELECT assignment_id FROM devices_assignments WHERE device_id = ?", o.d2)
+    assert o.rows("SELECT assignment_id FROM devices_audit WHERE action = 'offer_accepted'") == [assignment]
+    r = o.rig.post("/reader/devices/list", {"caller": o.caller(o.member)})
+    assert [d["id"] for d in r.json()["items"]] == [o.d2]
+
+
+def test_an_accept_repeated_under_its_key_answers_the_first_answer_and_assigns_once(o):
+    offered(o)
+    first, log = accept(o, o.member), entries(o)
+    unassign(o.c, o.d2)
+    assert accept(o, o.member) == first and first[0] == 200 and held(o) == []  # a replay gives nothing back
+    assert accept(o, o.member, key="k-2") == refused("offer_answered") == decline(o, o.member, key="k-3")
+    assert [e[1] for e in entries(o)].count("offer_accepted") == 1 and entries(o)[:len(log)] == log
+
+
+def test_an_accept_of_a_device_the_account_holds_already_assigns_nothing_again(o):
+    offered(o)
+    assign(o.c, o.d2, o.member)
+    was = o.rows("SELECT * FROM devices_assignments ORDER BY rowid")
+    assert accept(o, o.member)[1]["state"] == "accepted"
+    assert o.rows("SELECT * FROM devices_assignments ORDER BY rowid") == was
+    assert entries(o)[-1][:2] == (o.member, "offer_accepted")
+    assert o.rows("SELECT assignment_id FROM devices_audit ORDER BY seq")[-1] == (None,)
+
+
+def test_an_account_with_five_devices_accepts_one_of_them(o):
+    offered(o)
+    for d in (o.d2, *(device(o.c, o.north, "companion", f"n{i}") for i in range(4))):
+        assign(o.c, d, o.member)
+    assert accept(o, o.member)[0] == 200
+
+
+def lose_right(o):
+    tx(o.c, dstore.grant_role, o.north, o.owner, "member", T0)
+
+
+def disable_offerer(o):
+    tx(o.c, istore.disable, o.owner, T0)
+
+
+def give_away(o):
+    assign(o.c, o.d2, o.user)
+
+
+def leave(o):
+    tx(o.c, dstore.remove_role, o.north, o.member, T0)
+
+
+def fill(o):
+    for i in range(5):
+        assign(o.c, device(o.c, o.north, "companion", f"n{i}"), o.member)
+
+
+def update(o, state="accepted", device_id=None, operation="firmware.update", expires=T0 + 100):
+    with transaction(o.c):
+        seq = o.c.execute(
+            "INSERT INTO jobs_jobs (caller, device, command, request_body, state, created_at, updated_at, expires_at, "
+            "outcome_reason, outcome_at) VALUES (?, ?, '{}', '{}', 'accepted', ?, ?, ?, NULL, NULL)",
+            (o.owner, device_id or o.d2, T0, T0, expires)).lastrowid
+        o.c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, args) VALUES (?, ?, ?, '{}')",
+                    (seq, operation, o.north))
+        if state != "accepted":
+            o.c.execute("UPDATE jobs_jobs SET state = 'dispatched' WHERE seq = ?", (seq,))
+        if state == "running":
+            o.c.execute("UPDATE jobs_jobs SET state = 'running' WHERE seq = ?", (seq,))
+
+
+RULES = [(lose_right, "offer_authority_lost"), (give_away, "device_assigned"), (leave, "user_not_in_fleet"),
+         (fill, "assignment_limit"), (update, "device_busy")]
+
+
+@pytest.mark.parametrize("change, code", [*RULES, (disable_offerer, "offer_authority_lost")])
+def test_a_rule_that_changed_while_the_offer_waited_refuses_the_accept_and_changes_nothing(o, change, code):
+    offered(o)
+    change(o)
+    before = held(o), entries(o)
+    assert accept(o, o.member) == refused(code)
+    assert (held(o), entries(o)) == before and answers(o) == [] and stored(o) == [(1, o.member, "pending")]
+    assert [i["id"] for i in listed(o, o.member)] == ["aoff-1"]
+    assert decline(o, o.member)[0] == 200  # under the same key: the refusal did not use it
+
+
+def test_the_refusals_of_an_accept_come_in_the_contracts_order(o):
+    offered(o, expires_in_s=300)
+    update(o)
+    got = [accept(o, o.member)[1]["code"]]
+    fill(o)
+    got.append(accept(o, o.member)[1]["code"])
+    for (d,) in o.rows("SELECT device_id FROM devices_assignments WHERE account_id = ? AND ended_at IS NULL", o.member):
+        unassign(o.c, d)
+    leave(o)
+    got.append(accept(o, o.member)[1]["code"])
+    give_away(o)
+    got.append(accept(o, o.member)[1]["code"])
+    lose_right(o)
+    got.append(accept(o, o.member)[1]["code"])
+    o.rig.clock.advance(300)
+    got.append(accept(o, o.member)[1]["code"])
+    assert got == ["device_busy", "assignment_limit", "user_not_in_fleet", "device_assigned", "offer_authority_lost",
+                   "offer_expired"]
+
+
+@pytest.mark.parametrize("job, busy", [
+    ({"state": "dispatched"}, True), ({"state": "running"}, True), ({"expires": T0}, False),
+    ({"operation": "device.reboot"}, False), ({"state": "dispatched", "expires": T0}, True)])
+def test_only_an_update_that_waits_or_runs_makes_the_device_busy(o, job, busy):
+    offered(o)
+    update(o, **job)
+    assert accept(o, o.member)[0] == (409 if busy else 200)
+
+
+def test_an_update_of_another_device_does_not_hold_the_accept(o):
+    offered(o)
+    update(o, device_id=o.d3)
+    assert accept(o, o.member)[0] == 200
+
+
+def test_an_owner_offers_a_device_to_an_owner_and_the_offerer_may_accept_their_own(o):
+    offered(o, to=o.owner)
+    assert accept(o, o.owner)[0] == 200 and held(o) == [(o.owner, o.owner)]
+
+
+def test_an_offer_no_longer_open_is_not_accepted_and_another_accounts_is_not_found(o):
+    offered(o, expires_in_s=300)
+    for who in (o.owner, o.user, o.outsider):
+        assert accept(o, who) == NOT_FOUND == accept(o, who, "aoff-9")
+    o.rig.clock.advance(300)
+    assert accept(o, o.member) == refused("offer_expired")
+    offered(o, key="k-2")
+    _, p = withdrawal(o, "aoff-2")
+    o.apply(o.owner, p, key="k-3")
+    assert accept(o, o.member, "aoff-2") == refused("offer_withdrawn")
+    offered(o, key="k-4")
+    decline(o, o.member, "aoff-3")
+    assert accept(o, o.member, "aoff-3", key="k-5") == refused("offer_answered") and held(o) == []
+
+
+def test_two_accepts_at_once_give_one_assignment(o):
+    offered(o)
+    caller = o.caller(o.member)
+    with ThreadPoolExecutor(2) as pool:
+        got = list(pool.map(lambda k: o.rig.post("/reader/assignment-offers/accept", {
+            "caller": caller, "offer_id": "aoff-1", "idempotency_key": k}), ("k-1", "k-2")))
+    assert sorted(r.status_code for r in got) == [200, 409] and held(o) == [(o.member, o.owner)]
+    assert [e[1] for e in entries(o)] == ["offer_made", "device_assigned", "offer_accepted"]
+
+
+@pytest.mark.parametrize("fails", [
+    "INSERT ON devices_assignments", "INSERT ON devices_offer_answers", "UPDATE ON devices_offers",
+    "INSERT ON devices_audit WHEN NEW.action = 'device_assigned'",
+    "INSERT ON devices_audit WHEN NEW.action = 'offer_accepted'"])
+def test_an_accept_that_fails_at_any_step_leaves_the_offer_open_and_the_device_unassigned(o, fails):
+    offered(o)
+    o.c.execute(f"CREATE TRIGGER test_fails BEFORE {fails} BEGIN SELECT RAISE(ABORT, 'down'); END")
+    assert accept(o, o.member) == (503, {"code": "core_unavailable", "retryable": True})
+    assert stored(o) == [(1, o.member, "pending")] and held(o) == [] and len(entries(o)) == 1 and answers(o) == []
+    o.c.execute("DROP TRIGGER test_fails")
+    assert accept(o, o.member)[0] == 200
+
+
+def test_a_reason_the_contract_has_no_code_for_is_unavailable_and_changes_nothing(o):
+    """A revoked device has no pending offer, so the database's own refusal is reached only by a hand edit."""
+    offered(o)
+    o.c.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (o.d2,))
+    assert accept(o, o.member) == (503, {"code": "core_unavailable", "retryable": True})
+    assert stored(o) == [(1, o.member, "pending")] and held(o) == []
+
+
 # -- the key ----------------------------------------------------------------------------------------------------------------
 
 def test_the_same_request_under_its_key_answers_the_first_answer_and_writes_nothing_more(o):
@@ -175,9 +368,8 @@ def test_a_key_used_for_another_offer_or_operation_is_a_conflict_and_changes_not
     assert decline(o, o.member, "aoff-2") == refused("conflict")
     assert decline(o, o.member, "aoff-9") == NOT_FOUND  # an offer that is not the caller's comes before the key
     assert [i["id"] for i in listed(o, o.member)] == ["aoff-2"]
-    # an accept (Issue #491) under a key is another operation
-    o.c.execute("INSERT INTO devices_offer_answers VALUES (?, 'k-a', 'accept', 2, '{}', ?)", (o.member, T0))
-    assert decline(o, o.member, "aoff-2", key="k-a") == refused("conflict")
+    assert accept(o, o.member, "aoff-2", key="k-a")[0] == 200
+    assert decline(o, o.member, "aoff-2", key="k-a") == refused("conflict") == accept(o, o.member, "aoff-1", key="k-a")
 
 
 def test_a_key_is_its_callers_alone(o):
@@ -211,7 +403,8 @@ def test_a_decline_that_fails_at_any_step_leaves_the_offer_open_and_its_key_free
     ("list", {"limit": 5}), ("decline", {}), ("decline", {"offer_id": "aoff-1"}), ("decline", {"idempotency_key": "k"}),
     ("decline", {"offer_id": "aoff-1", "idempotency_key": ""}), ("decline", {"offer_id": "", "idempotency_key": "k"}),
     ("decline", {"offer_id": 1, "idempotency_key": "k"}), ("decline", {"offer_id": "aoff-1", "idempotency_key": "k" * 129}),
-    ("decline", {"offer_id": "aoff-1", "idempotency_key": "k", "note": "x"})])
+    ("decline", {"offer_id": "aoff-1", "idempotency_key": "k", "note": "x"}), ("accept", {"offer_id": "aoff-1"}),
+    ("accept", {"offer_id": "aoff-1", "idempotency_key": ""})])
 def test_a_body_outside_the_schema_is_malformed_and_changes_nothing(o, path, body):
     offered(o)
     assert post(o, o.member, path, **body) == MALFORMED
@@ -222,9 +415,10 @@ def test_a_body_outside_the_schema_is_malformed_and_changes_nothing(o, path, bod
 def test_a_core_that_does_not_serve_offers_answers_404_after_the_session(o, switch):
     offered(o)
     o.rig.identity.assignment_offers = switch
-    assert post(o, o.member, "list") == NOT_FOUND == decline(o, o.member)
+    assert post(o, o.member, "list") == NOT_FOUND == decline(o, o.member) == accept(o, o.member)
     ended = {"user_id": o.member, "session_ref": "sref_" + "0" * 32}
-    for path, more in (("list", {}), ("decline", {"offer_id": "aoff-1", "idempotency_key": "k"})):
+    for path, more in (("list", {}), ("decline", {"offer_id": "aoff-1", "idempotency_key": "k"}),
+                       ("accept", {"offer_id": "aoff-1", "idempotency_key": "k"})):
         for on in (switch, True):
             o.rig.identity.assignment_offers = on
             r = o.rig.post(f"/reader/assignment-offers/{path}", {"caller": ended, **more})
@@ -232,7 +426,7 @@ def test_a_core_that_does_not_serve_offers_answers_404_after_the_session(o, swit
     assert stored(o) == [(1, o.member, "pending")]
 
 
-def test_the_lookup_names_the_capability_only_when_configured_and_never_available_without_the_accept(rig):  # noqa: F811
+def test_the_lookup_names_the_capability_only_when_configured_and_says_what_the_switch_says(rig):  # noqa: F811
     t = TokenWorld(rig)
     try:
         credential = tx(t.c, istore.create_session, t.id["alice"], t.now).credential
@@ -243,12 +437,13 @@ def test_the_lookup_names_the_capability_only_when_configured_and_never_availabl
             assert r.status_code == 200, r.text
             return r.json()["capabilities"].get("assignment_offers")
         assert (reported(), reported("token")) == (None, None)
-        for switch in (True, False):
+        for switch, want in ((True, "available"), (False, "unavailable")):
             rig.identity.assignment_offers = switch
-            assert (reported(), reported("token")) == ("unavailable", "forbidden")
+            assert (reported(), reported("token")) == (want, "forbidden")
         rig.identity.assignment_offers = True
         caller = {"user_id": t.id["root"], "session_ref": token["token"]["id"]}
-        for path, more in (("list", {}), ("decline", {"offer_id": "aoff-1", "idempotency_key": "k"})):
+        for path, more in (("list", {}), ("decline", {"offer_id": "aoff-1", "idempotency_key": "k"}),
+                           ("accept", {"offer_id": "aoff-1", "idempotency_key": "k"})):
             r = rig.post(f"/reader/assignment-offers/{path}", {"caller": caller, **more})
             assert (r.status_code, r.json()) == NOT_FOUND  # a person's own act: no token reaches it
     finally:

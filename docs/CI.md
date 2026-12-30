@@ -45,8 +45,15 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   run on every push as before. The label (like `full-ci`, which counts as having it) is read by each workflow's
   `scope` job (in core a step of the `test` job), which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
   gate fails a verdict that says `off`, since a skipped job reports success. Pushes to `main`, nightly runs and manual
-  runs do not read the label. Adding or removing any label starts the workflows again on the same head (they
-  replace the run in progress).
+  runs do not read the label. Adding or removing any label starts the workflows again on the same head. Adding
+  `mutation` or `full-ci` cancels the run in progress; any other label event waits for it.
+- A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
+  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core and reader-backend have it in their one test job) writes the output `inherited_tests`, the test
+  job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
+  verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
+  Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.
+- The gate counts a mutation aggregate only when it was posted after the component's test verdict. An older one belongs
+  to an earlier run, whose mutation jobs may have been skipped.
 - Mutation testing runs only the mutants whose edit overlaps a line the pull request changed. A change to a mutation
   script's fixtures, `conftest.py` or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
   script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or

@@ -17,7 +17,10 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: core-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # One job per component on a pull request (Issue #401): scope, lint, tests, start-up check, the count of the selected
   # mutants and the verdict. Its `core` and `jobs` outputs say how each mutant set runs: `one` job, `shards` or `none`.
@@ -64,6 +67,18 @@ jobs:
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): this job then takes
+      # over that verdict and only counts the mutants. No output means the tests run.
+      - id: inherit
+        if: steps.scope.outputs.run != 'false' && github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component core
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
       - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
         if: steps.scope.outputs.run != 'false'
         working-directory: .
@@ -80,7 +95,7 @@ jobs:
           cache: pip
           cache-dependency-path: core/requirements-dev.lock
       - name: Install mosquitto (the jobs broker transport's and the broker administration port's integration tests)
-        if: steps.scope.outputs.run != 'false'
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients
@@ -101,7 +116,7 @@ jobs:
           echo "dynamic-security plugin: $plugin"
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit, migration, backup, boundary and real-process smoke and crash tests
-        if: steps.scope.outputs.run != 'false'
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         working-directory: .
         env:
           PYTHON: python
@@ -112,7 +127,7 @@ jobs:
       # The checks the image job made in a container, now without a Docker daemon: the image's user and entrypoint come
       # from its tarball (core-image.yml); the start-up behaviour is checked here, on the process the image runs.
       - name: Start-up as a plain process (no config refused; ready; same instance after a restart; check, backup, restore-check)
-        if: steps.scope.outputs.run != 'false'
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         working-directory: .
         env:
           # core/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
@@ -187,7 +202,8 @@ jobs:
           python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}" --await "${await#,}" \
             --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
-            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml \
+            --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
 
   # The selected mutants of a pull request, one job per mutant set: one install and one control run each (Issue #401).
   mutation-changed:

@@ -1221,7 +1221,7 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("labeled", text, fname)
                 self.assertNotIn("--mutation", text, fname)
                 continue
-            self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
+            self.assertIn("types: [opened, synchronize, reopened, labeled]", text, fname)
             one_job = comp in ("core", "reader-backend")
             if not one_job:
                 self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
@@ -1240,6 +1240,21 @@ class MutationLabel(unittest.TestCase):
             for j in jobs:
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
                 self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")
+
+    def test_a_removed_label_starts_no_workflow_and_an_added_one_is_never_filtered_by_name(self):
+        """Issue #472. A run started by removing a label could never make the head ready, and threw its results away.
+        A run for an added label must not be skipped by the label's name: its skipped jobs report success on the same
+        contexts and would cover a red or waiting `mutation-all`, as the second half shows."""
+        for fname in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            self.assertNotRegex(text, r"\bunlabeled\b", fname)
+            # the concurrency rule may name a label (Issue #455): it decides which run is cancelled, not which jobs run
+            self.assertNotIn("github.event.label.", re.sub(r"(?m)^  cancel-in-progress:.*$", "", text), fname)
+        rows = {"contracts / validate (pull_request)": ("success", ""), "verdict/contracts": ("success", "tests=953 mutation=on")}
+        aggregate = "contracts / mutation-all (pull_request)"
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("failure", "Failing after 3m")}))[0], "fail")
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("success", "Has been skipped")}))[0], "pass")
 
 
 

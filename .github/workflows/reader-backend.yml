@@ -2,7 +2,7 @@ name: reader-backend
 on:
   pull_request:
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'scripts/reader_backend_process_check.sh', 'scripts/smoke.sh', 'deploy/first-block/eligibility/**', 'deploy/first-block/processing.toml', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'scripts/reader_backend_process_check.sh', 'scripts/smoke.sh', 'deploy/first-block/eligibility/**', 'deploy/first-block/processing.toml', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']

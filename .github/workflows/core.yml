@@ -2,7 +2,7 @@ name: core
 on:
   pull_request:
     paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'scripts/core_process_check.sh', '!**/*.md', '!docs/**']

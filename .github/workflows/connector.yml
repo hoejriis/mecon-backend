@@ -2,7 +2,7 @@ name: connector
 on:
   pull_request:
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']

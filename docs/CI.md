@@ -52,8 +52,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
     `early`, since a skipped job reports success. When the labels or the reviews cannot be read, the jobs run. Pushes to
     `main`, nightly runs and manual runs read neither.
-  - Adding or removing any label starts the workflows again on the same head. Adding `mutation` or `full-ci` cancels
-    the run in progress; any other label event waits for it. A push cancels both.
+  - Adding any label starts the workflows again on the same head; removing one starts nothing, and the results at the
+    head stay (Issue #472). Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
+    it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
+    same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
   only the mutation jobs (Issue #455): the `scope` job's `inherit` step (in core and reader-backend a step of the `test` job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest

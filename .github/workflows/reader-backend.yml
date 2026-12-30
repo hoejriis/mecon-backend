@@ -41,8 +41,9 @@ jobs:
         with:
           fetch-depth: 0  # the scope step diffs against the base branch's commit
       # A pull request: does its own diff touch this workflow's paths, and do its mutants run (ci_gate.py scope)? A push to
-      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). With no
-      # answer everything runs; when `run` is false every later step is skipped.
+      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). A nightly on
+      # the commit the last finished nightly already tested answers run=false (schedule_moved.py, Issue #384). With no
+      # answer everything runs; when `run` is false every later step is skipped, and no mutation job starts.
       - name: Scope
         id: scope
         continue-on-error: true
@@ -61,6 +62,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/reader-backend.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py reader-backend.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
@@ -277,7 +280,7 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.test.outputs.run != 'false' }}
     needs: [test, mutation]
     runs-on: mecon-public
     timeout-minutes: 10

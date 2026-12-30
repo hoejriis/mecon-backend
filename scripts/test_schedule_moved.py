@@ -1,0 +1,116 @@
+"""Tests for scripts/schedule_moved.py (Issue #384): an unmoved nightly skips every job, anything else runs in full."""
+import contextlib
+import io
+import re
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import schedule_moved as sm  # noqa: E402
+
+SHA = "a" * 40
+OTHER = "b" * 40
+
+
+def run(workflow, trigger, status, sha, wf="core.yml"):
+    return {"workflow_id": wf, "trigger_event": trigger, "status": status, "commit_sha": sha}
+
+
+def forge(*pages):
+    calls = []
+
+    def get(path):
+        calls.append(path)
+        page = int(path.split("page=")[1].split("&")[0])
+        return {"workflow_runs": pages[page - 1] if page <= len(pages) else []}
+    get.calls = calls
+    return get
+
+
+def outputs(argv, env, get):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        sm.main(argv, env, get)
+    return buf.getvalue().split()
+
+
+SCHEDULE = {"GITHUB_EVENT_NAME": "schedule", "GITHUB_SHA": SHA}
+
+
+class Moved(unittest.TestCase):
+    def test_same_commit_as_the_last_finished_nightly_skips_everything(self):
+        for status in ("success", "failure"):
+            get = forge([run("core.yml", "schedule", status, SHA)])
+            self.assertEqual(outputs(["core.yml"], SCHEDULE, get),
+                             ["moved=false", "run=false", "full=false", "mutation=false"])
+
+    def test_a_different_commit_runs_in_full(self):
+        get = forge([run("core.yml", "schedule", "success", OTHER)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get), ["moved=true"])
+
+    def test_cancelled_and_skipped_runs_tested_nothing(self):
+        get = forge([run("core.yml", "schedule", "cancelled", SHA), run("core.yml", "schedule", "skipped", SHA),
+                     run("core.yml", "schedule", "success", OTHER)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get), ["moved=true"])
+
+    def test_only_this_workflows_scheduled_runs_count(self):
+        get = forge([run("core.yml", "push", "success", SHA), run("capture.yml", "schedule", "success", SHA, "capture.yml"),
+                     run("core.yml", "schedule", "success", OTHER)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get), ["moved=true"])
+
+    def test_the_newest_finished_nightly_decides(self):
+        get = forge([run("core.yml", "schedule", "success", SHA), run("core.yml", "schedule", "success", OTHER)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get)[0], "moved=false")
+        get = forge([run("core.yml", "schedule", "success", OTHER), run("core.yml", "schedule", "success", SHA)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get), ["moved=true"])
+
+    def test_a_later_page_is_read(self):
+        filler = [run("core.yml", "push", "success", OTHER)] * sm.PAGE
+        get = forge(filler, [run("core.yml", "schedule", "success", SHA)])
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get)[0], "moved=false")
+        self.assertEqual(len(get.calls), 2)
+
+    def test_no_finished_nightly_runs_in_full(self):
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, forge([])), ["moved=true"])
+
+    def test_other_events_run_in_full_without_reading_the_api(self):
+        get = forge([run("core.yml", "schedule", "success", SHA)])
+        for event in ("push", "pull_request", "workflow_dispatch", ""):
+            self.assertEqual(outputs(["core.yml"], {"GITHUB_EVENT_NAME": event, "GITHUB_SHA": SHA}, get), ["moved=true"])
+        self.assertEqual(get.calls, [])
+
+    def test_an_api_error_runs_in_full(self):
+        def broken(path):
+            raise OSError("forge down")
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, broken), ["moved=true"])
+
+
+class Workflows(unittest.TestCase):
+    """Every component workflow with a schedule asks about its own file, from a scope job that runs on the schedule
+    (in the one-job components a step of the test job, which runs on every event: Issue #401)."""
+    ONE_JOB = ("core.yml", "reader-backend.yml")
+    WF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
+
+    def test_each_scheduled_component_workflow_checks_its_own_runs(self):
+        seen = []
+        for name in sorted(os.listdir(self.WF)):
+            with open(os.path.join(self.WF, name), encoding="utf-8") as f:
+                text = f.read()
+            job = "test" if name in self.ONE_JOB else "scope"
+            if "\n  schedule:\n" not in text or f"\n  {job}:\n" not in text:
+                continue
+            seen.append(name)
+            scope = text.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
+            if name in self.ONE_JOB:
+                self.assertNotRegex(scope, r"(?m)^    if:")
+                self.assertIn('elif [ "$EVENT" = schedule ]; then\n', scope)
+                self.assertIn("\n      run: ${{ steps.scope.outputs.run }}\n", scope)
+            else:
+                self.assertIn("|| github.event_name == 'schedule'\n", scope, name)
+            self.assertEqual(re.findall(r"schedule_moved\.py (\S+)", scope), [name], name)
+        self.assertEqual(len(seen), 8, seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

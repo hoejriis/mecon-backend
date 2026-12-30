@@ -67,11 +67,13 @@ from starlette.routing import Route
 from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
+from .observations import api as observations_api
 from .custody import api as custody_api
 from .devices import api as devices_api
 from .fleets import reads as fleet_reads
 from .federation import api as federation_api
 from . import endpoint_exchange
+from . import fleet_receivers
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
@@ -386,6 +388,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += messaging_api.history_routes(identity, cursors)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
+        routes += observations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
@@ -399,6 +402,13 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += endpoint_exchange.routes(identity, discovery)
         if discovery is not None:
             identity.stale_check = discovery.stale
+    if core.cfg.fleet_receivers is not None:  # the public map feed's question, behind its own token
+        try:
+            token = fleet_receivers.read_token(
+                core.cfg.fleet_receivers, other_tokens=(identity.service_token,) if identity is not None else ())
+        except ConfigError as e:
+            raise StartRefused(f"[fleet_receivers]: {e}") from None
+        routes.append(fleet_receivers.route(core, core.cfg.fleet_receivers, token))
     if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
         routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)

@@ -94,6 +94,7 @@ CONTRACT_READS = {
     "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
                                          "tests/test_devices_reads_cases.py", "tests/test_fleet_reads_cases.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
+    "contracts/fleet-receivers/v1/": ["tests/test_fleet_receivers_cases.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
     "contracts/device-dispatch/v1/": ["tests/test_jobs_dispatch_cases.py", "tests/test_jobs_lifecycle_cases.py"],
     "contracts/job-lifecycle/v1/": ["tests/test_jobs_lifecycle_cases.py"],
@@ -129,6 +130,9 @@ ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
+# The coverage map never sees a line of tokens/migrations.py (its SQL is built once, at import), so without a file of their own
+# these mutants ran the whole suite: two of them took 26 of a shard's 45 minutes.
+TOKENS_TESTS = ("tests/test_tokens.py",)
 SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
@@ -139,7 +143,9 @@ BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py", "tests/tes
 BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
+FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
+SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -518,6 +524,22 @@ MUTANTS = [
        '                                  "principal = \'fleet_owner\' LIMIT 1"')]),
     ("z27", "an agent token reports the role areas whether or not it holds the area", "access.py",
      [('(v if a in grant.areas else "forbidden")', '(v if (a in grant.areas or a in ROLE_AREAS) else "forbidden")')]),
+    # the instance capabilities (the admin-api public observation sources): the Instance Admin's alone
+    ("z28", "an instance capability takes the list path, so every account is allowed", "access.py",
+     [('    if row.resource == "instance":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
+    ("z29", "an instance capability ignores the account's Instance Admin flag", "access.py",
+     [('row.allow & ({"instance_admin"} if who.instance_admin else set())', 'row.allow & {"instance_admin"}')],
+     SOURCES_ACCESS_TESTS),
+    ("z30", "a caller without the flag is told not_found instead of forbidden", "access.py",
+     [('        if not granted:\n            raise Refused("forbidden")\n',
+       '        if not granted:\n            raise Refused("not_found")\n')], SOURCES_ACCESS_TESTS),
+    ("z31", "an agent token with the observations area reaches sources.write", "access.py",
+     [('Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True)',
+       'Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True, area="observations")')], SOURCES_ACCESS_TESTS),
+    ("z32", "the sources routes answer a forbidden caller with the resolver's 404", "observations/http.py",
+     [('    if r.reason == "forbidden":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),
@@ -735,10 +757,10 @@ MUTANTS = [
     ("at11", "a device token accepts a rate limit", "tokens/store.py",
      [('    elif "rate_limit_per_min" in body:\n        raise', '    elif False:\n        raise')]),
     ("at12", "the database accepts an agent token's rate limit above 600", "tokens/migrations.py",
-     [("AND rate_limit_per_min BETWEEN 1 AND 600", "AND rate_limit_per_min BETWEEN 1 AND 100000")]),
+     [("AND rate_limit_per_min BETWEEN 1 AND 600", "AND rate_limit_per_min BETWEEN 1 AND 100000")], TOKENS_TESTS),
     ("at13", "the database accepts any lifetime", "tokens/migrations.py",
      [("CHECK (expires_at - created_at BETWEEN 60 AND CASE class WHEN 'bridge' THEN 604800 ELSE 31536000 END)",
-       "CHECK (1)")]),
+       "CHECK (1)")], TOKENS_TESTS),
     # ---- who mints, and the order of checks ----
     ("at14", "a presented bearer is not refused", "tokens/http.py",
      [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
@@ -771,7 +793,7 @@ MUTANTS = [
     ("at20", "the secret is stored, not its hash", "tokens/store.py",
      [("(cls, label, digest(secret), json.dumps", "(cls, label, secret[4:], json.dumps")]),
     ("at21", "the database accepts a stored value that is not a sha256", "tokens/migrations.py",
-     [("CHECK (length(secret_hash) = 64 AND secret_hash NOT GLOB '*[^0-9a-f]*')", "CHECK (1)")]),
+     [("CHECK (length(secret_hash) = 64 AND secret_hash NOT GLOB '*[^0-9a-f]*')", "CHECK (1)")], TOKENS_TESTS),
     # ---- the live checks ----
     ("at22", "an agent token outlives its minter's Instance Admin flag", "tokens/store.py",
      [("        return _admin(conn, row.minted_by) is True\n", "        return _admin(conn, row.minted_by) is not None\n")]),
@@ -838,24 +860,24 @@ MUTANTS = [
     ("at48", "an expired agent token is not put on the revocation feed", "tokens/store.py",
      [('        identity_api.announce_revocation(conn, token_id(seq), "expired", now)\n', "        pass\n")]),
     ("at49", "a revocation can be changed afterwards", "tokens/migrations.py",
-     [("WHEN OLD.revoked_at IS NOT NULL\n", "WHEN 0\n")]),
+     [("WHEN OLD.revoked_at IS NOT NULL\n", "WHEN 0\n")], TOKENS_TESTS),
     ("at50", "disabling an account leaves its tokens", "tokens/migrations.py",
-     [("WHEN NEW.action = 'disable'\n", "WHEN NEW.action = 'never'\n")]),
+     [("WHEN NEW.action = 'disable'\n", "WHEN NEW.action = 'never'\n")], TOKENS_TESTS),
     ("at51", "the disable cascade is not audited as the disabler", "tokens/migrations.py",
      [('BEGIN{_revoke(_DISABLED, "account_disabled", "NEW.actor", "NEW.at")}',
-       'BEGIN{_revoke(_DISABLED, "account_disabled", "\'system\'", "NEW.at")}')]),
+       'BEGIN{_revoke(_DISABLED, "account_disabled", "\'system\'", "NEW.at")}')], TOKENS_TESTS),
     ("at52", "the disable's audit entry does not name its actor", "identity/store.py",
      [('f"{mask(acct.address)}, {ended} session(s) ended", actor)', 'f"{mask(acct.address)}, {ended} session(s) ended")')]),
     ("at53", "an owner removed keeps the device tokens it minted", "tokens/migrations.py",
-     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_changed')")]),
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_changed')")], TOKENS_TESTS),
     ("at54", "an owner demoted to member keeps the device tokens it minted", "tokens/migrations.py",
-     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_removed')")]),
+     [("WHEN NEW.action IN ('fleet_role_removed', 'fleet_role_changed')", "WHEN NEW.action IN ('fleet_role_removed')")], TOKENS_TESTS),
     ("at55", "a minter losing one fleet's owner role loses its tokens of every fleet", "tokens/migrations.py",
-     [('"AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)"', '"AND 1"')]),
+     [('"AND device_id IN (SELECT device_id FROM devices_devices WHERE fleet_id = NEW.fleet_id)"', '"AND 1"')], TOKENS_TESTS),
     ("at56", "a cascade writes no audit entry", "tokens/migrations.py",
-     [("          FROM tokens_tokens WHERE {where} ORDER BY seq;\n", "          FROM tokens_tokens WHERE 0;\n")]),
+     [("          FROM tokens_tokens WHERE {where} ORDER BY seq;\n", "          FROM tokens_tokens WHERE 0;\n")], TOKENS_TESTS),
     ("at57", "a cascade puts no agent token on the revocation feed", "tokens/migrations.py",
-     [("WHERE {where} AND class = 'agent' ORDER BY seq;", "WHERE 0;")]),
+     [("WHERE {where} AND class = 'agent' ORDER BY seq;", "WHERE 0;")], TOKENS_TESTS),
     ("at58", "an enrolment revoked or a device retired leaves the device's tokens", "tokens/store.py",
      [('    return _end_all(conn, rows, reason, actor, now)  # type: ignore[arg-type]\n', "    return []\n")]),
     ("at59", "a device's revocation takes any reason", "tokens/store.py",
@@ -867,15 +889,15 @@ MUTANTS = [
      [("FROM tokens_tokens WHERE class != 'agent' \"", "FROM tokens_tokens WHERE class = 'connector' \"")]),
     # ---- the assignment cascade: an assignment's end revokes its former assignee's device tokens for the device ----
     ("at65", "an assignment's end revokes nothing", "tokens/migrations.py",
-     [("WHEN NEW.action = 'device_unassigned'\n", "WHEN NEW.action = 'never'\n")]),
+     [("WHEN NEW.action = 'device_unassigned'\n", "WHEN NEW.action = 'never'\n")], TOKENS_TESTS),
     ("at66", "an assignment's end revokes the former assignee's tokens of every device", "tokens/migrations.py",
-     [('"AND device_id = NEW.device_id")', '"AND 1")')]),
+     [('"AND device_id = NEW.device_id")', '"AND 1")')], TOKENS_TESTS),
     ("at67", "an assignment's end revokes every minter's tokens of the device", "tokens/migrations.py",
-     [("_UNASSIGNED = (\"class != 'agent' AND minted_by = NEW.account_id AND", "_UNASSIGNED = (\"class != 'agent' AND 1 AND")]),
+     [("_UNASSIGNED = (\"class != 'agent' AND minted_by = NEW.account_id AND", "_UNASSIGNED = (\"class != 'agent' AND 1 AND")], TOKENS_TESTS),
     ("at68", "a disable's own unassignments revoke the tokens as minter_lost_role, not account_disabled",
      "tokens/migrations.py",
      [("WHERE assignment_id = NEW.assignment_id AND end_reason = 'account_disabled')",
-       "WHERE assignment_id = NEW.assignment_id AND 0)")]),
+       "WHERE assignment_id = NEW.assignment_id AND 0)")], TOKENS_TESTS),
     # ---- a device token whose minter lost access lists with no device id; the row and the audit keep it ----
     ("at69", "a device token revoked as minter_lost_role still shows its device id", "tokens/store.py",
      [('REDACTED_REASONS = frozenset({"minter_lost_role", "fleet_transferred"})', 'REDACTED_REASONS = frozenset({"fleet_transferred"})')]),
@@ -886,7 +908,7 @@ MUTANTS = [
     ("at72", "the redaction is written to the stored row by a cascade", "tokens/migrations.py",
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
-       "binding = '{{\"device_id\":null}}' WHERE {where};")]),
+       "binding = '{{\"device_id\":null}}' WHERE {where};")], TOKENS_TESTS),
     # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
     *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
         ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",
@@ -1812,6 +1834,30 @@ MUTANTS = [
            '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
         ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
          [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
+    ]],
+    # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
+    # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----
+    *[(mid, desc, f, edits, FRX_TESTS) for mid, desc, f, edits in [
+        ('frx1', 'the service token is not checked', 'fleet_receivers.py',
+         [('        if not _token_ok(token, request.headers.get("authorization")):', '        if False:')]),
+        ('frx2', 'a token is accepted when it starts with the right one', 'fleet_receivers.py',
+         [('    return hmac.compare_digest(expected, authorization[len("Bearer "):].encode("utf-8", "replace"))', '    return authorization[len("Bearer "):].encode("utf-8", "replace").startswith(expected)')]),
+        ('frx3', "another operation's token is accepted as this operation's own", 'fleet_receivers.py',
+         [('    if any(hmac.compare_digest(token, other) for other in other_tokens):', '    if False:')]),
+        ('frx4', 'a fleet the owner is a member of counts as theirs', 'devices/receivers.py',
+         [("        \"WHERE account_id = ? AND principal = 'fleet_owner')\", (owner_account_id,))})", "        \"WHERE account_id = ? AND principal IN ('fleet_owner', 'fleet_member'))\", (owner_account_id,))})")]),
+        ('frx5', 'an owner who is not an enabled account gets empty sets, not a 503', 'devices/receivers.py',
+         [('    if identity_api.active_account(conn, owner_account_id) is None:', '    if False:')]),
+        ('frx6', 'a set one over the key bound is answered', 'fleet_receivers.py',
+         [('        if len(own) > devices_api.RECEIVERS_MAX_KEYS or len(fleeted) > devices_api.RECEIVERS_MAX_KEYS:', '        if len(own) > devices_api.RECEIVERS_MAX_KEYS + 1 or len(fleeted) > devices_api.RECEIVERS_MAX_KEYS + 1:')]),
+        ('frx7', 'any If-None-Match is answered 304', 'fleet_receivers.py',
+         [('        if request.headers.get("if-none-match") == etag:', '        if request.headers.get("if-none-match"):')]),
+        ('frx8', 'the version does not change when only fleeted changes', 'devices/receivers.py',
+         [('    h.update(("own\\n" + "\\n".join(own) + "\\nfleeted\\n" + "\\n".join(fleeted)).encode("ascii"))', '    h.update(("own\\n" + "\\n".join(own)).encode("ascii"))')]),
+        ('frx9', 'a revoked or lost receiver leaves fleeted', 'devices/receivers.py',
+         [('        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})', '        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.lifecycle = \'active\'")})')]),
+        ('frx10', 'an answer over the byte bound is sent', 'fleet_receivers.py',
+         [('        if len(body) > devices_api.RECEIVERS_MAX_BYTES:', '        if False:')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----

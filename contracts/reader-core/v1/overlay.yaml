@@ -1,0 +1,293 @@
+# What only the facade-to-core hop has. The rest of openapi.yaml follows from ../../reader-api/v1/openapi.yaml by the rules in
+# ../../scripts/gen_reader_core.py; the prose is in overlay.md. `Name` is a component; [Name, {example: file}] adds fixtures.
+info:
+  title: MECON Reader Core (facade to core)
+  version: 1.0.0-draft.21
+  summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
+  license: {name: Apache-2.0, identifier: Apache-2.0}
+servers:
+  - url: http://core.internal
+    description: |
+      The core, on the deployment's private network only. The base URL,
+      including any path prefix in front of `/reader/`, is the deployer's
+      choice; the facade is configured with it.
+security: [{serviceToken: []}]
+tags:
+  - {name: session, description: 'Health, login and logout.'}
+  - {name: devices, description: Devices assigned to the caller.}
+  - {name: messaging, description: 'Identities, conversations, messages, contacts, channels and sends.'}
+  - {name: writes, description: Contact and channel writes and the device writes they start.}
+  - {name: push, description: Web Push subscriptions and preferences.}
+  - {name: reports, description: Reports of a message or a contact (draft 19).}
+  - {name: offers, description: Device assignment offers made to the caller (draft 21).}
+  - {name: events, description: The caller's incremental updates.}
+  - {name: leases, description: Offline leases and their verification keys.}
+  - {name: endpoint-discovery, description: The signed endpoint catalogue and identity answers of contracts/endpoint-discovery/v1 (draft 17).}
+securitySchemes:
+  serviceToken: {type: http, scheme: bearer, description: 'Per-deployment service token, a mode-600 file mounted read-only into the facade
+    and the core.'}
+
+# Copies of another contract's JSON schemas (file, or file#definition).
+copies:
+  EndpointCatalogueDocument: endpoint-discovery/v1/schemas/catalogue.schema.json
+  EndpointDiscoverySignature: endpoint-discovery/v1/schemas/catalogue.schema.json#signature
+  EndpointDiscoveryPin: endpoint-discovery/v1/schemas/catalogue.schema.json#pin
+  EndpointDiscoveryKey: endpoint-discovery/v1/schemas/catalogue.schema.json#publicKey
+  EndpointDiscoveryEndpoint: endpoint-discovery/v1/schemas/catalogue.schema.json#endpoint
+  EndpointIdentityDocument: endpoint-discovery/v1/schemas/identity.schema.json
+  EndpointGrantDocument: endpoint-discovery/v1/schemas/grant.schema.json#grant
+
+# Reader API schemas to copy that no operation refers to: the content of a lease token.
+also: [LeasePayload]
+
+responses:
+  ServiceUnauthorized: {schema: [ServiceError, {serviceUnauthorized: service-unauthorized.json}]}
+  Malformed: {schema: [Refusal, {malformed: malformed-request.json}]}
+  BadPage: {schema: [Refusal, {invalidCursor: refusal-invalid-cursor.json}]}
+  SessionEnded: {schema: [Refusal, {sessionEnded: refusal-session-ended.json}]}
+  NotFound: {schema: [Refusal, {notFound: refusal-not-found.json}]}
+  AgentRateLimited: {schema: [RateLimited, {rateLimited: refusal-rate-limited.json}], retry_after: true}
+  Throttled: {schema: [ThrottledRefusal, {throttled: refusal-throttled.json}], retry_after: true}
+  CoreUnavailable: {schema: [Refusal, {coreUnavailable: core-unavailable.json}]}
+
+# responses: only what differs from the derived answers. Just {example: file} keeps the derived schema; null removes the answer.
+operations:
+  getHealth: {path: /reader/health, tag: session,
+    responses: {200: {ok: health.json}}}
+  startLogin: {path: /reader/login/start, tag: session, body: [LoginStartRequest, {start: login-start-request.json}],
+    responses: {202: {started: login-started.json}, 403: [Refusal, {originRejected: refusal-origin-rejected.json}], 429: [RateLimited,
+      {rateLimited: refusal-rate-limited.json}]}}
+  pollLogin: {path: /reader/login/poll, tag: session, body: LoginPollRequest,
+    responses: {200: [LoginPoll, {pending: login-poll-pending.json, approved: login-poll-approved.json}], 429: RateLimited}}
+  approveLogin: {path: /reader/login/approve, tag: session, core_only: true, body: [LoginApproveRequest, {approve: login-approve-request.json}],
+    responses: {200: [LoginApproval, {approved: login-approval-approved.json, activated: login-approval-activated.json, signedIn: login-approval-signed-in.json}],
+      403: [Refusal, {originRejected: refusal-origin-rejected.json}], 404: NotFound, 429: [RateLimited, {rateLimited: refusal-rate-limited.json}]}}
+  confirmLogin: {path: /reader/login/confirm, tag: session, body: [LoginConfirmRequest, {confirm: login-confirm-request.json}],
+    responses: {200: [LoginConfirmed, {confirmed: login-confirmed.json}], 409: Refusal, 422: [Refusal, {codeRejected: refusal-code-rejected.json}],
+      429: RateLimited, 204: null}}
+  logout: {path: /reader/logout, tag: session, body: [CallerRequest, {caller: caller-request.json}],
+    responses: {403: null, 429: null}}
+  listDevices: {path: /reader/devices/list, tag: devices, body: [PageRequest, {firstPage: page-request.json}],
+    responses: {200: {one: devices-one.json}}}
+  listIdentities: {path: /reader/identities/list, tag: messaging, body: CallerRequest}
+  listConversations: {path: /reader/conversations/list, tag: messaging, body: PageRequest,
+    responses: {429: Throttled}}
+  getConversation: {path: /reader/conversations/get, tag: messaging, body: ConversationRequest}
+  markConversationRead: {path: /reader/conversations/mark-read, tag: messaging, body: MarkReadRequest,
+    responses: {422: MarkReadInvalid}}
+  listMessages: {path: /reader/messages/list, tag: messaging, body: MessagePageRequest,
+    responses: {429: Throttled}}
+  listContacts: {path: /reader/contacts/list, tag: messaging, body: PageRequest}
+  listChannels: {path: /reader/channels/list, tag: messaging, body: CallerRequest}
+  createSendAttempt: {path: /reader/send-attempts/create, tag: messaging, body: [CreateSendRequest, {direct: create-send-request.json}],
+    responses: {201: {queued: send-attempt-queued.json}, 403: [Refusal, {sendingDisabled: refusal-sending-disabled.json, identityReceiveOnly: refusal-identity-receive-only.json,
+      identityDeviceAbsent: refusal-identity-device-absent.json}], 409: [Refusal, {conflict: refusal-conflict.json,
+      pathConflict: refusal-path-conflict.json}], 422: [SendInvalid, {invalidContent: refusal-invalid-content.json,
+      scopeNotAvailable: refusal-scope-not-available.json, overBudget: refusal-over-budget.json}], 429: [Refusal, {
+      throttled: refusal-throttled.json}]}}
+  getSendAttempt: {path: /reader/send-attempts/get, tag: messaging, body: AttemptRequest}
+  getSendOptions: {path: /reader/send-options/get, tag: messaging, body: [SendOptionsRequest, {options: send-options-request.json}],
+    responses: {200: {authorized: send-options.json}, 422: [OptionsInvalid, {scopeNotAvailable: refusal-scope-not-available.json}]}}
+  reportLocalSend: {path: /reader/local-send-reports/create, tag: messaging, body: [ReportLocalSendRequest, {report: local-send-report-request.json}],
+    responses: {201: {recorded: local-send-record.json}, 403: [Refusal, {identityReceiveOnly: refusal-identity-receive-only.json}],
+      409: [Refusal, {pathConflict: refusal-path-conflict.json}], 422: [ReportInvalid, {invalidReport: refusal-invalid-content.json}],
+      429: [Refusal, {throttled: refusal-throttled.json}]}}
+  addContact: {path: /reader/contacts/add, tag: writes, body: [AddContactRequest, {add: contact-add-request.json}],
+    responses: {201: {queued: contact-write-queued.json}, 403: [Refusal, {identityReceiveOnly: refusal-identity-receive-only.json}],
+      409: [Refusal, {alreadyHeld: refusal-already-held.json}], 422: [Refusal, {invalidLink: refusal-invalid-link.json}]}}
+  updateContact: {path: /reader/contacts/update, tag: writes, body: [UpdateContactRequest, {update: contact-update-request.json}],
+    responses: {409: [Refusal, {revisionConflict: refusal-revision-conflict.json}]}}
+  removeContact: {path: /reader/contacts/remove, tag: writes, body: RemoveContactRequest,
+    responses: {403: Refusal, 409: Refusal}}
+  listChannelCatalogue: {path: /reader/channel-catalogue/list, tag: writes, body: [CallerRequest, {caller: caller-request.json}],
+    responses: {200: {catalogue: channel-catalogue.json}}}
+  addChannel: {path: /reader/channels/add, tag: writes, body: [AddChannelRequest, {add: channel-add-request.json}],
+    responses: {403: Refusal, 409: [Refusal, {alreadyMember: refusal-already-member.json}], 422: [Refusal, {invalidLink: refusal-invalid-link.json}]}}
+  leaveChannel: {path: /reader/channels/leave, tag: writes, body: LeaveChannelRequest,
+    responses: {403: Refusal, 409: Refusal}}
+  createChannelInvite: {path: /reader/channels/invites/create, tag: writes, body: CreateChannelInviteRequest,
+    responses: {201: {invite: channel-invite.json}, 403: Refusal, 429: Throttled}}
+  getDeviceWrite: {path: /reader/device-writes/get, tag: writes, body: DeviceWriteRequest,
+    responses: {200: {failed: device-write-failed.json}}}
+  getPushKey: {path: /reader/push/key/get, tag: push, body: [CallerRequest, {caller: caller-request.json}],
+    responses: {200: {key: push-key.json}}}
+  createReport: {path: /reader/reports/create, tag: reports, body: CreateReportRequest}
+  listAssignmentOffers: {path: /reader/assignment-offers/list, tag: offers, body: [CallerRequest, {caller: caller-request.json}],
+    responses: {200: {one: assignment-offers.json}}}
+  acceptAssignmentOffer: {path: /reader/assignment-offers/accept, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
+    responses: {200: {accepted: assignment-offer-accepted.json}, 409: [OfferAcceptRefused, {authorityLost: refusal-offer-authority-lost.json}]}}
+  declineAssignmentOffer: {path: /reader/assignment-offers/decline, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
+    responses: {409: [OfferDeclineRefused, {expired: refusal-offer-expired.json}]}}
+  listPushSubscriptions: {path: /reader/push/subscriptions/list, tag: push, body: CallerRequest}
+  createPushSubscription: {path: /reader/push/subscriptions/create, tag: push, body: [CreatePushSubscriptionRequest, {create: push-subscription-request.json}],
+    responses: {201: {subscription: push-subscription.json}, 422: [Refusal, {endpointRejected: refusal-push-endpoint-rejected.json}]}}
+  deletePushSubscription: {path: /reader/push/subscriptions/delete, tag: push, body: PushSubscriptionRequest}
+  testPushSubscription: {path: /reader/push/subscriptions/test, tag: push, body: PushSubscriptionRequest,
+    responses: {429: Throttled}}
+  getPushPreferences: {path: /reader/push/preferences/get, tag: push, body: CallerRequest}
+  updatePushPreferences: {path: /reader/push/preferences/update, tag: push, body: UpdatePushPreferencesRequest,
+    responses: {409: [Refusal, {revisionConflict: refusal-revision-conflict.json}], 422: Refusal}}
+  readEvents: {path: /reader/events/read, tag: events, core_only: true, body: [EventsRequest, {fromNow: events-request.json}],
+    responses: {200: [EventBatch, {one: event-batch.json}], 410: [Refusal, {cursorExpired: refusal-cursor-expired.json}]}}
+  createLease: {path: /reader/leases/create, tag: leases, body: CallerRequest,
+    responses: {200: {issued: lease-issued.json}, 429: Refusal, 503: [Refusal, {signingUnavailable: refusal-lease-signing-unavailable.json}]}}
+  listLeaseKeys: {path: /reader/leases/keys, tag: leases, body: CallerRequest,
+    responses: {200: {keys: lease-keys.json}}}
+  endpointCatalogue: {path: /reader/endpoint-discovery/catalogue, tag: endpoint-discovery, core_only: true, body: [EndpointCatalogueRequest,
+    {public: endpoint-catalogue-request.json}],
+    responses: {200: [EndpointCatalogueAnswer, {catalogue: endpoint-catalogue.json}], 404: NotFound}}
+  endpointIdentity: {path: /reader/endpoint-discovery/identity, tag: endpoint-discovery, core_only: true, body: [EndpointIdentityRequest,
+    {challenge: endpoint-identity-request.json}],
+    responses: {200: [EndpointIdentityAnswer, {identity: endpoint-identity.json}], 404: NotFound}}
+  issueEndpointGrant: {path: /reader/endpoint-discovery/grant, tag: endpoint-discovery, core_only: true, body: [EndpointGrantRequest, {grant: endpoint-grant-request.json}],
+    responses: {200: [EndpointGrantAnswer, {grant: endpoint-grant.json}], 403: [Refusal, {authorizationStale: refusal-authorization-stale.json}],
+      404: NotFound, 422: [Refusal, {invalid: refusal-invalid.json}]}}
+  acceptEndpointGrant: {path: /reader/endpoint-discovery/exchange, tag: endpoint-discovery, core_only: true, body: [EndpointExchangeRequest,
+    {exchange: endpoint-exchange-request.json}],
+    responses: {200: [EndpointExchangeAnswer, {exchanged: endpoint-exchanged.json}], 403: [Refusal, {wrongAudience: refusal-wrong-audience.json}],
+      404: NotFound, 409: [Refusal, {grantReplayed: refusal-grant-replayed.json}]}}
+
+schemas:
+  CallerRef:
+    closed:
+      user_id: {type: string, minLength: 1, maxLength: 128}
+      session_ref: {type: string, minLength: 1, maxLength: 512}
+  PageCursor: {type: string, minLength: 1, maxLength: 512}
+  PageLimit: {type: integer, minimum: 1, maximum: 200, default: 50}
+  MarkReadRequest: {closed: {caller: {$ref: CallerRef}, conversation_id: {$ref: OpaqueId}, up_to: {$ref: OpaqueId}}}
+  CreateSendRequest: {closed: {caller: {$ref: CallerRef}, request: {$ref: SendRequest}}}
+  SendOptionsRequest:
+    closed:
+      caller: {$ref: CallerRef}
+      identity_id: {$ref: OpaqueId}
+      target: {$ref: Target}
+      scope_id?: {allOf: [{$ref: OpaqueId}]}
+  ReportLocalSendRequest: {closed: {caller: {$ref: CallerRef}, report: {$ref: LocalSendReport}}}
+  CreateChannelInviteRequest:
+    closed:
+      caller: {$ref: CallerRef}
+      channel_id: {$ref: OpaqueId}
+      request?: {allOf: [{$ref: ChannelInviteRequest}]}
+  EventsRequest:
+    closed:
+      caller: {$ref: CallerRef}
+      cursor: {type: [string, 'null'], minLength: 1, maxLength: 512}
+      wait_s: {type: number, minimum: 0, maximum: 25}
+  EventBatch:
+    closed:
+      events: {type: array, items: {$ref: EventEnvelope}}
+      cursor: {type: string, minLength: 1, maxLength: 512}
+  LoginStartRequest:
+    closed:
+      email: {type: string, format: email, maxLength: 254}
+      origin: {type: [string, 'null'], maxLength: 2048}
+      sec_fetch_site: {type: [string, 'null'], maxLength: 32}
+      client_address: {type: string, minLength: 1, maxLength: 64, anyOf: [{format: ipv4}, {format: ipv6}]}
+  LoginPollRequest:
+    closed:
+      request_id: {type: string, minLength: 16, maxLength: 128}
+      client_address: {type: string, minLength: 1, maxLength: 64, anyOf: [{format: ipv4}, {format: ipv6}]}
+  LoginApproveRequest:
+    closed:
+      token: {type: string, minLength: 16, maxLength: 128}
+      origin: {type: [string, 'null'], maxLength: 2048}
+      sec_fetch_site: {type: [string, 'null'], maxLength: 32}
+      client_address: {type: string, minLength: 1, maxLength: 64, anyOf: [{format: ipv4}, {format: ipv6}]}
+  LoginApproval:
+    closed:
+      outcome: {type: string, enum: [approved, activated, signed_in]}
+      code?: {$ref: LoginCode}
+      requested_at?: {$ref: Timestamp}
+      credential?: {type: string, minLength: 1, maxLength: 4096}
+      expires_at?: {$ref: Timestamp}
+    oneOf:
+      -
+        properties: {outcome: {const: signed_in}}
+        required: [credential, expires_at]
+        not: {anyOf: [{required: [code]}, {required: [requested_at]}]}
+      -
+        properties: {outcome: {const: approved}}
+        required: [code, requested_at]
+        not: {anyOf: [{required: [credential]}, {required: [expires_at]}]}
+      -
+        properties: {outcome: {const: activated}}
+        not:
+          anyOf: [{required: [credential]}, {required: [expires_at]}, {required: [code]}, {required: [requested_at]}]
+  LoginCode: {type: string, pattern: '^[2-9A-HJ-KMNP-Z]{8}$'}
+  LoginConfirmRequest:
+    closed:
+      request_id: {type: string, minLength: 16, maxLength: 128}
+      code: {type: string, minLength: 1, maxLength: 32}
+      client_address: {type: string, minLength: 1, maxLength: 64, anyOf: [{format: ipv4}, {format: ipv6}]}
+  LoginConfirmed: {closed: {credential: {type: string, minLength: 1, maxLength: 4096}, expires_at: {$ref: Timestamp}}}
+  LoginPoll:
+    closed:
+      state: {type: string, enum: [pending, approved, delivered, expired]}
+      poll_after_ms?: {type: integer, minimum: 500}
+  Refusal:
+    closed:
+      code:
+        type: string
+        enum: [malformed_request, core_unavailable, session_ended, not_found, origin_rejected, sending_disabled, conflict, invalid,
+          validation_failed, cursor_expired, throttled, rate_limited, lease_signing_unavailable, over_budget, identity_receive_only,
+          identity_device_absent, scope_not_available, path_conflict, invalid_link, already_held, not_held, already_member,
+          not_member, revision_conflict, public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected,
+          not_approved, unknown_issuer, foreign_deployment, bad_signature, wrong_audience, grant_expired, grant_replayed,
+          authorization_stale, user_not_authorized, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]
+      retryable: {type: boolean}
+      retry_after_s?: {type: integer, minimum: 1}
+      budget?: {$ref: SendBudget}
+      used_bytes?: {type: integer, minimum: 0}
+      attempts_left?: {type: integer, minimum: 0, maximum: 4}
+  ThrottledRefusal: {allOf: [{$ref: Refusal}, {type: object, required: [retry_after_s]}]}
+  SendInvalid:
+    allOf:
+      - {$ref: Refusal}
+      -
+        anyOf:
+          - {required: [budget, used_bytes], properties: {code: {const: over_budget}, retryable: {const: false}}}
+          -
+            properties: {code: {enum: [malformed_request, invalid, scope_not_available]}}
+            not: {anyOf: [{required: [budget]}, {required: [used_bytes]}]}
+  OptionsInvalid:
+    allOf:
+      - {$ref: Refusal}
+      -
+        properties: {code: {enum: [malformed_request, scope_not_available]}}
+        not: {anyOf: [{required: [budget]}, {required: [used_bytes]}]}
+  ReportInvalid:
+    allOf:
+      - {$ref: Refusal}
+      -
+        properties: {code: {enum: [malformed_request, invalid]}}
+        not: {anyOf: [{required: [budget]}, {required: [used_bytes]}]}
+  MarkReadInvalid: {allOf: [{$ref: Refusal}, {properties: {code: {enum: [malformed_request, validation_failed]}}}]}
+  OfferAcceptRefused:
+    allOf:
+      - {$ref: Refusal}
+      -
+        properties:
+          code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]}
+          retryable: {const: false}
+  OfferDeclineRefused:
+    allOf:
+      - {$ref: Refusal}
+      - {properties: {code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn]}, retryable: {const: false}}}
+  RateLimited:
+    allOf:
+      - {$ref: Refusal}
+      - {required: [retry_after_s], properties: {code: {const: rate_limited}, retryable: {const: true}}}
+  ServiceError: {closed: {code: {type: string, const: service_unauthorized}}}
+  EndpointCatalogueRequest: {closed: {form: {enum: [public, full]}}}
+  EndpointIdentityRequest:
+    closed:
+      nonce: {type: string, pattern: '^[A-Za-z0-9_-]{8,64}$'}
+      host: {type: string, pattern: '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$'}
+  EndpointCatalogueAnswer: {closed: {catalogue: {$ref: EndpointCatalogueDocument}}}
+  EndpointIdentityAnswer: {closed: {identity: {$ref: EndpointIdentityDocument}}}
+  EndpointGrantRequest:
+    closed: {caller: {$ref: CallerRef}, audience_instance_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}}
+  EndpointGrantAnswer: {closed: {grant: {$ref: EndpointGrantDocument}}}
+  EndpointExchangeRequest:
+    closed: {grant: {$ref: EndpointGrantDocument}, origin: {type: [string, 'null'], maxLength: 2048}}
+  EndpointExchangeAnswer: {closed: {session: {$ref: LoginConfirmed}, expires: {type: integer, minimum: 1}}}

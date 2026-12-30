@@ -1170,6 +1170,45 @@
      "do": "request",
      "public_name": "site-a",
      "method": "POST",
+     "target": "/reader/assignment-offers/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/assignment-offers/accept",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/assignment-offers/decline",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
      "target": "/reader/push/subscriptions/delete",
      "body_bytes": 10,
      "expect": {

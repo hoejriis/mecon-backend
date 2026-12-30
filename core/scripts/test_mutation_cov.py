@@ -2,6 +2,7 @@
 Run from core/:   python3 -m unittest scripts/test_mutation_cov.py
 ControlRunMap needs coverage and pytest (core's venv); it skips without them unless MUTATION_COV_INTEGRATION=1, which
 `make check-core` sets so that CI never passes on a skip."""
+import importlib.util
 import io
 import os
 import pathlib
@@ -132,6 +133,29 @@ class Locate(unittest.TestCase):
         self.assertEqual(mc.locate(text, "b\nc d\ne"), (2, 4))
         self.assertEqual(mc.locate(text, "c d\n"), (3, 4))  # a trailing newline reaches the next line: harmless, wider
 
+    def test_with_the_new_text_the_unchanged_lines_around_the_edit_are_left_out(self):
+        text = "x\ndef f():\n    if bad():\n        return 1\n    return 2\n"
+        old = "def f():\n    if bad():\n        return 1\n"
+        self.assertEqual(mc.locate(text, old), (2, 5))
+        self.assertEqual(mc.locate(text, old, old.replace("bad()", "False")), (3, 3))
+        self.assertEqual(mc.locate(text, old, "def f():\n"), (3, 4))  # removed lines are changed lines
+        self.assertEqual(mc.locate(text, "bad()", "False"), (3, 3))  # a text that starts inside a line
+
+    def test_two_changed_lines_keep_the_lines_between_them(self):
+        self.assertEqual(mc.locate("a\nb\nc\nd\n", "a\nb\nc\nd", "a\nB\nc\nD"), (2, 4))
+
+    def test_an_edit_that_only_adds_lines_keeps_its_whole_span(self):
+        self.assertEqual(mc.locate("a\nb\nc\n", "a\nb", "a\nnew\nb"), (1, 2))
+        self.assertEqual(mc.locate("a\na\nb\n", "a\na\nb", "a\na\na\nb"), (1, 3))  # a repeated line is not counted twice
+
+    def test_a_def_line_that_only_anchors_an_edit_does_not_select_the_tests_that_build_the_app(self):
+        text = "def app():\n    def feed():\n        if not ok():\n            return 401\n    return feed\n"
+        old = "    def feed():\n        if not ok():\n"
+        first, last = mc.locate(text, old, "    def feed():\n        if False:\n")
+        cmap = {"a.py": {2: {"t::builds_the_app", "t::reads_the_feed"}, 3: {"t::reads_the_feed"}}}
+        loc = ("a.py", first, last, mc.statement_lines(text, first, last))
+        self.assertEqual(mc.select_tests(cmap, [loc]), (["t::reads_the_feed"], None))
+
 
 class Flag(unittest.TestCase):
     def test_flag_and_env(self):
@@ -171,6 +195,100 @@ class Settle(unittest.TestCase):
             raise AssertionError("re-run")
         self.assertEqual(mc.settle(True, 1, boom), (True, "", 1))
         self.assertEqual(mc.settle(False, 1, boom), (True, "", 1))
+
+class NearTests(unittest.TestCase):
+    """The closest test files of an edit no line of the map covers."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / "tests").mkdir()
+        for name, text in {
+            "test_devices.py": "import walker\n", "test_devices_cli.py": "", "test_devicesx.py": "", "test_walker.py":
+            "def test_x():\n    from walker import walk\n", "test_other.py": "import walkers\n# import walker\n",
+            "devices_helpers.py": "import walker\n",
+        }.items():
+            (self.root / "tests" / name).write_text(text, "utf-8")
+
+    def near(self, *files):
+        return mc.near_tests(files, self.root)
+
+    def test_a_migration_list_has_the_test_files_of_its_module(self):
+        self.assertEqual(self.near("devices/migrations.py"), ["tests/test_devices.py", "tests/test_devices_cli.py"])
+
+    def test_a_test_helper_has_the_test_files_that_import_it(self):
+        self.assertEqual(self.near("../../tests/walker.py"), ["tests/test_devices.py", "tests/test_walker.py"])
+
+    def test_the_files_of_every_edit_are_joined(self):
+        self.assertEqual(self.near("devices/migrations.py", "../../tests/walker.py"),
+                         ["tests/test_devices.py", "tests/test_devices_cli.py", "tests/test_walker.py"])
+
+    def test_other_files_have_none(self):
+        self.assertEqual(self.near("devices/store.py", "app.py", "migrations.py", "tokens/migrations.py"), [])
+
+    def test_a_log_line_calls_them_files(self):
+        self.assertEqual(mc.describe(["tests/test_devices.py"]), "1 test file: tests/test_devices.py")
+        self.assertEqual(mc.count(["tests/a.py", "tests/b.py"]), "2 test files")
+        self.assertEqual(mc.count(["tests/a.py::t"]), "1 test")
+
+
+def core_mutation():
+    """Core's own mutation.py. By path: CI runs several components' script tests in one process, and each has a mutation.py."""
+    spec = importlib.util.spec_from_file_location("core_mutation", pathlib.Path(__file__).resolve().with_name("mutation.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ClosestFilesFirst(unittest.TestCase):
+    """mutation.py's loop on a mutant no line of the map covers, with the suite runs replaced."""
+
+    def loop(self, codes, own=(), env=None):
+        """(exit code, output, the selections run) with ``codes`` as the suite runs' return codes, in order."""
+        mutation = core_mutation()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_devices.py").write_text("", "utf-8")
+            src = root / "src"
+            (src / "devices").mkdir(parents=True)
+            (src / "devices" / "migrations.py").write_text("SQL = 1\n", "utf-8")
+            left, ran, out = list(codes), [], io.StringIO()
+
+            def run_tests(own=None, tests=None):
+                ran.append(list(tests) if tests else mutation.base_targets(own) or "everything")
+                return left.pop(0), ""
+            # The edit changes the length: filecmp remembers an answer by size and time, and all of this fits in one clock tick.
+            mutant = ("m1", "a mutant", "devices/migrations.py", [("SQL = 1", "SQL = 22")], *own)
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("MUTATION_")}
+            with mock.patch.multiple(mutation, ROOT=root, SRC=src, MUTANTS=[mutant], run_tests=run_tests), \
+                    mock.patch.object(mutation.mutation_select, "select", lambda todo, *a, **k: todo), \
+                    mock.patch.object(mc, "control_run", lambda *a, **k: (0, "", mc.CovMap(), None)), \
+                    mock.patch.dict(os.environ, {**clean, **(env or {})}, clear=True), redirect_stdout(out):
+                code = mutation.main([])
+            return code, out.getvalue(), ran
+
+    def test_a_kill_by_the_closest_files_ends_it(self):
+        code, out, ran = self.loop([1])
+        self.assertEqual((code, ran), (0, [["tests/test_devices.py"]]))
+        self.assertIn("first tests/test_devices.py", out)
+
+    def test_a_mutant_they_miss_runs_everything(self):
+        code, out, ran = self.loop([0, 1])
+        self.assertEqual((code, ran), (0, [["tests/test_devices.py"], "everything"]))
+        self.assertIn("on re-run: 1 test file did not kill it", out)
+
+    def test_a_survivor_of_everything_is_a_survivor(self):
+        code, out, ran = self.loop([0, 0])
+        self.assertEqual((code, ran), (1, [["tests/test_devices.py"], "everything"]))
+        self.assertIn("SURVIVED m1", out)
+
+    def test_a_mutants_own_files_and_a_targeted_run_are_kept(self):
+        self.assertEqual(self.loop([1], own=(["tests/test_x.py"],))[2], [["tests/test_x.py"]])
+        self.assertEqual(self.loop([1], env={"MUTATION_TESTS": "tests/test_y.py"})[2], [["tests/test_y.py"]])
+        self.assertEqual(self.loop([0, 1], env={"MUTATION_ALL_TESTS": "1"})[2], ["everything"] * 2)  # control, mutant
+
 
 def _have(mod):
     try:

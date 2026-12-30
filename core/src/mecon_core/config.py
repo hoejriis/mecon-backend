@@ -14,6 +14,9 @@
     port = 8080                   # optional
     health_probe_interval_s = 5   # optional; /healthz commits its write probe at most once per interval
 
+    [log]
+    level = "info"                # optional; debug, info, warn or error
+
     [identity]                    # optional; without it the identity routes are not served
     origins = ["https://reader.example.org"]           # the login and write Origin allow-list
     public_base_url = "https://reader.example.org/api/reader/v1"   # where sign-in links point (the Reader API)
@@ -86,6 +89,8 @@ import tomllib
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from . import jsonlog
+
 CONFIG_VERSION = 1
 CONFIG_ENV = "MECON_CORE_CONFIG"
 DEFAULT_PATH = "/etc/mecon-core/config.toml"
@@ -104,6 +109,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "host": (str, False, None),
         "port": (int, False, (1, 65535)),
         "health_probe_interval_s": (int, False, (1, 3600)),
+    },
+    "log": {
+        "level": (str, False, None),
     },
     "identity": {
         "origins": (list, True, (1, 50)),
@@ -305,6 +313,7 @@ class Config:
     port: int = 8080
     health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
+    log_level: str = "info"
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
     broker_admin: BrokerAdminConfig | None = None
@@ -582,6 +591,9 @@ def parse(data: dict) -> Config:
             tables[table] = got
         else:
             values.update(got)
+    log_level = values.pop("level", "info")
+    if log_level not in jsonlog.LEVELS:
+        raise ConfigError("log.level must be debug, info, warn or error")
     identity = _identity(tables)
     broker = _broker(tables)
     broker_admin = _broker_admin(tables)
@@ -596,7 +608,8 @@ def parse(data: dict) -> Config:
     receivers = tables.get("fleet_receivers")
     if receivers is not None and not str(receivers["owner_account_id"]).strip():
         raise ConfigError("fleet_receivers.owner_account_id is empty")
-    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, broker_admin=broker_admin, signer=signer,
+    return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
+                  broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(

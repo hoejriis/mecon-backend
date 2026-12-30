@@ -81,6 +81,7 @@ def test_a_dir_that_stays_accessible_refuses_the_start_with_the_reason(tmp_path,
 
 
 def test_serve_and_migrate_report_the_refusal(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("mecon_core.jsonlog.configure", lambda *a, **kw: None)  # in this process: pytest's logging stays
     data = tmp_path / "data"
     data.mkdir()
     os.chmod(data, 0o755)

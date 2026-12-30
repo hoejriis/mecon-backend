@@ -659,6 +659,24 @@
    "path_template": "/reader/reports/create"
   },
   {
+   "id": "reader-core.listAssignmentOffers",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/assignment-offers/list"
+  },
+  {
+   "id": "reader-core.acceptAssignmentOffer",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/assignment-offers/accept"
+  },
+  {
+   "id": "reader-core.declineAssignmentOffer",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/assignment-offers/decline"
+  },
+  {
    "id": "reader-core.listPushSubscriptions",
    "contract": "reader-core/v1",
    "method": "POST",

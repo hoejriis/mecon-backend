@@ -120,7 +120,7 @@ scripts:
         ids: [ho1-ho5, ho7-ho24, ho27-ho34, ho36, ho38-ho41, ho43-ho44, ho46, ho49-ho57, ho60, ho81-ho87, ho69, ho73-ho76, ho78-ho79]
         reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
       - group: broker-admin
-        ids: [ba1-ba23, bo1-bo29]
+        ids: [ba1-ba24, bo1-bo29]
         reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
       - group: fleet-reads
         ids: [fr1-fr4, fr6-fr7, fr10-fr11, fr13, fr18-fr44, fr53-fr55, fr57-fr61, fr63-fr70]
@@ -143,6 +143,9 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: log-keeps-credentials-out
+        ids: [lg1-lg4, lg6]
+        reason: "security: a field named like a credential, bytes, the HTTP client's URLs and headers and a WebSocket's query string stay out of the log lines (jsonlog.py, the same file in the core, the facade and the coverage service)"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]
@@ -208,6 +211,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: log-configuration
+        ids: [lg5, lg7-lg8]
+        reason: "logging configuration: the service's own info lines, the JSON format of the served process, the configured level"
       - group: fleet-reads-shape
         ids: [fr5, fr8-fr9, fr12, fr14-fr17, fr45-fr52, fr56, fr62]
         reason: "order of fleets and accounts, a name shown by its id, the status of an unauthenticated answer, the log line of a fleet with no owner, the caller block, the downgrade feature, the reason texts of an unserved operation and feature, the default health interval, the bounds of a request id, the device count; shape and display, the scoping stays guarded"
@@ -275,8 +281,8 @@ scripts:
         ids: [t2, t6-t7, t9, t12, t26]
         reason: "irreversible: a relay answer is not a device result, a non-relayable op is never relayed, only eligible gateways relay and a refusing one is not asked again, transport acceptance is recorded once and after signing"
       - group: broker-send-detail
-        ids: [b2, b10, h1, h4]
-        reason: "irreversible: the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+        ids: [b2, b10, bl1, h1, h4]
+        reason: "irreversible: a lost broker session is told and retried, the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
       - group: dm-authority
         ids: [dm-m*]
         reason: "authority: the caller's right on the device is re-checked at apply, the assigned user does not change it, jobs are read, listed and cancelled by their creator only, a demoted creator sees no result"
@@ -472,8 +478,8 @@ scripts:
         ids: [b19]
         reason: "a session found ended closes without an event; notification detail"
       - group: fake-core-repeat-and-cursor
-        ids: [rc3-rc4, rc6]
-        reason: "idempotent repeat, repeat with another body, aged-out cursor in the fake core; behaviour of a test double"
+        ids: [rc3-rc4, rc6, hc35-hc37]
+        reason: "idempotent repeat, repeat after sending was switched off or the device was given away, repeat with another body, aged-out cursor in the fake core; behaviour of a test double"
       - group: token-id-form
         ids: [tk9]
         reason: "malformed token id reaches the core; input form, the core checks it again"

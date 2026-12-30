@@ -269,7 +269,8 @@ class PublicMapFeed:
         try:
             return self._eligibility(), False
         except Exception as e:  # the provider's own failure, whatever it is
-            log.error("public map eligibility unreadable, publishing nothing: %s", type(e).__name__)
+            log.error("public map eligibility unreadable, publishing nothing: %s", type(e).__name__,
+                      extra={"error": type(e).__name__})
             return Eligibility(), True
 
     def _reload_catalogue(self, conn: sqlite3.Connection, now: datetime, elig: Eligibility) -> None:
@@ -564,7 +565,7 @@ def create_public_map_app(feed: PublicMapFeed) -> Starlette:
         try:
             await asyncio.to_thread(feed.refresh)
         except sqlite3.Error as e:
-            log.warning("public map refresh failed: %s", type(e).__name__)
+            log.warning("public map refresh failed: %s", type(e).__name__, extra={"error": type(e).__name__})
 
     async def get_nodes(request: Request) -> JSONResponse:
         refused = gate(request)

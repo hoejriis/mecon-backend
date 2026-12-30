@@ -1,4 +1,4 @@
-"""Run by test_process.py as its own process: start a core on DATA_DIR and write rows through its writer as fast as
+"""Run by the process tests as its own process: start a core on DATA_DIR and write rows through its writer as fast as
 it can, printing each row's number once its commit has returned, until it is killed."""
 import os
 import sys

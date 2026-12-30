@@ -218,7 +218,7 @@ def test_a_repeat_never_goes_from_the_hold_to_the_broker_or_to_a_hold_that_took_
     w.rounds(66)
     assert sent_to(b, w, job) == 0 == published(w, job) and sent_to(a, w, job) == 1
     v = w.view(job)
-    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"  # its hold is gone for good
+    assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran"  # its hold is gone for good, after a busy
 
 
 def test_a_repeat_never_goes_from_the_broker_to_a_hold_and_goes_on_over_the_broker(w):
@@ -305,6 +305,22 @@ def test_repeats_refused_before_they_were_sent_never_end_the_job_unknown(w, over
             w.worker.step()
     v = w.view(job)
     assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran" and v["outcome"]["device_status"] == "busy"
+
+
+def test_a_frame_with_no_answer_ends_unknown_though_the_next_was_answered_busy_and_the_hold_is_gone(w):
+    a, job = w.agent(), w.job()
+    w.worker.step()
+    first = w.view(job)["attempts"][0]["request_id"]
+    w.rounds(1)
+    assert sent_to(a, w, job) == 1  # not answered, so not repeated
+    a.answer(w.result(job, status="busy"))
+    w.rounds(1)
+    assert sent_to(a, w, job) == 2  # the repeat may have left, and no answer comes
+    a.close()
+    w.rounds(70)
+    v = w.view(job)
+    assert v["attempts"][0]["request_id"] == first
+    assert v["state"] == "unknown" and v["outcome"]["reason"] == "abandon_deadline"
 
 
 def test_a_repeat_that_may_have_left_still_ends_unknown_when_a_later_one_is_refused(w):

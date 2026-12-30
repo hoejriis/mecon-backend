@@ -722,9 +722,9 @@ class _Tx:
         return ("broker" if row is None else row[0]), unsent  # no row: sent before holds carried jobs
 
     def nothing_left(self, a: dict) -> bool:
-        """A repeat was refused before it was sent, and every delivery that did go out was answered ``busy``: nothing of
+        """Every delivery that went out was answered ``busy``, and any other was refused before it was sent: nothing of
         the attempt can have run."""
-        if not a["untransmitted"] or not _asked_again(a) or self.rt is None:
+        if not _asked_again(a) or self.rt is None:
             return False
         _, unsent = self.handed(a)
         return all(n in unsent or d["settled"] == "device_answered"

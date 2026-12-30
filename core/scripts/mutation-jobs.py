@@ -515,6 +515,8 @@ MUTANTS = [
      [('                if self.nothing_left(cur):', '                if False:')]),
     ("hw14", "a repeat that may have left counts as nothing sent", S,
      [('        return all(n in unsent or d["settled"] == "device_answered"\n                   for', '        return all(True\n                   for')]),
+    ("hw22", "a job whose hold is gone for good after a busy ends unknown", S,
+     [('        if not _asked_again(a) or self.rt is None:', '        if not a["untransmitted"] or not _asked_again(a) or self.rt is None:')]),
     ("hw15", "a hold of a new start is taken for the one with its number before", W,
      [('f"hold:{self.store.boot}:{hold_id}"', 'f"hold:0:{hold_id}"')]),
     ("hw16", "a hold that took the place of the chosen one gets the request", H,

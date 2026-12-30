@@ -1131,7 +1131,7 @@ The worker sends each request over one transport:
 A transport that refuses is never followed by the other in the same round. The job is settled as not transmitted, and
 a later round chooses again. That covers a hold that ended before the frame was queued, one whose token no longer holds,
 and a token check that failed. A frame that was queued may have reached the device, so it is not sent again: the job
-ends by the device's answer, by a status read or `unknown` at the abandon deadline.
+ends by the device's answer, by a status read or at the abandon deadline.
 
 - **The token is asked at every send**, not only every 10 s. A request to a revoked token's socket is not sent, and the
   socket is closed. A revoked or lost device is refused by the store before every delivery.
@@ -1139,9 +1139,9 @@ ends by the device's answer, by a status read or `unknown` at the abandon deadli
   over the transport that first carried them: the broker, or that very hold. Which one is stored
   (`jobs_handovers`), and the schema refuses a second. When that hold is gone, the repeat waits and the job ends at its
   abandon deadline. A new job goes where the device is then.
-- **A refusal before sending never makes a job `unknown`.** A repeat that was refused is tried again on the next
-  minute. If everything that did go out was answered `busy`, the job ends `refused` (`nothing_ran`) at the abandon
-  deadline. It ends `unknown` when something may have run.
+- **A job ends `unknown` only when a frame may have left and was never answered.** A repeat refused before it was sent is
+  tried again on the next minute. At the abandon deadline a job whose every sent frame was answered `busy` ends `refused`
+  (`nothing_ran`), on the broker as on a hold, also when its hold is gone for good.
 - **A held device is online while it is held.** Each round records it again when a broker status said otherwise, and a
   start ends the sightings a stopped core left behind.
 

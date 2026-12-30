@@ -61,8 +61,12 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
 - `observations` holds the public observation sources the Instance Admin registers (step 1): a unique name, a contact
   kept only on opt-in, the state `active`, `paused` or `retired` (retiring is final, and a retired source keeps its
   name while its marker lasts), and the keys that replay a registration, scoped to the actor that sent them. Its store
-  states a source's health (`ok`, `stale` after more than 3600 seconds without a sighting, `unknown`, `inactive`); no
-  route serves it yet.
+  states a source's health (`ok`, `stale` after more than 3600 seconds without a sighting, `unknown`, `inactive`). Its
+  audit log (step 2) records each registration, pause, resume and retirement by action, subject and actor, never a
+  value, and is never changed. Two core operations serve it to the facade: `POST /observations/sources/list`
+  (`listSources`) and `POST /observations/sources/create` (`createSource`), behind the `sources.read` and
+  `sources.write` capabilities. Their resource is the instance: only an account whose Instance Admin flag is set on
+  the call reaches them, any other (a Fleet Owner included) is 403 `forbidden`, and no agent token reaches them.
 
 ## Storage
 

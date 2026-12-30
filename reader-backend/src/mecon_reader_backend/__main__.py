@@ -23,6 +23,12 @@ from . import jsonlog
 log = logging.getLogger("mecon_reader_backend")
 
 
+# An open event stream never ends on its own, so a stop waits at most this long for open responses. It is above the default
+# bounds of a session lookup and a core call together (2 s and 5 s), so a send in progress still gets its answer, and
+# below the 10 s after which a container is killed.
+GRACEFUL_STOP_S = 8
+
+
 def _env_float(name: str, default: float) -> float:
     value = os.environ.get(name)
     return default if value in (None, "") else float(value)
@@ -136,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         log.info("fake world %r: synthetic data only; logins are approved out of band", args.name)
     else:
         log.info("core %s: HTTP session lookup, reader core and token adapters", args.core_url)
-    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None,
+                timeout_graceful_shutdown=GRACEFUL_STOP_S)
     return 0
 
 

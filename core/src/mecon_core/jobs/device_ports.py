@@ -148,6 +148,15 @@ class DeviceVerifier:
             return None
         out: dict = {"signed_by": device, "request_id": rid, "job_number": job, "status": status}
         inner = env.get("result")
+        if env.get("op") == "rf.request":  # a gateway's own answer: it names no job state (``jobs.relay``)
+            inner = inner if isinstance(inner, dict) else {}
+            out.update({k: inner[k] for k in ("wait_s", "mark") if k in inner})
+            if "error" in env:
+                out["error"] = env["error"]
+            if status == "ok" and all(type(inner.get(k)) is int for k in ("xid", "frames")):
+                out["relayed"] = True
+            json.dumps(out)
+            return out
         if isinstance(inner, dict):
             out.update({k: inner[k] for k in FROM_RESULT if k in inner})
         if "error" in env:

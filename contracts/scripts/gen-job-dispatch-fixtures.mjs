@@ -208,6 +208,9 @@ write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct
     { note: 'device.reboot to a repeater', by: 'caller', role: 'repeater', command: { op: 'device.reboot', args: {} } },
     { note: 'status.get to a companion', by: 'caller', role: 'companion', command: { op: 'status.get', args: {} } },
     { note: 'link.reset to a repeater', by: 'caller', role: 'repeater', command: { op: 'link.reset', args: {} } },
+    { note: 'rf.request for a gateway, signed by the Backend', by: 'backend', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: '{"synthetic":"signed request"}' } } },
+    { note: 'rf.request asked for by a caller', by: 'caller', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: 'x' } } },
+    { note: 'rf.request with a message over the radio limit of 1024 bytes', by: 'backend', role: 'companion', command: { op: 'rf.request', args: { to: 'ab'.repeat(32), message: 'x'.repeat(1025) } } },
   ];
   const got = replayCommands(cases);
   write(DDIR, 'J-typed-commands', { fixture: 'J', title: 'Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed', kind: 'commands', contract_version: CONTRACT_VERSION, cases: cases.map((c, i) => ({ ...c, expect: got[i] })) });

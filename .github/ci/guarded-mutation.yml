@@ -274,6 +274,9 @@ scripts:
       - group: hold-delivery-send-safety
         ids: [hw1-hw24]
         reason: "irreversible device operations and authority: a request goes out and is repeated on one transport only, a refusal before sending never makes it unknown, one that may have left is never sent again, and a revoked token gets nothing over an open hold"
+      - group: relay-delivery
+        ids: [rf1-rf14, rf16-rf21]
+        reason: "send safety and authority: only an eligible gateway of the device's fleet carries a relayable job, with the stored bytes in one signed request per delivery; only that gateway's answer is read, never as the device's, and nothing that may have been transmitted is sent again"
       - group: hold-socket-auth
         ids: [hs1-hs7]
         reason: "auth: bridge token on the hold socket, no agent or revoked token, recheck revokes an open socket"
@@ -317,6 +320,9 @@ scripts:
       - group: dm-expiry-and-audit
         ids: [dm-e1, dm-e2, dm-e3, dm-c3, dm-c5, dm-c6, dm-c7]
         reason: "preview and job lifetimes and the audit entries of cancels and expiries; they bear on traceability, not on what reaches the device"
+      - group: relay-waits
+        ids: [rf15]
+        reason: "how long a busy gateway that names no wait is left alone; its hourly budget bounds it"
       - group: broker-detail
         ids: [b1, b6, b9, b15, x1, x2]
         reason: "broker transport accounting and handover after refusal; some bear on send safety; the auth and send-safety ids moved to broker-send-detail"

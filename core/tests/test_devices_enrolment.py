@@ -309,6 +309,20 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "replay", "result": {"mark": 12},
                "op": "device.reboot", "job_id": 8, "usig_boot": 3, "usig_seq": 11}
     assert v.open(device, MADE_UP.result(refused).encode())["mark"] == 12
+    # a gateway's own answer to an rf.request names no job state: whether it took the bytes, how long to wait, or why not
+    rf = {"v": 1, "id": "rq-6", "op": "rf.request", "job_id": 9, "usig_boot": 3, "usig_seq": 12}
+    said = {"signed_by": device, "request_id": "rq-6", "job_number": 9}
+    for sent, read_as in (
+            ({"status": "ok", "result": {"xid": 0, "frames": 4}}, {"status": "ok", "relayed": True}),
+            ({"status": "ok", "result": {"xid": 0}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"xid": True, "frames": 4}}, {"status": "ok"}),
+            ({"status": "ok", "result": {"state": "applied", "relayed": True}}, {"status": "ok"}),
+            ({"status": "ok"}, {"status": "ok"}),
+            ({"status": "busy", "error": "duty", "result": {"wait_s": 41}},
+             {"status": "busy", "error": "duty", "wait_s": 41}),
+            ({"status": "refused", "error": "replay", "result": {"mark": 12}},
+             {"status": "refused", "error": "replay", "mark": 12})):
+        assert v.open(device, MADE_UP.result({**rf, **sent}).encode()) == {**said, **read_as}, sent
     assert v.open(device, NODE.result(ok).encode()) is None                  # another device's key
     assert v.open(unenrolled, MADE_UP.result(ok).encode()) is None           # no enrolled key
     assert v.open(device, MADE_UP.result(ok).replace('"job_id":7', '"job_id":9')

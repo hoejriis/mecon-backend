@@ -22,7 +22,10 @@ it, a preview's expiry to the second and its lifetime, a preview used once, the 
 after a change, the apply raising it), the confirmation, the key's replay (the first answer, a conflict for another
 preview, one caller's own), the order of the apply, a reboot's busy rule, what is cancellable (nothing sent, nothing
 to a revoked device), the audit of a cancel and of an expiry, and the schema's guards under the preview, the apply and
-the job. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
+the job. And a job through a gateway (``jobs/relay.py``, contracts/device-dispatch/v1 section 7): the stored bytes in one
+``rf.request`` per delivery, only through an eligible gateway that can be reached, its answer read only from it and never
+as the device's, and nothing sent again that may have been transmitted. Those mutants name their own test files (a fifth
+member), so they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -50,7 +53,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
          "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
-         "tests/test_jobs_hold_delivery.py"]
+         "tests/test_jobs_hold_delivery.py", "tests/test_jobs_relay.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -58,7 +61,10 @@ B, W = "jobs/broker.py", "jobs/worker.py"
 H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
+Y = "jobs/relay.py"
 DM_TESTS = ["tests/test_jobs_dm_routes.py"]
+RF_TESTS = ["tests/test_jobs_relay.py"]
+RF_PORT = ["tests/test_devices_enrolment.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -256,8 +262,8 @@ MUTANTS = [
     ("t11", "the hourly relay budget is ignored", R,
      [('        return used < self.cfg.relay_budget_per_hour', '        return True')]),
     ("t12", "eligibility is checked once per job: a later delivery reuses the first route", R,
-     [('        device = u["device"]\n        if direct_up(self.reach, device):',
-       '        device = u["device"]\n        prev = self.deliveries(u["request_seq"])\n        if prev:\n            return {"kind": prev[0]["kind"], "via": prev[0]["via"]}, prev[0]["reader"], None\n        if direct_up(self.reach, device):')]),
+     [('next round takes it\n        if direct_up(self.reach, device):',
+       'next round takes it\n        prev = self.deliveries(u["request_seq"])\n        if prev:\n            return {"kind": prev[0]["kind"], "via": prev[0]["via"]}, prev[0]["reader"], None\n        if direct_up(self.reach, device):')]),
     ("t13", "a gateway that refused the request is asked again", R,
      [(' and g not in refused:\n                return {"kind": "lora_relay", "via": g}', ':\n                return {"kind": "lora_relay", "via": g}')]),
     ("t14", "a revoked gateway relays", R,
@@ -331,7 +337,7 @@ MUTANTS = [
     ("q2", "the store takes a named gateway for an op that is not relayable", S,
      [('        if via is not None and not relayable(command["op"]):\n            return {**error("invalid"), "_reason": "not_relayable"}', '        if False:\n            return {**error("invalid"), "_reason": "not_relayable"}')]),
     ("q3", "the store does not pass device answers to the routes", S,
-     [('        if self.rt is not None:\n            self.rt.result(r)\n', '')]),
+     [('            self.rt.result(r)\n', '')]),
     ("q4", "the store's relay answer does not set the attempt's transport acceptance", S,
      [('                if a["request_seq"] == u["request_seq"] and a["dispositions"]["transport_accepted"] is None:', '                if False:')]),
     ("q5", "the store signs a status read no route can carry", S,
@@ -535,6 +541,56 @@ MUTANTS = [
      [('a.response["outcome"] == "pinned" and self', 'False and self')]),
     ("hw21", "a request sent before its transport was kept repeats on any", S,
      [('return ("broker" if row is None else row[0]), unsent', 'return (None if row is None else row[0]), unsent')]),
+    # ---- a job through a gateway (contracts/device-dispatch/v1, section 7) ----
+    ("rf1", "the relayed bytes are not the stored ones", Y,
+     [('"message": u["bytes"]', '"message": u["bytes"] + " "')], RF_TESTS),
+    ("rf2", "the request is addressed to the gateway itself", Y,
+     [('"to": target["node_key"]', '"to": rt.reach.device(gateway)["node_key"]')], RF_TESTS),
+    ("rf3", "a gateway that no link reaches is chosen", R,
+     [("if self.links is not None and gateway not in self.links:", "if False:")], RF_TESTS),
+    ("rf4", "a gateway of any fleet, state or role is offered", R,
+     [("if relay_eligible(self.reach, g, device) and self.relay_free(g)]", "if self.relay_free(g)]"),
+      ("            if relay_eligible(self.reach, g, device) and self.relay_free(g) and g not in refused:",
+       "            if self.relay_free(g) and g not in refused:")], RF_TESTS),
+    ("rf5", "a command that is not relayable is numbered and signed for a gateway", S,
+     [(" or not relayable(j.command[\"op\"]):\n            return []", ":\n            return []"),
+      ('"via": j.via})[0] is None:', '"via": j.via})[0] == 0:')], RF_TESTS),
+    ("rf6", "an open rf.request is settled as never sent when its gateway goes away", R,
+     [('"AND seq NOT IN (SELECT delivery_seq FROM jobs_relays) ORDER BY seq"', '"ORDER BY seq"')], RF_TESTS),
+    ("rf7", "anyone answers a gateway's rf.request", S,
+     [("if not relay.correlates(gateway, int(m.group(1)), number, r):", "if False:")], RF_TESTS),
+    ("rf8", "a failed rf.request counts as not transmitted", Y,
+     [('if status in ("refused",', 'if status in ("failed", "refused",')], RF_TESTS),
+    ("rf9", "an ok without its result counts as taken", Y,
+     [('if r.get("relayed") is True else None', '')], RF_TESTS),
+    ("rf10", "a gateway that took the bytes is asked again", S,
+     [('elif r["outcome"] == "recorded" and answer != "relay_accepted"', 'if r["outcome"] == "recorded"')], RF_TESTS),
+    ("rf11", "a busy gateway ends the attempt's deliveries", S,
+     [('elif r["outcome"] == "recorded" and answer != "relay_accepted"', 'elif False')], RF_TESTS),
+    ("rf12", "the gateway's link taking the frame counts as transmitted", W,
+     [('(h["job"], h["route_delivery"]))', '(h["job"], h["target"]))')], RF_TESTS),
+    ("rf13", "a relay starts while the device's presence is unknown", W,
+     [('frozenset(("no_online_broker", "unknown_device"))', 'frozenset(("no_online_broker", "unknown_device", "presence_unknown"))')],
+     RF_TESTS),
+    ("rf14", "the gateway's mark does not raise its next number", S,
+     [('            self.raise_number(gateway, r["mark"])', '            pass')], RF_TESTS),
+    ("rf15", "a busy gateway without a wait is asked again at once", Y,
+     [("BUSY_S = 30", "BUSY_S = 1"), ("WAIT_MAX_S = 3600", "WAIT_MAX_S = 90000")], RF_TESTS),
+    ("rf16", "an event counts as a gateway's answer", S,
+     [("said = None if is_event else self.gateway_answer(r)", "said = self.gateway_answer(r)")], RF_TESTS),
+    ("rf17", "the schema lets an rf.request change", G,
+     [("CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays\nBEGIN",
+       "CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays WHEN 0\nBEGIN")], RF_TESTS),
+    ("rf18", "the schema takes an rf.request for a direct delivery", G,
+     [("AND d.kind = 'lora_relay'\n                 AND d.via = NEW.gateway AND d.settled IS NULL",
+       "AND d.settled IS NULL")], RF_TESTS),
+    ("rf19", "a job state in a gateway's answer is read", P,
+     [('for k in ("wait_s", "mark") if k in inner', 'for k in ("wait_s", "mark", "state") if k in inner')], RF_PORT),
+    ("rf20", "any ok of a gateway says that it took the bytes", P,
+     [('if status == "ok" and all(type(inner.get(k)) is int for k in ("xid", "frames")):', 'if status == "ok":')], RF_PORT),
+    ("rf21", "the device's link coming back in between still relays", R,
+     [("if self.links is not None and (direct_up(self.reach, device) or", "if False and (direct_up(self.reach, device) or")],
+     RF_TESTS),
     # ---- the hold socket (contracts/connector-hold/v1, 2 to 7) ----
     ("hs1", "a token in the Authorization header is not looked at", K,
      [('    header = ws.headers.get("authorization")\n    if header is not None:',

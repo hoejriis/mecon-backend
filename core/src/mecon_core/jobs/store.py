@@ -37,13 +37,13 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from ..db import transaction
-from . import dispatch
+from . import dispatch, relay
 from .ports import Authority, Clock, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
@@ -224,10 +224,24 @@ class JobStore:
     def sign(self, worker: str, job_id: str) -> Answer:
         return self._run(lambda tx: tx.sign(worker, job_id))
 
-    def deliver(self, worker: str, job_id: str, over: str | None = None) -> Answer:
+    def deliver(self, worker: str, job_id: str, over: str | None = None, gateways: Iterable[str] = ()) -> Answer:
         """``over``: the transport the caller will hand the delivery to, by a name that is never used for another
-        (``broker``, or one hold). A request that went out on another is not delivered: ``pinned``, with its name."""
-        return self._run(lambda tx: tx.deliver(worker, job_id, over))
+        (``broker``, or one hold). A request that went out on another is not delivered: ``pinned``, with its name.
+        ``relay`` goes through one of ``gateways`` (those the caller can reach now) and nothing else; the delivery then
+        carries its ``rf.request`` (``relay.ask``)."""
+        def op(tx: _Tx) -> dict:
+            if over == relay.RELAY and tx.rt is not None:
+                tx.rt.links = frozenset(gateways)
+            return tx.deliver(worker, job_id, over)
+        return self._run(op)
+
+    def gateways(self, job_id: str) -> list[str]:
+        """The gateways that may carry the open job's next request now; none for a command that is not relayable."""
+        tx = _Tx(self)
+        j = tx.find(job_id)
+        if j is None or tx.rt is None or j.state in TERMINAL or not relayable(j.command["op"]):
+            return []
+        return tx.rt.relays_for(j.device, j.via)
 
     def transport_ack(self, job_id: str, target: str) -> Answer:
         return self._run(lambda tx: tx.transport_ack(job_id, target))
@@ -500,6 +514,8 @@ class _Tx:
             routed = self.rt.out.pop()
             assert routed["request_id"] == h["request_id"] and routed["bytes"] == data
             h["route"], h["route_delivery"] = routed["route"], routed["delivery"]
+            if "relay" in routed:
+                h["relay"] = routed["relay"]
         self.out.append(h)
 
     def route(self, j: _Job, request_seq: int) -> dict | None:
@@ -671,6 +687,10 @@ class _Tx:
             j.halted = True  # and it stays halted, even if the authority returns
             return {"outcome": "halted"}
         if first:
+            if over == relay.RELAY and self.rt is not None:  # nothing is numbered or signed that no gateway can carry now
+                req = 0 if j.need_attempt else j.attempts[-1]["request_seq"]
+                if self.rt.choose({"request_seq": req, "device": j.device, "command": j.command, "via": j.via})[0] is None:
+                    return {"outcome": "waiting", "reason": "no_route"}
             a = self.make_attempt(j) if j.need_attempt else j.attempts[-1]
             held = self.send_attempt(j, a, over)
             if held is not None:
@@ -771,13 +791,17 @@ class _Tx:
             return {"outcome": "transmitted"}
         if d is not None and d["settled"] is None:
             self.rt.settle(d, "ineligible")  # section 7.6: its route went before a transport took it; nothing was sent
+        self.untransmitted(j, a)
+        return {"outcome": "settled", "attempt": target, "delivery": delivery}
+
+    def untransmitted(self, j: _Job, a: dict) -> None:
+        """The attempt's latest handover is known to have transmitted nothing."""
         self.flush()
         self.c.execute("INSERT INTO jobs_untransmitted (attempt_seq, delivery, at) VALUES (?, ?, ?)",
-                       (a["seq"], delivery, self.now))
+                       (a["seq"], a["deliveries"], self.now))
         a["untransmitted"] += 1
         if j.cancel_requested_at is not None and _sent(a) == 0:
             self.set_state(j, "cancelled", "caller_before_dispatch")  # asked while the handover was in flight
-        return {"outcome": "settled", "attempt": target, "delivery": delivery}
 
     def route_accepted(self, request_seq: int) -> None:
         """The broker, the hold relay or the Reader took the open ``direct`` or ``reader_bridge`` delivery."""
@@ -788,6 +812,7 @@ class _Tx:
 
     def relay_answer(self, delivery_id: str, answer: object, wait_s: object, code: object) -> dict:
         """Section 7.5: kept on the delivery; ``relay_accepted`` is the transport taking the attempt or control.
+        A gateway that was busy or refused transmitted nothing, so the attempt may be delivered again (section 7.6).
         Nothing else of the job moves."""
         if self.rt is None:
             return {"outcome": "unknown_delivery"}
@@ -802,7 +827,28 @@ class _Tx:
             for c in j.controls:
                 if c["request_seq"] == u["request_seq"] and c["transport_accepted"] is None:
                     c["transport_accepted"] = iso(self.now)
+        elif r["outcome"] == "recorded" and answer != "relay_accepted" and u["job_seq"] is not None:
+            j = self.load(u["job_seq"])
+            a = j.attempts[-1]
+            if a["request_seq"] == u["request_seq"] and j.state not in TERMINAL:
+                self.untransmitted(j, a)
         return r
+
+    def gateway_answer(self, r: object) -> dict | None:
+        """A gateway's answer to an ``rf.request`` of ours, or None when the result is not one."""
+        m = _REQ_ID.fullmatch(r["request_id"]) if isinstance(r, dict) and isinstance(r.get("request_id"), str) else None
+        hit = None if m is None else relay.asked(self.c, int(m.group(1)))
+        if hit is None:
+            return None
+        delivery, gateway, number = hit
+        if not relay.correlates(gateway, int(m.group(1)), number, r):
+            return self.ignore()
+        said = relay.answer(r)
+        if said is None:
+            return self.ignore()
+        if r["status"] == "refused" and said[0] == "relay_busy":  # a replay with its mark (``relay.answer``)
+            self.raise_number(gateway, r["mark"])
+        return self.relay_answer(f"dlv_{delivery}", *said)
 
     def _correlate(self, r: dict) -> tuple[_Job, dict, dict | None] | None:
         m = _REQ_ID.fullmatch(r["request_id"]) if isinstance(r.get("request_id"), str) else None
@@ -829,6 +875,9 @@ class _Tx:
         """Sections 4 and 6: correlate, then let the device's answer move the job, never backwards. With routes the
         answer also settles the request's open delivery and is kept in its dispatch facts (``routes``)."""
         if self.rt is not None:
+            said = None if is_event else self.gateway_answer(r)
+            if said is not None:
+                return said
             self.rt.result(r)
         return self.apply(r, is_event)
 

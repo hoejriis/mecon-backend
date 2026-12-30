@@ -9,7 +9,7 @@ import json
 
 CATALOGUE: dict = json.loads(r"""
 {
-  "catalogue_version": "1.0.0-draft.3",
+  "catalogue_version": "1.0.0-draft.4",
   "description": "The typed commands a Backend may sign for a device. A synthetic subset: a real catalogue adds ops by pull request. Internal ops are signed by the Backend itself and cannot be requested by a caller. cancellable_states lists the device job states in which a job.cancel still has something to cancel. status_read names the internal read the Backend uses to ask the device about a job of that op. relay is true when the op may be delivered over a lora_relay route: an op opts in, and a radio send of its own, a write the synthetic catalogue cannot tell from a write-only setting, a contact write and a message read do not. job.get and job.cancel do: the firmware relays them, and a job's owed result is fetched with job.get over any path. relay_roles lists the device roles that may carry a lora_relay delivery as its gateway.",
   "relay_roles": [
     "companion"
@@ -312,6 +312,37 @@ CATALOGUE: dict = json.loads(r"""
       "cancellable_states": [],
       "status_read": "job.get",
       "description": "The connectivity reset that does not reboot the device: a placeholder name until the firmware names the op. It may go over a lora_relay route."
+    },
+    {
+      "op": "rf.request",
+      "roles": [
+        "companion"
+      ],
+      "changes_state": true,
+      "internal": true,
+      "relay": false,
+      "cancellable_states": [],
+      "status_read": null,
+      "description": "The gateway's half of a lora_relay delivery: the Backend signs it for the gateway, with a request id and a job number of the gateway's own, and message is the target's signed request, byte for byte as it was stored. The gateway transmits it to the node key in to and reads nothing of it. Its answer is a relay answer (README section 7.5), never a device result. A caller cannot request it, and it is not relayed itself.",
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "to",
+          "message"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      }
     }
   ]
 }

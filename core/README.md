@@ -1145,6 +1145,26 @@ ends by the device's answer, by a status read or at the abandon deadline.
 - **A held device is online while it is held.** Each round records it again when a broker status said otherwise, and a
   start ends the sightings a stopped core left behind.
 
+### Delivery through a gateway
+
+When the device's own link is down, a request the catalogue marks relayable goes through a gateway: an active, online
+Companion of the same fleet that the core can reach itself (`jobs/relay.py`, contracts/device-dispatch/v1 section 7).
+A device whose hold is busy or whose presence is unknown is waited for.
+
+- **What is sent.** The stored signed bytes, unchanged, inside one `rf.request`. The core signs that request for the
+  gateway, with a request id and a job number of the gateway's own, stored with the delivery (`jobs_relays`) before it
+  is sent, once, over the gateway's hold or broker.
+- **The gateway's answer is never the device's.** `ok` sets the transport acceptance. `busy` and a refusal say that
+  nothing was transmitted, so the same bytes may go out again: after the gateway's wait (30 s when it names none), or
+  through another gateway. An answer that says neither leaves the delivery open to its deadline (120 s).
+- **Never sent twice.** Once a gateway took the bytes, or went away before it answered, the job is not sent again by any
+  route.
+- **Not yet:** the device's answer comes back on the gateway's `rf` stream, which this core does not open. A relayed job
+  ends by a status read once the device's own link is back, or `unknown` at the abandon deadline.
+- A cancel or a status read that a busy gateway did not take is not repeated: a later status read is a new one, and a
+  lost cancel is not sent again.
+- `tests/test_jobs_relay.py` runs these rules with a fake gateway, on a broker and on a hold.
+
 `[device_jobs]` serves the job operations a manager uses:
 
 ```toml

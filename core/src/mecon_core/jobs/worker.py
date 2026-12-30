@@ -19,11 +19,18 @@ repeated (after a ``busy``, at most every 60 s) only over the same transport: th
 keeps which (``jobs_handovers``), so a restart does not forget it. When that transport cannot reach the device the
 repeat waits, and the job ends at its abandon deadline; a status read is a request of its own, and goes where a new one goes.
 
+**Through a gateway.** When the device's own link is down (``OFFLINE``; not while its hold is busy or its presence is
+unknown) a relayable request goes through a Companion of its fleet that ``pick`` can reach now: the stored bytes in one
+signed ``rf.request`` per delivery (``relay``), over the gateway's own hold or broker. The link taking that frame says
+nothing about the device: only the gateway's answer does, and the store reads it. The device's answer comes back on the
+gateway's ``rf`` stream, which this core does not open yet, so a relayed job is confirmed only by a status read once the
+device's own link is back, or ends ``unknown``.
+
 The store runs with ``redeliver_unanswered`` off (``WORKER_SETTINGS``): the broker contract forbids publishing the
 same request again by itself, so an unanswered request is never re-sent; it is read with a status read when quiet and
 otherwise ends ``unknown`` at the abandon deadline. Only a device's plain ``busy`` (nothing ran) brings the identical
-bytes out again, as an explicit retry. A delivery on a route this transport does not carry (``reader_bridge``,
-``lora_relay``) is not sent and is logged. A request the signer refuses (``signer.SignerRefused``: an unknown device,
+bytes out again, as an explicit retry. A delivery on a route no transport here carries (``reader_bridge``) is not sent
+and is logged. A request the signer refuses (``signer.SignerRefused``: an unknown device,
 one over the broker's request bound, a sensitive operation with no channel nonce) rolls the delivery back: nothing is
 numbered, stored or counted, the reason is logged once per change, and the job ends at its expiry if it never clears.
 
@@ -55,6 +62,7 @@ from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
 from .hold import HOLD_BROKER, HOLD_NEVER_SENT, HoldTransport
 from .ports import Clock, Signer, wall_clock
+from .relay import RELAY
 from .routes import ROUTE_DEFAULTS, RouteSettings
 from .signer import SignerRefused
 from .store import Answer, JobStore, Settings
@@ -64,6 +72,7 @@ WORKER_NAME = "broker-worker"
 WORKER_SETTINGS = Settings(redeliver_unanswered=False)
 NEVER_SENT = frozenset(("no_online_broker", "presence_unknown", "route_not_carried", "unknown_device", "link_down")) \
     | HOLD_NEVER_SENT
+OFFLINE = frozenset(("no_online_broker", "unknown_device"))  # the device's own link is down: a gateway may carry the job
 T = TypeVar("T")
 Write = Callable[[Callable[[sqlite3.Connection], T]], T]
 
@@ -113,9 +122,14 @@ class BrokerWorker:
         held = None if self.hold is None else self.hold.route(device)[0]
         return held is not None and over == self._hold_name(held)
 
-    def deliver(self, job_id: str, device: str, over: str) -> tuple[str, Answer]:
+    def gateway_links(self, job_id: str) -> dict[str, str]:
+        """The gateways that may carry the job's next request and can be reached now, each with its own transport."""
+        links = {g: self.pick(g)[0] for g in self._store(lambda s: s.gateways(job_id))}
+        return {g: over for g, over in links.items() if over is not None}
+
+    def deliver(self, job_id: str, device: str, over: str, links: dict[str, str]) -> tuple[str, Answer]:
         """Ask the store to deliver over ``over``, or, for a repeat, over the transport its request went out on."""
-        a = self._store(lambda s: s.deliver(self.name, job_id, over))
+        a = self._store(lambda s: s.deliver(self.name, job_id, over, links))
         if a.response["outcome"] == "pinned" and self.reachable(device, a.response["transport"]):
             over = a.response["transport"]
             a = self._store(lambda s: s.deliver(self.name, job_id, over))
@@ -146,6 +160,9 @@ class BrokerWorker:
         self.held = {j: why for j, why in self.held.items() if j in open_ids}
         for job_id, device in due:
             over, why = self.pick(device)
+            links = self.gateway_links(job_id) if why in OFFLINE else {}
+            if links:
+                over = RELAY
             if over is None:
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
@@ -154,7 +171,7 @@ class BrokerWorker:
             if self._store(lambda s: s.claim(self.name, job_id)).response["outcome"] != "claimed":
                 continue
             try:
-                over, a = self.deliver(job_id, device, over)
+                over, a = self.deliver(job_id, device, over, links)
             except SignerRefused as e:
                 # Nothing was signed, numbered or counted (the operation rolled back); the job stays as it was and
                 # ends at its expiry unless the refusal clears (a device enrolled, a nonce wired).
@@ -167,8 +184,30 @@ class BrokerWorker:
             self.held.pop(job_id, None)
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
             for h in a.deliveries:
-                out.append(self.hand(over, device, h, retry))
+                out.append(self.hand(over, device, h, retry) if over != RELAY else self.hand_relay(links, device, h))
         return out
+
+    def hand_relay(self, links: dict[str, str], device: str, h: dict) -> dict:
+        """Send one delivery's ``rf.request`` to its gateway, once. What its link took is not yet transmitted: only the
+        gateway's own answer says so, and the store reads that (``Sink.answer``)."""
+        ask = h["relay"]
+        args = (ask["gateway"], ask["request_id"], ask["bytes"].encode("utf-8"), (h["job"], h["route_delivery"]))
+        over = links[ask["gateway"]]
+        if over == "broker":
+            r = self.transport.send(*args)
+        else:
+            r = self.hold.send(*args, hold_id=over.rpartition(":")[2])  # type: ignore[union-attr]
+        if r["outcome"] == "refused":
+            self.log.warning("job %s: request %s not sent through gateway %s: %s", h["job"], h["request_id"],
+                             ask["gateway"], r["reason"],
+                             extra={"job": h["job"], "request": h["request_id"], "device": device,
+                                    "gateway": ask["gateway"], "reason": r["reason"]})
+            self.not_sent(r, h)
+        return r
+
+    def not_sent(self, r: dict, h: dict) -> None:
+        if r["reason"] in NEVER_SENT and h["kind"] == "attempt":
+            self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
 
     def hand(self, over: str, device: str, h: dict, retry: bool) -> dict:
         route = h.get("route") or {}
@@ -188,8 +227,8 @@ class BrokerWorker:
                 self.log.warning("job %s: request %s not sent: %s", h["job"], h["request_id"], r["reason"],
                                  extra={"job": h["job"], "request": h["request_id"], "device": device,
                                         "reason": r["reason"]})
-        if r["outcome"] == "refused" and r["reason"] in NEVER_SENT and h["kind"] == "attempt":
-            self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
+        if r["outcome"] == "refused":
+            self.not_sent(r, h)
         return r
 
     # -- the transport's sink -----------------------------------------------------------------------------------------

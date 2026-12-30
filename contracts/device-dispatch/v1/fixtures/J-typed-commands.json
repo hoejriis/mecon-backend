@@ -2,7 +2,7 @@
  "fixture": "J",
  "title": "Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed",
  "kind": "commands",
- "contract_version": "1.0.0-draft.3",
+ "contract_version": "1.0.0-draft.4",
  "cases": [
   {
    "note": "contact.put by a caller to a companion",
@@ -389,6 +389,53 @@
    },
    "expect": {
     "valid": true
+   }
+  },
+  {
+   "note": "rf.request for a gateway, signed by the Backend",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "{\"synthetic\":\"signed request\"}"
+    }
+   },
+   "expect": {
+    "valid": true
+   }
+  },
+  {
+   "note": "rf.request asked for by a caller",
+   "by": "caller",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "x"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "internal_op"
+   }
+  },
+  {
+   "note": "rf.request with a message over the radio limit of 1024 bytes",
+   "by": "backend",
+   "role": "companion",
+   "command": {
+    "op": "rf.request",
+    "args": {
+     "to": "abababababababababababababababababababababababababababababababab",
+     "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_args"
    }
   }
  ]

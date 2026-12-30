@@ -43,6 +43,13 @@ schema holds:
 - An attempt's request goes to one transport only: the first that did not refuse it unsent. The row never changes.
 - A repeat can be recorded as refused unsent too (``jobs_untransmitted``), judged by its own delivery's facts: no
   transport took it and no device answered it. An attempt with no routed delivery keeps step 3's rule.
+
+Step 6: the ``rf.request`` of each delivery through a gateway (``jobs_relays``: the gateway, its own request id and job
+number), and ``relay`` as a transport of ``jobs_handovers``. The schema holds:
+
+- An open ``lora_relay`` delivery has at most one ``rf.request``, to its own gateway, and the row never changes. Its
+  request id is no other request's, and a gateway's job numbers only increase.
+- A delivery whose gateway answered busy or refused may be recorded as refused unsent.
 """
 from __future__ import annotations
 
@@ -475,4 +482,69 @@ DROP TABLE jobs_handovers;
 """,
 )
 
-STEPS = STEPS + (STEP_2, STEP_3, STEP_4, STEP_5)
+
+def _handovers(transports: str) -> str:
+    """``jobs_handovers`` made again with another list of transports: SQLite cannot change a CHECK in place."""
+    made = STEP_5.up[:STEP_5.up.index("DROP TRIGGER jobs_untransmitted_before_any_transmission;")]
+    old = "CHECK (transport = 'broker' OR transport GLOB 'hold:?*')"
+    assert made.count(old) == 1
+    return """
+DROP TRIGGER jobs_handover_is_fixed;
+DROP TRIGGER jobs_handover_stays_on_its_transport;
+CREATE TEMP TABLE jobs_handovers_kept AS SELECT * FROM jobs_handovers;
+DROP TABLE jobs_handovers;
+""" + made.replace(old, f"CHECK ({transports})") + """
+INSERT INTO jobs_handovers SELECT * FROM jobs_handovers_kept;
+DROP TABLE jobs_handovers_kept;
+"""
+
+
+_UNTRANSMITTED_STEP_5 = STEP_5.up[STEP_5.up.index("CREATE TRIGGER jobs_untransmitted_before_any_transmission"):]
+_UNTRANSMITTED_STEP_6 = _UNTRANSMITTED_STEP_5.replace(
+    "d.settled IS NOT 'ineligible'", "d.settled NOT IN ('ineligible', 'relay_busy', 'relay_refused')")
+assert _UNTRANSMITTED_STEP_6 != _UNTRANSMITTED_STEP_5
+
+STEP_6 = Step(
+    6,
+    up="""
+CREATE TABLE jobs_relays (
+    delivery_seq INTEGER PRIMARY KEY REFERENCES jobs_deliveries (seq),
+    gateway      TEXT    NOT NULL,
+    request_seq  INTEGER NOT NULL UNIQUE,  -- 'rq-' || request_seq: the rf.request's own id
+    job_number   INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967294)
+);
+CREATE INDEX jobs_relays_gateway ON jobs_relays (gateway, job_number);
+CREATE TRIGGER jobs_relay_is_of_its_delivery BEFORE INSERT ON jobs_relays
+WHEN NOT EXISTS (SELECT 1 FROM jobs_deliveries d WHERE d.seq = NEW.delivery_seq AND d.kind = 'lora_relay'
+                 AND d.via = NEW.gateway AND d.settled IS NULL AND d.transport_accepted IS NULL)
+  OR EXISTS (SELECT 1 FROM jobs_requests r WHERE r.request_seq = NEW.request_seq)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_relay_is_of_its_delivery');
+END;
+CREATE TRIGGER jobs_relay_numbers_increase BEFORE INSERT ON jobs_relays
+WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_relays WHERE gateway = NEW.gateway), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.gateway), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.gateway), 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TRIGGER jobs_relay_is_fixed BEFORE UPDATE ON jobs_relays
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_relay_is_fixed');
+END;
+""" + _handovers("transport IN ('broker', 'relay') OR transport GLOB 'hold:?*'") + """
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_STEP_6,
+    down="""
+DROP TRIGGER jobs_untransmitted_before_any_transmission;
+""" + _UNTRANSMITTED_STEP_5 + _handovers("transport = 'broker' OR transport GLOB 'hold:?*'").replace(
+        "SELECT * FROM jobs_handovers;", "SELECT * FROM jobs_handovers WHERE transport IS NOT 'relay';") + """
+DROP TRIGGER jobs_relay_is_fixed;
+DROP TRIGGER jobs_relay_numbers_increase;
+DROP TRIGGER jobs_relay_is_of_its_delivery;
+DROP INDEX jobs_relays_gateway;
+DROP TABLE jobs_relays;
+""",
+)
+
+STEPS = STEPS + (STEP_2, STEP_3, STEP_4, STEP_5, STEP_6)

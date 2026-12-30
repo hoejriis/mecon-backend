@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { mockLeaseBackend } from './leaseBackend';
 import { mockMessagingBackend } from './messagingBackend';
 
@@ -197,14 +197,18 @@ test.describe('offline cache and lease (Backend simulated)', () => {
 
   test('a removed passkey credential: the cache stays locked and shows no content; offline, no request reaches /api/ (SIMULATED Backend)', async ({ page, context }) => {
     const be = await signedInAndCached(page, context);
-    // Counts only, never content: responses that came back from /api/ while the browser was offline.
+    // Counts only, never content: requests to /api/ made while the browser was offline, and the answers to those. The event
+    // stream's request from before that is held for up to 2 s; its answer can still arrive before the reload and is not one.
     let apiResponses = 0;
     let apiAttempts = 0;
-    page.on('response', (r) => {
-      if (new URL(r.url()).pathname.startsWith('/api/')) apiResponses += 1;
-    });
+    const madeOffline = new Set<Request>();
     page.on('request', (r) => {
-      if (new URL(r.url()).pathname.startsWith('/api/')) apiAttempts += 1;
+      if (!be.down || !new URL(r.url()).pathname.startsWith('/api/')) return;
+      madeOffline.add(r);
+      apiAttempts += 1;
+    });
+    page.on('response', (r) => {
+      if (madeOffline.has(r.request())) apiResponses += 1;
     });
     await goOffline(page, context, be);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();

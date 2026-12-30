@@ -37,6 +37,8 @@ ROUTES = {
     ("/coverage-sources/get", "POST", "coverage"), ("/coverage-sources/consent", "POST", "coverage"),
     ("/coverage-sources/withdraw", "POST", "coverage"), ("/coverage-sources/rotate", "POST", "coverage"),
     ("/coverage-sources/revoke", "POST", "coverage"),
+    ("/observations/sources/list", "POST", "sources"),
+    ("/observations/sources/create", "POST", "sources"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
@@ -226,10 +228,13 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory"}
+                    "fleet.inventory", "sources.read", "sources.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]
+        if row.resource == "instance":  # the instance's own (the public observation sources): the Instance Admin's alone
+            assert not row.content and row.allow == {"instance_admin"}, name
+            continue
         if row.source == "device-management":  # the fleet reads: an owner's, and no content
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name

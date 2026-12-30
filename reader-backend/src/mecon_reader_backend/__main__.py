@@ -14,8 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
+
+from . import jsonlog
+
+log = logging.getLogger("mecon_reader_backend")
 
 
 def _env_float(name: str, default: float) -> float:
@@ -61,7 +66,12 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--identity-rate-per-min", type=int,
                    default=int(os.environ.get("MECON_READER_IDENTITY_RATE_PER_MIN") or 600),
                    help="identity answers a minute per source address (MECON_READER_IDENTITY_RATE_PER_MIN, 600)")
+    p.add_argument("--log-level", default=os.environ.get("MECON_READER_LOG_LEVEL") or "info",
+                   help="debug, info, warn or error: the lowest level of the facade's own log lines, one JSON object each on "
+                        "stderr (MECON_READER_LOG_LEVEL, info)")
     args = p.parse_args(argv)
+    if args.log_level not in jsonlog.LEVELS:  # not `choices`: argparse does not check a default taken from the variable
+        p.error("--log-level (or MECON_READER_LOG_LEVEL) must be debug, info, warn or error")
     if args.trusted_proxy is None:
         env = os.environ.get("MECON_READER_TRUSTED_PROXIES") or ""
         args.trusted_proxy = [x.strip() for x in env.split(",") if x.strip()]
@@ -122,12 +132,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     import uvicorn
 
+    jsonlog.configure(args.log_level, "mecon_reader_backend")
     app, _, _ = build(args)
     if args.world:
-        print(f"fake world {args.name!r}: synthetic data only; logins are approved out of band", file=sys.stderr)
+        log.info("fake world %r: synthetic data only; logins are approved out of band", args.name)
     else:
-        print(f"core {args.core_url}: HTTP session lookup, reader core and token adapters", file=sys.stderr)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+        log.info("core %s: HTTP session lookup, reader core and token adapters", args.core_url)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None, access_log=False)  # access_log: uvicorn's own lines hold the query string
     return 0
 
 

@@ -145,6 +145,7 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
+LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_accesslog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
@@ -931,11 +932,11 @@ MUTANTS = [
            "    platform",
            "account_id      TEXT    NOT NULL,\n    session_id      TEXT    NOT NULL,\n    platform")]),
         ("np6", "the token reaches the registration's log line", "identity/nativepush.py",
-         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"])',
-           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"])')]),
+         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"],',
+           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"],')]),
         ("np7", "the token reaches the deregistration's log line", "identity/nativepush.py",
-         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n)',
-           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n)')]),
+         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n,',
+           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n,')]),
         ("np8", "the answer to a registration echoes the token", "identity/nativepush.py",
          [('            "registered_at": iso(registered_at)}', '            "registered_at": iso(registered_at), "token": b["token"]}')]),
         ("np9", "an agent token with the devices area may call the registration", "access.py",
@@ -1859,10 +1860,37 @@ MUTANTS = [
         ("bo27", "a failed attempt keeps its place, so a row that always fails holds the head of the retry queue", "devices/broker_ops.py",
          [('        write(lambda c: touch_broker_login(c, device_id, now))\n', '')]),
         ("bo28", "an unreachable broker does not stop the round: one timeout per pending row", "devices/broker_ops.py",
-         [('"broker login removal: the broker is unreachable, the round stops")\n            break\n',
-           '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
+         [('"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            break\n',
+           '"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            continue\n')]),
         ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
          [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
+    ]],
+    # ---- the log (jsonlog.py, the same file in the facade and the coverage service): what is kept out, who writes at
+    # ---- which level, and that the served process uses it ----
+    *[(mid, desc, f, edits, LOG_TESTS) for mid, desc, f, edits in [
+        ("lg1", "a field named like a credential is written with its value", "jsonlog.py",
+         [("    if any(word in name.lower() for word in FORBIDDEN):", "    if False:")]),
+        ("lg2", "the refused field names are matched with their case", "jsonlog.py",
+         [("word in name.lower() for", "word in name for")]),
+        ("lg3", "every library writes at the service's level, so the HTTP client logs whole URLs", "jsonlog.py",
+         [("    root.setLevel(max(LEVELS[level], logging.WARNING))", "    root.setLevel(LEVELS[level])")]),
+        ("lg4", "the server's own floor is ignored, so uvicorn's info lines hold a WebSocket's query string", "jsonlog.py",
+         [("max(LEVELS[level], LEVELS[server_level])", "LEVELS[level]")]),
+        ("lg5", "the service's own info lines are dropped", "jsonlog.py",
+         [("    logging.getLogger(package).setLevel(LEVELS[level])\n", "")]),
+        ("lg6", "bytes are written as they are", "jsonlog.py",
+         [("    if isinstance(value, (bytes, bytearray)):", "    if False:")]),
+        ("lg7", "the served process does not configure its log", "cli.py",
+         [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
+        ("lg8", "the configured level is not used", "cli.py",
+         [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
+        ("lg9", "an access line holds the path", "accesslog.py",
+         [('getattr(scope.get("route"), "path", None)', 'scope["path"]')]),
+        ("lg10", "the health probes fill the log", "app.py", [(', quiet=("/healthz", "/readyz")', "")]),
+        ("lg11", "a core operation's line has no account", "access.py",
+         [("            req.state.account = ref.user_id  # for the access line\n", "")]),
+        ("lg12", "a lookup's line has no account", "identity/http.py",
+         [('            request.state.account = out["user_id"]  # for the access line\n', "            pass\n")]),
     ]],
     # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
     # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----

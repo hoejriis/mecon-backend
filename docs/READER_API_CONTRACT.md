@@ -749,7 +749,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 ## Request ids and diagnostics (draft 29)
 
-**Request ids.** Every operation takes an optional `X-Request-Id` request header, a UUID, and every response carries `X-Request-Id`: the request's value when it is a UUID, else (absent or malformed, never refused) one the server makes. The `request_id` of an error body is the same value, so a failure can be named on both sides. The `request_id` of the login operations is a different thing and is unchanged.
+**Request ids.** Every operation takes an optional `X-Request-Id` request header, a UUID, and every response carries `X-Request-Id`: the request's value when it is a UUID, else (absent or malformed, never refused) a UUID the server makes. The echo keeps the client's value byte for byte, with no change of case. The value is the client's choice, so it is not unique (a retry may reuse it): a server logs and indexes it, but never keys a record on it. The `request_id` of an error body is the same value, so a failure can be named on both sides. The `request_id` of the login operations is a different thing and is unchanged.
 
 **Diagnostics.** `POST /diagnostics` takes `{records: [...]}` from a signed-in session: 1 to 200 records in at most 64 KiB, with closed schemas. A record holds `at`, `kind` (`phase`, `request`, `stall` or `error`), `path` (a route template such as `/conversations/{id}`), `status`, `duration_ms`, `error_class`, `request_id`, `app_version` and `app_build`. The answer is 202 `{accepted: n}`.
 
@@ -759,7 +759,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 **Cases.** `diagnostics-01` to `diagnostics-16` (`cases/diagnostics.json`). They cannot pin the bound to the byte, since a runner chooses the JSON encoding.
 
-**Not established.** The facade and the public core serve `POST /diagnostics` in tests only, on no deployment; no operation reads the records back yet (Issue #442). No Backend serves the `X-Request-Id` rule yet (Issue #440), no app sends either, and no reference model executes the cases.
+**Not established.** The facade and the public core serve `POST /diagnostics` and the request ids in tests only, on no deployment; an operator's read of the records is the Admin API's. No app sends either yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

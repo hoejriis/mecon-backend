@@ -190,6 +190,7 @@ It is its own process, apart from the facade: the package's facade names are imp
 | `--service-token-file` | `MECON_PUBLIC_MAP_SERVICE_TOKEN_FILE` | none (required with `--fleet-receivers-url`) |
 | `--host` | `MECON_PUBLIC_MAP_HOST` | 127.0.0.1 |
 | `--port` | `MECON_PUBLIC_MAP_PORT` | 8788 |
+| `--log-level` (debug, info, warn or error; JSON lines, as the facade's) | `MECON_PUBLIC_MAP_LOG_LEVEL` | info |
 | `--trusted-proxy` (repeatable) | `MECON_PUBLIC_MAP_TRUSTED_PROXIES` (comma-separated) | none |
 | `--enabled` / `--no-enabled` | `MECON_PUBLIC_MAP_ENABLED` (`1`, `true`, `yes`, `on`; `0`, `false`, `no`, `off` or empty) | off |
 
@@ -283,8 +284,15 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 | `--lookup-timeout-s` | `MECON_READER_LOOKUP_TIMEOUT_S` | 2 |
 | `--host` | `MECON_READER_HOST` | 127.0.0.1 |
 | `--origin` | `MECON_READER_ORIGIN` | http://127.0.0.1:8787 |
+| `--log-level` | `MECON_READER_LOG_LEVEL` | info |
 
 `--world` wins over `MECON_READER_CORE_URL` when both are set.
+
+**The log** is one JSON object per line on stderr: `ts`, `level`, `logger` and `msg`, then the fields of the event, such as `operation`, `status` or `error`. `--log-level` (debug, info, warn or error) sets the lowest level of the facade's own lines; the HTTP client and other libraries write from `warn` up whatever it is. A field named like a credential is written as `<refused>`. A usage error at start is plain text.
+
+**The access line.** Every request writes one `info` line when its answer ends (a stream's when the stream does): `method`, `route`, `status`, `duration_ms`, `account` and `request_id`. `route` is the route's template (`/api/reader/v1/conversations/{conversation_id}`), `null` when none matched; `status` is `null` when no answer was started; `account` is the signed-in user's id, `null` without one. The path, the query string, the bodies and every other header are never in it, and uvicorn's own access log, which holds the query string, is off.
+
+**The request id** is the request's `X-Request-Id` when it is a UUID, byte for byte, else a UUID the facade makes. Every response carries it, an error body's `request_id` is the same value, and every call the facade makes to the core for the request sends it on, so one search finds the request in both logs. It is the client's choice and not unique: search for it, never key a record on it. One exception: the access-token routes' error bodies keep the form their own contract pins (`req-` and digits); their header and access line carry the request's id. A background call (the revocation feed) sends none.
 
 The facade's own bounds on a lookup and a core call are set just above the adapters', so an adapter's timeout answers first.
 

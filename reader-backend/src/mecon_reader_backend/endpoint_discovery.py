@@ -25,7 +25,6 @@ import json
 import logging
 import math
 import re
-import secrets
 import threading
 import time
 from typing import Any, Awaitable, Callable
@@ -164,13 +163,13 @@ def discovery_routes(sessions: SessionResolver, core: ReaderCore, *, core_timeou
 
     def endpoint(name: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
+            rid = request.state.request_id
             try:
                 resp = await fn(request)
             except Refusal as r:
                 resp = error_response(rid, r)
             except Exception:  # noqa: BLE001
-                log.exception("unhandled error in %s", name)
+                log.exception("unhandled error in %s", name, extra={"operation": name, "request_id": rid})
                 resp = error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
             return cors_response(resp)
         handler.__name__ = name
@@ -206,7 +205,7 @@ def discovery_routes(sessions: SessionResolver, core: ReaderCore, *, core_timeou
         form = "full" if await has_session(request) else "public"
         doc = (await from_core(core.endpoint_catalogue(form)))
         if not catalogue_answer_ok(doc, form):
-            log.warning("the core answered a catalogue that is not the %s form asked", form)
+            log.warning("the core answered a catalogue that is not the %s form asked", form, extra={"form": form})
             raise Refusal(503, "unavailable", "core unavailable", retryable=True)
         # The form depends on the cookie: never shared (`private`), never reused unrevalidated (`no-cache`).
         return JSONResponse(doc, headers={"Cache-Control": "private, no-cache", "Vary": "Cookie"})
@@ -255,7 +254,7 @@ def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], c
 
     def endpoint(name: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
+            rid = request.state.request_id
             try:
                 resp = await fn(request)
             except Refusal as r:
@@ -265,7 +264,7 @@ def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], c
             except v.Invalid as e:
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001 - never the grant or the session in a log line
-                log.warning("unhandled error in %s", name)
+                log.warning("unhandled error in %s", name, extra={"operation": name, "request_id": rid})
                 return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
             for k, val in _base_headers().items():
                 resp.headers.setdefault(k, val)
@@ -292,7 +291,8 @@ def exchange_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], c
             if invalid and e.kind == "invalid" and e.code == "invalid":
                 raise Refusal(422, "invalid", "not an instance of this deployment") from None
             if e.code != "core_unavailable":
-                log.warning("the core refused an exchange step with %s, which the contract does not declare", e.kind)
+                log.warning("the core refused an exchange step with %s, which the contract does not declare", e.kind,
+                            extra={"code": e.kind})
             raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
         except (asyncio.TimeoutError, ConnectionError, OSError):
             raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None

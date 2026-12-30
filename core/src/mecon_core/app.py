@@ -54,7 +54,6 @@ import asyncio
 import contextlib
 import logging
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -66,6 +65,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import access
+from .accesslog import AccessLog
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .observations import api as observations_api
@@ -84,6 +84,7 @@ from .service import Core, write_probe
 from .tokens import api as tokens_api
 
 LOG = logging.getLogger("mecon_core.app")
+ACCESS_LOG = logging.getLogger("mecon_core.access")
 
 PROBE_TIMEOUT_S = 5.0
 RETRY_AFTER_S = 1
@@ -347,7 +348,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                         hook, now, "broker retry", stop=stop_removals.is_set)
                 out = await run_in_threadpool(attempt)
                 if out["removed"] or out["pending"]:
-                    LOG.info("broker login removal: %d removed, %d pending", out["removed"], out["pending"])
+                    LOG.info("broker login removal: %d removed, %d pending", out["removed"], out["pending"],
+                             extra={"removed": out["removed"], "pending": out["pending"]})
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - a failed round never stops the next
@@ -363,7 +365,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         if identity is not None and enrolments is not None and enrolments.broker_enrolment is not None:
             try:  # counts only: a device without a broker login is repaired by ``broker ensure-client``
                 missing = await identity.read(devices_api.devices_without_broker_login)
-                LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing))
+                LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing),
+                         extra={"devices": len(missing)})
             except Exception:  # noqa: BLE001 - the sweep never stops the start
                 LOG.error("broker sweep failed", exc_info=True)
             admin = getattr(enrolments.broker_enrolment, "admin", None)
@@ -381,7 +384,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                     await t
             if close_on_shutdown:
                 await run_in_threadpool(core.close)
-                print("mecon-core stopped: writers drained, files closed", file=sys.stderr, flush=True)
+                LOG.info("mecon-core stopped: writers drained, files closed")
 
     routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
     if identity is not None:
@@ -417,6 +420,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     if broker is not None and broker.hold is not None:  # the hold's answers go to the worker, which only [broker] builds
         routes.append(jobs_api.hold_route(core, broker.hold, recheck_s=hold_recheck_s))
     app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
+    app.middleware_stack = AccessLog(app.build_middleware_stack(), ACCESS_LOG, quiet=("/healthz", "/readyz"))
     app.state.core = core
     app.state.identity = identity
     app.state.broker = broker

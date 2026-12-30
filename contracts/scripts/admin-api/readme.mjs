@@ -26,7 +26,7 @@ const md = `# Admin API contract v1 (draft)
 
 What an Instance Admin does to the Deployment itself: the accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit of those changes, the backup and retention state, and the status of federation, brokers and the Proxy. It is operational authority and not access to anyone's private messages or keys.
 
-**Draft; target, not built, with one exception:** the Reader facade serves \`readEvents\`, with the core behind it. No Backend implements the rest. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database. Version \`${P.version}\`. The ids, addresses and texts in the cases are made up.
+**Draft; target, not built, with three exceptions:** the Reader facade serves \`readEvents\`, \`readAccountDiagnostics\` and \`readAccountRequests\`, with the core behind it. No Backend implements the rest. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database. Version \`${P.version}\`. The ids, addresses and texts in the cases are made up.
 
 It builds on the [settings and fleet scopes contract](../../settings-scopes/v1/README.md) and does not restate it: the one principal every route needs is its \`${P.principal}\`, and the three keys of a fleet an Instance Admin reads without owning it are its three keys. It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERMISSIONS.md), [access model](../../../docs/ACCESS_MODEL.md), [security](../../../docs/SECURITY_AND_PRIVACY.md) and [administrator experience](../../../docs/ADMIN_EXPERIENCE.md) documents do not grant, and the cases assert each refusal they imply: a Fleet Owner who is not an Instance Admin reaches no route, an Instance Admin without a fleet grant touches no fleet, and no route, field or answer carries a private message.
 
@@ -50,6 +50,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/actions.json\` | ${counts['actions.json']} cases: direct and previewed actions, the order of the checks, expiry, stale previews, the token, idempotency, fail-closed audit, capabilities. |
 | \`cases/audit.json\` | ${counts['audit.json']} cases: what is audited, paging, invalid cursors, reads that are not entries. |
 | \`cases/events.json\` | ${counts['events.json']} cases: the last log events of the core and the facade, filters, reading on, a core that cannot answer, agent tokens. |
+| \`cases/diagnostics.json\` | ${counts['diagnostics.json']} cases: one account's diagnostics records and requests, filters, paging, who may read, the audit of each read. |
 | \`cases/backup.json\` | ${counts['backup.json']} cases: the backup state and a run, the retention in force, no route to the recovery key. |
 
 ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`admin-api-reference.mjs\`. \`node scripts/gen-admin-api.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-admin-api.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
@@ -109,7 +110,13 @@ Every change writes one entry with it, naming the actor (\`system\` for the dele
 
 ## Log events
 
-\`readEvents\` shows an Instance Admin the last log events of the core and the Reader facade in one list, for one device, one request or since a time (\`ad-events\`). It is held in memory and bounded; each service says since when it runs and from when it holds every event. \`next_since\` is where to read on from (\`ad-events-read-on\`), at most ${p.events_max} events a page and ${p.events_default} by default. While the core cannot answer, a browser session sees the facade's events alone (\`ad-events-core-down\`). It is the one operation an agent token may call, with the area \`${P.agent_token_areas.readEvents}\` and no fleet (\`ad-agent-tokens\`).
+\`readEvents\` shows an Instance Admin the last log events of the core and the Reader facade in one list, for one device, one request or since a time (\`ad-events\`). It is held in memory and bounded; each service says since when it runs and from when it holds every event. \`next_since\` is where to read on from (\`ad-events-read-on\`), at most ${p.events_max} events a page and ${p.events_default} by default. While the core cannot answer, a browser session sees the facade's events alone (\`ad-events-core-down\`). An agent token may call it with the area \`${P.agent_token_areas.readEvents}\` and no fleet (\`ad-agent-tokens\`).
+
+## One account's diagnostics and requests
+
+To find out why the app is slow or failing for one person, an Instance Admin reads what that person's app reported (\`readAccountDiagnostics\`, \`ad-account-diagnostics\`: the records of the last ${p.diagnostics_days} days) and the access lines of their requests (\`readAccountRequests\`, \`ad-account-requests\`: what the two services still hold in memory). The same request id is in both, so a slow request can be followed from the app to the core. Neither holds message content, a filled path, a query or a credential.
+
+Each page read is written to the audit before it is shown (\`ad-account-reads\`). An agent token may call both, as it may \`readEvents\`.
 
 ## Federation
 

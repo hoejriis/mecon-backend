@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
-    today, except `readEvents`, which the Reader facade serves. For the rest there is only a reference model in
-    `contracts/` that replays the conformance cases.
+    today, except `readEvents`, `readAccountDiagnostics` and `readAccountRequests`, which the Reader facade serves. For
+    the rest there is only a reference model in `contracts/` that replays the conformance cases.
 
     Every route needs the `instance_admin` principal of the settings and fleet scopes contract and nothing else: an
     account that is a Fleet Owner, a Device User, or both and not an Instance Admin is refused with `forbidden` on every
@@ -14,7 +14,8 @@ info:
     their name, their owners and their sharing state, which is all of a fleet the settings contract lets an Admin read, and
     no route here reads or writes anything else of a fleet, a device or a message. No answer carries message content, a
     key, or the value of a credential. Authentication is the Reader API's session cookie and CSRF token; both are
-    unchanged and are not repeated here. `readEvents` alone also takes an agent token, with the area `admin`.
+    unchanged and are not repeated here. `readEvents`, `readAccountDiagnostics` and
+    `readAccountRequests` also take an agent token, with the area `admin`.
 
     Invitations are the settings contract's (`createInvitation` for a Deployment account, `listInvitations`,
     `revokeInvitation`); an account that accepts one is the account `listAccounts` then shows. The settings of the
@@ -29,7 +30,8 @@ info:
       preview writes nothing and carries a confirmation token; the apply names the preview, returns the token and is
       refused when anything an administrator may change moved since the preview.
 
-    Every change writes one audit entry with it; when the entry cannot be written the change is not made. Errors use the
+    Every change writes one audit entry with it; when the entry cannot be written the change is not made.
+    So does every read of one account's diagnostics or requests, and without the entry nothing is shown. Errors use the
     Reader API's body: `{code, message, request_id, retryable}`. A path that is not a route of this contract is
     `not_found` whoever asks; a route requested with another method is `method_not_allowed`.
   license:
@@ -59,6 +61,8 @@ tags:
     description: Federation, broker and Proxy status.
   - name: events
     description: The last log events of the core and the Reader facade.
+  - name: diagnostics
+    description: One account's diagnostics records and requests, each read audited.
 
 paths:
   /capabilities:
@@ -544,6 +548,65 @@ paths:
           description: 'The core cannot answer, so it is not known whether the agent token names a fleet (`unavailable`). Retryable.'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
+  /diagnostics:
+    get:
+      tags: [diagnostics]
+      operationId: readAccountDiagnostics
+      summary: The diagnostics records of one account's app
+      description: |
+        The content-free records the app of one account sent about itself (`submitDiagnostics` of the Reader API) in the
+        last 14 days, in the order they were stored. Each page is written to the audit before it is shown.
+      security:
+        - sessionCookie: []
+        - agentToken: []
+      parameters:
+        - { $ref: '#/components/parameters/OfAccount' }
+        - { $ref: '#/components/parameters/Since' }
+        - { $ref: '#/components/parameters/OfRequest' }
+        - { name: after, in: query, required: false, schema: { type: string, pattern: '^dia-[0-9]+-[0-9]+$' }, description: 'The `next_after` of the page before.' }
+        - { $ref: '#/components/parameters/PageLimit' }
+      responses:
+        '200':
+          description: 'A page of records.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiagnosticsPage' }
+              examples:
+                diagnostics: { externalValue: fixtures/diagnostics.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ReadUnavailable' }
+
+  /requests:
+    get:
+      tags: [diagnostics]
+      operationId: readAccountRequests
+      summary: The access lines of one account's requests
+      description: |
+        The access lines of one account's requests that the core and the Reader facade still hold in memory, as a page of
+        `readEvents`: oldest first, read on from with `next_since`. Each page is written to the audit before it is shown.
+      security:
+        - sessionCookie: []
+        - agentToken: []
+      parameters:
+        - { $ref: '#/components/parameters/OfAccount' }
+        - { $ref: '#/components/parameters/Since' }
+        - { $ref: '#/components/parameters/OfRequest' }
+        - { $ref: '#/components/parameters/PageLimit' }
+      responses:
+        '200':
+          description: 'A page of access lines.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ReadUnavailable' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -567,6 +630,10 @@ components:
       in: header
       required: true
       schema: { type: string, minLength: 1, maxLength: 64 }
+    OfAccount: { name: account_id, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: 'The account to read of.' }
+    Since: { name: since, in: query, required: false, schema: { type: number, minimum: 0, exclusiveMaximum: 1000000000000 }, description: 'Only what has a later time than this: seconds since 1970, in plain decimals, to the microsecond.' }
+    OfRequest: { name: request_id, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: 'Only what is about the request with this `X-Request-Id`.' }
+    PageLimit: { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }, description: 'At most this many.' }
     AccountId:
       name: account_id
       in: path
@@ -615,6 +682,9 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ConfirmationRequired:
       description: 'The preview carries a confirmation token and the request carried none (`confirmation_required`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ReadUnavailable:
+      description: 'The core cannot answer or the read cannot be written to the audit, so nothing is shown (`unavailable`). Retryable.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Unavailable:
       description: 'The audit cannot be written, so nothing was changed (`unavailable`). Retryable.'
@@ -856,7 +926,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { type: string, description: 'An account, or `system` for a purge by time.' }
-        action: { type: string, enum: [fleet_created, source_created, account_purged, account_enabled, account_disabled, admin_granted, admin_revoked, source_paused, source_resumed, source_retired, node_drained, node_resumed, node_restart_requested, node_credential_rotated, node_removed, backup_requested] }
+        action: { type: string, enum: [fleet_created, source_created, account_purged, diagnostics_read, requests_read, account_enabled, account_disabled, admin_granted, admin_revoked, source_paused, source_resumed, source_retired, node_drained, node_resumed, node_restart_requested, node_credential_rotated, node_removed, backup_requested] }
         scope: { type: string, enum: [account, source, node, fleet, deployment] }
         subject_id: { $ref: '#/components/schemas/Id' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
@@ -869,6 +939,32 @@ components:
       properties:
         entries: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
         next_after: { type: [string, 'null'], pattern: '^aud-[0-9]+$', description: 'The cursor of the next page, or null when this is the last.' }
+
+    DiagnosticsPage:
+      type: object
+      required: [records, next_after]
+      additionalProperties: false
+      properties:
+        records: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/DiagnosticsEntry' } }
+        next_after: { type: [string, 'null'], pattern: '^dia-[0-9]+-[0-9]+$', description: 'The cursor of the next page, or null when this is the last.' }
+
+    DiagnosticsEntry:
+      description: 'One stored record: the `DiagnosticsRecord` the app sent (Reader API), with its id and when the core received it.'
+      type: object
+      required: [id, received_at, at, kind, path, status, duration_ms, error_class, request_id, app_version, app_build]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^dia-[0-9]+-[0-9]+$' }
+        received_at: { type: integer, minimum: 0, description: 'By the core''s clock, in seconds since 1970.' }
+        at: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$', description: 'By the app''s clock, in UTC, to the millisecond.' }
+        kind: { type: string, enum: [phase, request, stall, error] }
+        path: { type: string, maxLength: 256, description: 'A route template such as `/conversations/{id}`, never a filled path.' }
+        status: { type: [integer, 'null'], minimum: 100, maximum: 599 }
+        duration_ms: { type: integer, minimum: 0, maximum: 600000 }
+        error_class: { type: [string, 'null'], maxLength: 64 }
+        request_id: { type: [string, 'null'], maxLength: 36, description: 'The `X-Request-Id` of the request the record is about.' }
+        app_version: { type: string, minLength: 1, maxLength: 32 }
+        app_build: { type: string, minLength: 1, maxLength: 32 }
 
     EventPage:
       type: object

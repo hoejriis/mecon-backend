@@ -1,7 +1,7 @@
 {
  "contract": "mecon-admin-api",
- "version": "1.0.0-draft.3",
- "status": "Draft; target, not built, except readEvents, which the Reader facade serves. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
+ "version": "1.0.0-draft.4",
+ "status": "Draft; target, not built, except readEvents, readAccountDiagnostics and readAccountRequests, which the Reader facade serves. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
  "builds_on": {
   "settings_scopes": "settings-scopes/v1",
   "federation": "federation/v1",
@@ -135,6 +135,8 @@
   "fleet_created",
   "source_created",
   "account_purged",
+  "diagnostics_read",
+  "requests_read",
   "account_enabled",
   "account_disabled",
   "admin_granted",
@@ -266,10 +268,20 @@
   [
    "GET",
    "/events"
+  ],
+  [
+   "GET",
+   "/diagnostics"
+  ],
+  [
+   "GET",
+   "/requests"
   ]
  ],
  "agent_token_areas": {
-  "readEvents": "admin"
+  "readEvents": "admin",
+  "readAccountDiagnostics": "admin",
+  "readAccountRequests": "admin"
  },
  "parameters": {
   "preview_ttl_s": 300,
@@ -283,7 +295,10 @@
   "page_max": 100,
   "events_default": 200,
   "events_max": 1000,
-  "event_text_max": 128
+  "event_text_max": 128,
+  "diagnostics_default": 200,
+  "diagnostics_max": 1000,
+  "diagnostics_days": 14
  },
  "rules": [
   {
@@ -424,15 +439,15 @@
   },
   {
    "id": "ad-audit-write",
-   "text": "Every change writes one audit entry with it, naming the actor, the action, the kind of subject and its id, and the ids involved (the preview, the new owner), and never a value, a message or a credential. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
+   "text": "Every change, and every read of one account's diagnostics or requests, writes one audit entry with it, naming the actor, the action, the kind of subject and its id, and the ids involved (the preview, the new owner), and never a value, a message or a credential. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
   },
   {
    "id": "ad-audit-fail-closed",
-   "text": "An audit that is down refuses every change of every kind with 503 `unavailable`, retryable, state unchanged, and refuses no read; the deletion by time waits. When the audit is back the same request is accepted."
+   "text": "An audit that is down refuses every change of every kind with 503 `unavailable`, retryable, state unchanged. It refuses `readAccountDiagnostics` and `readAccountRequests` the same way, showing nothing, and no other read; the deletion by time waits. When the audit is back the same request is accepted."
   },
   {
    "id": "ad-audit-read",
-   "text": "The Instance Admin reads the audit of this contract in order, after a cursor, with a page of at most 100 entries (50 when `limit` is absent); a `limit` or a cursor that is not valid is 422 `invalid_value`; `next_after` is null on the last page. Reading is not itself an entry. Nobody who is not an Instance Admin reads it."
+   "text": "The Instance Admin reads the audit of this contract in order, after a cursor, with a page of at most 100 entries (50 when `limit` is absent); a `limit` or a cursor that is not valid is 422 `invalid_value`; `next_after` is null on the last page. Reading the audit is not itself an entry. Nobody who is not an Instance Admin reads it."
   },
   {
    "id": "ad-backup",
@@ -472,7 +487,7 @@
   },
   {
    "id": "ad-agent-tokens",
-   "text": "An agent token of the access-tokens contract may call `readEvents`, with the area `admin`, and no other operation of this contract, which take a browser session only. The token acts as its account, so every rule here holds for it, and a token without the area is 403 `forbidden`. A token that names a fleet is 403 `forbidden` too: the events are the whole instance's and cannot be narrowed to a fleet."
+   "text": "An agent token of the access-tokens contract may call `readEvents`, `readAccountDiagnostics` and `readAccountRequests`, with the area `admin`, and no other operation of this contract, which take a browser session only. The token acts as its account, so every rule here holds for it, and a token without the area is 403 `forbidden`. A token that names a fleet is 403 `forbidden` too: the events and the accounts are the whole instance's and cannot be narrowed to a fleet."
   },
   {
    "id": "ad-events",
@@ -485,6 +500,18 @@
   {
    "id": "ad-events-core-down",
    "text": "While the core cannot answer, an Instance Admin with a browser session gets the events of the facade alone, with the core shown `unavailable` and `next_since` null. An agent token gets 503 `unavailable`, because only the core knows whether it names a fleet."
+  },
+  {
+   "id": "ad-account-diagnostics",
+   "text": "`readAccountDiagnostics` answers the records one account's app sent about itself (`submitDiagnostics` of the Reader API), in the order they were stored, after a cursor, at most 1000 a page (200 when `limit` is absent); optionally only those of one request, or whose own time is after a time. A record is content-free by its schema: a route template and never a path, a duration, a status, an error class, a request id and the app version. The core keeps them for 14 days, and none longer than their account. `next_after` is null on the last page. A value that is not valid is 422 `invalid_value`."
+  },
+  {
+   "id": "ad-account-requests",
+   "text": "`readAccountRequests` answers the access lines of one account's requests that the core and the Reader facade still hold, as `readEvents` answers events: in the same page, read on from in the same way, optionally of one request or after a time. An access line has the method, the route template, the status, the duration, the account and the request id, and no path, query, header or body. No line of another account, of no account, or of another logger is in it."
+  },
+  {
+   "id": "ad-account-reads",
+   "text": "Both reads name the account in `account_id`; an account that does not exist is 404 `not_found`, told only to a caller who may read. Each answered page is one audit entry, `diagnostics_read` or `requests_read`, with the account as its subject and no filter or record in it, written before the page is shown; a refused read writes none. While the core or its audit cannot answer, both are 503 `unavailable` for every caller, and the facade's own lines are not shown alone."
   },
   {
    "id": "ad-federate",
@@ -619,10 +646,19 @@
   {
    "id": "dc-audit-reads-not-audited",
    "by": "contract author",
-   "decision": "A read of operational metadata is not an audit entry; the audit of this contract is of changes. A deployment that wants reads logged does it in its security log, which this contract does not define.",
+   "decision": "A read of operational metadata is not an audit entry; the audit of this contract is of changes and of the two reads that follow one person (`dc-account-reads-audited`). A deployment that wants reads logged does it in its security log, which this contract does not define.",
    "rules": [
     "ad-audit-write",
     "ad-audit-read"
+   ]
+  },
+  {
+   "id": "dc-account-reads-audited",
+   "by": "contract author, following the Issue that asked for the reads",
+   "decision": "What an Instance Admin reads of one account is written down, because it shows what one person did and when, though it holds no content. The account is a parameter and not a part of the path, so the rule that nothing is nested under an account stands.",
+   "rules": [
+    "ad-account-reads",
+    "ad-audit-write"
    ]
   },
   {
@@ -690,11 +726,12 @@
  ],
  "residual_risks": [
   "The log events are free text written by the services. That none of them carries message content, a key or a credential is a rule of the code that writes them, with fields refused by name; no schema can prove it of a message.",
+  "The lines of one account's requests can also be read, among all others, through `readEvents`, by the same Instance Admin and without an audit entry.",
   "The log events are lost when a service restarts, and only one process of each service answers.",
   "The Admin API state has one revision, so one administrator's change makes every other outstanding preview stale. That is a cost accepted for an apply that can never act on a state the administrator did not see.",
   "A disabled account is revoked at the peer that applies the disable at once and at the others when they converge; a peer isolated for more than an hour still honours ingestion credentials and consent (the owner's answer) and an offline Reader holds a lease of up to 7 days. The status shows which peers are isolated, and nothing here shortens that.",
   "A disabled co-owner of a fleet stays an owner on record until its data is deleted, so the fleet's owner list shows an account that cannot act. The fleet always keeps one enabled owner.",
-  "A read of operational metadata is not audited: an Instance Admin who lists every account address leaves no entry here. The list is of addresses and counts, not content.",
+  "A read of operational metadata is not audited, except of one account's diagnostics and requests: an Instance Admin who lists every account address leaves no entry here. The list is of addresses and counts, not content.",
   "The Admin API cannot read a private message, but an operator who controls the running Backend and its storage is not cryptographically blind. This contract states the boundary of the API and claims no more.",
   "A restart or a credential rotation is answered `requested` or applied without this contract knowing that the node came back: a rotation invalidates the old credential at once, so a node that has not been given the new one is offline until it is. How the node is given it is not specified.",
   "The check that the last Backend instance in service is not drained counts what an administrator set, so draining the only healthy instance while a down one is marked in service is allowed.",

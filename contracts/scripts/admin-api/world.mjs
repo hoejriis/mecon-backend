@@ -75,6 +75,16 @@ export const WORLD = {
       ],
     },
   },
+  diagnostics: {
+    'u-user-1': [
+      { id: 'dia-3-0', received_at: 999400, at: '1970-01-12T13:35:00.250Z', kind: 'phase', path: '/conversations', status: null, duration_ms: 2400, error_class: null, request_id: null, app_version: '1.4.0', app_build: '210' },
+      { id: 'dia-3-1', received_at: 999400, at: '1970-01-12T13:35:01.000Z', kind: 'request', path: '/conversations/{id}', status: 200, duration_ms: 1900, error_class: null, request_id: '00000000-0000-4000-8000-000000000007', app_version: '1.4.0', app_build: '210' },
+      { id: 'dia-5-0', received_at: 999500, at: '1970-01-12T13:30:00.000Z', kind: 'error', path: '/devices', status: 503, duration_ms: 5000, error_class: 'TimeoutError', request_id: '00000000-0000-4000-8000-000000000008', app_version: '1.4.0', app_build: '210' },
+    ],
+    'u-user-2': [
+      { id: 'dia-4-0', received_at: 999450, at: '1970-01-12T13:36:00.000Z', kind: 'stall', path: '/map', status: null, duration_ms: 700, error_class: null, request_id: null, app_version: '1.3.9', app_build: '204' },
+    ],
+  },
   secrets: {
     'backup.offhost_credential': 'SYNTHETIC-OFFHOST-CREDENTIAL-1',
     'node-3.credential': 'SYNTHETIC-BROKER-CREDENTIAL-2',

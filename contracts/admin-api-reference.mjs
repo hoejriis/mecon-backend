@@ -9,7 +9,7 @@ import { CATALOGUE, PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWo
 import { CONTRACT_VERSION as FEDERATION_VERSION, STALE_AUTHZ_S } from './federation-reference.mjs';
 
 export { PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWorld };
-export const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 /** The one principal of settings-scopes/v1 that every route of this contract needs, and the only one it looks at. */
 export const ADMIN_PRINCIPAL = 'instance_admin';
 export const DAY_S = 86400;
@@ -57,7 +57,7 @@ export const NODE_ACTION_KINDS = {
   'node.rotate_credential': CREDENTIAL_KINDS,
   'node.remove': CREDENTIAL_KINDS,
 };
-export const AUDIT_ACTIONS = ['fleet_created', 'source_created', 'account_purged', ...Object.values(ACTIONS).map((a) => a.audit)];
+export const AUDIT_ACTIONS = ['fleet_created', 'source_created', 'account_purged', 'diagnostics_read', 'requests_read', ...Object.values(ACTIONS).map((a) => a.audit)];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, self_grant: 403, self_target: 403, not_found: 404, preview_not_found: 404, method_not_allowed: 405,
   preview_required: 409, stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
@@ -70,14 +70,19 @@ export const ROUTES = [
   ['GET', '/capabilities'], ['GET', '/accounts'], ['GET', '/accounts/{account_id}'], ['GET', '/fleets'], ['POST', '/fleets'], ['GET', '/fleets/{fleet_id}'],
   ['GET', '/sources'], ['POST', '/sources'], ['GET', '/nodes'], ['GET', '/nodes/{node_id}'], ['POST', '/actions'], ['POST', '/actions/previews'],
   ['POST', '/actions/previews/{preview_id}/apply'], ['GET', '/audit'], ['GET', '/backup'], ['GET', '/retention'],
-  ['GET', '/status/federation'], ['GET', '/status/brokers'], ['GET', '/status/proxy'], ['GET', '/events'],
+  ['GET', '/status/federation'], ['GET', '/status/brokers'], ['GET', '/status/proxy'], ['GET', '/events'], ['GET', '/diagnostics'], ['GET', '/requests'],
 ];
 /** The operations an agent token of access-tokens/v1 may call, and the area each needs. Every other operation takes a browser session only. */
-export const TOKEN_AREAS = { readEvents: 'admin' };
+export const TOKEN_AREAS = { readEvents: 'admin', readAccountDiagnostics: 'admin', readAccountRequests: 'admin' };
 export const EVENT_SERVICES = ['core', 'facade'];
 export const EVENTS_DEFAULT = 200;
 export const EVENTS_MAX = 1000;
 export const EVENT_TEXT_MAX = 128;
+export const DIAGNOSTICS_DEFAULT = 200;
+export const DIAGNOSTICS_MAX = 1000;
+export const DIAGNOSTICS_DAYS = 14;
+/** The name of a logger that writes the access line of a request ends so. */
+export const ACCESS_LOGGER = '.access';
 /** What an Instance Admin who is not a Fleet Owner reads of a fleet, by the key of settings-scopes/v1 and by the field of the answer. */
 export const FLEET_FIELD = { 'fleet.name': 'name', 'fleet.owners': 'owners', 'sharing.observations': 'sharing_observations' };
 
@@ -86,6 +91,14 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
 const validName = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max;
 const sorted = (list) => [...list].sort();
+const validSince = (v) => v === undefined || (typeof v === 'number' && v >= 0 && v < 1e12);
+const validFilter = (v) => v === undefined || validName(v, EVENT_TEXT_MAX);
+const validLimit = (v, max) => v === undefined || (Number.isInteger(v) && v >= 1 && v <= max);
+/** The order in which two diagnostics records were stored: by batch, then by place in the batch. */
+const recordOrder = (a, b) => {
+  const [x, y] = [a, b].map((id) => id.split('-').slice(1).map(Number));
+  return x[0] - y[0] || x[1] - y[1];
+};
 /** An id from a request names a thing of the world only when the world has it as its own: `constructor` and `__proto__` are ids like any other. */
 const has = (object, id) => Object.hasOwn(object, id);
 
@@ -119,6 +132,8 @@ export class AdminDeployment {
     this.auditDown = false;
     /** What each service holds of its own log: whether it answers, since when it runs, from when it holds every event, how far its answer is complete, and the events. */
     this.log = clone(setup.log ?? {});
+    /** The content-free records each account's app sent (reader-api/v1, submitDiagnostics), in the order they were stored. */
+    this.diagnostics = clone(setup.diagnostics ?? {});
   }
 
   // ---- helpers shared by the operations
@@ -335,11 +350,11 @@ export class AdminDeployment {
   }
 
   // ---- the last log events of the core and the Reader facade
-  /** What one service answers: its oldest `size` matching events after `since`, and the time that answer is complete through. */
-  serviceEvents(service, { since, device, request_id: requestId }, size) {
+  /** What one service answers: its oldest `size` matching events after `since`, and the time that answer is complete through. `account` keeps only the access lines of that account's requests. */
+  serviceEvents(service, { since, device, request_id: requestId }, size, account) {
     const s = this.log[service];
     if (!s.up) return null;
-    const all = s.events.filter((e) => e.ts > (since ?? 0) && (device === undefined || e.fields.device === device) && (requestId === undefined || e.fields.request_id === requestId));
+    const all = s.events.filter((e) => e.ts > (since ?? 0) && (device === undefined || e.fields.device === device) && (requestId === undefined || e.fields.request_id === requestId) && (account === undefined || (e.logger.endsWith(ACCESS_LOGGER) && e.fields.account === account)));
     const page = all.slice(0, size);
     return { through: all.length > size ? page[page.length - 1].ts : s.through, events: page.map((e) => ({ ts: e.ts, service, level: e.level, logger: e.logger, msg: e.msg, fields: clone(e.fields) })) };
   }
@@ -356,18 +371,55 @@ export class AdminDeployment {
     // Only the core knows whether a token names a fleet: it refuses one that does, and while it is down no token is answered.
     if (token !== undefined && !this.log.core.up) return this.fail('unavailable');
     if (token !== undefined && token.fleet_id !== null) return this.fail('forbidden');
-    const answers = EVENT_SERVICES.map((s) => this.serviceEvents(s, query, size));
+    return this.ok(200, this.eventPage(query, size));
+  }
+  /** The two services' events in one page. */
+  eventPage(query, size, account = undefined) {
+    const { since } = query;
+    const answers = EVENT_SERVICES.map((s) => this.serviceEvents(s, query, size, account));
     let cut = Math.min(...answers.filter((a) => a !== null).map((a) => a.through));
     let events = answers.flatMap((a) => a?.events ?? []).filter((e) => e.ts <= cut).sort((a, b) => a.ts - b.ts || EVENT_SERVICES.indexOf(a.service) - EVENT_SERVICES.indexOf(b.service));
     if (events.length > size) {
       cut = events[size - 1].ts;
       events = events.filter((e) => e.ts <= cut);
     }
-    return this.ok(200, {
+    return {
       events,
       next_since: answers[0] === null ? null : Math.max(cut, since ?? 0),
       sources: EVENT_SERVICES.map((service, i) => ({ service, state: answers[i] === null ? 'unavailable' : 'ok', started_at: answers[i] && this.log[service].started_at, held_from: answers[i] && this.log[service].held_from })),
-    });
+    };
+  }
+
+  // ---- one account's diagnostics and requests: the two reads that are audited
+  /** Who may read of an account, and the entry of the read. The entry is written first, and without it nothing is shown. */
+  accountRead(actor, accountId, token, op, action, invalid) {
+    const g = this.gate(actor);
+    if (g) return g;
+    if (token !== undefined && !token.areas.includes(TOKEN_AREAS[op])) return this.fail('forbidden');
+    if (!validName(accountId, EVENT_TEXT_MAX) || invalid) return this.fail('invalid_value');
+    if (!this.log.core.up) return this.fail('unavailable');
+    if (token !== undefined && token.fleet_id !== null) return this.fail('forbidden');
+    if (!has(this.users, accountId)) return this.fail('not_found');
+    if (this.auditDown) return this.fail('unavailable');
+    this.writeAudit(actor, action, 'account', accountId);
+    return null;
+  }
+  readAccountDiagnostics(actor, accountId, query = {}, token = undefined) {
+    const { since, request_id: requestId, after, limit } = query;
+    const refused = this.accountRead(actor, accountId, token, 'readAccountDiagnostics', 'diagnostics_read', !validSince(since) || !validFilter(requestId)
+      || (after !== undefined && !/^dia-[0-9]+-[0-9]+$/.test(after)) || !validLimit(limit, DIAGNOSTICS_MAX));
+    if (refused) return refused;
+    const size = limit ?? DIAGNOSTICS_DEFAULT;
+    const rest = (has(this.diagnostics, accountId) ? this.diagnostics[accountId] : []).filter((r) => r.received_at > this.now - DIAGNOSTICS_DAYS * DAY_S
+      && (after === undefined || recordOrder(r.id, after) > 0) && (since === undefined || Date.parse(r.at) > since * 1000) && (requestId === undefined || r.request_id === requestId));
+    const records = clone(rest.slice(0, size));
+    return this.ok(200, { records, next_after: rest.length > size ? records.at(-1).id : null });
+  }
+  readAccountRequests(actor, accountId, query = {}, token = undefined) {
+    const { since, request_id: requestId, limit } = query;
+    const refused = this.accountRead(actor, accountId, token, 'readAccountRequests', 'requests_read', !validSince(since) || !validFilter(requestId) || !validLimit(limit, EVENTS_MAX));
+    if (refused) return refused;
+    return this.ok(200, this.eventPage({ since, request_id: requestId }, limit ?? EVENTS_DEFAULT, accountId));
   }
 
   // ---- fleets and sources are created; nothing else of a fleet is written here
@@ -610,6 +662,7 @@ export class AdminDeployment {
       this.messages = this.messages.filter((m) => m.owner !== id);
       messagesDeleted += before - this.messages.length;
       delete this.users[id];
+      delete this.diagnostics[id];
       this.emit('user', id, 'tombstone');
       this.writeAudit('system', 'account_purged', 'account', id);
       this.rev++;

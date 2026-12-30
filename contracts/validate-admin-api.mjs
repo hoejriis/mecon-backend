@@ -17,7 +17,7 @@ import addFormats from 'ajv-formats';
 import {
   AdminDeployment, mergeWorld, CONTRACT_VERSION, ACTIONS, NODE_ACTION_KINDS, NODE_KINDS, CREDENTIAL_KINDS, ERRORS, ROUTES, AUDIT_ACTIONS, AUDIT_SCOPES, FLEET_FIELD, ADMIN_FLEET_READ, ADMIN_PRINCIPAL,
   PRINCIPALS, SCOPES, PREVIEW_TTL_S, RETENTION_MAX_DAYS, MARKER_DAYS, DISABLED_ACCOUNT_DAYS, NODE_STALE_AFTER_S, SOURCE_STALE_AFTER_S, ISOLATED_AFTER_S, PAGE_DEFAULT, PAGE_MAX, HEALTH,
-  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX,
+  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX, DIAGNOSTICS_DEFAULT, DIAGNOSTICS_MAX, DIAGNOSTICS_DAYS,
 } from './admin-api-reference.mjs';
 
 const DIR = 'admin-api/v1';
@@ -30,7 +30,7 @@ export function subset(want, have) {
 const OK_SCHEMA = {
   getCapabilities: 'Capabilities', listAccounts: 'AccountList', getAccount: 'AccountView', listFleets: 'FleetList', createFleet: 'FleetView', getFleet: 'FleetView', listSources: 'SourceList', createSource: 'SourceView',
   listNodes: 'NodeList', getNode: 'NodeView', runAction: 'ActionResult', previewAction: 'Preview', applyAction: 'ActionResult', readAudit: 'AuditPage', getBackup: 'Backup', getRetention: 'Retention',
-  getFederationStatus: 'FederationStatus', getBrokerStatus: 'BrokerStatus', getProxyStatus: 'ProxyStatus', readEvents: 'EventPage',
+  getFederationStatus: 'FederationStatus', getBrokerStatus: 'BrokerStatus', getProxyStatus: 'ProxyStatus', readEvents: 'EventPage', readAccountDiagnostics: 'DiagnosticsPage', readAccountRequests: 'EventPage',
 };
 const REQUEST_SCHEMA = { createFleet: 'CreateFleetRequest', createSource: 'CreateSourceRequest', runAction: 'ActionRequest', previewAction: 'ActionRequest', applyAction: 'ApplyRequest' };
 const WORLD_STEPS = new Set(['tick', 'sweep', 'world', 'peek']);
@@ -92,6 +92,8 @@ export function replayCase(c, ctx) {
         case 'getBrokerStatus': r = d.getBrokerStatus(st.actor); break;
         case 'getProxyStatus': r = d.getProxyStatus(st.actor); break;
         case 'readEvents': r = d.readEvents(st.actor, st.query ?? {}, st.token); break;
+        case 'readAccountDiagnostics': r = d.readAccountDiagnostics(st.actor, st.id, st.query ?? {}, st.token); break;
+        case 'readAccountRequests': r = d.readAccountRequests(st.actor, st.id, st.query ?? {}, st.token); break;
         default: errors.push(`${where}: unknown operation`); return;
       }
     } else if (st.do === 'route') {
@@ -150,7 +152,7 @@ export function replayCase(c, ctx) {
           if (!got || !subset(want, got)) errors.push(`${where}: item ${id} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
         }
         for (const k of e.absent ?? []) if (k in r.body) errors.push(`${where}: the answer has ${k}`);
-        if (e.count !== undefined) { const list = r.body.entries ?? r.body.actions; if (list.length !== e.count) errors.push(`${where}: ${list.length} items, expected ${e.count}`); }
+        if (e.count !== undefined) { const list = r.body.entries ?? r.body.actions ?? r.body.records ?? r.body.events; if (list.length !== e.count) errors.push(`${where}: ${list.length} items, expected ${e.count}`); }
         if (e.exact_keys) for (const x of r.body.fleets ?? [r.body]) if (JSON.stringify(Object.keys(x).sort()) !== JSON.stringify([...e.exact_keys].sort())) errors.push(`${where}: a fleet has the fields ${JSON.stringify(Object.keys(x))}, expected ${JSON.stringify(e.exact_keys)}`);
         if (op === 'previewAction') seen.actions.add(`preview:${r.body.action}`);
         if (op === 'applyAction') seen.actions.add(`apply:${r.body.action}`);
@@ -321,7 +323,7 @@ export function validateAdminApi(dir = DIR, { write = false } = {}) {
   if (!same(profile.audit_actions, AUDIT_ACTIONS) || !same(profile.audit_scopes, AUDIT_SCOPES)) fail('profile.json audit actions differ from the reference');
   if (!same(profile.agent_token_areas, TOKEN_AREAS)) fail('profile.json agent token areas differ from the reference');
   if (!same(profile.errors, ERRORS) || !same(profile.routes, ROUTES)) fail('profile.json errors or routes differ from the reference');
-  const parameters = { preview_ttl_s: PREVIEW_TTL_S, retention_max_days: RETENTION_MAX_DAYS, marker_days: MARKER_DAYS, disabled_account_days: DISABLED_ACCOUNT_DAYS, node_stale_after_s: NODE_STALE_AFTER_S, source_stale_after_s: SOURCE_STALE_AFTER_S, isolated_after_s: ISOLATED_AFTER_S, page_default: PAGE_DEFAULT, page_max: PAGE_MAX, events_default: EVENTS_DEFAULT, events_max: EVENTS_MAX, event_text_max: EVENT_TEXT_MAX };
+  const parameters = { preview_ttl_s: PREVIEW_TTL_S, retention_max_days: RETENTION_MAX_DAYS, marker_days: MARKER_DAYS, disabled_account_days: DISABLED_ACCOUNT_DAYS, node_stale_after_s: NODE_STALE_AFTER_S, source_stale_after_s: SOURCE_STALE_AFTER_S, isolated_after_s: ISOLATED_AFTER_S, page_default: PAGE_DEFAULT, page_max: PAGE_MAX, events_default: EVENTS_DEFAULT, events_max: EVENTS_MAX, event_text_max: EVENT_TEXT_MAX, diagnostics_default: DIAGNOSTICS_DEFAULT, diagnostics_max: DIAGNOSTICS_MAX, diagnostics_days: DIAGNOSTICS_DAYS };
   if (!same(profile.parameters, parameters)) fail('profile.json parameters differ from the reference');
   for (const m of contractProblems({ ACTIONS: profile.actions, NODE_ACTION_KINDS: profile.node_action_kinds, FLEET_FIELD: profile.fleet_fields, ROUTES: profile.routes, ADMIN_FLEET_READ: profile.admin_fleet_read, AUDIT_ACTIONS: profile.audit_actions })) fail(`contract: profile.json: ${m}`);
   for (const m of contractProblems()) fail(`contract: reference: ${m}`);

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.3",
+ "contract": "mecon-admin-api/1.0.0-draft.4",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -215,6 +215,26 @@
     },
     {
      "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": null,
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": null,
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-gone",
      "expect": {
@@ -418,6 +438,26 @@
     },
     {
      "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-gone",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-gone",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-gone-admin",
      "expect": {
@@ -621,6 +661,26 @@
     },
     {
      "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-gone-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-gone-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-nobody",
      "expect": {
@@ -817,6 +877,26 @@
      "do": "call",
      "op": "readEvents",
      "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-nobody",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-nobody",
+     "id": "u-user-1",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
@@ -1058,6 +1138,26 @@
     },
     {
      "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-owner-a",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-owner-a",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-owner-b",
      "expect": {
@@ -1254,6 +1354,26 @@
      "do": "call",
      "op": "readEvents",
      "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-owner-b",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-owner-b",
+     "id": "u-user-1",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -1502,6 +1622,26 @@
     },
     {
      "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-user-1",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-user-1",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-outsider",
      "expect": {
@@ -1698,6 +1838,26 @@
      "do": "call",
      "op": "readEvents",
      "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountDiagnostics",
+     "actor": "u-outsider",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAccountRequests",
+     "actor": "u-outsider",
+     "id": "u-user-1",
      "expect": {
       "status": 403,
       "code": "forbidden"

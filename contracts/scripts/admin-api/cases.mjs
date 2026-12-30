@@ -17,6 +17,9 @@ const preview = (actor, action, target, expect, as, extra = {}) => call('preview
 const apply = (actor, pv, key, expect, confirm, extra = {}) => call('applyAction', actor, { preview: pv, ...(key === null ? {} : { key }), ...(confirm !== undefined ? { confirm } : {}), ...extra }, expect);
 const audit = (actor, query, expect) => call('readAudit', actor, query ? { query } : {}, expect);
 const events = (actor, query, expect, token) => call('readEvents', actor, { ...(query ? { query } : {}), ...(token ? { token } : {}) }, expect);
+const accountRead = (op) => (actor, id, query, expect, token) => call(op, actor, { id, ...(query ? { query } : {}), ...(token ? { token } : {}) }, expect);
+const diagnostics = accountRead('readAccountDiagnostics');
+const requests = accountRead('readAccountRequests');
 const route = (method, path, expect, actor = null) => ({ do: 'route', actor, method, path, expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const sweep = (expect) => ({ do: 'sweep', expect });
@@ -44,6 +47,7 @@ const EVERY = [
   ['listSources', {}], ['createSource', { key: 'k-2', body: { name: 'Public feed E' } }], ['listNodes', {}], ['getNode', { id: 'node-1' }], ['runAction', { key: 'k-3', body: { action: 'node.drain', target_id: 'node-1' } }],
   ['previewAction', { body: { action: 'account.disable', target_id: 'u-user-1' } }], ['applyAction', { preview: 'prv-1', key: 'k-4' }], ['readAudit', {}], ['getBackup', {}], ['getRetention', {}],
   ['getFederationStatus', {}], ['getBrokerStatus', {}], ['getProxyStatus', {}], ['readEvents', {}],
+  ['readAccountDiagnostics', { id: 'u-user-1' }], ['readAccountRequests', { id: 'u-user-1' }],
 ];
 const everyOp = (actor, expect, fixtureFirst) => EVERY.map(([op, more], i) => call(op, actor, more, i === 0 && fixtureFirst ? { ...expect, fixture: fixtureFirst } : expect));
 const nothingWritten = [peek('events', { count: 0 }), peek('audit', { count: 0 }), peek('messages', { count: 5 })];
@@ -1069,6 +1073,111 @@ const eventCases = file('events', [
   ]),
 ]);
 
+const RID7 = '00000000-0000-4000-8000-000000000007';
+const RID8 = '00000000-0000-4000-8000-000000000008';
+const line = (ts, service, account, rid, more = {}) => ({ ts, level: 'info', logger: `${service}.access`, msg: 'request', fields: { method: 'GET', route: '/conversations/{id}', status: 200, duration_ms: 1870, account, request_id: rid, ...more } });
+/** Access lines of two accounts and of none, among lines of other loggers, one of which names the account too. */
+const LINES = { log: {
+  core: { events: [line(999100, 'core', 'u-user-1', RID7), { ts: 999110, level: 'warn', logger: 'core.identity', msg: 'a session ended', fields: { account: 'u-user-1' } }, line(999200, 'core', 'u-user-2', RID8), line(999300, 'core', 'u-user-1', RID8)] },
+  facade: { events: [line(999100.5, 'facade', 'u-user-1', RID7), line(999150, 'facade', null, RID7), line(999300, 'facade', 'u-user-1', RID8)] },
+} };
+const ids = (...list) => list.map((id) => ({ id }));
+const diagnosticsCases = file('diagnostics', [
+  c('dia-01', 'An Instance Admin reads one account\'s records in the order they were stored, and nobody else\'s', ['ad-account-diagnostics'], [
+    diagnostics(A, 'u-user-1', null, e(200, null, { count: 3, body: { records: [{ id: 'dia-3-0', kind: 'phase', path: '/conversations', duration_ms: 2400 }, { id: 'dia-3-1', kind: 'request', status: 200, request_id: RID7 }, { id: 'dia-5-0', kind: 'error', error_class: 'TimeoutError' }], next_after: null }, fixture: 'diagnostics' })),
+    diagnostics(A, 'u-user-2', null, e(200, null, { count: 1, body: { records: ids('dia-4-0') } })),
+    diagnostics(A, 'u-user-3', null, e(200, null, { count: 0, body: { records: [], next_after: null } })),
+  ]),
+  c('dia-02', 'The records of one request, and those whose own time is after a time', ['ad-account-diagnostics'], [
+    diagnostics(A, 'u-user-1', { request_id: RID8 }, e(200, null, { body: { records: ids('dia-5-0') } })),
+    diagnostics(A, 'u-user-2', { request_id: RID8 }, e(200, null, { body: { records: [] } })),
+    diagnostics(A, 'u-user-1', { since: 999000 }, e(200, null, { body: { records: ids('dia-3-0', 'dia-3-1') } })),
+    diagnostics(A, 'u-user-1', { since: 999300.25 }, e(200, null, { body: { records: ids('dia-3-1') } })),
+    diagnostics(A, 'u-user-1', { since: 999000, request_id: RID8 }, e(200, null, { body: { records: [] } })),
+  ]),
+  c('dia-03', 'Records are read a page at a time, and the last page has no cursor', ['ad-account-diagnostics'], [
+    diagnostics(A, 'u-user-1', { limit: 1 }, e(200, null, { body: { records: ids('dia-3-0'), next_after: 'dia-3-0' } })),
+    diagnostics(A, 'u-user-1', { limit: 1, after: 'dia-3-0' }, e(200, null, { body: { records: ids('dia-3-1'), next_after: 'dia-3-1' } })),
+    diagnostics(A, 'u-user-1', { limit: 1, after: 'dia-3-1' }, e(200, null, { body: { records: ids('dia-5-0'), next_after: null } })),
+    diagnostics(A, 'u-user-1', { after: 'dia-3-10' }, e(200, null, { body: { records: ids('dia-5-0') } })),
+    diagnostics(A, 'u-user-1', { after: 'dia-10-0' }, e(200, null, { body: { records: [] } })),
+  ]),
+  c('dia-04', 'A record is shown for 14 days and goes with its account', ['ad-account-diagnostics'], [
+    tick(1208999),
+    diagnostics(A, 'u-user-1', null, e(200, null, { body: { records: ids('dia-3-0', 'dia-3-1', 'dia-5-0') } })),
+    tick(1),
+    diagnostics(A, 'u-user-1', null, e(200, null, { body: { records: ids('dia-5-0') } })),
+    diagnostics(A, 'u-gone', null, e(200, null, { count: 1 })),
+    tick(1283000),
+    sweep({ purged: ['u-gone', 'u-gone-admin'] }),
+    diagnostics(A, 'u-gone', null, e(404, 'not_found')),
+    world('user', { id: 'u-gone', set: { address: 'gone@example.org' } }),
+    diagnostics(A, 'u-gone', null, e(200, null, { count: 0 })),
+  ], { diagnostics: { 'u-gone': [{ ...WORLD.diagnostics['u-user-2'][0], received_at: 3480000 }] } }),
+  c('dia-05', 'The access lines of one account\'s requests in both services, and no other line', ['ad-account-requests'], [
+    requests(A, 'u-user-1', null, e(200, null, { count: 4, body: { events: [at('core', 999100, { logger: 'core.access' }), at('facade', 999100.5), at('core', 999300), at('facade', 999300)], next_since: 1000000, sources: [{ service: 'core', state: 'ok' }, { service: 'facade', state: 'ok' }] } })),
+    requests(A, 'u-user-1', { request_id: RID7 }, e(200, null, { count: 2, body: { events: [at('core', 999100), at('facade', 999100.5)] } })),
+    requests(A, 'u-user-2', null, e(200, null, { count: 1, body: { events: [at('core', 999200)] } })),
+    requests(A, 'u-user-3', null, e(200, null, { count: 0, body: { events: [], next_since: 1000000 } })),
+    requests(A, 'u-user-1', { limit: 1 }, e(200, null, { body: { events: [at('core', 999100)], next_since: 999100 } })),
+    requests(A, 'u-user-1', { since: 999100, limit: 2 }, e(200, null, { body: { events: [at('facade', 999100.5), at('core', 999300), at('facade', 999300)], next_since: 999300 } })),
+  ], LINES),
+  c('dia-06', 'Each page read is one audit entry with the account and nothing read from it, and a refused read is none', ['ad-account-reads', 'ad-audit-write'], [
+    diagnostics(A, 'u-user-1', { request_id: RID7 }, e(200)),
+    requests('u-admin2', 'u-user-1', null, e(200)),
+    diagnostics(A, 'u-nobody', null, e(404, 'not_found')),
+    requests(A, 'u-nobody', null, e(404, 'not_found')),
+    diagnostics('u-owner-a', 'u-user-1', null, e(403, 'forbidden')),
+    requests(A, 'u-user-1', { limit: 0 }, e(422, 'invalid_value')),
+    audit(A, null, e(200, null, { count: 2, body: { entries: [{ id: 'aud-1', at: 1000000, actor_id: A, action: 'diagnostics_read', scope: 'account', subject_id: 'u-user-1' }, { id: 'aud-2', actor_id: 'u-admin2', action: 'requests_read', scope: 'account', subject_id: 'u-user-1' }] } })),
+  ]),
+  c('dia-07', 'While the audit cannot be written nothing is shown, and the same request is answered when it is back', ['ad-account-reads', 'ad-audit-fail-closed'], [
+    world('audit', { down: true }),
+    diagnostics(A, 'u-user-1', null, e(503, 'unavailable', { retryable: true })),
+    requests(A, 'u-user-1', null, e(503, 'unavailable', { retryable: true })),
+    peek('audit', { count: 0 }),
+    world('audit', { down: false }),
+    diagnostics(A, 'u-user-1', null, e(200)),
+    requests(A, 'u-user-1', null, e(200)),
+    peek('audit', { count: 2 }),
+  ]),
+  c('dia-08', 'While the core cannot answer nobody is shown the facade\'s lines alone', ['ad-account-reads'], [
+    requests(A, 'u-user-1', null, e(503, 'unavailable', { retryable: true })),
+    diagnostics(A, 'u-user-1', null, e(503, 'unavailable', { retryable: true })),
+    requests(A, 'u-user-1', null, e(503, 'unavailable'), OPS),
+    requests('u-owner-a', 'u-user-1', null, e(403, 'forbidden')),
+    world('log', { id: 'core', set: { up: true } }),
+    requests(A, 'u-user-1', null, e(200)),
+  ], { log: { core: { up: false } } }),
+  c('dia-09', 'Nobody but an Instance Admin reads them, not even of their own account, and an existing and a missing account are refused alike', ['ad-account-reads', 'ad-admin-only'], [
+    ...[diagnostics, requests].flatMap((read) => [
+      read('u-user-1', 'u-user-1', null, e(403, 'forbidden')),
+      read('u-owner-a', 'u-nobody', null, e(403, 'forbidden')),
+      read('u-owner-a', 'u-user-1', { limit: 0 }, e(403, 'forbidden')),
+      read(null, 'u-user-1', null, e(401, 'unauthenticated')),
+    ]),
+    peek('audit', { count: 0 }),
+  ]),
+  c('dia-10', 'An agent token reads both with the admin area and no fleet, and only while its account is an Instance Admin', ['ad-agent-tokens', 'ad-account-reads'], [
+    ...[diagnostics, requests].flatMap((read) => [
+      read(A, 'u-user-1', null, e(200), OPS),
+      read(A, 'u-user-1', null, e(403, 'forbidden'), { areas: ['devices', 'messaging', 'send', 'events', 'observations', 'fleet'], fleet_id: null }),
+      read(A, 'u-user-1', null, e(403, 'forbidden'), { areas: ['admin'], fleet_id: 'fl-a' }),
+      read('u-owner-a', 'u-user-1', null, e(403, 'forbidden'), OPS),
+    ]),
+    peek('audit', { count: 2 }),
+  ]),
+  c('dia-11', 'An account, a time, a request id, a cursor or a limit that is not valid is refused', ['ad-account-diagnostics', 'ad-account-requests'], [
+    ...[diagnostics, requests].flatMap((read) => [
+      ...[{ limit: 0 }, { limit: 1001 }, { limit: 1.5 }, { since: -1 }, { since: 1000000000000 }, { since: 'yesterday' }, { request_id: '' }, { request_id: 'r'.repeat(129) }].map((q) => read(A, 'u-user-1', q, e(422, 'invalid_value'))),
+      ...['', 'a'.repeat(129)].map((id) => read(A, id, null, e(422, 'invalid_value'))),
+      ...[{ limit: 1 }, { limit: 1000 }, { since: 0 }, { since: 999999999999 }, { request_id: 'r'.repeat(128) }].map((q) => read(A, 'u-user-1', q, e(200))),
+      read(A, 'a'.repeat(128), null, e(404, 'not_found')),
+    ]),
+    ...['x', 'dia-', 'dia-1', 'dia-1-', 'dia-1-2x', 'aud-1-2'].map((after) => diagnostics(A, 'u-user-1', { after }, e(422, 'invalid_value'))),
+  ]),
+]);
+
 const worldFile = { contract: `mecon-admin-api/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, accounts, fleets, sources, infra, status, actions: actionCases, audit: auditCases, backup, events: eventCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, accounts, fleets, sources, infra, status, actions: actionCases, audit: auditCases, backup, events: eventCases, diagnostics: diagnosticsCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

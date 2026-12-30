@@ -15,7 +15,7 @@ import { validateAdminApi, replayCase, buildContext, contractProblems, propertyN
 import {
   AdminDeployment, mergeWorld, ACTIONS, NODE_ACTION_KINDS, NODE_KINDS, CREDENTIAL_KINDS, ERRORS, ROUTES, AUDIT_ACTIONS, AUDIT_SCOPES, FLEET_FIELD, ADMIN_FLEET_READ, PREVIEW_TTL_S, RETENTION_MAX_DAYS, MARKER_DAYS,
   DISABLED_ACCOUNT_DAYS, NODE_STALE_AFTER_S, SOURCE_STALE_AFTER_S, ISOLATED_AFTER_S, PAGE_DEFAULT, PAGE_MAX, DAY_S, PRINCIPALS, SCOPES, ADMIN_PRINCIPAL, CONTRACT_VERSION, HEALTH,
-  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX,
+  TOKEN_AREAS, EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX, DIAGNOSTICS_DEFAULT, DIAGNOSTICS_MAX, DIAGNOSTICS_DAYS,
 } from './admin-api-reference.mjs';
 import { CATALOGUE, PRINCIPALS as SETTINGS_PRINCIPALS, SCOPES as SETTINGS_SCOPES, ADMIN_FLEET_READ as SETTINGS_ADMIN_READ } from './settings-scopes-reference.mjs';
 import { STALE_AUTHZ_S } from './federation-reference.mjs';
@@ -63,10 +63,10 @@ const destroy = (w, actor, action, target, key) => {
   return w.applyAction(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
 };
 
-test('the Admin API contract validates, with 99 cases', () => {
+test('the Admin API contract validates, with 110 cases', () => {
   const r = quiet(() => validateAdminApi());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 99);
+  assert.equal(r.cases, 110);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -84,6 +84,8 @@ const ALL_CALLS = (w, actor) => [
   ['applyAction', () => w.applyAction(actor, 'prv-1', { idempotency_key: 'k', confirm_token: 'ct_x' })], ['readAudit', () => w.readAudit(actor, {})], ['getBackup', () => w.getBackup(actor)], ['getRetention', () => w.getRetention(actor)],
   ['getFederationStatus', () => w.getFederationStatus(actor)], ['getBrokerStatus', () => w.getBrokerStatus(actor)], ['getProxyStatus', () => w.getProxyStatus(actor)],
   ['readEvents', () => w.readEvents(actor, {})],
+  ['readAccountDiagnostics', () => w.readAccountDiagnostics(actor, 'u-user-1')], ['readAccountDiagnostics missing', () => w.readAccountDiagnostics(actor, 'u-nobody')],
+  ['readAccountRequests', () => w.readAccountRequests(actor, 'u-user-1')], ['readAccountRequests missing', () => w.readAccountRequests(actor, 'u-nobody')],
 ];
 
 test('for every account and every operation, only an enabled Instance Admin gets past the gate, and a refusal changes nothing', () => {
@@ -162,17 +164,18 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.3');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
   assert.deepEqual(AUDIT_SCOPES, ['account', 'source', 'node', 'fleet', 'deployment']);
-  assert.equal(AUDIT_ACTIONS.length, 16);
+  assert.equal(AUDIT_ACTIONS.length, 18);
   assert.equal(Object.keys(ACTIONS).length, 13);
   assert.equal(Object.keys(ERRORS).length, 28);
-  assert.equal(ROUTES.length, 20);
-  assert.deepEqual(TOKEN_AREAS, { readEvents: 'admin' });
+  assert.equal(ROUTES.length, 22);
+  assert.deepEqual(TOKEN_AREAS, { readEvents: 'admin', readAccountDiagnostics: 'admin', readAccountRequests: 'admin' });
   assert.deepEqual([EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX], [200, 1000, 128]);
+  assert.deepEqual([DIAGNOSTICS_DEFAULT, DIAGNOSTICS_MAX, DIAGNOSTICS_DAYS], [200, 1000, 14]);
   assert.deepEqual(Object.entries(ACTIONS).filter(([, a]) => a.destructive).map(([n]) => n), ['account.disable', 'account.grant_admin', 'account.revoke_admin', 'source.retire', 'node.restart', 'node.rotate_credential', 'node.remove']);
 });
 
@@ -641,6 +644,21 @@ test('only an agent token with the admin area and no fleet reads the log events,
   assert.equal(read(w, ops, { limit: 0 }), 'invalid_value');
 });
 
+test('the page of an account\'s records is a copy, 200 when no limit is given, and an id like constructor is no account', () => {
+  const w = world();
+  const [first] = w.diagnostics['u-user-1'];
+  w.diagnostics['u-user-1'] = Array.from({ length: 1001 }, (_, i) => ({ ...first, id: `dia-1-${i}` }));
+  const page = w.readAccountDiagnostics(A, 'u-user-1').body;
+  assert.equal(page.records.length, 200);
+  assert.equal(page.next_after, 'dia-1-199');
+  assert.equal(w.readAccountDiagnostics(A, 'u-user-1', { limit: 1000 }).body.records.length, 1000);
+  page.records[0].path = '/changed';
+  assert.equal(w.diagnostics['u-user-1'][0].path, '/conversations');
+  for (const id of ['constructor', '__proto__']) assert.equal(w.readAccountDiagnostics(A, id).error.code, 'not_found');
+  w.users.constructor = { address: 'c@example.org' };
+  assert.deepEqual(w.readAccountDiagnostics(A, 'constructor').body.records, []);
+});
+
 test('an invariant is checked after every step: an owner, an administrator, a literal, an action and a scope of the contract', () => {
   const w = world();
   assert.deepEqual(w.invariants(['NOT-THERE']), []);
@@ -821,7 +839,7 @@ test('a case that could prove nothing is refused', () => {
 
 /** Drops from every case file the steps `gone` names; a case left with no step is dropped too. */
 const dropSteps = (gone) => (rj, wj) => {
-  for (const name of ['access', 'accounts', 'actions', 'audit', 'backup', 'fleets', 'infra', 'sources', 'status']) {
+  for (const name of ['access', 'accounts', 'actions', 'audit', 'backup', 'diagnostics', 'fleets', 'infra', 'sources', 'status']) {
     const f = rj(`cases/${name}.json`);
     for (const c of f.cases) c.steps = c.steps.filter((st) => !gone(st));
     f.cases = f.cases.filter((c) => c.steps.length > 0);

@@ -328,6 +328,15 @@ scripts:
       - group: mv-move-audited
         ids: [mv-u1, mv-u2, mv-u3, mv-s1]
         reason: "authority: a move is in the audit of both fleets and raises the device's revision, so that a preview made before it is stale"
+      - group: oa-offer-answer-authority
+        ids: [oa-a1, oa-a2, oa-a3, oa-a4, oa-a5, oa-s1, oa-s2, oa-s3, oa-s4]
+        reason: "authority: only the account a device is offered to sees and answers the offer, only while it is open, and no agent token does"
+      - group: oa-offer-answer-once
+        ids: [oa-k1, oa-k2, oa-k3, oa-k4, oa-u1, oa-u2, oa-m1]
+        reason: "authority: one answer per offer, audited, repeated only to the same caller for the same request"
+      - group: oa-offer-capability-truth
+        ids: [oa-c1, oa-c2]
+        reason: "authority: the lookup never promises an accept the core cannot make, and a facade that does not know the capability is not sent it"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3, mv-r7]

@@ -157,6 +157,16 @@ class World:
         return {"listFleetAccounts": self.owner_accounts, "getCapabilities": self.owner_devices, "getDevice": both,
                 "listFleetDevices": both, "listDeviceAssignmentOffers": both}.get(operation, lambda _: set())(who)
 
+    def offered_view(self, who: str | None) -> set[str]:
+        """What the offers made to ``who`` show them of others by contract: each device's id and label, and the display
+        name of the account that offers it. Never an account id or an address."""
+        seen: set[str] = set()
+        for device_id, by in self.c.execute("SELECT device_id, offered_by FROM devices_offers WHERE account_id = ?",
+                                            (self.id.get(who),)).fetchall():
+            key = next(k for k, v in self.dev.items() if v == device_id)
+            seen |= {device_id, self.label[key], self.name[next(k for k, v in self.id.items() if v == by)]}
+        return seen
+
     def forbidden(self, who: str | None) -> set[str]:
         """The canaries ``who`` must never be shown (every canary, for a route with no caller). The walker subtracts
         ``owner_view`` for the fleet-read routes alone, each by its own operation: every other route must still show an owner none of it."""

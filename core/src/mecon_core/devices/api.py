@@ -74,6 +74,7 @@ from .broker_ops import sweep as broker_sweep
 from .enrolment import Enrolments
 from .fleet_reads import DeviceFacts, device_of, devices_in, fleet_accounts, owned_fleets
 from .http import enrolment_routes, routes
+from .offer_answers import routes as offer_routes
 from .offers import TTL_DEFAULT_S as OFFER_TTL_DEFAULT_S
 from .offers import TTL_MAX_S as OFFER_TTL_MAX_S
 from .offers import TTL_MIN_S as OFFER_TTL_MIN_S
@@ -153,7 +154,7 @@ def topic_ids(conn: sqlite3.Connection) -> dict[str, str]:
 
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
-__all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversOwnerUnknown", "RECEIVERS_MAX_KEYS",
+__all__ = ["MODULE", "routes", "offer_routes", "receiver_sets", "receivers_version", "ReceiversOwnerUnknown", "RECEIVERS_MAX_KEYS",
            "RECEIVERS_MAX_BYTES", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
            "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "read_routes", "AdminWriterRefused",

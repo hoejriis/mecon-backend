@@ -31,6 +31,7 @@ The adapter maps each step onto the core:
   ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
   the core made them, as the reference's one counter numbers its jobs.
 - ``offers``: ``/device-management/offers/list``. An offer's id is ``aoff-<n>`` in both, counted alike.
+- ``offer-answered``: a ``decline`` is ``/reader/assignment-offers/decline`` by the account; an ``accept`` is not served.
 - ``device_rev``: the reference counts a device's revision from 0 and this core from 1, with every seeded assignment
   counted; the adapter shows a case the core's number less the one the device had when the case began.
 - Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
@@ -157,6 +158,7 @@ class Adapter:
         self.ids: dict[str, str] = {}  # the core's id -> the case's
         self.numbered: set[str] = set()  # the job ids the core made, as the answers showed them
         self.previews: dict[str, dict] = {}  # a preview's answer, under the name its step gave it (``as``)
+        self.answers = 0  # the answers to offers made so far: each has a key of its own
         self._seed()
 
     def now(self) -> int:
@@ -408,8 +410,22 @@ class Adapter:
                                "BEGIN SELECT RAISE(ABORT, 'audit down'); END")
             else:
                 self.c.execute("DROP TRIGGER test_audit_down")
-        else:
+        elif op == "offer-answered" and st["answer"] == "decline":
+            return self.declined(st)
+        else:  # an accept among them: Issue #491
             raise Unmet(f"a change of the world ({op}) this core cannot make")
+        return []
+
+    def declined(self, st) -> list[str]:
+        """The offered account declines on the reader-core operation, as the facade would call it; the mismatches."""
+        self.answers += 1
+        self.rig.identity.assignment_offers = True
+        r = self.rig.post("/reader/assignment-offers/decline", {
+            "caller": self.caller(st["user"]), "offer_id": st["offer"], "idempotency_key": f"k-answer-{self.answers}"})
+        out = r.json()
+        got = {"answered": True, "state": out["state"]} if r.status_code == 200 else {
+            "answered": False, "refused": out["code"]}
+        return [] if got == st["expect"] else [f"expected {st['expect']}, got {got}"]
 
     def _job_states(self) -> dict[str, str]:
         rows = self.c.execute("SELECT 'enr-' || seq, job_state FROM devices_enrolments").fetchall()
@@ -490,7 +506,7 @@ def replay(rig, case) -> tuple[list[str], int, int]:
             elif st["do"] == "tick":
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
-                a.world_step(st)
+                bad += [f"{where}: {m}" for m in a.world_step(st)]
             elif st["do"] == "sweep":
                 bad += [f"{where}: {m}" for m in a.sweep(st.get("expect", {}))]
                 ran += 1
@@ -544,7 +560,8 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-05", "off-17"}
+REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-05", "off-07",
+            "off-17"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

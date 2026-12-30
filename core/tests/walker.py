@@ -39,6 +39,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listDeviceAssignmentOffers": "fleet_reads",
+              "listAssignmentOffers": "offers", "declineAssignmentOffer": "offers",
               "listSources": "sources", "createSource": "sources"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
@@ -48,6 +49,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices", "listDeviceAssignmentOffers",
+                         "declineAssignmentOffer",  # the account an open offer was made to
                          "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
@@ -57,9 +59,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "sources", "logout")
+         "offers", "sources", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "sources", "logout"})
+                           "offers", "sources", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -214,6 +216,11 @@ class Walker:
             if route.operation in ("getDevice", "listDeviceAssignmentOffers"):
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
             return [{"caller": ref}]
+        if route.cls == "offers":
+            # The offers made to the caller, and an answer to each offer there is (the caller's or not).
+            if route.operation == "declineAssignmentOffer":
+                return [{"caller": ref, "offer_id": f"aoff-{n}", "idempotency_key": f"walk-{who}-{n}"} for n in (1, 2)]
+            return [{"caller": ref}]
         if route.cls == "sources":
             # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.
             if route.operation == "createSource":
@@ -281,7 +288,8 @@ class Walker:
             # Each fleet read shows a Fleet Owner its own kind of their fleets' values by contract (account ids and
             # names, or device ids; listFleets none); on any other route, or another read, they are still a leak.
             key = (call.path, call.method)
-            shown = self.w.owner_view(call.who, op_of[key]) if cls_of.get(key) == "fleet_reads" else set()
+            shown = self.w.owner_view(call.who, op_of[key]) if cls_of.get(key) == "fleet_reads" else \
+                self.w.offered_view(call.who) if cls_of.get(key) == "offers" else set()
             found = leaked(call.text, forbidden[call.who] - named - shown)
             if found:
                 rep.leaks.append(f"{call.method} {call.path} as {call.who}: {len(found)} canar"
@@ -310,6 +318,7 @@ def prepare(w: World) -> None:
     her list keeps it with no device id), its status again and dora's token for it, so the log holds rows of every
     device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
+    w.rig.identity.assignment_offers = True
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
     w.coverage = {}
     w.native = {}  # each caller's registered push token (a canary)

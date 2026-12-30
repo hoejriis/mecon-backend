@@ -135,6 +135,8 @@ COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.
 CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
+# Device assignment offers (reader-core draft 21): the offers made to the caller. No area: no agent token reaches them.
+ANSWER_ROWS = {"assignment_offers.read", "assignment_offers.answer"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
@@ -144,7 +146,7 @@ SOURCES_ROWS = {"sources.read", "sources.write"}
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
               | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS
-              | SOURCES_ROWS)
+              | SOURCES_ROWS | ANSWER_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

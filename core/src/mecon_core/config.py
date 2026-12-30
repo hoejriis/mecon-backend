@@ -32,6 +32,9 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [assignment_offers]           # optional; without it the offered account's operations are not served or reported
+    enabled = true                # only with a facade of session lookup draft 14 or later: an older one refuses the lookup
+
     [fleet_receivers]             # optional; without it GET /fleet-receivers (the public map feed's question) is not served
     token_file = "/run/secrets/fleet_receivers_token"  # this operation's own service token (mode 600, 32+ bytes), never the facade's
     owner_account_id = "acc_..."  # the instance's owner: their fleets' receivers are `own`
@@ -137,6 +140,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "assignment_offers": {
+        "enabled": (bool, True, None),
+    },
     "fleet_receivers": {
         "token_file": (str, True, None),
         "owner_account_id": (str, True, None),
@@ -179,7 +185,8 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "assignment_offers", "fleet_receivers",
+                   "signer",
                    "deployment", "enrolment", "endpoints", "custody")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
@@ -318,6 +325,7 @@ class Config:
     broker: BrokerConfig | None = None
     broker_admin: BrokerAdminConfig | None = None
     coverage_sources: bool | None = None  # None: not configured (not served, not reported); else the capability's switch
+    assignment_offers: bool | None = None  # as ``coverage_sources``
     signer: SignerConfig | None = None
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
@@ -605,6 +613,7 @@ def parse(data: dict) -> Config:
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     custody = _custody(tables, data_dir, backup_dir, endpoints, deployment)
     coverage = tables.get("coverage_sources")
+    offers = tables.get("assignment_offers")
     receivers = tables.get("fleet_receivers")
     if receivers is not None and not str(receivers["owner_account_id"]).strip():
         raise ConfigError("fleet_receivers.owner_account_id is empty")
@@ -612,6 +621,7 @@ def parse(data: dict) -> Config:
                   broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
+                  assignment_offers=None if offers is None else bool(offers["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]

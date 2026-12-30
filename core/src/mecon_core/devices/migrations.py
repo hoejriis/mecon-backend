@@ -59,6 +59,11 @@ Step 6: device assignment offers (contracts/device-management/v1, ``dm-offer``).
 Step 7: a move of a device to another fleet (contracts/device-management/v1, ``dm-move``).
 - ``devices_audit.from_fleet_id``: the fleet a moved device left, on the entry of a move and on no other (a trigger
   refuses any other); ``fleet_id`` is the one it joined.
+
+Step 8: the answer of the account a device is offered to (contracts/reader-core/v1, "Device assignment offers").
+- ``devices_offer_answers``: the first answer under each caller's ``Idempotency-Key``, returned again to the same request.
+  An offer has at most one. A refusal writes no row, so its key may be used again.
+- An index of the offers by the account they are made to.
 """
 from __future__ import annotations
 
@@ -495,6 +500,30 @@ END;
         down="""
 DROP TRIGGER devices_audit_move_names_both;
 ALTER TABLE devices_audit DROP COLUMN from_fleet_id;
+""",
+    ),
+    Step(
+        8,
+        up="""
+CREATE TABLE devices_offer_answers (
+    account_id  TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    idem_key    TEXT    NOT NULL,
+    operation   TEXT    NOT NULL CHECK (operation IN ('accept', 'decline')),
+    offer_seq   INTEGER NOT NULL UNIQUE REFERENCES devices_offers (seq),
+    body        TEXT    NOT NULL,
+    answered_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, idem_key)
+) WITHOUT ROWID;
+CREATE TRIGGER devices_offer_answer_is_fixed BEFORE UPDATE ON devices_offer_answers
+BEGIN
+    SELECT RAISE(ABORT, 'answer_fixed');
+END;
+CREATE INDEX devices_offers_account ON devices_offers (account_id, seq);
+""",
+        down="""
+DROP INDEX devices_offers_account;
+DROP TRIGGER devices_offer_answer_is_fixed;
+DROP TABLE devices_offer_answers;
 """,
     ),
 )

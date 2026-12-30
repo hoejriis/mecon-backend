@@ -174,6 +174,9 @@ level = "info"                # debug, info, warn or error
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[assignment_offers]` table (`enabled = true` or `false`) serves the offered account's half of the device
+  offers (see [Device offers](#device-offers)). Turn it on only behind a facade of session lookup draft 14 or later: an
+  older one refuses every lookup that names the capability.
 - The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
   map feed (see [Fleet receivers](#fleet-receivers)). Without it the route is not served (404).
 - The optional `[broker]` table attaches the jobs module's broker worker (see
@@ -606,9 +609,27 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
   previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
   pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
-- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
-- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05` and `off-17`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*`, `ow-*` and `oe-*` ones in `scripts/mutation-jobs.py`.
+- **The offered account** lists the open offers made to it and declines one, while `[assignment_offers]` is on
+  (`devices/offer_answers.py`, reader-core draft 21):
+
+      POST /reader/assignment-offers/list     {caller}
+      POST /reader/assignment-offers/decline  {caller, offer_id, idempotency_key}
+
+  - The list has the caller's own `pending` offers only, newest first. It names the offerer by display name, or `a fleet
+    owner` when the account has none; never by address or account id.
+  - A decline makes the offer `declined` and writes one `offer_declined` entry. It assigns nothing, and asks nothing of the
+    offerer or of who holds the device.
+  - Refusals, in order: `not_found` (another account's offer too, for its offerer as well), `conflict` (the key was used
+    for another request), `offer_expired`, `offer_answered`, `offer_withdrawn`. A refusal records nothing, so its key may
+    be used again. The same request under its key gets the first answer again.
+  - No agent token reaches either operation.
+  - The session lookup reports `assignment_offers: unavailable` even when the table is on, because `available` promises
+    the accept too (Issue #491).
+- **Not built yet:** the accept (Issue #491), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05`, `off-07`
+  and `off-17`
+  in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account. The hand mutants are
+  the `of-*`, `ow-*`, `oe-*` and `oa-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

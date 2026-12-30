@@ -140,8 +140,8 @@ jobs:
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label (add the
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
-        # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
-        # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
+        # the branch was at before it). A manual run selects the full set, and a change to the runner, the selection helper
+        # ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration every guarded one.
         if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
@@ -151,8 +151,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
-            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: the full set runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: the full set runs"; exit 0; }
             echo "push changes since $BEFORE"
             echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
             exit 0
@@ -161,36 +161,26 @@ jobs:
           labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
             | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') \
             || labels=full-ci
-          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: the full set runs"; exit 0; fi
           # The forge checks out the pull request head, not a merge commit, so HEAD^1 is the branch's previous commit.
-          # Diff against the base branch's commit instead; when it cannot be resolved, every mutant runs.
+          # Diff against the base branch's commit instead; when it cannot be resolved, the full set runs.
           base="$BASE_SHA"
-          if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
-          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          if [ -z "$base" ]; then echo "no base commit: the full set runs"; exit 0; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: the full set runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Guarded mutants list is current
-        working-directory: .
-        run: python3 scripts/guarded_mutation.py check coverage
-      - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
-        # A manual run still runs every mutant; pull requests and pushes are unchanged.
-        if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
-        working-directory: .
-        run: |
-          ids=$(python3 scripts/guarded_mutation.py ids coverage --rotate 7)
-          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
-      - name: Mutation check (dedup, durable acks, consent, bounds)
+      - name: Mutation check (consent, credentials, deletion, reader access; generated for the rest)
         if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'
-        # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
-        # carry one), so the run itself turns a scheduled failure into a warning.
+        # coverage/mutation.json holds the mutants of guarded code; the others are generated from the source (see
+        # scripts/mutation_run.py). A run with no base commit takes every guarded mutant and the night's seventh of the generated
+        # ones. The nightly run is advisory. The forge refuses an expression in a step's
+        # continue-on-error (only a job's may carry one), so the run itself turns a scheduled failure into a warning.
+        working-directory: .
         env:
           MUTATION_TIMEOUT_S: '900'
         run: |
-          # shellcheck disable=SC2086
-          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job test --out "$RUNNER_TEMP/mutation-outcome" -- \
-            python scripts/mutation.py $MUTATION_IDS \
+          python3 scripts/mutation_outcome.py --job test --out "$RUNNER_TEMP/mutation-outcome" -- \
+            python scripts/mutation_run.py coverage --ci \
             || { [ "$GITHUB_EVENT_NAME" = schedule ] && echo "::warning::nightly mutation results are advisory: survivors above"; }
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

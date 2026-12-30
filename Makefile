@@ -79,7 +79,7 @@ check-capture: ruff-setup capture/.venv/.ok
 check-coverage: ruff-setup coverage/.venv/.ok
 	$(call ruff_check,coverage)
 	cd coverage && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
-	python3 scripts/guarded_mutation.py check coverage
+	python3 scripts/mutation_run.py coverage --check
 
 check-processing: ruff-setup processing/.venv/.ok
 	$(call ruff_check,processing)

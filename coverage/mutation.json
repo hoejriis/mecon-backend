@@ -1,0 +1,179 @@
+{
+ "src": "src/mecon_coverage",
+ "tests": [],
+ "always": ["coverage/tests/", "coverage/pyproject.toml", "contracts/coverage-ingestion/", "contracts/coverage-ingestion-reference.mjs", "contracts/validate-coverage-ingestion.mjs"],
+ "groups": [
+  {"group": "consent-and-credentials",
+   "reason": "auth and authority: consent, withdrawn consent, revoked or expired or wrong-kind credential, retired source, authority file and credential tool",
+   "mutants": [
+    {"id": "c1", "file": "authority.py", "breaks": "consent is not checked", "edits": [
+     ["    if not consent:\n        return Denied(403, \"consent_required\")", "    if False:\n        return Denied(403, \"consent_required\")"]]},
+    {"id": "c2", "file": "authority.py", "breaks": "withdrawn consent is not checked", "edits": [
+     ["    if consent is not None and \"withdrawn_at\" in consent:", "    if False:"]]},
+    {"id": "c3", "file": "authority.py", "breaks": "a revoked credential is accepted", "edits": [
+     ["    if credential.get(\"revoked\"):", "    if False:"]]},
+    {"id": "c4", "file": "authority.py", "breaks": "the credential kind is not checked", "edits": [
+     ["    if credential.get(\"kind\") != kind:", "    if False:"]]},
+    {"id": "c7", "file": "authority.py", "breaks": "a credential with no Deployment is taken as this Deployment's", "edits": [
+     ["    if not credential or not credential.get(\"deployment_id\") or credential[\"deployment_id\"] != deployment_id:", "    if not credential or credential.get(\"deployment_id\", deployment_id) != deployment_id:"]]},
+    {"id": "c5", "file": "items.py", "breaks": "the contact key is kept without opt-in (compatibility route)", "edits": [
+     ["    if contact_opt_in and _fm(_CONTACT, contact):", "    if _fm(_CONTACT, contact):"]]},
+    {"id": "c6", "file": "items.py", "breaks": "the contact prefix is kept without opt-in (native route)", "edits": [
+     ["    if \"contact_prefix\" in own and contact_opt_in is not True:", "    if False:"]]},
+    {"id": "e1", "file": "server.py", "breaks": "the service runs with no authority named", "edits": [
+     ["    if not named:\n        raise ConfigError(\"no authority_file or core_database: the service stays off\")\n", "    if not named:\n        named = [\"authority_file\"]\n"]]},
+    {"id": "e8", "file": "server.py", "breaks": "two authorities are accepted together", "edits": [
+     ["    if len(named) > 1:\n        raise ConfigError", "    if False:\n        raise ConfigError"]]},
+    {"id": "e9", "file": "server.py", "breaks": "a deployment id is not required with the core's database", "edits": [
+     ["    if named[0] == \"core_database\" and (not isinstance(cfg.get(\"deployment_id\"), str) or not cfg[\"deployment_id\"]):", "    if False:"]]},
+    {"id": "e2", "file": "fileauthority.py", "breaks": "a change to the authority file is not read again (a revocation waits for a restart)", "edits": [
+     ["        if seen == self._seen:\n            return\n", "        if self._seen is not None:\n            return\n"]]},
+    {"id": "e3", "file": "fileauthority.py", "breaks": "a broken authority file keeps the last good credentials", "edits": [
+     ["        except (OSError, ValueError) as e:  # json.JSONDecodeError is a ValueError\n            self._ok = False\n", "        except (OSError, ValueError) as e:  # json.JSONDecodeError is a ValueError\n            pass\n"]]},
+    {"id": "e4", "file": "credentials.py", "breaks": "the credential tool stores the token itself", "edits": [
+     ["        entry = {\"sha256\": token_hash(token), \"kind\": a.kind, \"revoked\": False}", "        entry = {\"sha256\": token_hash(token), \"token\": token, \"kind\": a.kind, \"revoked\": False}"]]},
+    {"id": "ca1", "file": "coreauthority.py", "breaks": "consent is not checked: every source reads as consented", "edits": [
+     ["\"consent_record\": consent}", "\"consent_record\": {\"source_id\": source_id, \"granted_by\": \"x\", \"granted_at\": 1577836800, \"notice_version\": \"n\", \"scope\": \"deployment_storage\"}}"]]},
+    {"id": "ca2", "file": "coreauthority.py", "breaks": "a withdrawal of consent is not applied", "edits": [
+     ["            if w_at is not None:\n                consent[\"withdrawn_at\"] = w_at", "            if False:\n                consent[\"withdrawn_at\"] = w_at"]]},
+    {"id": "ca3", "file": "coreauthority.py", "breaks": "a revoked credential is accepted", "edits": [
+     ["\"revoked\": bool(revoked)}", "\"revoked\": False}"]]},
+    {"id": "ca4", "file": "coreauthority.py", "breaks": "a retired source is accepted", "edits": [
+     ["\"retired\": bool(retired)", "\"retired\": False"]]},
+    {"id": "ca5", "file": "coreauthority.py", "breaks": "an expired credential is accepted", "edits": [
+     ["        if expires_at is not None and self._clock() >= expires_at:", "        if False:"]]},
+    {"id": "ca9", "file": "coreauthority.py", "breaks": "the Deployment named is not the one the credential is judged for", "edits": [
+     ["credential = {\"deployment_id\": self.deployment_id,", "credential = {\"deployment_id\": \"dep_other\","]]}
+   ]},
+  {"group": "federation-isolation",
+   "reason": "authority: catch-up needs a peer credential of this Deployment",
+   "mutants": [
+    {"id": "f1", "file": "app.py", "breaks": "catch-up is served without a peer credential (isolation)", "edits": [
+     ["        if isinstance(granted, Denied):\n            return denied(granted)\n        try:\n            limit", "        if False:\n            return denied(granted)\n        try:\n            limit"]]},
+    {"id": "f2", "file": "authority.py", "breaks": "a peer credential of another Deployment may read", "edits": [
+     ["    # A credential this directory cannot place", "    if kind == \"peer\" and credential:\n        return Granted(source_id=\"\", contact_opt_in=False)\n    # A credential this directory cannot place"]]}
+   ]},
+  {"group": "deletion-and-retention",
+   "reason": "destructive: tombstones and retired sources never stored again, retention and day-file deletion only when safe, retention cap",
+   "mutants": [
+    {"id": "b4", "file": "params.py", "breaks": "retention is not capped at 365 days", "edits": [
+     ["    return min(int(setting), MAX_RETENTION_DAYS)", "    return int(setting)"]]},
+    {"id": "b5", "file": "store.py", "breaks": "an expired record is stored", "edits": [
+     ["        if rec[\"captured_at\"] < self.retention_cutoff():", "        if False:"]]},
+    {"id": "f3", "file": "store.py", "breaks": "a deletion leaves no tombstone", "edits": [
+     ["        self._guards.execute(\"INSERT OR IGNORE INTO tombstones (observation_id, known_at) VALUES (?,?)\", (oid, at))\n", ""]]},
+    {"id": "f4", "file": "store.py", "breaks": "a tombstoned identifier is stored again", "edits": [
+     ["        if oid and g.execute(\"SELECT 1 FROM tombstones WHERE observation_id=?\", (oid,)).fetchone():\n            return \"tombstoned\"\n", "        if oid and g.execute(\"SELECT 1 FROM tombstones WHERE observation_id=?\", (oid,)).fetchone():\n            pass\n"]]},
+    {"id": "f5", "file": "store.py", "breaks": "a retired source's record is stored again", "edits": [
+     ["            return \"source_retired\"\n        if oid and g.execute", "            pass\n        if oid and g.execute"]]},
+    {"id": "f6", "file": "store.py", "breaks": "a retirement keeps the source's records", "edits": [
+     ["            db.execute(\"DELETE FROM observations WHERE source_id=?\", (sid,))\n", ""]]},
+    {"id": "f7", "file": "store.py", "breaks": "catch-up sends a record past retention", "edits": [
+     ["                    if have is None or have[2] < cutoff or self._guarded(oid, sid):", "                    if have is None or self._guarded(oid, sid):"]]},
+    {"id": "f17", "file": "store.py", "breaks": "tombstones are forgotten at retention, not retention plus 30 days", "edits": [
+     ["        cut = self.clock() - (self.retention_days + P.TOMBSTONE_EXTRA_DAYS) * DAY_S", "        cut = self.clock() - self.retention_days * DAY_S"]]},
+    {"id": "t3", "file": "store.py", "breaks": "the sweep does not finish a tombstone (its guard stays missing)", "edits": [
+     ["                    work[(\"tombstone\", oid)] = partial(self._finish_tombstone, day, oid, at)\n", "                    pass\n"]]},
+    {"id": "t5", "file": "store.py", "breaks": "the tombstone guard is written before its event commits", "edits": [
+     ["        db, today, now = self._db, self._tx_day, self.clock()\n        self._append_guard(\"tombstone\", oid, None)\n", "        db, today, now = self._db, self._tx_day, self.clock()\n        self._guards.execute(\"INSERT OR IGNORE INTO tombstones (observation_id, known_at) VALUES (?,?)\", (oid, now))\n        self._append_guard(\"tombstone\", oid, None)\n"]]},
+    {"id": "t7", "file": "store.py", "breaks": "a day file is deleted while a live guard's event is in it", "edits": [
+     ["                    live_guard = True\n", "                    live_guard = False\n"]]},
+    {"id": "t8", "file": "store.py", "breaks": "a day file is deleted while it holds a record inside retention", "edits": [
+     ["            if db.execute(\"SELECT 1 FROM observations WHERE captured_at >= ? LIMIT 1\", (cutoff,)).fetchone():\n                continue\n", ""]]},
+    {"id": "t14", "file": "store.py", "breaks": "the sweep does not finish a retirement", "edits": [
+     ["                    work[(\"retire\", sid)] = partial(self._finish_retire, day, sid, at)\n", "                    pass\n"]]},
+    {"id": "s1", "file": "store.py", "breaks": "an unfinished tombstone does not guard its identifier", "edits": [
+     ["        if oid and ((\"tombstone\", oid) in self._unfinished or (\"tombstone\", oid) in self._tx_unfinished):", "        if oid and ((\"tombstone\", oid) in self._tx_unfinished):"]]},
+    {"id": "s2", "file": "store.py", "breaks": "an unfinished retirement does not guard its source", "edits": [
+     ["        if sid and ((\"retire\", sid) in self._unfinished or (\"retire\", sid) in self._tx_unfinished):", "        if sid and ((\"retire\", sid) in self._tx_unfinished):"]]},
+    {"id": "ca8", "file": "coreauthority.py", "breaks": "the sources the core retired lose no records", "edits": [
+     ["        ids = authority.retired_sources()", "        ids = []"]]}
+   ]},
+  {"group": "reader-access",
+   "reason": "authority: raw records for no one but allowed readers, fleet view redacted, no other owner's or fleet's records",
+   "mutants": [
+    {"id": "r1", "file": "access.py", "breaks": "an Instance Admin reads raw records", "edits": [
+     ["        if role == \"user\" and reader.get(\"user\") is not None", "        if role == \"instance_admin\":\n            out.append(rec)\n        elif role == \"user\" and reader.get(\"user\") is not None"]]},
+    {"id": "r2", "file": "access.py", "breaks": "a fleet owner reads records in full", "edits": [
+     ["            out.append(coarsen(rec))", "            out.append(rec)"]]},
+    {"id": "r3", "file": "access.py", "breaks": "the fleet view keeps the altitude", "edits": [
+     ["    hidden = (\"altitude\", ", "    hidden = ("]]},
+    {"id": "r4", "file": "access.py", "breaks": "the fleet view keeps the contact key", "edits": [
+     ["\"contact_prefix\", \"observation_id\"", "\"observation_id\""]]},
+    {"id": "r5", "file": "access.py", "breaks": "the fleet view keeps the observation identifier", "edits": [
+     ["\"observation_id\", \"source_id\", \"captured_at\")", "\"source_id\", \"captured_at\")"]]},
+    {"id": "r6", "file": "access.py", "breaks": "the fleet view keeps the source identifier", "edits": [
+     ["\"source_id\", \"captured_at\")", "\"captured_at\")"]]},
+    {"id": "r7", "file": "access.py", "breaks": "the fleet view keeps the exact time", "edits": [
+     ["    out[\"captured_at\"] = (rec[\"captured_at\"] // P.COARSE_TIME_S) * P.COARSE_TIME_S", "    out[\"captured_at\"] = rec[\"captured_at\"]"]]},
+    {"id": "r11", "file": "access.py", "breaks": "a user reads another owner's records", "edits": [
+     ["reader.get(\"user\") == src.get(\"owner_user\"):", "True:"]]},
+    {"id": "r12", "file": "access.py", "breaks": "a reader with no user matches a source with no owner", "edits": [
+     ["        if role == \"user\" and reader.get(\"user\") is not None and ", "        if role == \"user\" and "]]},
+    {"id": "r13", "file": "access.py", "breaks": "a fleet owner reads another fleet", "edits": [
+     ["src.get(\"fleet_id\") is not None and reader.get(\"fleet_id\") == src[\"fleet_id\"]:", "src.get(\"fleet_id\") is not None:"]]}
+   ]},
+  {"group": "credential-creation",
+   "reason": "authority: who may create a credential for a source",
+   "mutants": [
+    {"id": "m1", "file": "access.py", "breaks": "a user may create a credential for another user's source", "edits": [
+     ["and actor.get(\"user\") is not None and source.get(\"owner_user\") == actor[\"user\"]", ""]]},
+    {"id": "m2", "file": "access.py", "breaks": "a user may create a credential for a fleet source they own", "edits": [
+     ["        return source.get(\"scope\") == \"user\" and actor.get(\"user\")", "        return actor.get(\"user\")"]]},
+    {"id": "m3", "file": "access.py", "breaks": "a fleet owner may create a credential for another fleet", "edits": [
+     ["                and source.get(\"fleet_id\") == actor.get(\"fleet_id\"))", "                )"]]},
+    {"id": "m4", "file": "access.py", "breaks": "any other role may create a credential", "edits": [
+     ["                and source.get(\"fleet_id\") == actor.get(\"fleet_id\"))\n    return False", "                and source.get(\"fleet_id\") == actor.get(\"fleet_id\"))\n    return True"]]},
+    {"id": "m5", "file": "access.py", "breaks": "a fleet owner with no fleet matches a source with no fleet", "edits": [
+     ["        return (source.get(\"scope\") == \"fleet\" and source.get(\"fleet_id\") is not None\n", "        return (source.get(\"scope\") == \"fleet\"\n"]]},
+    {"id": "m6", "file": "access.py", "breaks": "a user with no name matches a source with no owner", "edits": [
+     ["and actor.get(\"user\") is not None and source.get(\"owner_user\") == actor[\"user\"]", "and source.get(\"owner_user\") == actor.get(\"user\")"]]}
+   ]},
+  {"group": "maintenance-and-followups",
+   "reason": "destructive: an interrupted deletion is finished, and compaction loses nothing that is kept",
+   "mutants": [
+    {"id": "t1", "file": "store.py", "breaks": "a stale index entry is believed without looking in its file", "edits": [
+     ["        if hint:\n            look(hint[0])\n", "        if hint:\n            found[hint[0]] = (hint[0], self._ids.execute(\"SELECT digest FROM ids WHERE observation_id=?\", (oid,)).fetchone()[0], 0)\n"]]},
+    {"id": "t2", "file": "store.py", "breaks": "the sweep skips an unfinished replacement", "edits": [
+     ["                    work[(\"replace\", oid, day)] = partial(self._finish_replace, day, oid, old_day, dig)\n", "                    pass\n"]]},
+    {"id": "t4", "file": "store.py", "breaks": "the probe starts at day(captured_at), not 300 s before it", "edits": [
+     ["(captured_at - P.MAX_FUTURE_SKEW_S) // DAY_S", "captured_at // DAY_S"]]},
+    {"id": "t6", "file": "store.py", "breaks": "the sweep reads only today's file", "edits": [
+     ["        for day in self.existing_days():\n            db = self._day(day)\n            rows = db.execute(\"SELECT kind", "        for day in [d for d in self.existing_days() if d == self.today()]:\n            db = self._day(day)\n            rows = db.execute(\"SELECT kind"]]},
+    {"id": "t9", "file": "store.py", "breaks": "a cursor into a deleted day file is accepted", "edits": [
+     ["        return any(self._day(d).execute(\"SELECT 1 FROM events WHERE seq=?\", (position,)).fetchone()", "        return True or any(self._day(d).execute(\"SELECT 1 FROM events WHERE seq=?\", (position,)).fetchone()"]]},
+    {"id": "t10", "file": "store.py", "breaks": "a replacement in an older file writes no pending row", "edits": [
+     ["                    db.execute(\"INSERT INTO pending_delete (kind, observation_id, old_day, digest, at) \"\n                               \"VALUES ('replace', ?, ?, ?, ?)\", (oid, day, new, self.clock()))\n", ""]]},
+    {"id": "t11", "file": "store.py", "breaks": "an unfinished replacement's newer file is not looked at", "edits": [
+     ["        for day in self._replacing.get(oid, ()):\n            look(day)\n", ""]]},
+    {"id": "t12", "file": "store.py", "breaks": "the index is written before the day file commits", "edits": [
+     ["        self._append(\"observation\", rec)\n        self._after.append(lambda: self._index(oid, today, new))\n        return ACCEPTED", "        self._append(\"observation\", rec)\n        self._index(oid, today, new)\n        return ACCEPTED"]]},
+    {"id": "t13", "file": "store.py", "breaks": "an interrupted compaction's epoch is not finished by the sweep", "edits": [
+     ["            if e and int(e[0]) > self.epoch():", "            if False:"]]},
+    {"id": "s3", "file": "store.py", "breaks": "a commit does not first finish unfinished follow-ups", "edits": [
+     ["        if self._unfinished:\n            self.finish_pending()", "        if False:\n            self.finish_pending()"]]},
+    {"id": "s4", "file": "store.py", "breaks": "a follow-up that fails is forgotten", "edits": [
+     ["            except sqlite3.Error:\n                continue  # durable already; it stays unfinished and is tried again\n", "            except sqlite3.Error:\n                pass\n"]]},
+    {"id": "s5", "file": "maintenance.py", "breaks": "a maintenance pass does not finish unfinished follow-ups", "edits": [
+     ["        unfinished = s.finish_pending()", "        unfinished = len(s._unfinished)"]]},
+    {"id": "s6", "file": "maintenance.py", "breaks": "a pass expires files before it prunes guards", "edits": [
+     ["        s.prune()\n        expired = s.expire_files()\n", "        expired = s.expire_files()\n        s.prune()\n"]]},
+    {"id": "s7", "file": "maintenance.py", "breaks": "a log below the event floor is compacted", "edits": [
+     ["        if events < self.compact_min_events:\n            return False\n", ""]]},
+    {"id": "s8", "file": "maintenance.py", "breaks": "a mostly live log is compacted", "edits": [
+     ["        return events - self.store.live_count() > self.compact_dead_share * events", "        return True"]]},
+    {"id": "s9", "file": "store.py", "breaks": "the startup sweep does not keep what it could not finish", "edits": [
+     ["            self._register(work)\n", "            self._unfinished.update(work)\n            self._run_unfinished(list(work))\n            for k in work:\n                self._unfinished.pop(k, None)\n"]]},
+    {"id": "s10", "file": "app.py", "breaks": "the app never starts its maintenance passes", "edits": [
+     ["        task = asyncio.create_task(maintenance.run()) if maintenance else None", "        task = None"]]},
+    {"id": "s11", "file": "maintenance.py", "breaks": "a failed pass stops the schedule", "edits": [
+     ["            except Exception as e:  # never only database errors: any escape would end the task silently", "            except GeneratorExit as e:  # never only database errors: any escape would end the task silently"]]},
+    {"id": "s12", "file": "store.py", "breaks": "an unfinished replacement's newer file is forgotten after a failed follow-up", "edits": [
+     ["                self._replacing.setdefault(key[1], set()).add(key[2])\n", "                pass\n"]]},
+    {"id": "s13", "file": "maintenance.py", "breaks": "only database errors are caught, so any other error ends the schedule", "edits": [
+     ["            except Exception as e:  # never only database errors: any escape would end the task silently", "            except (ArithmeticError, __import__(\"sqlite3\").Error) as e:"]]},
+    {"id": "s14", "file": "maintenance.py", "breaks": "a failed pass is not counted", "edits": [
+     ["                self.failed_passes += 1\n", ""]]}
+   ]}
+ ]
+}

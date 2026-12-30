@@ -211,7 +211,7 @@ authority file mounted read-only. It logs no request lines.
 ```sh
 pip install --require-hashes --no-deps -r requirements-dev.lock
 python -m pytest -q          # contract replay, store, routes, canonical forms, the runnable service
-python scripts/mutation.py   # every mutant must make a test fail
+python ../scripts/mutation_run.py coverage   # breaks the source in one place at a time; a test must fail for each break in mutation.json
 ```
 
 `tests/test_contract_cases.py` replays the contract's cases against the app through ASGI. Each peer has its own

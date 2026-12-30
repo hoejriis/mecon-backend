@@ -182,21 +182,21 @@ class Rotation(unittest.TestCase):
         import io
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = g.main(["ids", "coverage", "--rotate", "7", "--night", "3"])
+            rc = g.main(["ids", "core-mutation", "--rotate", "7", "--night", "3"])
         plain = io.StringIO()
         with contextlib.redirect_stdout(plain):
-            g.main(["ids", "coverage"])
+            g.main(["ids", "core-mutation"])
         self.assertEqual(rc, 0)
         got, guarded = out.getvalue().split(), plain.getvalue().split()
         self.assertTrue(set(guarded) < set(got))
-        self.assertIn("nightly rotation 4/7 of coverage:", err.getvalue())
+        self.assertIn("nightly rotation 4/7 of core-mutation:", err.getvalue())
         self.assertIn(f"{len(got) - len(guarded)} of the", err.getvalue())
 
     def test_bad_rotation_arguments_are_refused(self):
         import contextlib
         import io
-        for argv in (["ids", "coverage", "--rotate", "0"], ["ids", "coverage", "--rotate", "x"],
-                     ["ids", "coverage", "--night", "3"], ["ids", "coverage", "--rotate"]):
+        for argv in (["ids", "core-mutation", "--rotate", "0"], ["ids", "core-mutation", "--rotate", "x"],
+                     ["ids", "core-mutation", "--night", "3"], ["ids", "core-mutation", "--rotate"]):
             with self.subTest(argv), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(g.main(argv), 2)
 

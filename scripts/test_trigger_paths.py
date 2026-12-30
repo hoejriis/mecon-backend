@@ -29,7 +29,7 @@ SCRIPTS = {
     "reader-backend": ["reader-backend/scripts/mutation.py"],
     "connector": ["connector/scripts/mutation.py"],
     "capture": ["capture/mutation.json"],
-    "coverage": ["coverage/scripts/mutation.py"],
+    "coverage": ["coverage/mutation.json"],
     "processing": ["processing/mutation.json"],
 }
 

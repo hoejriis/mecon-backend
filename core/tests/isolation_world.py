@@ -43,6 +43,7 @@ class World:
         self.id: dict[str, str] = {}
         self.history: list[dict] = []  # the planted conversations (``history_of``)
         self.identities: list[dict] = []  # the planted messaging identities (``identity_of``)
+        self.contacts: list[dict] = []  # the planted contacts (``contact_of``), each shared within its fleet
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
         for i, n in enumerate(CALLERS):
@@ -116,6 +117,13 @@ class World:
                          display_name=name, device_id=self.dev[key], may_send=True)
         self.identities.append({"who": who, "identity_id": identity_id, "name": name, "prefix": public_key[:8]})
 
+    def contact_of(self, key: str) -> None:
+        """One contact the device holds, with a canary name and a random key: its fleet's, whoever holds the device."""
+        name, public_key = _canary("contact"), secrets.token_hex(32)
+        ids = tx(self.c, messaging_api.record_held_contacts, self.dev[key], [(public_key, name, "companion")])
+        self.contacts.append({"fleet": self.south if key in ("c", "s") else self.north, "contact_id": ids[public_key],
+                              "name": name, "prefix": public_key[:8]})
+
     def disable(self, who: str) -> None:
         tx(self.c, istore.disable, self.id[who], self.now)
 
@@ -187,7 +195,13 @@ class World:
     def forbidden(self, who: str | None) -> set[str]:
         """The canaries ``who`` must never be shown (every canary, for a route with no caller). The walker subtracts
         ``owner_view`` for the fleet-read routes alone, each by its own operation: every other route must still show an owner none of it."""
-        return {v for v, owner in self.canaries().items() if owner is None or owner != who}
+        return {v for v, owner in self.canaries().items() if owner is None or owner != who} | self.foreign_contacts(who)
+
+    def foreign_contacts(self, who: str | None) -> set[str]:
+        """The id, name and key prefix of every planted contact of a fleet ``who`` is not in (all, for no caller)."""
+        mine = set() if who is None else {r[0] for r in self.c.execute(
+            "SELECT fleet_id FROM devices_v_fleet_principals WHERE account_id = ?", (self.id[who],)).fetchall()}
+        return {k[f] for k in self.contacts if k["fleet"] not in mine for f in ("contact_id", "name", "prefix")}
 
 
 def _decoded(text: str) -> list[str]:

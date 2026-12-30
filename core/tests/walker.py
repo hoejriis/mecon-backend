@@ -37,7 +37,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
-              "listMessages": "history", "listIdentities": "directory",
+              "listMessages": "history", "listIdentities": "directory", "listContacts": "directory",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listSources": "sources", "createSource": "sources"}
@@ -169,7 +169,7 @@ class Walker:
                 return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
             return [{"caller": ref, "conversation_id": c} for c, _ in ids]
         if route.cls == "directory":
-            return [{"caller": ref}]
+            return [{"caller": ref, **({"limit": 1} if route.operation == "listContacts" else {})}]
         if route.cls == "tokens":
             # An agent token, then a bridge token for each device the caller holds now (its own device id is its
             # canary). The revoke tries the caller's last mint and every token the world minted for someone else:
@@ -267,7 +267,7 @@ class Walker:
                 break
             if route.cls == "list" and answer.get("next_cursor"):
                 body = {**body, "cursor": answer["next_cursor"]}
-            elif route.cls == "history" and answer.get("next_cursor"):
+            elif route.cls in ("history", "directory") and answer.get("next_cursor"):
                 body = {**body, "cursor": answer["next_cursor"]}
             elif route.cls == "events" and answer.get("events"):
                 body = {**body, "cursor": answer["cursor"]}
@@ -343,6 +343,7 @@ def prepare(w: World) -> None:
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
         w.identity_of(key)
+        w.contact_of(key)
         w.history_of(key)  # before dev_r moves: its history and identity stay alice's, who then holds it no more
         w.status(key)
         if w.holder(key) is not None:

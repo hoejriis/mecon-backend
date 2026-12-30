@@ -1,19 +1,27 @@
-"""The messaging module's directory: the messaging identities of each account. Internal to the module.
+"""The messaging module's directory: the messaging identities of each account and the contacts of each fleet. Internal
+to the module.
 
-An identity belongs to one account (``account_id``) and names the Companion that carries it (``device_id``, or none). A
+**Identities.** An identity belongs to one account (``account_id``) and names the Companion that carries it (``device_id``, or none). A
 read names both in its query: the row is the caller's own, and its ``device_id`` is shown only when that device is in the
 caller's scope subquery now. So a user the Companion was taken from keeps the identity with no device, and a new holder
 gets nothing of the former holder's identity.
 
 A Companion carries at most one identity that may send (the schema holds it); any other on it only receives.
+
+**Contacts.** A contact is a record of one fleet: the same node known to two fleets is two records with two ids, so
+nothing of one fleet's record (its name, when it was heard, that it exists) is in the other's. A caller sees the records
+of a fleet in its scope subquery that a device now in that fleet holds or that the fleet's observers heard in the last
+``HEARD_S``; and, whoever holds them, the peers of its own conversations (``history``'s rule of whose those are).
 """
 from __future__ import annotations
 
 import secrets
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 PREFIX_LENGTH = 8  # hex digits of the public key an answer shows
+HEARD_S = 7 * 86_400  # how long a contact only the fleet's observers heard stays listed: the contract's "recently"
 
 
 @dataclass(frozen=True)
@@ -51,3 +59,65 @@ def identities(conn: sqlite3.Connection, account_id: str, scope_sql: str, scope_
         "FROM messaging_identities WHERE account_id = ?) WHERE carried_by IS NOT NULL OR NOT ? ORDER BY seq",
         (*scope_params, account_id, int(carried_only))).fetchall()
     return [Identity(*r[:4], bool(r[4])) for r in rows]
+
+
+@dataclass(frozen=True)
+class Contact:
+    seq: int
+    contact_id: str
+    display_name: str
+    public_key: str
+    kind: str
+    heard_at: int | None
+
+
+def _contact(conn: sqlite3.Connection, fleet_id: str, public_key: str, display_name: str, kind: str) -> str:
+    """The fleet's record of this node, made when there is none; its id. A record the node's own advertisement named
+    (``heard_at``) keeps that name and kind."""
+    conn.execute(
+        "INSERT INTO messaging_contacts (contact_id, fleet_id, public_key, display_name, kind) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT (fleet_id, public_key) DO UPDATE SET display_name = excluded.display_name, kind = excluded.kind "
+        "WHERE messaging_contacts.heard_at IS NULL",
+        (f"con_{secrets.token_hex(16)}", fleet_id, public_key, display_name, kind))
+    return conn.execute("SELECT contact_id FROM messaging_contacts WHERE fleet_id = ? AND public_key = ?",
+                        (fleet_id, public_key)).fetchone()[0]
+
+
+def record_held_contacts(conn: sqlite3.Connection, device_id: str,
+                         contacts: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """All the contacts a device holds, as its inventory was read: ``(public_key, display_name, kind)`` each, in the
+    caller's write transaction. They replace what was recorded for the device. The ids by public key, of the fleet the
+    device is in now. A device never read here holds none."""
+    conn.execute("DELETE FROM messaging_contact_holders WHERE device_id = ?", (device_id,))
+    row = conn.execute("SELECT fleet_id FROM devices_v_principals WHERE device_id = ? LIMIT 1", (device_id,)).fetchone()
+    if row is None:
+        return {}
+    ids = {key: _contact(conn, row[0], key, name, kind) for key, name, kind in contacts}
+    conn.executemany("INSERT INTO messaging_contact_holders (contact_id, device_id) VALUES (?, ?)",
+                     [(i, device_id) for i in ids.values()])
+    return ids
+
+
+def record_heard_contact(conn: sqlite3.Connection, *, fleet_id: str, public_key: str, display_name: str, kind: str,
+                         heard_at: int) -> str:
+    """One node's advertisement heard by an observer of the fleet, in the caller's write transaction; the contact's id.
+    An advertisement older than the last one changes nothing."""
+    contact_id = _contact(conn, fleet_id, public_key, display_name, kind)
+    conn.execute("UPDATE messaging_contacts SET display_name = ?, kind = ?, heard_at = ? WHERE contact_id = ? "
+                 "AND (heard_at IS NULL OR heard_at <= ?)", (display_name, kind, heard_at, contact_id, heard_at))
+    return contact_id
+
+
+def contacts_page(conn: sqlite3.Connection, account_id: str, fleets: tuple[str, tuple], devices: tuple[str, tuple],
+                  now: int, after: int, n: int) -> list[Contact]:
+    """Up to ``n`` contacts the account may see, in the order they were recorded, above ``after``. ``fleets`` and
+    ``devices`` are the caller's scope subqueries, each with its parameters."""
+    rows = conn.execute(
+        "SELECT c.seq, c.contact_id, c.display_name, c.public_key, c.kind, c.heard_at FROM messaging_contacts c "
+        f"WHERE c.seq > ? AND ((c.fleet_id IN ({fleets[0]}) AND (c.heard_at > ? OR EXISTS ("
+        "SELECT 1 FROM messaging_contact_holders h JOIN devices_v_principals d ON d.device_id = h.device_id "
+        "WHERE h.contact_id = c.contact_id AND d.fleet_id = c.fleet_id))) "
+        "OR c.contact_id IN (SELECT v.target_id FROM messaging_conversations v WHERE v.target_kind = 'contact' "
+        f"AND v.holder_id = ? AND v.device_id IN ({devices[0]}))) ORDER BY c.seq LIMIT ?",
+        (after, *fleets[1], now - HEARD_S, account_id, *devices[1], n)).fetchall()
+    return [Contact(*r) for r in rows]

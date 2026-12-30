@@ -12,9 +12,9 @@ contract with the broker transport of its `direct` route (see [Jobs](#jobs)), wi
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead`, `listMessages` and `listIdentities`; of the access-tokens contract it serves
+`markConversationRead`, `listMessages`, `listIdentities` and `listContacts`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls; no route serves sends, contacts, channels, observations or
+operations as internal routes the facade calls; no route serves sends, channels, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
@@ -47,7 +47,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
   and read marks), served as the four conversation operations (see [Message history](#message-history)); and the messaging identities
-  (step 4), served as `listIdentities` (see [Messaging identities](#messaging-identities)).
+  (step 4), served as `listIdentities` (see [Messaging identities](#messaging-identities)); and the contacts of each
+  fleet (step 5), served as `listContacts` (see [Contacts](#contacts)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -656,7 +657,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-These, the [message history](#message-history) and the [messaging identities](#messaging-identities) operations are `core_operation`s, so the service token, the body,
+These, the [message history](#message-history), the [messaging identities](#messaging-identities) and the
+[contacts](#contacts) operations are `core_operation`s, so the service token, the body,
 the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
@@ -709,7 +711,7 @@ running core's history is empty.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
 - Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
-  `messaging` as `unavailable`, since contacts, channels and sends are not served.
+  `messaging` as `unavailable`, since channels and sends are not served.
 
 ### Messaging identities
 
@@ -728,6 +730,26 @@ records identities yet**, so a running core's list is empty.
 - The core stores the public key and answers its first 8 hex digits. It never stores a private key here (see
   [Identity custody](#identity-custody) for the sealed copy).
 - The members of the chat extensions (`primary`, `send_authorization`, `paths`) are absent until the core serves those.
+
+### Contacts
+
+The core serves reader-core `listContacts` (`POST /reader/contacts/list`, capability `contacts.read`). Contacts enter
+through `messaging.api.record_held_contacts` (all that a device holds, as its inventory was read) and
+`record_heard_contact` (one node a fleet's observers heard), in the caller's write transaction. **Nothing in the core
+records contacts yet**, so a running core's list is empty.
+
+- **Scope.** The Reader API shares contacts within a fleet and never across (owner decision, 2026-11-18), with no
+  administrator exception, so `contacts.read` is the one capability a `fleet_member` has. A contact is a record of one
+  fleet: a node two fleets know is two records with two ids, and neither shows anything of the other. An account in both
+  fleets sees both.
+- **What is listed.** The contacts a device of the fleet holds, at any age; those the fleet's observers heard in the
+  last 7 days (this core's reading of the contract's "recently"); and the peers of the caller's own conversations,
+  whoever holds them, to that caller alone. A device whose inventory was never read holds none, and one that moved to
+  another fleet holds nothing for the old one. The contract's public-source contacts are not built: the core keeps none.
+- **Names.** The name a node advertised wins over the one an inventory gives, and an older advertisement changes nothing.
+- **Order.** The order the contacts were recorded in, paged with signed cursors that never expire (`limit` 1 to 200,
+  default 50); a cursor of another list or account is 422 `invalid`.
+- `label` and `revision` are absent until the core serves the contact writes.
 
 ### Fleet reads
 

@@ -151,6 +151,7 @@ EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180
 
 HISTORY_TESTS = ("tests/test_history.py",)
 DIRECTORY_TESTS = ("tests/test_directory.py",)
+CONTACT_TESTS = ("tests/test_contacts.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -2266,6 +2267,29 @@ MUTANTS = [
     ("mi10", "a Companion may carry two identities that may send", "messaging/migrations.py",
      [('CREATE UNIQUE INDEX messaging_identities_sender', 'CREATE INDEX messaging_identities_sender')],
      DIRECTORY_TESTS),
+    # the contacts: shared within a fleet and never across, held or heard lately, and the peers of the caller's own
+    ("mk1", 'contacts of every fleet are listed', "messaging/directory.py",
+     [('(c.fleet_id IN ({fleets[0]}) AND', '((1 OR c.fleet_id IN ({fleets[0]})) AND')], CONTACT_TESTS),
+    ("mk2", "a fleet's contact no device holds and no observer heard lately is listed", "messaging/directory.py",
+     [('(c.heard_at > ? OR EXISTS (', '(1 OR c.heard_at > ? OR EXISTS (')], CONTACT_TESTS),
+    ("mk3", 'a device that left the fleet still holds contacts for it', "messaging/directory.py",
+     [('AND d.fleet_id = c.fleet_id))', '))')], CONTACT_TESTS),
+    ("mk4", "the peer of any account's conversation is listed", "messaging/directory.py",
+     [('AND v.holder_id = ? AND', 'AND (1 OR v.holder_id = ?) AND')], CONTACT_TESTS),
+    ("mk5", 'the peer of a conversation the caller may no longer read is listed', "messaging/directory.py",
+     [('AND v.device_id IN ({devices[0]})))', 'AND (1 OR v.device_id IN ({devices[0]}))))')], CONTACT_TESTS),
+    ("mk6", 'the target of a channel conversation is listed as a contact', "messaging/directory.py",
+     [("WHERE v.target_kind = 'contact' ", 'WHERE 1 ')], CONTACT_TESTS),
+    ("mk7", 'an inventory read again keeps what the device no longer holds', "messaging/directory.py",
+     [('"DELETE FROM messaging_contact_holders WHERE device_id = ?"', '"DELETE FROM messaging_contact_holders WHERE device_id = ? AND 0"')], CONTACT_TESTS),
+    ("mk8", 'the name an inventory gives replaces the one the node advertised', "messaging/directory.py",
+     [('"WHERE messaging_contacts.heard_at IS NULL"', '"WHERE 1"')], CONTACT_TESTS),
+    ("mk9", 'an older advertisement replaces a newer one', "messaging/directory.py",
+     [('(heard_at IS NULL OR heard_at <= ?)', '(1 OR heard_at <= ?)')], CONTACT_TESTS),
+    ("mk10", 'a cursor of another list pages the contacts', "messaging/directory_http.py",
+     [('cursors.decode(allowed, CONTACTS, body["cursor"])', 'cursors.decode(allowed, "listDevices", body["cursor"])')], CONTACT_TESTS),
+    ("mk11", "an Instance Admin reads every fleet's contacts", "access.py",
+     [('Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member"})', 'Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member", "instance_admin"})')], CONTACT_TESTS),
 ]
 
 

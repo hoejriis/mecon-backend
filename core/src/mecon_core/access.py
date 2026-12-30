@@ -46,8 +46,9 @@ from .tokens import api as tokens_api
 
 # -- the capability table -------------------------------------------------------------------------------------------
 
-# ``self`` is the caller toward their own account. ``fleet_member`` is a relation and never a permission: no row
-# allows it. An Instance Admin's relation to every device and fleet comes from the account flag, not a view row.
+# ``self`` is the caller toward their own account. ``fleet_member`` is a relation and not a permission: the
+# one row that allows it is ``contacts.read``, since the Reader API shares contacts within a fleet (owner decision,
+# 2026-11-18). An Instance Admin's relation to every device and fleet comes from the account flag, not a view row.
 PRINCIPALS = frozenset({"assigned_user", "enrolee", "fleet_owner", "fleet_member", "instance_admin", "self"})
 RESOURCE_KINDS = frozenset({"device", "fleet", "account", "enrolment", "instance"})  # instance: the whole instance
 
@@ -112,6 +113,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
                source="core", area="messaging", write=True),
+    # reader-core: the contacts of the fleets the caller is in (listContacts), shared with every owner and member and
+    # with no administrator exception. The peers of the caller's own conversations are read under ``messaging.read``.
+    Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member"}), content=False, served=True,
+               source="core", area="messaging"),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with

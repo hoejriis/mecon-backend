@@ -19,6 +19,10 @@ device gets nothing of the former holder's history, and a user the device was ta
 
 Step 4: ``messaging_identities``, the messaging identities of each account (``directory``): one row per account and public
 key. Its Companion is ``device_id``, and a partial unique index gives a Companion at most one identity that may send.
+
+Step 5: ``messaging_contacts``, the contacts of each fleet (``directory``): one row per fleet and public key, with when
+the fleet's observers last heard it (``heard_at``, NULL for never); and ``messaging_contact_holders``, which devices hold
+it.
 """
 from __future__ import annotations
 
@@ -121,6 +125,32 @@ CREATE UNIQUE INDEX messaging_identities_sender ON messaging_identities (device_
         down="""
 DROP INDEX messaging_identities_sender;
 DROP TABLE messaging_identities;
+""",
+    ),
+    Step(
+        5,
+        up="""
+CREATE TABLE messaging_contacts (
+    seq          INTEGER PRIMARY KEY,
+    contact_id   TEXT    NOT NULL UNIQUE,
+    fleet_id     TEXT    NOT NULL,
+    public_key   TEXT    NOT NULL CHECK (length(public_key) = 64 AND public_key NOT GLOB '*[^0-9a-f]*'),
+    display_name TEXT    NOT NULL,
+    kind         TEXT    NOT NULL CHECK (kind IN ('companion', 'repeater', 'room_server', 'unknown')),
+    heard_at     INTEGER,
+    UNIQUE (fleet_id, public_key)
+);
+CREATE TABLE messaging_contact_holders (
+    contact_id TEXT NOT NULL REFERENCES messaging_contacts (contact_id) ON DELETE CASCADE,
+    device_id  TEXT NOT NULL,
+    PRIMARY KEY (contact_id, device_id)
+) WITHOUT ROWID;
+CREATE INDEX messaging_contact_holders_device ON messaging_contact_holders (device_id);
+""",
+        down="""
+DROP INDEX messaging_contact_holders_device;
+DROP TABLE messaging_contact_holders;
+DROP TABLE messaging_contacts;
 """,
     ),
 )

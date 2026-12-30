@@ -32,7 +32,7 @@ ROUTES = {
     ("/reader/logout", "POST", "logout"),
     ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
     ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
-    ("/reader/identities/list", "POST", "directory"),
+    ("/reader/identities/list", "POST", "directory"), ("/reader/contacts/list", "POST", "directory"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -216,8 +216,10 @@ def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
-        assert w.forbidden(who) == {v for v, o in canaries.items() if o != who}  # spare devices included
-    assert w.forbidden(None) == set(canaries)
+        assert w.forbidden(who) == {v for v, o in canaries.items() if o != who} | w.foreign_contacts(who)  # spares too
+    # a fleet's contacts are every owner's and member's of it, and no one else's: three values of each of the six
+    assert [len(w.foreign_contacts(who)) for who in ("alice", "nora", "carol", "root", "stella")] == [6, 6, 12, 18, 18]
+    assert w.forbidden(None) == set(canaries) | w.foreign_contacts(None)
 
 
 # -- no inheritance of private content, on every walked route ---------------------------------------------------------
@@ -234,7 +236,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory", "messaging.read", "messaging.mark_read",
+                    "fleet.inventory", "messaging.read", "messaging.mark_read", "contacts.read",
                     "sources.read", "sources.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
@@ -245,6 +247,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if row.source == "device-management":  # the fleet reads: an owner's, and no content
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name
+            continue
+        if name == "contacts.read":  # the contacts of the caller's fleets: every owner and member, no administrator
+            assert not row.content and row.allow == {"fleet_owner", "fleet_member"}
             continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
         assert row.allow <= {"assigned_user", "self"}, name

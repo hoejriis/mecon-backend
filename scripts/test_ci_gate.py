@@ -1453,8 +1453,8 @@ class Inherit(unittest.TestCase):
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 jobs = Scope._jobs(f.read())
             for a in also:
-                block = jobs[re.sub(r"^mutation-\d+$", "mutation", a)]  # reader-backend's halves are one matrix job
-                needs = re.search(r"(?m)^    needs:(.*)$", block).group(1)
+                key = a if a in jobs else re.sub(r"-\d+$", "", a)  # a matrix job's parts: `mutation-1` is a part of `mutation`
+                needs = re.search(r"(?m)^    needs:(.*)$", jobs[key]).group(1)
                 self.assertIn(job, re.findall(r"[A-Za-z0-9_-]+", needs), f"{fname}: {a}")
 
     def test_which_label_events_cancel_the_run_in_progress(self):
@@ -1512,8 +1512,8 @@ class Inherit(unittest.TestCase):
             for s in steps:  # the mutants, the checkout and the verdict never depend on it
                 if re.search(r"scripts/mutation\.py|actions/checkout|ci_gate\.py", s):
                     self.assertNotIn(run_tests, s, f"{fname}: {s[:80]}")
-            # trying mutants needs the environment `make check-` would have made; counting them does not
-            if any(re.search(r"scripts/mutation\.py(?! --(count|check-patterns))", s) for s in steps):
+            # Trying mutants needs the environment `make check-` would have made; counting them or checking patterns does not.
+            if any(re.search(r"scripts/mutation\.py(?! --(?:count|check-patterns)\b)", s) for s in steps):
                 self.assertIn(f"          make {comp}/.venv/.ok\n", jobs[job], fname)
 
 

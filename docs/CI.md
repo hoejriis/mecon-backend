@@ -57,7 +57,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
     same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
-  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (in core and reader-backend a step of the `test` job) writes the output `inherited_tests`, the test
+  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core and reader-backend have it in their one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
   verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
   Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.

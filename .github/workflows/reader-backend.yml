@@ -71,7 +71,7 @@ jobs:
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
       # A label event starts this workflow again on a head whose tests may have run already (Issue #455): this job then takes
-      # over that verdict and only checks whether any mutant runs. No output means the tests run.
+      # over that verdict and only counts the mutants. No output means the tests run.
       - id: inherit
         if: steps.scope.outputs.run != 'false' && github.event_name == 'pull_request' && contains(github.event.action, 'label')
         continue-on-error: true

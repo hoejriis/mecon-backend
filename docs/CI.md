@@ -146,7 +146,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
   push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
   for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
-  keep their `if`. The shards never need `scope`, which is skipped on scheduled runs and would skip the nightly shards;
+  keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
 
 ## Nightly runs

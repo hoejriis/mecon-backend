@@ -8,8 +8,8 @@ failure) only repeats that verdict, so it prints `moved=false` and `run=false`, 
 job that needs the workflow's `scope` job then skips, and the run ends within minutes. A cancelled or skipped run tested
 nothing and does not count. Any other case prints only `moved=true`, and the scope outputs stay empty, which every job
 reads as "run everything", as before: an event other than a schedule, no finished scheduled run in the pages read, a
-different commit, and every error. It needs the job's read-only GITHUB_TOKEN, GITHUB_SERVER_URL, GITHUB_REPOSITORY,
-GITHUB_SHA and GITHUB_EVENT_NAME.
+different commit, and every error. It needs the job's read-only token in GH_TOKEN, which the calling step
+sets, and GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_EVENT_NAME.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ UNMOVED = ("moved=false", "run=false", "full=false", "mutation=false")
 
 def api_get(path: str) -> dict:
     req = urllib.request.Request(f"{os.environ['GITHUB_SERVER_URL']}/api/v1/repos/{os.environ['GITHUB_REPOSITORY']}{path}",
-                                 headers={"Authorization": f"token {os.environ['GITHUB_TOKEN']}"})
+                                 headers={"Authorization": f"token {os.environ['GH_TOKEN']}"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 

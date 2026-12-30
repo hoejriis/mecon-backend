@@ -175,7 +175,7 @@ jobs:
     # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
     # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
     # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
-    # this job and jobs that also run on schedule (never `scope`, which is skipped there and would skip the nightly).
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
     runs-on: mecon-public

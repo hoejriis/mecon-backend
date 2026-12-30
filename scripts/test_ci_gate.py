@@ -1279,8 +1279,8 @@ class MainSkip(unittest.TestCase):
                 self.assertIsNone(re.search(r"(?m)^    if:", blocks[shard]), f"{fname}: {shard} must have no if")
                 self.assertIn(go, self._needs(blocks[shard]), f"{fname}: {shard} needs {go}")
 
-    def test_shards_need_nothing_skipped_on_schedule(self):
-        # `scope` runs only on pull requests and pushes to main: a shard needing it would be skipped every night
+    def test_shards_need_nothing_a_manual_run_skips(self):
+        # a manual run skips `scope`, so a shard needing it would be skipped in every manual run
         for fname, shards in SHARDS.items():
             blocks = self._blocks(fname)
             for shard in shards:

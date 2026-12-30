@@ -5,6 +5,7 @@ import re
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import schedule_moved as sm  # noqa: E402
@@ -36,6 +37,30 @@ def outputs(argv, env, get):
 
 
 SCHEDULE = {"GITHUB_EVENT_NAME": "schedule", "GITHUB_SHA": SHA}
+
+
+class Token(unittest.TestCase):
+    def test_every_calling_step_sets_the_variable_the_request_reads(self):
+        """A missing token is an error, and an error runs in full: a wrong name would save nothing and show no red."""
+        sent = []
+
+        def urlopen(req, timeout):
+            sent.append(req.get_header("Authorization"))
+            return io.BytesIO(b'{"workflow_runs": []}')
+        env = {"GH_TOKEN": "t", "GITHUB_SERVER_URL": "https://forge.example", "GITHUB_REPOSITORY": "o/r"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sm.urllib.request, "urlopen", urlopen):
+            sm.api_get("/actions/runs")
+        self.assertEqual(sent, ["token t"])
+        wf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows")
+        seen = 0
+        for name in sorted(os.listdir(wf)):
+            with open(os.path.join(wf, name), encoding="utf-8") as f:
+                steps = re.split(r"(?m)^(?=      - )", f.read())
+            for step in steps:
+                if re.search(r"python3 scripts/schedule_moved\.py", step):
+                    seen += 1
+                    self.assertIn("          GH_TOKEN: ${{ github.token }}\n", step, name)
+        self.assertEqual(seen, 8)
 
 
 class Moved(unittest.TestCase):

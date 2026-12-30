@@ -32,8 +32,9 @@
 #
 # Label after approval (Issue #400). The label counts only when a review approves the current head: without one the
 # mutation jobs are skipped, the verdict says `mutation=early` and the gate fails with "label before approval". A push
-# makes the approval stale, so this workflow then takes the `mutation` label off and says so in one comment. A label
-# event queues behind the head's run in progress (the component workflows' `concurrency:`) and never cancels it.
+# makes the approval stale, so this workflow then takes the `mutation` label off and says so in one comment.
+# Adding `mutation` or `full-ci` cancels the head's run in progress (the component workflows' `concurrency:`); any other
+# label's run waits for it, and taking a label off starts no run.
 #
 # Assumptions that need the first CI run to confirm are listed in the pull request.
 name: gate

@@ -30,7 +30,7 @@ from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginAppr
 from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, VERSION
 from core_replay import ADAPTER, CoreReplay
 from stub_core import respond, serve
-from stub_reader_core import CORE, SERVED_OPS, UNSERVED_CASE_FILES, StubReaderCore, world_from_core_description
+from stub_reader_core import CORE, SERVED_OPS, StubReaderCore, world_from_core_description
 from test_http_lookup import Scripted, answer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -207,8 +207,7 @@ def test_the_refusal_codes_cover_every_declared_refusal_and_every_case():
         for status in spec["responses"]:
             if status >= 400 and status != 401:
                 assert refusal_codes(op_id, status), (op_id, status)
-    unserved = [c for f in UNSERVED_CASE_FILES for c in json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"]]
-    for case in [c for _, c in CASES] + unserved:
+    for _, case in CASES:
         for s in case["steps"]:
             if "request" not in s:
                 continue

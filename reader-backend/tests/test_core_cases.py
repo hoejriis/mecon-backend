@@ -59,6 +59,10 @@ def test_what_is_not_served_is_published_and_used_only_by_its_own_case_files():
              for s in c["steps"]]
     assert UNSERVED_OPS <= {s["request"]["operation"] for s in steps if "request" in s}
     assert UNSERVED_ACTIONS <= {s["action"] for s in steps if "action" in s}
+    for s in steps:  # no replay checks their codes, so the published schema does
+        if "request" in s and s["expect"]["status"] >= 400:
+            body = {ptr[1:]: v for ptr, v in s["expect"]["body"].items()}
+            assert CORE.schema_validator(s["expect"]["schema"]).is_valid(body), body
 
 
 def test_case_count_equals_the_files():

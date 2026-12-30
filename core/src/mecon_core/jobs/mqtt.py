@@ -78,7 +78,10 @@ class PahoLink:
                 c.disconnect()
             except Exception:  # noqa: BLE001
                 pass
-            c.loop_stop()
+            try:
+                c.loop_stop()
+            except AttributeError:  # paho's thread ended between loop_stop's check and its join: it is stopped (Issue #468)
+                pass
         if was_up:
             self.transport.lost(self.name)
 

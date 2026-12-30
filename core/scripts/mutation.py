@@ -1754,6 +1754,8 @@ MUTANTS = [
         ("ba21", "the repair deletes an orphan role without reading the client back first", "devices/broker_admin.py",
          [('            held = self.admin.get_device(device_uid, login)\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"',
            '            held = None\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"')]),
+        ("ba24", "an answered command is an error when paho's thread ends during the stop", "devices/broker_admin.py",
+         [("                except AttributeError:  # paho's thread ended", "                except KeyError:  # paho's thread ended")]),
         ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
          [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
            ' \\\n                or answer.get("device_id") is None:')]),

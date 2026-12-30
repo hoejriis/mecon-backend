@@ -120,7 +120,7 @@ scripts:
         ids: [ho1-ho5, ho7-ho24, ho27-ho34, ho36, ho38-ho41, ho43-ho44, ho46, ho49-ho57, ho60, ho81-ho87, ho69, ho73-ho76, ho78-ho79]
         reason: "signature, authority and irreversible: a Deployment taken over by a rotation statement (chain, statement and set checks, bounds, one-transaction import), given ids and the revoked register"
       - group: broker-admin
-        ids: [ba1-ba23, bo1-bo29]
+        ids: [ba1-ba24, bo1-bo29]
         reason: "security and authority: the broker administration port creates, changes and removes broker clients, roles and their access rules over Mosquitto dynamic security"
       - group: fleet-reads
         ids: [fr1-fr4, fr6-fr7, fr10-fr11, fr13, fr18-fr44, fr53-fr55, fr57-fr61, fr63-fr70]
@@ -281,8 +281,8 @@ scripts:
         ids: [t2, t6-t7, t9, t12, t26]
         reason: "irreversible: a relay answer is not a device result, a non-relayable op is never relayed, only eligible gateways relay and a refusing one is not asked again, transport acceptance is recorded once and after signing"
       - group: broker-send-detail
-        ids: [b2, b10, h1, h4]
-        reason: "irreversible: the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
+        ids: [b2, b10, bl1, h1, h4]
+        reason: "irreversible: a lost broker session is told and retried, the broker acceptance is not a device answer, a request goes to the broker the device is online on, a duplicate envelope or a refused handover never sends again or with new bytes"
       - group: dm-authority
         ids: [dm-m*]
         reason: "authority: the caller's right on the device is re-checked at apply, the assigned user does not change it, jobs are read, listed and cancelled by their creator only, a demoted creator sees no result"

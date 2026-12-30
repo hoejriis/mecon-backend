@@ -82,6 +82,10 @@ def spans(m):
     return [(mutation_select.repo_path(SRC / (e[2] if len(e) > 2 else m[2])), e[0]) for e in m[3]]
 
 MUTANTS = [
+    # ---- a broker session that ends while its client is stopped is still lost and retried ----
+    ("bl1", "a broker link is not retried when paho's thread ends during the stop", "jobs/mqtt.py",
+     [("            except AttributeError:  # paho's thread ended", "            except KeyError:  # paho's thread ended")],
+     ["tests/test_jobs_broker.py"]),
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
     ("d1", "re-delivery is allowed after an answer opened the job or may mean it ran", S,
      [('        if j.state == "dispatched" and not cur["read_only"] \\\n                and self.now',

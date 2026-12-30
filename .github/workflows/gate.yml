@@ -28,7 +28,8 @@
 # Mutation label (Issue #338). On a pull request the mutation jobs run only while it carries the `mutation` (or
 # `full-ci`) label, and a skipped job reports success. Each test job's verdict therefore ends `mutation=on|off|na`
 # (`off`: a pull request without the label); a verdict that says `off` fails the gate with "mutation not run (no
-# `mutation` label)", and only a labelled run of the same head posts a newer verdict that clears it.
+# `mutation` label)", and only a labelled run of the same head posts a newer verdict that clears it. While a newer run of
+# that workflow on the same head has not ended, the gate waits for it instead of turning red (Issue #454).
 #
 # Label after approval (Issue #400). The label counts only when a review approves the current head: without one the
 # mutation jobs are skipped, the verdict says `mutation=early` and the gate fails with "label before approval". A push
@@ -44,7 +45,7 @@ on:
     # against the old base would otherwise stand. A title or body edit also sends `edited`; it skips the job below.
     types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    branches: [main, 'train/**']
 permissions:
   contents: read
   statuses: write
@@ -67,7 +68,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: The gate's own tests
-        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
+        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_jsonlog_copies.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
       # Documentation links (docs-only changes start no component workflow, so the link check runs here): relative links,
       # forge links only under issues/pulls/actions/releases, GitHub mirror links naming a path in the tree (Issue #352).
       - name: Documentation links
@@ -86,6 +87,9 @@ jobs:
           base=""
           if [ "$EVENT" = pull_request ]; then
             base="$PR_BASE"
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate is planned against the main commit it was built on (scripts/ci_push_base.py).
+            base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$PUSH_BEFORE")
           elif [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$' \
                && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
             base="$PUSH_BEFORE"

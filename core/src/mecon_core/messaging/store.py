@@ -1,6 +1,7 @@
 """The messaging module's storage: the core's event log, ``messaging_events``. Internal to the module.
 
-A row has an audience: an account (``authorization_changed``) or a device (``device_status``). A device's row also
+A row has an audience: an account (``authorization_changed``) or a device (``device_status``, and ``message`` and
+``conversation``, which name a conversation). A device's row also
 records its holder when it was written (``holder_id``) and reaches an account that held the device then and still
 holds it when the row is read, by the caller's scope at that moment: a cursor from before a reassignment replays
 nothing about a device the caller no longer holds, and a new holder gets nothing of the former holder's period.
@@ -62,7 +63,7 @@ def read_after(conn: sqlite3.Connection, after: int, upto: int, account_id: str,
     rows = conn.execute(
         "SELECT seq, kind, resource_id, occurred_at, version FROM messaging_events "
         "WHERE seq > ? AND seq <= ? AND ((audience_kind = 'account' AND audience_id = ?) "
-        f"OR (audience_kind = 'device' AND kind = 'device_status' AND audience_id IN ({device_scope_sql}) "
+        f"OR (audience_kind = 'device' AND kind IN ('device_status', 'message', 'conversation') AND audience_id IN ({device_scope_sql}) "
         "AND holder_id = ?)) "
         "ORDER BY seq LIMIT ?",
         (after, upto, account_id, *device_scope_params, account_id, BATCH_MAX)).fetchall()
@@ -79,8 +80,8 @@ def coalesce(events: list[Event]) -> list[Event]:
 
 def append(conn: sqlite3.Connection, kind: str, resource_id: str | None, audience_kind: str, audience_id: str,
            now: int, holder_id: str | None = None) -> int:
-    """One row, in the caller's write transaction. ``holder_id``: for ``device_status``, the account that holds the
-    device now (None for no one). Returns its position."""
+    """One row, in the caller's write transaction. ``holder_id``: for a device's row, the account that holds
+    the device now (None for no one). Returns its position."""
     return conn.execute("INSERT INTO messaging_events (kind, resource_id, audience_kind, audience_id, occurred_at, "
                         "holder_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq",
                         (kind, resource_id, audience_kind, audience_id, now, holder_id)).fetchone()[0]

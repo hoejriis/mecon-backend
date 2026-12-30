@@ -153,6 +153,7 @@ HISTORY_TESTS = ("tests/test_history.py",)
 DIRECTORY_TESTS = ("tests/test_directory.py",)
 CONTACT_TESTS = ("tests/test_contacts.py",)
 CHANNEL_TESTS = ("tests/test_channels.py",)
+OBSERVED_TESTS = ("tests/test_observed_messages.py",)
 LABEL_TESTS = ("tests/test_contact_labels.py",)
 
 MUTANTS = [
@@ -2292,6 +2293,31 @@ MUTANTS = [
      [('cursors.decode(allowed, CONTACTS, body["cursor"])', 'cursors.decode(allowed, "listDevices", body["cursor"])')], CONTACT_TESTS),
     ("mk11", "an Instance Admin reads every fleet's contacts", "access.py",
      [('Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member"})', 'Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member", "instance_admin"})')], CONTACT_TESTS),
+    # observed messages: merged by packet hash only, heard by observer, told to their holder
+    ("mo1", "an observed message merges with any other of its conversation", "messaging/history.py",
+     [('"AND c.target_id = ? AND m.packet_hash = ?")', '"AND c.target_id = ? AND (m.packet_hash = ? OR 1)")')], OBSERVED_TESTS),
+    ("mo2", "all observers count as one", "messaging/history.py",
+     [('(seq, observer_id, observed_at)).rowcount', '(seq, "one", observed_at)).rowcount')], OBSERVED_TESTS),
+    ("mo3", "an observer that hears a packet twice counts twice", "messaging/history.py",
+     [('(seq, observer_id, observed_at)).rowcount', '(seq, f"{observer_id}{observed_at}", observed_at)).rowcount')],
+     OBSERVED_TESTS),
+    ("mo4", "a message the Backend did not transmit says it was heard", "messaging/history_http.py",
+     [('        if m.transmitted:\n', '        if True:\n')], OBSERVED_TESTS),
+    ("mo5", "the time of an inbound message is that of the hearing recorded first", "messaging/history.py",
+     [('    earlier = direction == "inbound" and observed_at < first\n', '    earlier = False\n')], OBSERVED_TESTS),
+    ("mo6", "the events of a message reach the account that held the device then, whoever holds it now", "messaging/history.py",
+     [('store.append(conn, kind, conversation_id, "device", device_id, now, holder_id=holder)',
+       'store.append(conn, kind, conversation_id, "account", holder, now)')], OBSERVED_TESTS),
+    ("mo7", "a message heard before the Backend's transmission was recorded never becomes the attempt's",
+     "messaging/history.py",
+     [('            if held[1] is None and _transmitted(', '            if False and _transmitted(')], OBSERVED_TESTS),
+    ("mo8", "a hearing after a reassignment is given to the former holder's message", "messaging/history.py",
+     [('"JOIN devices_v_principals p ON p.device_id = c.device_id AND p.account_id = c.holder_id "',
+       '"JOIN devices_v_principals p ON p.device_id = c.device_id "')], OBSERVED_TESTS),
+    ("mo9", "a message of one attempt is given to another", "messaging/history.py",
+     [('            if held[1] is None and _transmitted(', '            if _transmitted(')], OBSERVED_TESTS),
+    ("mo10", "what is no packet hash is taken for one", "messaging/history.py",
+     [('    if _HASH.fullmatch(packet_hash) is None:', '    if False:')], OBSERVED_TESTS),
     # the caller's own label and favourite of a contact
     ("ml1", "another account's label is shown", "messaging/directory.py",
      [('AND l.account_id = ? "', 'AND (1 OR l.account_id = ?) "')], LABEL_TESTS),

@@ -65,6 +65,9 @@ def message_shape(c: history.Conversation, m: history.Message) -> dict:
            "content": {"kind": "text", "text": m.text}, "attempt_id": m.attempt_id}
     if m.packet_hash is not None:
         out["packet_hash"] = m.packet_hash
+        if m.transmitted:
+            out["heard"] = {"count": m.heard_count,
+                            "first_heard_at": None if m.first_heard_at is None else iso(m.first_heard_at)}
     return out
 
 

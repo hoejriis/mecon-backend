@@ -29,10 +29,39 @@ and the one-byte hash of the key, never the key; and ``messaging_channel_carrier
 
 Step 7: ``messaging_contact_labels``, an account's own label, favourite and revision of a contact (``directory``). A row
 is made by the first change.
+
+Step 8: observed messages. ``messaging_observations`` holds which observers heard a message's packet and when each first
+did: one row per message and observer, so an observer that hears a packet again is not a second one. The event log also
+takes the kinds ``message``, ``conversation`` and ``attempt_status``, so the table is built again (never renamed: other
+modules' triggers write to it by name). The step down drops the rows of those kinds.
 """
 from __future__ import annotations
 
 from ..migrations import Step
+
+
+def _rebuilt_events(kinds: str) -> str:
+    """``messaging_events`` again, with its rows, taking ``kinds`` only."""
+    columns = "seq, kind, resource_id, audience_kind, audience_id, occurred_at, version, holder_id"
+    return f"""
+CREATE TABLE messaging_events_kept AS SELECT {columns} FROM messaging_events WHERE kind IN ({kinds});
+DROP INDEX messaging_events_audience;
+DROP TABLE messaging_events;
+CREATE TABLE messaging_events (
+    seq           INTEGER PRIMARY KEY,
+    kind          TEXT    NOT NULL CHECK (kind IN ({kinds})),
+    resource_id   TEXT,
+    audience_kind TEXT    NOT NULL CHECK (audience_kind IN ('account', 'device')),
+    audience_id   TEXT    NOT NULL,
+    occurred_at   INTEGER NOT NULL,
+    version       INTEGER NOT NULL DEFAULT 1,
+    holder_id     TEXT
+);
+CREATE INDEX messaging_events_audience ON messaging_events (audience_kind, audience_id, seq);
+INSERT INTO messaging_events ({columns}) SELECT {columns} FROM messaging_events_kept;
+DROP TABLE messaging_events_kept;
+"""
+
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -197,5 +226,17 @@ CREATE TABLE messaging_contact_labels (
 ) WITHOUT ROWID;
 """,
         down="DROP TABLE messaging_contact_labels;",
+    ),
+    Step(
+        8,
+        up="""
+CREATE TABLE messaging_observations (
+    message_seq INTEGER NOT NULL REFERENCES messaging_messages (seq) ON DELETE CASCADE,
+    observer_id TEXT    NOT NULL,
+    observed_at INTEGER NOT NULL,
+    PRIMARY KEY (message_seq, observer_id)
+) WITHOUT ROWID;
+""" + _rebuilt_events("'device_status', 'authorization_changed', 'message', 'conversation', 'attempt_status'"),
+        down=_rebuilt_events("'device_status', 'authorization_changed'") + "DROP TABLE messaging_observations;",
     ),
 )

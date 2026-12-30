@@ -92,6 +92,9 @@ scripts:
       - group: contact-scope
         ids: [mk1-mk11]
         reason: "authority: a contact is shared within its fleet and never across, with no administrator exception; a conversation's peer is listed to that conversation's account alone"
+      - group: observed-message
+        ids: [mo1-mo10]
+        reason: "authority and disclosure: a packet hash is the only merge key, a hearing after a reassignment and its events never reach the former holder, and only a message the Backend transmitted says who heard it, once per observer"
       - group: contact-label
         ids: [ml1-ml8]
         reason: "authority: a label is its account's alone, on a contact that account sees, and is not served while the writes are off"

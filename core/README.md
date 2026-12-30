@@ -711,7 +711,18 @@ running core's history is empty.
   gone). The count is capped at 999, with `unread_count_capped: true` above it.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
-- Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
+- **Observed messages.** `messaging.api.record_observed` takes one hearing of a decrypted message by one observer. The
+  packet hash (16 hex digits, kept uppercase) is the only merge key: the same hash is one message, and the same text under
+  another hash, or with no hash, is another. The first hearing makes an inbound message; a later one adds an observer.
+  - The order of the hearings, and of the Backend's own transmission of the packet, does not change the result. An inbound
+    message has the time it was first heard; one that turns out to be the Backend's own becomes that attempt's.
+  - `heard` (how many observers heard the packet, and when first) is answered for a message the Backend transmitted and for
+    no other, as the Reader API has it. An observer that hears a packet twice counts once.
+  - A `message` and a `conversation` event tell the holder of a new message or a changed time, and a `message` event of a
+    new observer of a transmitted one. They are read as a device's status is: by the account that held the device then and
+    holds it now.
+  - The caller names the hash; computing it from a packet's bytes is the intake's part.
+- Not built: `record_message` emits no event, history has no retention, and `/lookup` still reports
   `messaging` as `unavailable`, since the core receives no messages.
 
 ### Messaging identities

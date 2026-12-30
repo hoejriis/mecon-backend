@@ -695,7 +695,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 ### Not established
 
-- **Not computed by the public core.** The core has no message store, so no public Backend computes the hash at ingestion yet; this section defines what it must compute when one does.
+- **Not computed by the public core.** The core's message history merges by a hash it is given, but nothing hands it received packets yet, so no public Backend computes the hash at ingestion; this section defines what it must compute when one does.
 - **Other sources.** A hash from another source (an observer's report, an export, a firmware log) merges with a Backend's hash only if its source used this same computation; a hash computed otherwise is a different name and must not be written into `packet_hash`.
 - **Collisions.** 8 bytes of SHA-256 are not collision-free; the firmware's own identity has the same width, and a Backend that merges by hash alone accepts that risk. Nothing here makes a merge safe against a deliberate collision.
 - **Not run against hardware.** The vectors are computed from the written rule; they have not been compared with hashes logged by a device.

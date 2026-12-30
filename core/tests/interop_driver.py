@@ -321,10 +321,16 @@ class CoreDriver:
         else:  # a channel the Companion does not carry any more has only its conversation
             target_id = self.channels.get((device_id, name), f"channel_{name}")
         entry = self.world.get("contacts" if kind == "contact" else "channels", {}).get(name, {})
-        message_id = messaging_api.record_message(
-            c, device_id=device_id, identity_id=self.identities[identity], target_kind=kind, target_id=target_id,
-            title=entry.get("display_name" if kind == "contact" else "name", name), direction=direction,
-            source_path=source_path, text=text, observed_at=now, sender_label=sender_label, packet_hash=packet_hash)
+        where = {"device_id": device_id, "identity_id": self.identities[identity], "target_kind": kind,
+                 "target_id": target_id, "title": entry.get("display_name" if kind == "contact" else "name", name)}
+        if packet_hash is not None and direction == "inbound":  # a packet an observer heard, another one each time
+            message_id = messaging_api.record_observed(
+                c, **where, text=text, packet_hash=packet_hash, observer_id=f"obs_{secrets.token_hex(8)}", observed_at=now,
+                now=now, sender_label=sender_label)
+        else:
+            message_id = messaging_api.record_message(
+                c, **where, direction=direction, source_path=source_path, text=text, observed_at=now,
+                sender_label=sender_label, packet_hash=packet_hash)
         if message_id is None:
             return None
         row = c.execute("SELECT conversation_id FROM messaging_messages WHERE message_id = ?", (message_id,)).fetchone()

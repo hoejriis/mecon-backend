@@ -1,0 +1,291 @@
+"""Tests of scripts/mutation_run.py, on a small component in a git repository of its own."""
+import contextlib
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mutation_run as r  # noqa: E402
+
+SOURCE = '''"""A gate."""
+
+
+def allowed(age, banned):
+    if age < 18 or banned:
+        return False
+    return True
+
+
+def count(items):
+    n = 0
+    for _ in items:
+        n += 1
+    return n
+
+
+def lenient(x):
+    log.info("æ")
+    return x is not None
+'''
+TESTS = '''import sys
+sys.path.insert(0, "src/gate")
+import gate
+
+
+def test_allowed():
+    assert gate.allowed(18, False) is True
+    assert gate.allowed(17, False) is False
+    assert gate.allowed(30, True) is False
+'''
+DATA = {"src": "src/gate", "tests": ["tests"], "always": ["gate/tests/"], "groups": [
+    {"group": "ban", "reason": "auth: a ban is honoured", "mutants": [
+        {"id": "g1", "breaks": "a ban is ignored", "file": "gate.py", "edits": [[" or banned", ""]]},
+        {"id": "g2", "breaks": "nobody is allowed", "file": "gate.py", "edits": [["return True", "return None"]]}]}]}
+
+
+def quiet(fn, *args, **kw):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        got = fn(*args, **kw)
+    return got, out.getvalue()
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name).resolve()
+        at = mock.patch.object(r.mutation_select, "REPO", self.repo)
+        at.start()
+        self.addCleanup(at.stop)
+        self.write("gate/src/gate/gate.py", SOURCE)
+        self.write("gate/tests/test_gate.py", TESTS)
+        self.data(DATA)
+        self.git("init", "-q")
+        self.base = self.commit()
+
+    def write(self, path, text):
+        p = self.repo / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, "utf-8")
+
+    def data(self, data):
+        self.write("gate/mutation.json", json.dumps(data))
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def component(self):
+        return r.Component("gate", self.repo)
+
+    def changed(self):
+        self.commit()
+        return [m["id"] for m in quiet(self.component().changed, self.base)[0]]
+
+
+class Generated(Case):
+    def test_the_operators_and_their_ids(self):
+        self.assertEqual({m["id"]: m["breaks"] for m in self.component().generated}, {
+            "gate.allowed:compare:1": "line 5: '<' becomes '<='", "gate.allowed:logic:1": "line 5: 'or' becomes 'and'",
+            "gate.allowed:return:1": "line 6: 'False' becomes 'True'", "gate.allowed:return:2": "line 7: 'True' becomes 'False'",
+            "gate.count:add:1": "line 13: '+=' becomes '-='", "gate.lenient:compare:1": "line 19: 'is not' becomes 'is'"})
+
+    def texts(self, body):
+        self.write("gate/src/gate/gate.py", body)
+        return {m["id"]: m["text"] for m in self.component().generated}
+
+    def test_each_text_differs_in_that_place_only(self):
+        got = self.texts('def f(a, b):\n    é = "é"; stop(a)\n    return not (a == b and "==" in é)\n')
+        self.assertEqual(got, {
+            "gate.f:call:1": 'def f(a, b):\n    é = "é"; pass\n    return not (a == b and "==" in é)\n',
+            "gate.f:not:1": 'def f(a, b):\n    é = "é"; stop(a)\n    return  (a == b and "==" in é)\n',
+            "gate.f:compare:1": 'def f(a, b):\n    é = "é"; stop(a)\n    return not (a != b and "==" in é)\n',
+            "gate.f:logic:1": 'def f(a, b):\n    é = "é"; stop(a)\n    return not (a == b or "==" in é)\n',
+            "gate.f:compare:2": 'def f(a, b):\n    é = "é"; stop(a)\n    return not (a == b and "==" not in é)\n'})
+
+    def test_what_is_left_alone(self):
+        self.assertEqual(self.texts('if __name__ == "__main__":\n    go()\n'), {})
+        self.assertEqual(self.texts('def f(x):\n    self.log.warn(x)\n    print(x)\n    return f"{x > 1}"\n'), {})
+        self.assertEqual(self.texts("def f(a, b):\n    return (a  # or\n            or b)\n"), {})
+
+    def test_an_id_survives_an_edit_in_another_function(self):
+        before = {m["id"] for m in self.component().generated}
+        self.assertLess(before, set(self.texts("def first(a):\n    return a > 1\n\n\n" + SOURCE)))
+
+
+class Data(Case):
+    def problems(self, **change):
+        data = json.loads(json.dumps(DATA))
+        data["groups"][0]["mutants"][0].update(change)
+        self.data(data)
+        return self.component().check()
+
+    def test_a_sound_file(self):
+        self.assertEqual(self.component().check(), [])
+
+    def test_what_is_refused(self):
+        self.assertRegex(self.problems(edits=[["nowhere", ""]])[0], "g1: the text to replace occurs 0 times")
+        self.assertRegex(self.problems(edits=[["return", ""]])[0], "g1: the text to replace occurs 4 times")
+        self.assertRegex(self.problems(edits=[["banned:", "banned:"]])[0], "g1: an edit changes nothing")
+        self.assertRegex(self.problems(id="g2")[0], "g2: not a letter-and-number id, or used twice")
+        self.assertRegex(self.problems(file="gone.py")[0], "gone.py")
+
+    def test_a_group_says_why_its_code_is_guarded(self):
+        self.data(DATA | {"groups": [DATA["groups"][0] | {"reason": "bookkeeping: counts"}]})
+        self.assertRegex(self.component().check()[0], "ban: the reason does not start with")
+
+    def test_a_missing_or_broken_file(self):
+        self.write("gate/mutation.json", "{")
+        self.assertRaisesRegex(r.DataError, "gate/mutation.json", self.component)
+
+    def test_every_components_file_is_sound(self):
+        found = [p.parent.name for p in r.REPO.glob("*/mutation.json")]
+        self.assertIn("capture", found)
+        for name in found:
+            c = r.Component(name)
+            self.assertEqual(c.check(), [])
+            ids = [m["id"] for m in c.hand + c.generated]
+            self.assertEqual(len(ids), len(set(ids)))
+
+
+class Selection(Case):
+    def test_a_changed_line_selects_the_mutants_on_it(self):
+        self.write("gate/src/gate/gate.py", SOURCE.replace("age < 18", "age < 21"))
+        self.assertEqual(self.changed(), ["g1", "gate.allowed:compare:1", "gate.allowed:logic:1"])
+
+    def test_a_new_source_file_selects_its_generated_mutants(self):
+        self.write("gate/src/gate/extra.py", "def f(a):\n    return a > 1\n")
+        self.assertEqual(self.changed(), ["extra.f:compare:1"])
+
+    def test_a_change_elsewhere_selects_none(self):
+        self.write("other.py", "x = 1\n")
+        self.assertEqual(self.changed(), [])
+
+    def test_a_changed_test_selects_every_hand_written_mutant(self):
+        self.write("gate/tests/test_gate.py", TESTS + "\n")
+        self.assertEqual(self.changed(), ["g1", "g2"])
+
+    def test_a_changed_entry_selects_itself(self):
+        data = json.loads(json.dumps(DATA))
+        data["groups"][0]["mutants"][1]["edits"] = [["return True", "return False"]]
+        self.data(data)
+        self.assertEqual(self.changed(), ["g2"])
+
+    def test_a_data_file_that_is_new_selects_every_hand_written_mutant(self):
+        self.git("rm", "-q", "gate/mutation.json")
+        self.base = self.commit()
+        self.data(DATA)
+        self.assertEqual(self.changed(), ["g1", "g2"])
+
+    def test_the_generated_ones_are_capped_and_the_draw_repeats(self):
+        self.write("gate/src/gate/gate.py", SOURCE + "".join(f"\n\ndef f{i}(a):\n    return a > {i}\n" for i in range(60)))
+        first = self.changed()
+        self.assertEqual(len(first), r.GENERATED_MAX)
+        self.assertEqual([m["id"] for m in quiet(self.component().changed, self.base)[0]], first)
+        self.write("other.py", "x = 1\n")
+        self.assertNotEqual(self.changed(), first)
+
+    def test_what_the_base_branch_gained_selects_nothing(self):
+        start = self.git("rev-parse", "HEAD")
+        self.write("gate/tests/test_gate.py", TESTS + "\n# main moves on\n")
+        tip = self.commit()
+        self.git("checkout", "-q", start)
+        self.write("gate/src/gate/gate.py", SOURCE.replace("+= 1", "+= 2"))
+        self.commit()
+        self.assertEqual([m["id"] for m in quiet(self.component().changed, tip)[0]], ["gate.count:add:1"])
+
+    def test_a_base_that_cannot_be_read_selects_the_full_set(self):
+        c = self.component()
+        with mock.patch.object(r.guarded_mutation, "night_of", return_value=3):
+            self.assertEqual(quiet(c.changed, "0" * 40)[0], quiet(c.nightly, 3)[0])
+
+    def test_seven_nights_run_each_generated_mutant_once_and_the_others_every_night(self):
+        c, seen = self.component(), []
+        for night in range(100, 100 + r.NIGHTS):
+            todo = quiet(c.nightly, night)[0]
+            self.assertEqual(todo[:2], c.hand)
+            seen += [m["id"] for m in todo[2:]]
+        self.assertEqual(sorted(seen), sorted(m["id"] for m in c.generated))
+
+
+class Run(Case):
+    def run_ids(self, *ids):
+        c = self.component()
+        return quiet(c.run, [m for m in c.hand + c.generated if m["id"] in ids])
+
+    def test_killed_and_restored(self):
+        rc, out = self.run_ids("g1", "g2", "gate.allowed:compare:1")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count("killed "), 3)
+        self.assertEqual((self.repo / "gate/src/gate/gate.py").read_text("utf-8"), SOURCE)
+
+    def test_a_hand_written_survivor_fails_the_run(self):
+        self.write("gate/tests/test_gate.py", TESTS.replace("    assert gate.allowed(30, True) is False\n", ""))
+        rc, out = self.run_ids("g1", "g2")
+        self.assertEqual(rc, 1)
+        self.assertIn("SURVIVED g1", out)
+        self.assertIn("1 mutant(s) survived: g1", out)
+
+    def test_a_generated_survivor_is_listed_and_fails_nothing(self):
+        import mutation_outcome
+        rc, out = self.run_ids("g1", "gate.count:add:1")
+        self.assertEqual(rc, 0)
+        self.assertIn("advisory: 1 generated mutant(s) went unnoticed: gate.count:add:1", out)
+        self.assertEqual(mutation_outcome.classify(rc, out)[0], "ok")
+
+    def test_a_failing_control_run_tries_nothing(self):
+        self.write("gate/tests/test_gate.py", "def test_x():\n    assert False\n")
+        rc, out = self.run_ids("g1")
+        self.assertEqual(rc, 2)
+        self.assertNotIn("killed", out)
+
+    def test_a_control_run_that_fails_afterwards_fails_the_run(self):
+        with mock.patch.object(r.Component, "tests", side_effect=[(0, ""), (1, "FAILED x"), (1, "FAILED y")]):
+            rc, out = self.run_ids("g1")
+        self.assertEqual(rc, 2)
+        self.assertIn("control run FAILED after the mutants", out)
+
+    def test_nothing_selected_starts_no_tests(self):
+        with mock.patch.object(r.Component, "tests", side_effect=AssertionError):
+            self.assertEqual(self.run_ids()[0], 0)
+
+
+class Command(unittest.TestCase):
+    def main(self, *argv, **env):
+        with mock.patch.dict(os.environ, env):
+            return quiet(r.main, list(argv))
+
+    def test_an_unknown_component_or_id_is_an_error(self):
+        self.assertEqual(self.main("nothing")[0], 2)
+        rc, out = self.main("capture", "k1", "zz9")
+        self.assertEqual((rc, out), (2, "no such mutant: zz9\n"))
+
+    def test_list_and_count(self):
+        self.assertRegex(self.main("capture", "k1", "--list")[1], r"^k1: a capture exactly the window old is deleted\n$")
+        self.assertEqual(self.main("capture", "k1", "k2", "--count", GITHUB_OUTPUT="")[1], "2\n")
+
+    @mock.patch.object(r.mutation_select, "merge_base", lambda base, log: base)  # no fetch in a shallow checkout
+    def test_a_ci_run_takes_the_change_or_with_no_base_the_full_set(self):
+        got = {(ci, base): self.main("capture", "--list", *ci, MUTATION_BASE=base)[1].count("\n") for ci in ((), ("--ci",)) for base in ("", "HEAD")}
+        c = r.component("capture") if hasattr(r, "component") else r.Component("capture")
+        self.assertEqual(got[(), ""], len(c.hand + c.generated))
+        self.assertGreater(got[("--ci",), ""], len(c.hand))
+        self.assertLess(got[("--ci",), ""], len(c.hand) + len(c.generated) // 4)
+        self.assertLess(got[("--ci",), "HEAD"], len(c.hand))
+        self.assertEqual(got[("--ci",), "HEAD"], got[(), "HEAD"])
+
+
+if __name__ == "__main__":
+    unittest.main()

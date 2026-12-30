@@ -142,8 +142,12 @@ class Load(unittest.TestCase):
         listed = {e["path"] for e in g.load().values()}
         found = {str(p.relative_to(g.REPO)) for p in g.REPO.glob("*/scripts/mutation*.py")
                  if "MUTANTS" in p.read_text("utf-8") and "__main__" in p.read_text("utf-8")}
-        self.assertGreaterEqual(len(found), 8)
+        moved = {p.parent.name for p in g.REPO.glob("*/mutation.json")}  # to scripts/mutation_run.py (Issue #402)
+        self.assertGreaterEqual(len(found) + len(moved), 8)
         self.assertEqual(found - listed, set())
+        for component in ("capture", "connector", "core", "coverage", "processing", "reader-backend"):
+            has_script = f"{component}/scripts/mutation.py" in found
+            self.assertNotEqual(has_script, component in moved, f"{component}: exactly one of a mutation script and mutation.json")
 
 
 class Rotation(unittest.TestCase):
@@ -178,21 +182,21 @@ class Rotation(unittest.TestCase):
         import io
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = g.main(["ids", "capture", "--rotate", "7", "--night", "3"])
+            rc = g.main(["ids", "processing", "--rotate", "7", "--night", "3"])
         plain = io.StringIO()
         with contextlib.redirect_stdout(plain):
-            g.main(["ids", "capture"])
+            g.main(["ids", "processing"])
         self.assertEqual(rc, 0)
         got, guarded = out.getvalue().split(), plain.getvalue().split()
         self.assertTrue(set(guarded) < set(got))
-        self.assertIn("nightly rotation 4/7 of capture:", err.getvalue())
+        self.assertIn("nightly rotation 4/7 of processing:", err.getvalue())
         self.assertIn(f"{len(got) - len(guarded)} of the", err.getvalue())
 
     def test_bad_rotation_arguments_are_refused(self):
         import contextlib
         import io
-        for argv in (["ids", "capture", "--rotate", "0"], ["ids", "capture", "--rotate", "x"],
-                     ["ids", "capture", "--night", "3"], ["ids", "capture", "--rotate"]):
+        for argv in (["ids", "processing", "--rotate", "0"], ["ids", "processing", "--rotate", "x"],
+                     ["ids", "processing", "--night", "3"], ["ids", "processing", "--rotate"]):
             with self.subTest(argv), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(g.main(argv), 2)
 

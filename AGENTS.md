@@ -24,7 +24,7 @@ cd connector && pip install --require-hashes --no-deps -r requirements-dev.lock 
 npm run typecheck && npm run lint && npm test && npm run build
 npx playwright install chromium && npm run e2e         # headless
 docker build -f reader/Dockerfile .                     # from the repo root
-# capture/, processing/, reader-backend/, core/: the same pip command and `python -m pytest -q`, then `python scripts/mutation.py`
+# capture/, processing/, reader-backend/, core/: the same pip command and `python -m pytest -q`, then `python scripts/mutation.py` (capture: `python ../scripts/mutation_run.py capture`)
 ```
 
 ## Rules that tests and review enforce

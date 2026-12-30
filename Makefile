@@ -74,7 +74,7 @@ check-core: ruff-setup core/.venv/.ok
 check-capture: ruff-setup capture/.venv/.ok
 	$(call ruff_check,capture)
 	cd capture && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
-	python3 scripts/guarded_mutation.py check capture
+	python3 scripts/mutation_run.py capture --check
 
 check-coverage: ruff-setup coverage/.venv/.ok
 	$(call ruff_check,coverage)

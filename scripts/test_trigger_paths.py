@@ -11,6 +11,7 @@ lists themselves are pinned below.
 
 Run from the repository root:   python3 -m unittest scripts/test_trigger_paths.py"""
 import ast
+import json
 import re
 import os
 import sys
@@ -27,7 +28,7 @@ SCRIPTS = {
     "core": ["core/scripts/mutation.py", "core/scripts/mutation-jobs.py"],
     "reader-backend": ["reader-backend/scripts/mutation.py"],
     "connector": ["connector/scripts/mutation.py"],
-    "capture": ["capture/scripts/mutation.py"],
+    "capture": ["capture/mutation.json"],
     "coverage": ["coverage/scripts/mutation.py"],
     "processing": ["processing/scripts/mutation.py"],
 }
@@ -36,15 +37,19 @@ SCRIPTS = {
 # files it lists so that its full job (make, ruff, the guarded check, the mutation selection) runs on them.
 REPRESENTATIVE = "capture"
 REPRESENTATIVE_SHARED = ["Makefile", "ruff.toml", "requirements-ruff.lock", "scripts/mutation_select.py",
-                         "scripts/guarded_mutation.py",
+                         "scripts/guarded_mutation.py", "scripts/mutation_run.py",
                          ".github/ci/guarded-mutation-baseline.txt"]
 
 
 def literal(path, name):
     """The list or dict literal bound to `name` at the top level of the Python file at path, else None. A name bound
-    more than once fails: the selector reads the last binding, and the pin must read the same one."""
+    more than once fails: the selector reads the last binding, and the pin must read the same one. For a component's
+    mutation.json, its member of that name in lower case (scripts/mutation_run.py)."""
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-        tree = ast.parse(f.read())
+        source = f.read()
+    if path.endswith(".json"):
+        return json.loads(source).get(name.lower())
+    tree = ast.parse(source)
     found = [node.value for node in tree.body if isinstance(node, ast.Assign)
              and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)]
     if len(found) > 1:
@@ -155,6 +160,7 @@ class Scaffolding(unittest.TestCase):
         self.assertEqual(sorted(self.shared), sorted([
             "Makefile", "ruff.toml", "requirements-ruff.lock",
             "scripts/mutation_select.py", "scripts/test_mutation_select.py",
+            "scripts/mutation_run.py", "scripts/test_mutation_run.py",
             "scripts/guarded_mutation.py", "scripts/test_guarded_mutation.py",
             ".github/ci/guarded-mutation/**", ".github/ci/guarded-mutation-baseline.txt",
             "scripts/ci_main_scope.py", "scripts/test_ci_main_scope.py",
@@ -165,12 +171,14 @@ class Scaffolding(unittest.TestCase):
             there = os.path.isdir if f.endswith("/**") else os.path.isfile
             self.assertTrue(there(os.path.join(ROOT, f.removesuffix("/**"))), f)
 
-    def test_a_guarded_list_starts_scaffolding_and_only_the_representative_adds_its_own(self):
+    def test_a_guarded_list_starts_scaffolding_alone(self):
         lists = [f for f in os.listdir(os.path.join(ROOT, ".github/ci/guarded-mutation")) if f.endswith(".yml")]
-        self.assertGreaterEqual(len(lists), 10)
+        moved = [s for scripts in SCRIPTS.values() for s in scripts if s.endswith("/mutation.json")]
+        self.assertGreaterEqual(len(lists) + len(moved), 10)
         for f in lists:
-            want = {"scaffolding", REPRESENTATIVE} if f == f"{REPRESENTATIVE}.yml" else {"scaffolding"}
-            self.assertEqual(g.components_for([f".github/ci/guarded-mutation/{f}"], self.paths), want, f)
+            self.assertEqual(g.components_for([f".github/ci/guarded-mutation/{f}"], self.paths), {"scaffolding"}, f)
+        for f in moved:
+            self.assertEqual(g.components_for([f], self.paths), {f.split("/")[0]}, f)
 
     def test_a_ruff_only_change_starts_scaffolding_and_one_component(self):
         self.assertEqual(g.components_for(["ruff.toml"], self.paths), {"scaffolding", REPRESENTATIVE})

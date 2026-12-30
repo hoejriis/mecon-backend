@@ -258,7 +258,8 @@ class Filing(unittest.TestCase):
 class Workflows(unittest.TestCase):
     """Every scheduled workflow records its mutant runs' outcomes and ends with the report job."""
     MUTANT_CMDS = (r"python scripts/mutation\.py \$MUTATION_IDS", r"python scripts/mutation-jobs\.py",
-                   r"node scripts/mutation\.mjs$", r"node scripts/\$\{\{ matrix\.script \}\}")
+                   r"node scripts/mutation\.mjs$", r"node scripts/\$\{\{ matrix\.script \}\}",
+                   r"python scripts/mutation_run\.py \S+ --ci")
 
     def scheduled(self):
         for fname in sorted(os.listdir(WF)):
@@ -281,7 +282,7 @@ class Workflows(unittest.TestCase):
                 checked += 1
                 # the wrapper is on this line or the one it continues
                 self.assertIn("mutation_outcome.py", text[max(0, text.find(ln) - 400): text.find(ln) + len(ln)], (fname, s))
-        self.assertGreaterEqual(checked, 8)
+        self.assertGreaterEqual(checked, 9)
 
     def test_every_scheduled_workflow_has_the_report_job_on_schedule_and_dispatch_only(self):
         n = 0

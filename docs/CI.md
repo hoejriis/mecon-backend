@@ -164,6 +164,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   i/7 of <script>: k of the n mutants outside the guarded list ..."). A pull request that samples a script-only change
   leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one
   seventh of its set by the day.
+- A component with a `mutation.json` has no such script or list: `scripts/mutation_run.py` (Issue #402) reads the
+  mutants of its guarded code from that file and generates the others from the source, so a mutant of unguarded code is never
+  committed or classified. Its full set (nightly, manual and `full-ci` runs) is every guarded one and the night's seventh of
+  the generated ones. A guarded survivor fails a pull request; a generated one is listed in the job log and fails nothing.
+  A pull request runs the guarded ones it touches (all of them after a change to the runner, the tests or what they read)
+  and at most 20 generated ones on changed lines; the 40-mutant sample above is for the other scripts.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
@@ -172,7 +178,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   job and ends within minutes: its `scope` job runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
   runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
   different commit, no finished nightly, or any error runs the set in full.
-- A manual run (`workflow_dispatch`) runs every mutant.
+- A manual run (`workflow_dispatch`) runs every mutant; for a component with a `mutation.json`, its full set.
 - Every mutant must be classified in its script's file there (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
   the component workflow's guarded-mutation check step fails. Check before you push:

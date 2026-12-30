@@ -39,7 +39,10 @@ and the envelope's bytes without its trailing ``usig`` member, exactly as receiv
 with that device's own key is None. The envelope's members are then read as the dispatch result
 (contracts/device-dispatch/v1, ``result.schema.json``): ``id`` is the request id, ``job_id`` the job number, ``status``
 the device's answer, ``error`` (beside ``status``) its error code, and ``state``, ``mark``, ``epoch``, ``outcome``,
-``duty_held``, ``rf_count`` and ``data`` are read from ``result``. **That mapping is this core's reading, not a
+``duty_held``, ``rf_count`` and ``data`` are read from ``result``; ``boot`` is the boot counter the device signed
+(``usig_boot``). The answer to a ``device.reboot`` is an empty result (the firmware's ``device.reboot.result.json``): it
+is read as the state ``accepted``, the device's acknowledgement. The answer to a ``hello`` names no job: it is opened as
+``hello`` with its boot counter, which must be the one it was signed under (``epoch``), and nothing else of it. **That mapping is this core's reading, not a
 contract's:** no contract in this repository says where a firmware answer carries its job state, its replay mark or
 its epoch. An event (``ev``) is not opened: the signed bytes of an event are not specified here either. Both are
 contract gaps to settle before the broker transport runs on real devices.
@@ -54,6 +57,7 @@ from collections.abc import Callable
 
 from ..devices import api as devices_api
 from .ports import Clock
+from .returns import is_boot
 
 BACKEND = "backend"  # the Backend's own caller; an account id is ``acc_<hex>`` and never this
 RIGHTS = ("fleet_owner", "assigned_user")
@@ -143,13 +147,23 @@ class DeviceVerifier:
         if env is None or "ev" in env or env.get("v") != 1 or isinstance(env.get("v"), bool):
             return None
         rid, job, status = env.get("id"), env.get("job_id"), env.get("status")
+        boot, inner = env.get("usig_boot"), env.get("result")
+        if env.get("op") == "hello":
+            if status != "ok" or "job_id" in env or not (isinstance(rid, str) and REQUEST_ID.fullmatch(rid)) \
+                    or not isinstance(inner, dict) or not is_boot(boot) or inner.get("epoch") != boot:
+                return None
+            return {"signed_by": device, "request_id": rid, "job_number": None, "status": status, "hello": True,
+                    "boot": boot}
         if not (isinstance(rid, str) and REQUEST_ID.fullmatch(rid)) or isinstance(job, bool) \
                 or not isinstance(job, int) or not 1 <= job <= 0xFFFFFFFF or status not in STATUSES:
             return None
         out: dict = {"signed_by": device, "request_id": rid, "job_number": job, "status": status}
-        inner = env.get("result")
+        if is_boot(boot):
+            out["boot"] = boot
         if isinstance(inner, dict):
             out.update({k: inner[k] for k in FROM_RESULT if k in inner})
+        if env.get("op") == "device.reboot" and status == "ok" and inner == {}:
+            out["state"] = "accepted"
         if "error" in env:
             out["error"] = env["error"]
         if (status == "ok") != ("state" in out) or (status == "ok" and "error" in out):

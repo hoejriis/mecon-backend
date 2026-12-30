@@ -22,7 +22,9 @@ it, a preview's expiry to the second and its lifetime, a preview used once, the 
 after a change, the apply raising it), the confirmation, the key's replay (the first answer, a conflict for another
 preview, one caller's own), the order of the apply, a reboot's busy rule, what is cancellable (nothing sent, nothing
 to a revoked device), the audit of a cancel and of an expiry, and the schema's guards under the preview, the apply and
-the job. Those mutants name their own test files (a fifth member), so they do not rerun the whole suite.
+the job. And a reboot's confirmation (``jobs/returns.py``, ``dm-reboot``): only a signed hello from its own device, asked
+for after the acknowledgement, with a higher boot counter. Those mutants name their own test files (a fifth member), so
+they do not rerun the whole suite.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass. Each edit must match its text exactly once; the file is compared with its backup to prove the edit
@@ -50,7 +52,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
          "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
-         "tests/test_jobs_hold_delivery.py"]
+         "tests/test_jobs_hold_delivery.py", "tests/test_jobs_returns.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -58,7 +60,11 @@ B, W = "jobs/broker.py", "jobs/worker.py"
 H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
+N = "jobs/returns.py"
 DM_TESTS = ["tests/test_jobs_dm_routes.py"]
+RB_TESTS = ["tests/test_jobs_returns.py"]
+RB_PORT = ["tests/test_devices_enrolment.py"]
+RB_CASES = ["tests/test_devices_enrolment_cases.py"]
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -529,6 +535,43 @@ MUTANTS = [
      [('a.response["outcome"] == "pinned" and self', 'False and self')]),
     ("hw21", "a request sent before its transport was kept repeats on any", S,
      [('return ("broker" if row is None else row[0]), unsent', 'return (None if row is None else row[0]), unsent')]),
+    # ---- a reboot is confirmed by the device's return (contracts/device-management/v1, dm-reboot) ----
+    ("rb1", "a reconnect in the same start confirms a reboot", N,
+     [("boot <= row[1]:", "boot < row[1]:")], RB_TESTS),
+    ("rb2", "a result of the device confirms a reboot", S,
+     [('if kind == "final_success" and returns', 'if False and returns')], RB_TESTS),
+    ("rb3", "another device's hello confirms a reboot", N,
+     [('r.get("signed_by") != j.device or ', '')], RB_TESTS),
+    ("rb4", "a hello after the job ended changes it", N,
+     [('j.device or j.state != "running":', 'j.device:')], RB_TESTS),
+    ("rb5", "a revoked device is asked for its hello", N,
+     [("    if not tx.authority_ok(j):", "    if False:")], RB_TESTS),
+    ("rb6", "a halted reboot is asked again once the right returns", N,
+     [("        j.halted = True\n", "")], RB_TESTS),
+    ("rb7", "the hello is asked for before the device can have restarted", N,
+     [("? >= b.acked_at + ? ", "? + ? >= b.acked_at ")], RB_TESTS),
+    ("rb8", "the hello is asked for in every round", N,
+     [("OR ? >= b.asked_at + ?)", "OR ? + ? >= b.asked_at)")], RB_TESTS),
+    ("rb9", "an acknowledgement without a boot counter counts as the first start", N,
+     [("boot if is_boot(boot) else None", "boot if is_boot(boot) else 0")], RB_TESTS),
+    ("rb10", "a later answer moves the baseline", S,
+     [('            if j.state == "dispatched":\n                self.set_state(j, "running")\n                returns',
+       '            if j.state == "dispatched":\n                self.set_state(j, "running")\n            returns')], RB_TESTS),
+    ("rb11", "a hello signed under another counter than it names is opened", P,
+     [(' or inner.get("epoch") != boot:', ':')], RB_PORT),
+    ("rb12", "an empty result acknowledges any operation", P,
+     [('env.get("op") == "device.reboot" and status', 'status')], RB_PORT),
+    ("rb13", "an applied reboot does not wait for the device's return", M,
+     [("            returns.expect(c, job_seq)", "            pass")], RB_CASES),
+    ("rb14", "the schema lets a reboot succeed without a return", G,
+     [("WHEN NEW.state = 'succeeded' AND EXISTS (SELECT 1 FROM jobs_reboots", "WHEN 0 AND EXISTS (SELECT 1 FROM jobs_reboots")],
+     RB_TESTS),
+    ("rb15", "the schema lets the baseline move", G,
+     [("WHEN OLD.acked_at IS NOT NULL\n", "WHEN 0\n")], RB_TESTS),
+    ("rb16", "a returned device keeps its revision", W,
+     [('if r["outcome"] == "returned":', 'if False:')], RB_TESTS),
+    ("rb17", "a confirmed reboot still shows as rebooting", M,
+     [('"succeeded": "confirmed"}', '"succeeded": "rebooting"}')], RB_CASES),
     # ---- the hold socket (contracts/connector-hold/v1, 2 to 7) ----
     ("hs1", "a token in the Authorization header is not looked at", K,
      [('    header = ws.headers.get("authorization")\n    if header is not None:',

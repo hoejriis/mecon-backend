@@ -475,4 +475,45 @@ DROP TABLE jobs_handovers;
 """,
 )
 
-STEPS = STEPS + (STEP_2, STEP_3, STEP_4, STEP_5)
+STEP_6 = Step(
+    6,
+    up="""
+CREATE TABLE jobs_reboots (
+    job_seq     INTEGER PRIMARY KEY REFERENCES jobs_jobs (seq),
+    acked_at    INTEGER,
+    boot_before INTEGER CHECK (boot_before >= 0),
+    asked_at    INTEGER,
+    no_evidence INTEGER NOT NULL DEFAULT 0 CHECK (no_evidence >= 0),
+    boot_after  INTEGER CHECK (boot_after IS NULL OR (boot_before IS NOT NULL AND boot_after > boot_before)),
+    CHECK (boot_before IS NULL OR acked_at IS NOT NULL)
+);
+CREATE TRIGGER jobs_reboot_baseline_is_fixed BEFORE UPDATE OF job_seq, acked_at, boot_before ON jobs_reboots
+WHEN OLD.acked_at IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_reboot_baseline_is_fixed');
+END;
+CREATE TRIGGER jobs_reboot_succeeds_by_its_return BEFORE UPDATE OF state ON jobs_jobs
+WHEN NEW.state = 'succeeded' AND EXISTS (SELECT 1 FROM jobs_reboots WHERE job_seq = NEW.seq AND boot_after IS NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_reboot_not_returned');
+END;
+CREATE TABLE jobs_hellos (
+    request_seq INTEGER PRIMARY KEY,
+    job_seq     INTEGER NOT NULL REFERENCES jobs_reboots (job_seq),
+    asked_at    INTEGER NOT NULL
+);
+CREATE TRIGGER jobs_hello_is_fixed BEFORE UPDATE ON jobs_hellos
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_hello_is_fixed');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_hello_is_fixed;
+DROP TABLE jobs_hellos;
+DROP TRIGGER jobs_reboot_succeeds_by_its_return;
+DROP TRIGGER jobs_reboot_baseline_is_fixed;
+DROP TABLE jobs_reboots;
+""",
+)
+
+STEPS = STEPS + (STEP_2, STEP_3, STEP_4, STEP_5, STEP_6)

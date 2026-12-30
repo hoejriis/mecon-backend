@@ -23,6 +23,8 @@ Send safety, held here and by the schema's triggers:
 - A result is applied only when it correlates (signed by the job's device, naming the request id and job number of
   the job's current attempt or of one of its controls); a result for a terminal job or a replaced attempt is ignored
   and counted. A terminal job never changes.
+- A reboot a manager applied succeeds only when its device is seen to return (``returns``): until then every answer that
+  would end another job ``succeeded`` leaves it ``running``.
 - The caller's right, the device's fleet and its blocked flag are asked of the ``Authority`` port before every
   delivery and every signing.
 
@@ -43,7 +45,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from ..db import transaction
-from . import dispatch
+from . import dispatch, returns
 from .ports import Authority, Clock, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
 
@@ -54,7 +56,8 @@ class Settings:
     opened is re-delivered on the ``redeliver_s`` cadence. A transport that must never publish the same request again
     by itself (contracts/broker/v1, "Commands") turns it off: then only a job the device answered with a plain
     ``busy`` (nothing ran, try later) is delivered again, and an unanswered one is read when quiet and otherwise ends
-    ``unknown`` at the abandon deadline."""
+    ``unknown`` at the abandon deadline. ``hello_first_s`` and ``hello_every_s``: when a device that acknowledged a reboot
+    is asked for its hello (``returns``)."""
     lease_s: int = 30
     redeliver_s: int = 60
     read_first_s: int = 900
@@ -63,6 +66,8 @@ class Settings:
     ttl_s: int = 600
     ttl_max_s: int = 86400
     redeliver_unanswered: bool = True
+    hello_first_s: int = 15
+    hello_every_s: int = 30
 
 
 DEFAULTS = Settings()
@@ -251,6 +256,14 @@ class JobStore:
     def relay_answer(self, delivery_id: str, answer: object, *, wait_s: object = None, code: object = None) -> Answer:
         """A gateway's own answer to a ``lora_relay`` delivery: never a device result (needs the ``Reach`` port)."""
         return self._run(lambda tx: tx.relay_answer(delivery_id, answer, wait_s, code))
+
+    def hellos_due(self) -> list[tuple[str, str]]:
+        """(job id, device) of every acknowledged reboot whose device is to be asked for its hello now."""
+        return returns.due(self.conn, int(self.clock()), self.settings.hello_first_s, self.settings.hello_every_s)
+
+    def ask_hello(self, job_id: str) -> Answer:
+        """A new ``hello`` request for a reboot that waits for its device's return (``returns.ask``)."""
+        return self._run(lambda tx: returns.ask(tx, job_id))
 
     def tick(self) -> Answer:
         """Expiry and the abandon deadline at the clock's time, with nothing else."""
@@ -823,7 +836,10 @@ class _Tx:
 
     def result(self, r: object, is_event: bool) -> dict:
         """Sections 4 and 6: correlate, then let the device's answer move the job, never backwards. With routes the
-        answer also settles the request's open delivery and is kept in its dispatch facts (``routes``)."""
+        answer also settles the request's open delivery and is kept in its dispatch facts (``routes``). The answer to
+        a ``hello`` is of no job's own request (``returns``)."""
+        if isinstance(r, dict) and r.get("hello") is True and not is_event:
+            return returns.heard(self, r)
         if self.rt is not None:
             self.rt.result(r)
         return self.apply(r, is_event)
@@ -841,6 +857,8 @@ class _Tx:
         if (kind == "cancelled" and j.cancel_requested_at is None) \
                 or (kind in _READ_ONCE_KINDS and j.state != "dispatched"):
             return self.ignore()
+        if kind == "final_success" and returns.awaited(self.c, j.seq):
+            kind = "open"  # a result is not a return: only the device's hello ends a reboot so
         at = iso(self.now)
         if c is not None and c["op"] == "message.get" and kind == "unknown_state":
             # The message is not on the device: evicted, lost to a reboot or never sent. It settles nothing, and the
@@ -866,6 +884,7 @@ class _Tx:
         if kind == "open":
             if j.state == "dispatched":
                 self.set_state(j, "running")
+                returns.acknowledged(self.c, j.seq, self.now, r.get("boot"))
         elif kind == "final_success":
             self.set_state(j, "succeeded", "device_final", final)
         elif kind == "final_failure":

@@ -30,6 +30,11 @@ The adapter maps each step onto the core:
   ``/device-management/jobs/...``). A preview is kept under its ``as`` name and an apply names it (``preview`` and
   ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
   the core made them, as the reference's one counter numbers its jobs.
+- ``deliver``, ``event`` and ``hello`` of a case whose every job is a reboot (``only_reboots``): the core's own worker
+  and hold transport, with an agent that holds the device (``Device``). ``deliver`` is one round of the worker; an
+  ``event`` is what the device signs: its acknowledgement (``open``) or a result, under the boot counter it has, and
+  its answer to the core's ``hello`` request. A hello the core did not ask for is the agent's unsigned one and an
+  answer to a request never made. Whether the event was applied is read off the job and the core's own counts.
 - Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
   ``capabilities`` and ``peek`` (the reference's own jobs, audit and federation events). ``SKIPPED_CASES`` names a
   case that cannot run at all and why.
@@ -48,8 +53,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.testclient import TestClient
 
+from broker_world import TestOnlyEnvelopes
 from devices_helpers import enrolled, tx
 from helpers import make_cfg
+from hold_world import FakeAgent
 from identity_helpers import BASE_URL, ORIGIN, Clock, Recorder, Rig, key_file, token_file
 from mecon_core.app import create_app
 from mecon_core.config import IdentityConfig
@@ -60,6 +67,10 @@ from mecon_core.identity import api as identity_api
 from mecon_core.identity import store as istore
 from mecon_core.jobs import api as jobs_api
 from mecon_core.jobs import dm
+from mecon_core.jobs.broker import BrokerTransport
+from mecon_core.jobs.hold import HoldTransport
+from mecon_core.jobs.store import Settings
+from mecon_core.jobs.worker import BrokerWorker
 from mecon_core.service import Core
 
 CASES = pathlib.Path(__file__).resolve().parents[2] / "contracts/device-management/v1/cases"
@@ -69,6 +80,7 @@ PEER = "peer-a"
 JOB_ID = re.compile(r"job-[0-9]+")
 SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
 JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel"}
+DEVICE_STEPS = {"deliver", "event", "hello"}  # served for a reboot only: see ``only_reboots``
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
 SKIPPED_CASES = {
@@ -147,12 +159,88 @@ def subset(want, have) -> bool:
     return want == have and type(want) is type(have)
 
 
+class Device:
+    """The devices of a case on the core's own worker: each held by an agent, answering as the case's events say. The
+    hello is asked for in the round of the event, so the case's clock, which counts to the abandon deadline, never moves."""
+
+    def __init__(self, adapter: "Adapter") -> None:
+        self.a, self.env, self.agents, self.said = adapter, TestOnlyEnvelopes(), {}, 0
+        self.boot = {did: d["boot"] for did, d in adapter.world["devices"].items()}
+        clock = adapter.rig.clock
+        self.hold = HoldTransport(self.env, clock, lambda d: adapter.world["devices"][d]["node_key"])
+        self.worker = BrokerWorker(lambda fn: tx(adapter.c, fn), BrokerTransport({}, self.env, self.env, clock),
+                                   signer=self.env, clock=clock, hold=self.hold,
+                                   settings=Settings(redeliver_unanswered=False, hello_first_s=0, hello_every_s=0))
+
+    def agent(self, did: str) -> FakeAgent:
+        if did not in self.agents:
+            self.agents[did] = FakeAgent(self.hold, did)
+            self.agents[did].connect()
+        return self.agents[did]
+
+    def job(self, st) -> tuple[int, str, str]:
+        seq = dm.store_seq(self.a.core_id(st["job"]))
+        return (seq, *self.a.c.execute("SELECT device, state FROM jobs_jobs WHERE seq = ?", (seq,)).fetchone())
+
+    def ignored(self) -> int:
+        return self.a.c.execute("SELECT value FROM jobs_counters WHERE name = 'ignored'").fetchone()[0]
+
+    def deliver(self, st) -> list[str]:
+        _, did, _ = self.job(st)
+        agent = self.agent(did)
+        before = len(agent.requests())
+        self.worker.step()
+        got = {"delivered": len(agent.requests()) == before + 1 and self.job(st)[2] == "dispatched"}
+        return [] if got == st["expect"] else [f"got {got}, expected {st['expect']}"]
+
+    def signed(self, agent: FakeAgent, **result) -> None:
+        self.said += 1  # two answers of a device are never the same bytes: the firmware counts what it signs
+        assert agent.answer({"status": "ok", "data": str(self.said), **result})["outcome"] == "recorded"
+
+    def event(self, st) -> list[str]:
+        ev, want = st["ev"], st["expect"]
+        seq, did, before = self.job(st)
+        agent, ignored = self.agent(did), self.ignored()
+        rows = self.a.c.execute("SELECT request_seq, job_number FROM jobs_attempts WHERE job_seq = ?", (seq,)).fetchall()
+        no_evidence = self.evidence(seq)
+        if ev["kind"] == "hello":
+            boot = {"boot": ev["boot"]} if "boot" in ev else {}
+            agent.upload({"type": "iface_hello", "hello": {"epoch": ev.get("boot")}})
+            sent = len(agent.requests())
+            self.worker.step()
+            asked = [r for r in agent.requests()[sent:] if json.loads(r["wire"])["command"]["op"] == "hello"]
+            for rid in [r["id"] for r in asked] or ["rq-999"]:
+                self.signed(agent, request_id=rid, job_number=None, hello=True, **boot)
+        else:
+            state = {"open": "accepted", "result": "applied"}[ev["kind"]]
+            self.signed(agent, request_id=f"rq-{rows[-1][0]}", job_number=rows[-1][1], state=state, boot=self.boot[did])
+        after = self.job(st)[2]
+        if want["applied"]:
+            return [] if after == want["state"] != before else [f"{before} to {after}, expected {want}"]
+        why = "no_boot_evidence" if self.evidence(seq) > no_evidence else before if ev["kind"] == "hello" else "result"
+        reason = {"no_boot_evidence": "no_boot_evidence", "dispatched": "out_of_order", "unknown": "terminal",
+                  "result": "wrong_result"}.get(why)
+        counted = ev["kind"] == "result" or self.ignored() > ignored
+        return [] if after == before and counted and reason == want["reason"] else \
+            [f"{before} to {after}, {reason}, counted {counted}, expected {want}"]
+
+    def evidence(self, seq: int) -> int:
+        return self.a.c.execute("SELECT no_evidence FROM jobs_reboots WHERE job_seq = ?", (seq,)).fetchone()[0]
+
+    def step(self, st) -> list[str]:
+        if st["do"] == "hello":  # outside any job: the counter it runs under from now on
+            self.boot[st["device"]] = st["boot"]
+            return []
+        return self.deliver(st) if st["do"] == "deliver" else self.event(st)
+
+
 class Adapter:
     def __init__(self, rig, world: dict) -> None:
         self.rig, self.world = rig, world
         self.c = connect(rig.core.path("core"))
         self.ids: dict[str, str] = {}  # the core's id -> the case's
         self.numbered: set[str] = set()  # the job ids the core made, as the answers showed them
+        self.device: Device | None = None  # made at the first step a device takes part in
         self.previews: dict[str, dict] = {}  # a preview's answer, under the name its step gave it (``as``)
         self._seed()
 
@@ -431,6 +519,12 @@ def check(where: str, e: dict, status: int, body: dict) -> list[str]:
     return bad
 
 
+def only_reboots(case) -> bool:
+    """Every job the case makes is a reboot's: the one operation this core carries to a device."""
+    ops = [st["body"].get("operation") for st in case["steps"] if st["do"] == "preview"]
+    return bool(ops) and set(ops) == {"device.reboot"} and not any(st["do"] == "read" for st in case["steps"])
+
+
 def unserved(case) -> list[str]:
     """What the case needs that this core does not serve, in the order it first appears: a step it has no route for
     (``deliver``, ``event``, ``read``, ``console`` ...), a step another peer takes, a second peer in the world."""
@@ -441,7 +535,8 @@ def unserved(case) -> list[str]:
         kind = st["do"]
         if st.get("peer", PEER) != PEER:
             kind = f"a step at another peer ({kind})"
-        elif kind in SERVED or kind in JOB_STEPS or kind in SKIPPED_STEPS or kind in HARNESS_STEPS:
+        elif kind in SERVED or kind in JOB_STEPS or kind in SKIPPED_STEPS or kind in HARNESS_STEPS \
+                or (kind in DEVICE_STEPS and only_reboots(case)):
             continue
         if kind not in out:
             out.append(kind)
@@ -476,6 +571,10 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
                 a.world_step(st)
+            elif st["do"] in DEVICE_STEPS:
+                a.device = a.device or Device(a)
+                bad += [f"{where}: {m}" for m in a.device.step(st)]
+                ran += 1
             elif st["do"] == "sweep":
                 bad += [f"{where}: {m}" for m in a.sweep(st.get("expect", {}))]
                 ran += 1
@@ -528,8 +627,8 @@ def classify(rig, case) -> str:
 
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
-# answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01", "job-08"}
+# answer is the case's: a reboot from its preview to its confirmation, and a preview of an operation it does not carry is refused by the caller's right first.
+REPLAYED = {"cfg-09", "cfg-23", "cfg-24", "cfg-32", "upd-01", "job-08"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

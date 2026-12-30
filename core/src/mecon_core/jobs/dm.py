@@ -28,8 +28,8 @@ the number of an enrolment's job (``job-<n>`` of the enrolment's own sequence): 
 and ``cancelJob`` by their id. An enrolment's job is served by the ``Enrolments`` given to the routes.
 
 **The reboot's view.** A reboot job shows its phase: ``requested`` while it waits or is sent, ``rebooting`` once the
-device acknowledged it (and after its final answer: this core reads no hello and no boot counter yet, so it never says
-``confirmed``), ``not_confirmed`` when it ended any other way.
+device acknowledged it, ``confirmed`` once the device is seen to have started again, the one way the job succeeds
+(``returns``: a signed hello with a higher boot counter), and ``not_confirmed`` when it ended any other way.
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 
 from .. import access
 from ..devices import api as devices_api
+from . import returns
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
@@ -80,7 +81,7 @@ STATUS = {
 _PREVIEW_ID = re.compile(r"prv-([1-9][0-9]{0,17})")
 _JOB_ID = re.compile(r"job-([1-9][0-9]{0,17})")
 _OPEN = ("accepted", "dispatched", "running")
-_PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "rebooting"}
+_PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "confirmed"}
 
 
 class Refused(Exception):
@@ -275,6 +276,8 @@ class DeviceJobs:
         job_seq = int(out["job_id"].split("_")[1])
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
+        if op == "device.reboot":
+            returns.expect(c, job_seq)
         c.execute("UPDATE jobs_dm_previews SET consumed = 1 WHERE seq = ?", (seq,))
         audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,
                                 job_id=job_id(job_seq))

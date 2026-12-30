@@ -1158,8 +1158,18 @@ peer_id = "peer-a"     # this peer on the jobs it owns; the same as enrolment.pe
     POST /device-management/jobs/list         listJobs
     POST /device-management/jobs/cancel       cancelJob
 
-Only `device.reboot` is carried. With `[enrolment]`, an enrolment's own jobs are read, listed and cancelled here too.
-`tests/test_jobs_hold_delivery.py` runs a reboot from the HTTP request to the device's answer over a real socket.
+Only `device.reboot` is carried. It is confirmed by the device's return, not by its answer (`jobs/returns.py`):
+
+- The device's signed acknowledgement moves the job to `running` and gives the boot counter it had. The firmware's empty
+  answer to `device.reboot` is that acknowledgement.
+- 15 s later, and then every 30 s, the worker sends the device a new signed `hello` request, over the hold or the broker,
+  whichever reaches it then. An answer signed by that device with a higher boot counter ends the job `succeeded` with its
+  reboot `confirmed`. A lower or equal counter is a reconnect: it is counted and changes nothing.
+- A connector agent's own `iface_hello` is not signed, so it confirms nothing.
+- A device never seen to return leaves the job `unknown` at the abandon deadline (an hour after the request was signed).
+
+With `[enrolment]`, an enrolment's own jobs are read, listed and cancelled here too.
+`tests/test_jobs_hold_delivery.py` runs a reboot from the HTTP request to the device's return over a real socket.
 
 ### The device-request signer
 

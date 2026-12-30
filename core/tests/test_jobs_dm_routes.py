@@ -476,14 +476,15 @@ def test_a_job_the_device_answered_shows_the_phase_the_core_can_vouch_for(w):
             w.c.execute("PRAGMA foreign_keys = ON")
             w.c.execute("DROP TRIGGER IF EXISTS jobs_state_moves_by_the_table")
             w.c.execute("DROP TRIGGER IF EXISTS jobs_terminal_is_final")
+            w.c.execute("DROP TRIGGER IF EXISTS jobs_reboot_succeeds_by_its_return")
             w.c.execute("UPDATE jobs_jobs SET state = ?, outcome_reason = ?, outcome_at = ? WHERE seq = 1",
                         (s, reason, T0 if reason else None))
         return w.post(w.owner, "jobs/read", job_id=jid)[1]
 
     assert state("dispatched")["reboot"] == {"phase": "requested"}
     assert state("running")["reboot"] == {"phase": "rebooting"}
-    # no hello and no boot counter is read yet: a device's final answer never says the device came back
-    assert state("succeeded", "device_final")["reboot"] == {"phase": "rebooting"}
+    # a reboot succeeds only by the device's return (test_jobs_returns), so that is what it says
+    assert state("succeeded", "device_final")["reboot"] == {"phase": "confirmed"}
     for s, r in (("failed", "device_final"), ("unknown", "abandon_deadline"), ("refused", "nothing_ran")):
         assert state(s, r)["reboot"] == {"phase": "not_confirmed"}, s
 

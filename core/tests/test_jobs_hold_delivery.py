@@ -421,7 +421,7 @@ def app(tmp_path):
         b = FakeBroker(url.name)
         b.add_login("backend-test", BACKEND_CREDENTIAL, "backend", [])
         return FakeLink(b, transport)
-    svc = build_broker(core, envelopes(), link=link)
+    svc = build_broker(core, envelopes(), link=link, clock=clock)
     # hold_recheck_s: the periodic check never runs here, so only the check at the send can stop a revoked token
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident, broker=svc, hold_recheck_s=3600)) as c:
         t = TokenWorld(Rig(core, ident, c, token, clock, Recorder()))
@@ -454,7 +454,7 @@ def until(fn, s: float = 10.0):
     return got
 
 
-def test_a_reboot_asked_over_http_goes_out_on_the_socket_and_its_answer_ends_it(app):
+def test_a_reboot_asked_over_http_goes_out_on_the_socket_and_is_confirmed_by_the_devices_return(app):
     secret = app.device_token("nora", "connector", "a")["secret"]
     job = reboot(app)
     with app.client.websocket_connect("/gateway/ws", headers={"Authorization": f"Bearer {secret}"}) as ws:
@@ -462,12 +462,19 @@ def test_a_reboot_asked_over_http_goes_out_on_the_socket_and_its_answer_ends_it(
         req = json.loads(ws.receive_text())
         body = json.loads(req["wire"])
         assert req["type"] == "iface_req" and body["command"]["op"] == "device.reboot" and body["id"] == req["id"]
-        answer = TestOnlyEnvelopes.answer(app.dev["a"], {"request_id": req["id"], "job_number": body["job_number"],
-                                                         "status": "ok", "state": "applied"})
-        ws.send_text(json.dumps({"type": "iface_result", "ref": 1, "message": answer.decode()}))
-        assert json.loads(ws.receive_text())["outcome"] == "recorded"
-    status, got = dm(app, "nora", "jobs/read", job_id=job)
-    assert status == 200 and got["state"] == "succeeded" and got["peer_id"] == "peer-a"
+
+        def upload(**result):
+            answer = TestOnlyEnvelopes.answer(app.dev["a"], {"status": "ok", **result})
+            ws.send_text(json.dumps({"type": "iface_result", "ref": 1, "message": answer.decode()}))
+            assert json.loads(ws.receive_text())["outcome"] == "recorded"
+            return dm(app, "nora", "jobs/read", job_id=job)[1]
+        got = upload(request_id=req["id"], job_number=body["job_number"], state="accepted", boot=7)
+        assert (got["state"], got["reboot"]) == ("running", {"phase": "rebooting"})
+        app.rig.clock.advance(15)
+        ask = json.loads(ws.receive_text())
+        assert ask["type"] == "iface_req" and json.loads(ask["wire"])["command"] == {"op": "hello", "args": {}}
+        got = upload(request_id=ask["id"], job_number=None, hello=True, boot=8)
+    assert (got["state"], got["reboot"], got["peer_id"]) == ("succeeded", {"phase": "confirmed"}, "peer-a")
 
 
 def test_a_token_revoked_on_an_open_socket_gets_no_request_even_before_the_recheck(app):

@@ -31,7 +31,7 @@ delivered it first; anything that does not verify, a malformed frame, or a hold 
 and nothing is recorded. ``iface_event`` is acked ``refused: events are not opened yet``: the ``Verifier`` opens no
 event (``device_ports``), as on the broker. ``iface_hello`` is the agent's own unsigned read: it proves nothing, so it is
 acked ``recorded`` once its ``node_key`` (when it carries one) matches the node key the device proved at its enrolment,
-and refused otherwise.
+and refused otherwise. It confirms no reboot: the core asks the device for a signed one over the hold (``returns``).
 
 **The token, at every send.** ``attach`` takes ``live``, which asks whether the socket's token still holds. ``send`` asks
 it before it writes, not only the socket's periodic recheck: a revoked token gets no request in between. A token that no

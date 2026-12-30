@@ -10,7 +10,9 @@ One round (``step``):
 2. the store's ``tick``: expiry and the abandon deadline;
 3. for each open job, pick the one transport its device can be reached on now (``pick``): claim it, ask the store to
    deliver, and hand each delivery's stored bytes to that transport once the store has committed it. A job whose
-   device neither can reach is not delivered at all (nothing is counted); the reason is logged once per change.
+   device neither can reach is not delivered at all (nothing is counted); the reason is logged once per change;
+4. for each reboot its device acknowledged, a signed ``hello`` request when one is due (``returns``), over the one
+   transport that reaches the device then: its answer is the only proof that the device started again.
 
 **One transport per request.** A new request to a device with an armed hold goes over the hold and over nothing else,
 also while the hold waits for an earlier answer (``hold_busy``: the job waits too). Any other device is reached over the
@@ -168,6 +170,16 @@ class BrokerWorker:
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
             for h in a.deliveries:
                 out.append(self.hand(over, device, h, retry))
+        for job_id, device in self._store(lambda s: s.hellos_due()):
+            over, _ = self.pick(device)
+            if over is None:
+                continue  # the device is away: it is asked once a transport reaches it
+            r = self._store(lambda s: s.ask_hello(job_id)).response
+            if r["outcome"] == "asked":
+                out.append(self.hand(over, device, r["handover"], False))
+            elif r["outcome"] == "not_signed":
+                self.log.warning("job %s: its hello request was not signed: %s", job_id, r["reason"],
+                                 extra={"job": job_id, "device": device, "reason": r["reason"]})
         return out
 
     def hand(self, over: str, device: str, h: dict, retry: bool) -> dict:
@@ -223,7 +235,11 @@ class BrokerWorker:
         self.write(job)
 
     def answer(self, result: dict) -> None:
-        self._store(lambda s: s.device_answer(result))
+        def job(s: JobStore) -> None:
+            r = s.device_answer(result).response
+            if r["outcome"] == "returned":  # a change of the device that its readers must see as one
+                devices_api.bump_revision(s.conn, r["device"], int(self.clock()))
+        self._store(job)
 
     def event(self, result: dict) -> None:
         self._store(lambda s: s.device_event(result))

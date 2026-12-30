@@ -13,7 +13,7 @@ What runs:
   no option           every mutant
   ids...              those
   --ci                what the workflows run: with MUTATION_BASE as below; without it (a scheduled or manual run, the full-ci
-                      label) every hand-written mutant and the night's seventh of the generated ones, so that a job's size is known
+                      label) every hand-written mutant and the night's share of the generated ones, so that a job's size is known
   MUTATION_BASE=<c>   (a pull request or push) the hand-written mutants the change since <c> touches (scripts/mutation_select.py:
                       their lines, their own entries, the tests, fixtures and settings under `always`), and at most
                       GENERATED_MAX of the generated ones on changed lines, drawn by the head commit
@@ -30,7 +30,8 @@ With `narrow` in the data file a mutant runs only the tests that reach its lines
 one does not, and one that no test is recorded to reach is listed without a run.
 mutation.json: `src` and `tests` (pytest arguments), `always`, optionally `narrow`,
 and `groups` of {group, reason, mutants}, optionally with `tests`, the pytest arguments its mutants run in place of the
-suite (their own control run comes first); a mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
+suite (their own control run comes first), and `nights`, over how many nights the generated ones are spread (7);
+a mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
 """
 import argparse
 import ast
@@ -181,6 +182,7 @@ class Component:
         self.src = self.root / self.data["src"]
         self.control_s: float | None = None  # what the control run took, once it has run
         self.hand = [m | {"tests": g["tests"]} if "tests" in g else m for g in self.data["groups"] for m in g["mutants"]]
+        self.nights = self.data.get("nights", NIGHTS)
         self.generated = generated(self.src)
 
     def texts(self, m: dict) -> dict[pathlib.Path, str]:
@@ -261,8 +263,8 @@ class Component:
         return hand + [m for m in near if m["id"] in drawn]
 
     def nightly(self, night: int, log=print) -> list[dict]:
-        part = self.generated[night % NIGHTS::NIGHTS]
-        log(f"night {night % NIGHTS + 1}/{NIGHTS}: {len(self.hand)} hand-written and {len(part)} of {len(self.generated)} generated")
+        part = self.generated[night % self.nights::self.nights]
+        log(f"night {night % self.nights + 1}/{self.nights}: {len(self.hand)} hand-written and {len(part)} of {len(self.generated)} generated")
         return self.hand + part
 
     # ---- running ----

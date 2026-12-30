@@ -26,7 +26,7 @@ WF = os.path.join(ROOT, ".github", "workflows")
 # component -> the mutation scripts whose selection runs under that component's workflow
 SCRIPTS = {
     "core": ["core/scripts/mutation.py", "core/scripts/mutation-jobs.py"],
-    "reader-backend": ["reader-backend/scripts/mutation.py"],
+    "reader-backend": ["reader-backend/mutation.json"],
     "connector": ["connector/mutation.json"],
     "capture": ["capture/mutation.json"],
     "coverage": ["coverage/mutation.json"],
@@ -205,10 +205,7 @@ class Scaffolding(unittest.TestCase):
         with open(os.path.join(WF, "scaffolding.yml"), encoding="utf-8") as f:
             text = f.read()
         tests = [f for f in self.shared if os.path.basename(f).startswith("test_")]
-        # core/scripts/mutation_cov.py is imported by connector's and reader-backend's mutation scripts too, and those two
-        # workflows no longer start on it: their narrowing tests run in the scaffolding job instead.
-        tests += ["reader-backend/scripts/test_mutation_narrow.py"]
-        self.assertGreaterEqual(len(tests), 7)
+        self.assertGreaterEqual(len(tests), 6)
         step = re.search(r"- name: The scaffolding's own unit tests\n(.*?)(?=\n      - name:)", text, re.S)
         self.assertIsNotNone(step, "scaffolding.yml has no unit-test step")
         for t in tests:

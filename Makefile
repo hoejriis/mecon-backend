@@ -90,7 +90,7 @@ check-reader-backend: ruff-setup reader-backend/.venv/.ok
 	$(call ruff_check,reader-backend)
 	cd reader-backend && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS) -m "not interop"
 	cd reader-backend && .venv/bin/python -m pytest -q -ra -m interop
-	python3 scripts/guarded_mutation.py check reader-backend
+	python3 scripts/mutation_run.py reader-backend --check
 
 check-connector: ruff-setup connector/.venv/.ok
 	$(call ruff_check,connector)

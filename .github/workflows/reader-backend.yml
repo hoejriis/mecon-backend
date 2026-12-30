@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'contracts/access-tokens/**', 'contracts/endpoint-discovery/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'scripts/compose_check.py', 'scripts/reader_backend_process_check.sh', 'scripts/smoke.sh', 'deploy/first-block/eligibility/**', 'deploy/first-block/processing.toml', 'core/src/**', 'coverage/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', 'core/tests/test_federation_discovery.py', 'core/tests/discovery_world.py', '.github/workflows/reader-backend.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
-  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
+  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and so does a manual run; the nightly results are advisory.
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
@@ -167,25 +167,24 @@ jobs:
           FULL: ${{ steps.scope.outputs.full }}
           MUTATION: ${{ steps.scope.outputs.mutation }}
         run: |
-          python3 -m unittest reader-backend/scripts/test_mutation_narrow.py
-          (cd reader-backend && python scripts/mutation.py --check-patterns)
+          python scripts/mutation_run.py reader-backend --check
           if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || [ "$FULL" = false ] || [ "$MUTATION" = false ]; then
             echo "mutation=none" >> "$GITHUB_OUTPUT"; echo "no mutants in this run"; exit 0
           fi
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
             echo "mutation=on" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # The mutants on the lines changed since the base commit, or every mutant with the full-ci label or no usable
-          # base (scripts/mutation_select.py says what else selects them).
+          # The mutants on the lines changed since the base commit, or the full set with the full-ci label or no usable
+          # base (scripts/mutation_run.py, --ci, says what that is).
           if [ "$EVENT" = pull_request ]; then
             # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
             labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR/labels" \
               | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') || labels=full-ci
-            if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; BASE=""; fi
+            if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: the full set runs"; BASE=""; fi
           fi
-          if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "no commit $BASE: every mutant runs"; BASE=""; fi
+          if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "no commit $BASE: the full set runs"; BASE=""; fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          (cd reader-backend && MUTATION_BASE="$BASE" GITHUB_OUTPUT="" python scripts/mutation.py --count) > "$RUNNER_TEMP/count.txt"
+          MUTATION_BASE="$BASE" GITHUB_OUTPUT="" python scripts/mutation_run.py reader-backend --ci --count > "$RUNNER_TEMP/count.txt"
           cat "$RUNNER_TEMP/count.txt"
           if [ "$(tail -n 1 "$RUNNER_TEMP/count.txt")" -eq 0 ]; then how=none; else how=on; fi
           echo "mutation=$how" >> "$GITHUB_OUTPUT"
@@ -215,10 +214,10 @@ jobs:
             --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml \
             --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
 
-  # The selected mutants in two halves, each with its own install and control run. Measured 2026-12-29 on two runs of every
-  # mutant (503 and 505): 39 and 45 minutes of mutants in all, and up to 13 minutes of setup and control runs per job. One
-  # job would pass 45 minutes; a half takes about 36 at the worst of those. Add a third part before the set grows by a
-  # quarter. Both start whenever anything is selected; in practice a change selects no mutant here or every one.
+  # The selected mutants in two halves, each with its own install and control run. Measured 2026-12-29 on two runs of 503
+  # and 505 mutants: 39 and 45 minutes of mutants in all, and up to 13 minutes of setup and control runs per job. One job
+  # would pass 45 minutes; a half takes about 36 at the worst of those. The full set is now 473 (`nights` in
+  # reader-backend/mutation.json holds it there). Add a third part before it passes 630.
   mutation:
     needs: test
     if: ${{ !failure() && !cancelled() && needs.test.outputs.mutation == 'on' }}
@@ -254,26 +253,20 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
-      - name: The base commit the selection diffs against (without one every mutant runs)
+      - name: The base commit the selection diffs against (without one the full set runs)
         if: needs.test.outputs.base != ''
         run: git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"
-      - name: Nightly run covers the guarded mutants and a seventh of the rest
-        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
-        # A manual run still runs every mutant; pull requests and pushes are unchanged.
-        if: github.event_name == 'schedule'
+      - name: Mutation check (sessions, tokens, send safety, the public map's exposure; generated for the rest)
+        # reader-backend/mutation.json holds the mutants of guarded code; the others are generated from the source (see
+        # scripts/mutation_run.py). A run with no base commit takes every guarded mutant and the night's share of the
+        # generated ones.
         working-directory: .
-        run: |
-          ids=$(python3 scripts/guarded_mutation.py ids reader-backend --rotate 7)
-          echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
-      - name: Mutation check (CSRF, Origin, fail-closed lookup, idempotency, no-store, events, HTTP lookup adapter, reader-core scoping and idempotency, public map feed)
         env:
           MUTATION_SHARD: ${{ matrix.part }}/2
           MUTATION_TIMEOUT_S: '1800'
         run: |
-          # shellcheck disable=SC2086
-          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation-${{ matrix.part }}" --out "$RUNNER_TEMP/mutation-outcome" -- \
-            python scripts/mutation.py $MUTATION_IDS
+          python3 scripts/mutation_outcome.py --job "mutation-${{ matrix.part }}" --out "$RUNNER_TEMP/mutation-outcome" -- \
+            python scripts/mutation_run.py reader-backend --ci
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)

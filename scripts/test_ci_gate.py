@@ -881,8 +881,8 @@ class OneJobReaderBackend(unittest.TestCase):
             os.makedirs(os.path.join(d, "reader-backend"))
             os.makedirs(os.path.join(d, "bin"))
             stubs = {
-                "python": '#!/bin/sh\ncase "$2" in\n--check-patterns) [ "$FAIL" = patterns ] && exit 3; echo ok ;;\n'
-                          '--count) [ "$FAIL" = count ] && exit 3; echo "$MUTATION_BASE" > "$RUNNER_TEMP/base"; echo "mutation selection"; '
+                "python": '#!/bin/sh\ncase "$*" in\n"scripts/mutation_run.py reader-backend --check") [ "$FAIL" = patterns ] && exit 3; echo ok ;;\n'
+                          '"scripts/mutation_run.py reader-backend --ci --count") [ "$FAIL" = count ] && exit 3; echo "$MUTATION_BASE" > "$RUNNER_TEMP/base"; echo "mutation selection"; '
                           f'echo {count} ;;\n*) exit 9 ;;\nesac\n',
                 "python3": f'#!/bin/sh\n[ "$1" = -m ] && exit 0\nexec {sys.executable} "$@"\n',
                 "curl": "#!/bin/sh\nexit 7\n" if labels is None else f"#!/bin/sh\necho '{labels}'\n"}
@@ -913,7 +913,7 @@ class OneJobReaderBackend(unittest.TestCase):
             rc, got, base, used = self._plan(count)
             self.assertEqual((rc, got, used), (0, {"base": base, "mutation": want}, base), count)
 
-    def test_full_ci_unknown_labels_and_an_unknown_base_select_every_mutant(self):
+    def test_full_ci_unknown_labels_and_an_unknown_base_select_the_full_set(self):
         for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"base": "f" * 40}, {"base": ""}):
             rc, got, _, used = self._plan(505, **kw)
             self.assertEqual((rc, got, used), (0, {"base": "", "mutation": "on"}, ""), kw)

@@ -1,0 +1,973 @@
+{
+ "src": "src/mecon_reader_backend",
+ "narrow": true,
+ "nights": 28,
+ "tests": ["-m", "not interop"],
+ "always": ["reader-backend/tests/", "reader-backend/pyproject.toml", "contracts/reader-api/", "contracts/observations/", "contracts/session-lookup/", "contracts/reader-core/", "contracts/public-map/", "contracts/fleet-receivers/", "contracts/access-tokens/", "contracts/endpoint-discovery/", "core/tests/interop_driver.py", "core/tests/identity_helpers.py", "core/tests/helpers.py"],
+ "groups": [
+  {"group": "csrf-origin-lookup",
+   "reason": "auth: CSRF token and Origin passed and checked on writes, bearer token asked from the lookup",
+   "mutants": [
+    {"id": "c1", "file": "app.py", "breaks": "the CSRF token is dropped when calling the lookup", "edits": [
+     ["csrf_token=request.headers.get(\"x-csrf-token\") if purpose == \"write\" else None,", "csrf_token=None,"]]},
+    {"id": "c2", "file": "app.py", "breaks": "the Origin is dropped when calling the lookup", "edits": [
+     ["                                        origin=request.headers.get(\"origin\"),\n", "                                        origin=None,\n"]]},
+    {"id": "c3", "file": "app.py", "breaks": "the Origin check is bypassed (the Reader's own origin is passed instead)", "edits": [
+     ["                                        origin=request.headers.get(\"origin\"),\n", "                                        origin=cfg.reader_origins[0],\n"]]},
+    {"id": "c4", "file": "app.py", "breaks": "a write is resolved with purpose=read", "edits": [
+     ["answer = await sessions.resolve(credential, purpose,", "answer = await sessions.resolve(credential, \"read\" if purpose == \"write\" else purpose,"]]},
+    {"id": "c5", "file": "sessions.py", "breaks": "a write is served from the read cache", "edits": [
+     ["        cacheable = purpose in (\"read\", \"session\") and not bearer\n", "        cacheable = purpose in (\"read\", \"session\", \"write\") and not bearer\n"]]},
+    {"id": "c6", "file": "app.py", "breaks": "the pre-session login Origin check removed", "edits": [
+     ["        if cfg.login_origin_precheck and not login_origin_allowed(\n                request.headers.get(\"origin\")", "        if False and not login_origin_allowed(\n                request.headers.get(\"origin\")"]]},
+    {"id": "c7", "file": "fakes/lookup.py", "breaks": "CSRF check removed (fake lookup)", "edits": [
+     ["if csrf_token is None or not hmac.compare_digest(csrf_token.encode(), expected.encode()):", "if False:"]]},
+    {"id": "c8", "file": "fakes/lookup.py", "breaks": "CSRF accepted when absent (fake lookup)", "edits": [
+     ["if csrf_token is None or not hmac", "if csrf_token is not None and not hmac"]]},
+    {"id": "c9", "file": "fakes/lookup.py", "breaks": "Origin check removed (fake lookup)", "edits": [
+     ["if not (listed or sec_fetch_site == \"same-origin\"):", "if False:"]]},
+    {"id": "a1", "file": "app.py", "breaks": "a lookup carries no Sec-Fetch-Site", "edits": [
+     ["                                        sec_fetch_site=request.headers.get(\"sec-fetch-site\"),\n                                        credential_kind=kind)", "                                        sec_fetch_site=None,\n                                        credential_kind=kind)"]]}
+   ]},
+  {"group": "session-handling",
+   "reason": "auth: expired, malformed and revoked sessions, logout, cookie cleared, one caller never served for another credential",
+   "mutants": [
+    {"id": "s1", "file": "sessions.py", "breaks": "core_unavailable served from a cached caller past the cache bound", "edits": [
+     ["if hit.until > now and not self._expired(hit.caller):", "if not self._expired(hit.caller):"]]},
+    {"id": "s4", "file": "sessions.py", "breaks": "an expired session served", "edits": [
+     ["        if self._expired(answer):\n            return Denied(\"expired\")\n", ""]]},
+    {"id": "s5", "file": "sessions.py", "breaks": "a cached caller served past its expiry", "edits": [
+     ["if hit.until > now and not self._expired(hit.caller):", "if hit.until > now:"]]},
+    {"id": "s6", "file": "sessions.py", "breaks": "a malformed lookup answer served", "edits": [
+     ["        if not caller_is_well_formed(answer):\n", "        if False:\n"]]},
+    {"id": "s6b", "file": "sessions.py", "breaks": "an in-process caller with an unknown capability is served", "edits": [
+     ["                and set(c.capabilities) <= set(CAPABILITY_NAMES) | set(OPTIONAL_CAPABILITY_NAMES)\n", ""]]},
+    {"id": "s6c", "file": "sessions.py", "breaks": "an in-process caller with a session role outside the enum is served", "edits": [
+     ["and all(c.capabilities[n] in CAPABILITY_STATES for n in OPTIONAL_CAPABILITY_NAMES if n in c.capabilities)", "and True"]]},
+    {"id": "s7", "file": "sessions.py", "breaks": "a revocation from the feed leaves the cached caller", "edits": [
+     ["        self.forget_session(rev.session_ref)\n        for ev", "        for ev"]]},
+    {"id": "s8", "file": "app.py", "breaks": "logout leaves the cached caller", "edits": [
+     ["        sessions.revoke_local(c.session_ref)\n", ""]]},
+    {"id": "s9", "file": "app.py", "breaks": "a 401 does not clear the cookie", "edits": [
+     ["return Refusal(401, \"unauthenticated\", \"no valid session\", clear_cookie=True)", "return Refusal(401, \"unauthenticated\", \"no valid session\", clear_cookie=False)"]]}
+   ]},
+  {"group": "session-isolation-against-the-core",
+   "reason": "authority: one caller is never served for another credential, checked against the public core",
+   "tests": ["-m", "interop", "tests/test_core_isolation.py"],
+   "mutants": [
+    {"id": "is1", "file": "sessions.py", "breaks": "a cached Caller is answered for any credential, so one user's list is served with another's session", "edits": [
+     ["            hit = self._cache.get(credential)\n", "            hit = next(iter(self._cache.values()), None)\n"]]}
+   ]},
+  {"group": "cookie-and-cache-headers",
+   "reason": "auth: no-store on responses, HttpOnly session cookie",
+   "mutants": [
+    {"id": "h1", "file": "app.py", "breaks": "Cache-Control: no-store dropped", "edits": [
+     ["    return {\"Cache-Control\": \"no-store\"}", "    return {}"]]},
+    {"id": "h2", "file": "app.py", "breaks": "the session cookie is not HttpOnly", "edits": [
+     ["secure=secure, httponly=True, samesite=\"strict\")", "secure=secure, httponly=False, samesite=\"strict\")"]]}
+   ]},
+  {"group": "stream-revocation",
+   "reason": "auth: an open stream learns of revocation, no caching while the revocation feed is down",
+   "mutants": [
+    {"id": "e5", "file": "sessions.py", "breaks": "an open stream is not told of its revocation", "edits": [
+     ["        for ev in self._streams.get(rev.session_ref, ()):\n            ev.set()", "        for ev in self._streams.get(rev.session_ref, ()):\n            pass"]]},
+    {"id": "e6", "file": "sse.py", "breaks": "the stream does not close on revocation", "edits": [
+     ["            if revoked.is_set():\n                yield revoked_frame_for(cursor)\n                return", "            if revoked.is_set():\n                await asyncio.sleep(0.05)"]]},
+    {"id": "e7", "file": "sse.py", "breaks": "the stream stays open when the revocation feed is down", "edits": [
+     ["            if sessions.feed_down_for() > feed_down_close_s:\n                return", "            if False:\n                return"]]},
+    {"id": "r1", "file": "sessions.py", "breaks": "an answer is cached although a revocation arrived while the lookup ran", "edits": [
+     ["if cacheable and epoch == self._revocation_epoch and self.feed_up:", "if cacheable and self.feed_up:"]]},
+    {"id": "r2", "file": "sessions.py", "breaks": "answers are cached while the revocation feed is down", "edits": [
+     ["if cacheable and epoch == self._revocation_epoch and self.feed_up:", "if cacheable and epoch == self._revocation_epoch:"]]},
+    {"id": "g1", "file": "sessions.py", "breaks": "the feed starts as up (caching before the subscription is confirmed)", "edits": [
+     ["        self.feed_up = False\n        self.feed_down_since: float | None = None", "        self.feed_up = True\n        self.feed_down_since: float | None = None"]]},
+    {"id": "g2", "file": "sessions.py", "breaks": "a Revocation is taken as the up signal (Subscribed ignored)", "edits": [
+     ["                    if isinstance(item, Subscribed):\n                        self._subscribed()", "                    if isinstance(item, Subscribed):\n                        pass"],
+     ["                    elif isinstance(item, Revocation):\n                        self._revoked(item)", "                    elif isinstance(item, Revocation):\n                        self._subscribed()\n                        self._revoked(item)"]]},
+    {"id": "g3", "file": "sessions.py", "breaks": "the feed stays up after it ends", "edits": [
+     ["            self.feed_up = False\n            if self.feed_down_since is None:", "            if self.feed_down_since is None:"]]},
+    {"id": "rc13", "file": "sse.py", "breaks": "a stream whose session the core finds ended closes without session_revoked", "edits": [
+     ["                if e.code == \"session_ended\":\n", "                if False:\n"]]}
+   ]},
+  {"group": "login-origin",
+   "reason": "auth: login Origin and Sec-Fetch-Site rules, no account oracle, in the facade and the fake core",
+   "mutants": [
+    {"id": "c6b", "file": "app.py", "breaks": "the code confirmation's pre-session Origin check removed", "edits": [
+     ["        rid = request.path_params[\"request_id\"]\n        origin, site = request.headers.get(\"origin\"), request.headers.get(\"sec-fetch-site\")\n        if cfg.login_origin_precheck and not", "        rid = request.path_params[\"request_id\"]\n        origin, site = request.headers.get(\"origin\"), request.headers.get(\"sec-fetch-site\")\n        if False and not"]]},
+    {"id": "c6c", "file": "app.py", "breaks": "the link page's confirm button loses its Origin pre-check", "edits": [
+     ["    async def confirm_login_link(request: Request) -> Response:\n        origin, site = request.headers.get(\"origin\"), request.headers.get(\"sec-fetch-site\")\n        if cfg.login_origin_precheck and not", "    async def confirm_login_link(request: Request) -> Response:\n        origin, site = request.headers.get(\"origin\"), request.headers.get(\"sec-fetch-site\")\n        if False and not"]]},
+    {"id": "l1", "file": "app.py", "breaks": "the facade passes no Origin to the core's login start", "edits": [
+     ["core.start_login(body[\"email\"], origin=request.headers.get(\"origin\"),", "core.start_login(body[\"email\"], origin=None,"]]},
+    {"id": "l2", "file": "app.py", "breaks": "the facade passes the Reader's own origin to the core's login start", "edits": [
+     ["core.start_login(body[\"email\"], origin=request.headers.get(\"origin\"),", "core.start_login(body[\"email\"], origin=cfg.reader_origins[0],"]]},
+    {"id": "l3", "file": "app.py", "breaks": "the facade passes no Sec-Fetch-Site to the core's login start", "edits": [
+     ["                                              sec_fetch_site=request.headers.get(\"sec-fetch-site\"),\n", "                                              sec_fetch_site=None,\n"]]},
+    {"id": "l4", "file": "fakes/core.py", "breaks": "the fake core's login Origin check removed", "edits": [
+     ["        w = self.world\n        if not self._login_origin_allowed(origin, sec_fetch_site):", "        w = self.world\n        if False:"]]},
+    {"id": "l6", "file": "fakes/core.py", "breaks": "the fake core finds no login for a never-issued young request id's code (an account oracle)", "edits": [
+     ["        if r is None and self._unknown_state(request_id) == \"pending\":\n", "        if False:\n"]]},
+    {"id": "l7", "file": "fakes/core.py", "breaks": "the fake core reads a never-issued young request id expired at once", "edits": [
+     ["            state = self._unknown_state(request_id)\n", "            state = \"expired\"\n"]]},
+    {"id": "l4b", "file": "fakes/core.py", "breaks": "the fake core's link confirmation Origin check removed", "edits": [
+     ["        self._login_limit(client_address)\n        if not self._login_origin_allowed(origin, sec_fetch_site):", "        self._login_limit(client_address)\n        if False:"]]},
+    {"id": "o1", "file": "app.py", "breaks": "login Origin rule: the OR made an AND (facade pre-check)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin.rstrip(\"/\") in allow) and sec_fetch_site == \"same-origin\""]]},
+    {"id": "o2", "file": "app.py", "breaks": "login Origin rule: trailing slash not stripped (facade pre-check)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin in allow) or sec_fetch_site == \"same-origin\""]]},
+    {"id": "o3", "file": "app.py", "breaks": "login Origin rule: Sec-Fetch-Site branch removed (facade pre-check)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin.rstrip(\"/\") in allow)"]]},
+    {"id": "o4", "file": "app.py", "breaks": "login Origin rule: allow-list branch removed (facade pre-check)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "sec_fetch_site == \"same-origin\""]]},
+    {"id": "p1", "file": "fakes/core.py", "breaks": "login Origin rule: the OR made an AND (fake core)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin.rstrip(\"/\") in allow) and sec_fetch_site == \"same-origin\""]]},
+    {"id": "p2", "file": "fakes/core.py", "breaks": "login Origin rule: trailing slash not stripped (fake core)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin in allow) or sec_fetch_site == \"same-origin\""]]},
+    {"id": "p3", "file": "fakes/core.py", "breaks": "login Origin rule: Sec-Fetch-Site branch removed (fake core)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "(origin is not None and origin.rstrip(\"/\") in allow)"]]},
+    {"id": "p4", "file": "fakes/core.py", "breaks": "login Origin rule: allow-list branch removed (fake core)", "edits": [
+     ["(origin is not None and origin.rstrip(\"/\") in allow) or sec_fetch_site == \"same-origin\"", "sec_fetch_site == \"same-origin\""]]}
+   ]},
+  {"group": "observations-scope",
+   "reason": "authority: observations scoped to the grant, withdrawn grant closes the stream, cursor bound to the caller",
+   "mutants": [
+    {"id": "b1", "file": "fakes/observations.py", "breaks": "observations: the scope filter removed (the fake store reads every observer)", "edits": [
+     ["        by_id = {s.observer_id: s for s in scope}\n        return {n:", "        by_id = {self.world.id_of(\"observers\", n): ScopedObserver(self.world.id_of(\"observers\", n), \"own_fleet\", 50.0)\n                 for n in self.world.observers}\n        return {n:"]]},
+    {"id": "b2", "file": "observations.py", "breaks": "observations: a session without the grant is served (403 not given)", "edits": [
+     ["    if state == \"forbidden\":\n        raise Refusal(403,", "    if False:\n        raise Refusal(403,"]]},
+    {"id": "b4", "file": "observations.py", "breaks": "observations: access_revoked is not sent on revocation", "edits": [
+     ["def access_revoked_frame(_cursor: str) -> bytes:\n    return control_frame(\"access_revoked\")", "def access_revoked_frame(_cursor: str) -> bytes:\n    return b\"\""]]},
+    {"id": "b8", "file": "sqlite_receptions.py", "breaks": "observations: the SQLite scope filter reads every observer when the scope is empty", "edits": [
+     ["            s = by_id.get(self.observer_id(caller.user_id, source, key))\n", "            s = by_id.get(self.observer_id(caller.user_id, source, key)) or next(iter(by_id.values()), ScopedObserver(\"x\", \"own_fleet\", None))\n"]]},
+    {"id": "b9", "file": "sqlite_receptions.py", "breaks": "observations: a cursor is not bound to its caller (SQLite store)", "edits": [
+     ["_tag(self._mac(\"cursor\", caller.user_id, sealed))", "_tag(self._mac(\"cursor\", \"anyone\", sealed))"],
+     ["_tag(self._mac(\"cursor\", caller.user_id, parts[1]))", "_tag(self._mac(\"cursor\", \"anyone\", parts[1]))"],
+     ["key = self._mac(\"cursor-permutation\", caller.user_id)", "key = self._mac(\"cursor-permutation\", \"anyone\")"]]},
+    {"id": "b14", "file": "observations.py", "breaks": "observations: the grant is not read again mid-stream", "edits": [
+     ["            if state == \"forbidden\":\n                raise CoreError(\"forbidden\")\n            if state != \"available\":\n                raise CoreError(\"unavailable\")\n", ""]]},
+    {"id": "b15", "file": "observations.py", "breaks": "observations: the scope's forbidden mid-stream is taken as an outage", "edits": [
+     ["                    raise CoreError(\"forbidden\") from None  # the core withdrew", "                    raise CoreError(\"unavailable\") from None  # the core withdrew"]]},
+    {"id": "b16", "file": "sse.py", "breaks": "the stream closes on a withdrawal without access_revoked", "edits": [
+     ["                    yield forbidden_frame_for(cursor)  # rights withdrawn", "                    pass  # rights withdrawn"]]},
+    {"id": "b17", "file": "sqlite_receptions.py", "breaks": "observations: the SQL scope filter is dropped (every reception read)", "edits": [
+     ["+ f\"WHERE (r.source, r.observer_key) IN (VALUES {values}) AND \" + bound", "+ \"WHERE \" + bound"]]},
+    {"id": "b12", "file": "observations.py", "breaks": "observations: the stream does not re-ask the scope", "edits": [
+     ["                now_visible = await asyncio.wait_for(scope.visible_observers(now), core_timeout_s)\n", "                now_visible = visible\n"]]}
+   ]},
+  {"group": "lookup-adapter-auth",
+   "reason": "auth: service token on lookup and feed, no redirects, caller credential and capabilities validated",
+   "mutants": [
+    {"id": "hl5", "file": "http_lookup.py", "breaks": "a missing required capability is accepted", "edits": [
+     ["not set(CAPABILITY_NAMES) <= set(caps) <=", "not set(caps) <="]]},
+    {"id": "hl5b", "file": "http_lookup.py", "breaks": "an unknown capability is accepted", "edits": [
+     ["<= set(CAPABILITY_NAMES) | set(OPTIONAL_CAPABILITY_NAMES):", "<= set(caps):"]]},
+    {"id": "hl5c", "file": "http_lookup.py", "breaks": "a session role outside the enum is accepted", "edits": [
+     ["s in CAPABILITY_STATES for s in caps.values()", "s in CAPABILITY_STATES for k, s in caps.items() if k not in OPTIONAL_CAPABILITY_NAMES"]]},
+    {"id": "hl9", "file": "http_lookup.py", "breaks": "the lookup is sent without the service token", "edits": [
+     ["headers=self._headers(\"application/json\")", "headers={\"Accept\": \"application/json\"}"]]},
+    {"id": "hl10", "file": "http_lookup.py", "breaks": "the revocation feed is opened without the service token", "edits": [
+     ["headers=self._headers(\"text/event-stream\")", "headers={\"Accept\": \"text/event-stream\"}"]]},
+    {"id": "hl11", "file": "http_lookup.py", "breaks": "a redirect from the core is followed", "edits": [
+     ["resp = await self._client.send(req, stream=True, follow_redirects=False)", "resp = await self._client.send(req, stream=True, follow_redirects=True)"]]},
+    {"id": "hl24", "file": "http_lookup.py", "breaks": "an agent token is sent to the core as a cookie (no credential_kind)", "edits": [
+     ["        if credential_kind != \"cookie\":\n", "        if False:\n"]]},
+    {"id": "hl25", "file": "http_lookup.py", "breaks": "a Caller with an unknown credential is accepted", "edits": [
+     ["    if \"credential\" in obj and not (_is_str(obj[\"credential\"]) and obj[\"credential\"] in CALLER_CREDENTIALS):\n", "    if \"credential\" in obj and not _is_str(obj[\"credential\"]):\n"]]}
+   ]},
+  {"group": "fake-core-authority",
+   "reason": "authority: another user's conversation, send, events and sessions refused; same 404; X-Forwarded-For only from a trusted proxy; assignee-scoped device status",
+   "mutants": [
+    {"id": "rc1", "file": "fakes/core.py", "breaks": "another user's conversation answers 403, not the 404 a missing one gets (fake core)", "edits": [
+     ["        if c is None:\n            raise CoreError(\"not_found\")\n        return u, c", "        if c is None:\n            raise CoreError(\"forbidden\")\n        return u, c"]]},
+    {"id": "rc2", "file": "fakes/core.py", "breaks": "another user's send attempt is readable (fake core)", "edits": [
+     ["if self.world.attempt_owner.get(attempt_id) != u.name:", "if attempt_id not in self.world.attempts:"]]},
+    {"id": "rc5", "file": "fakes/core.py", "breaks": "client_attempt_id is not scoped per user (fake core)", "edits": [
+     ["key = (u.name, request[\"client_attempt_id\"])", "key = (\"\", request[\"client_attempt_id\"])"]]},
+    {"id": "rc7", "file": "fakes/core.py", "breaks": "the caller's session is not re-checked: the caller reference is taken on trust (fake core)", "edits": [
+     ["if u is None or s is None or s.user != u.name or s.revoked or s.expires_at <= now():", "if u is None:"]]},
+    {"id": "rc8", "file": "fakes/core.py", "breaks": "a session_ref of another user is accepted with this user's id (fake core)", "edits": [
+     ["if u is None or s is None or s.user != u.name or s.revoked", "if u is None or s is None or s.revoked"]]},
+    {"id": "rc9", "file": "fakes/core.py", "breaks": "logout ends a session named with another user's id (fake core)", "edits": [
+     ["if u is not None and s is not None and s.user == u.name and not s.revoked:", "if s is not None and not s.revoked:"]]},
+    {"id": "rc10", "file": "fakes/core.py", "breaks": "another user's events are read (fake core)", "edits": [
+     ["held = [e for e in w.events if e.seq > start and u.name in e.users]", "held = [e for e in w.events if e.seq > start]"]]},
+    {"id": "rc27", "file": "fakes/core.py", "breaks": "a device's status is filtered when it is recorded, not when it is read: a former assignee's older cursor replays it (fake core, reader-core draft 14)", "edits": [
+     ["            held = [e for e in held if e.kind != \"device_status\" or e.resource in u.devices]\n", ""]]},
+    {"id": "rc29", "file": "fakes/world.py", "breaks": "a device's status is filtered only when it is read: a new assignee gets a status of the former one's period from an older cursor (fake world, reader-core draft 14)", "edits": [
+     ["        self.emit({u.name} if u is not None else set(), \"device_status\", device)", "        self.emit(set(self.users), \"device_status\", device)"]]},
+    {"id": "rc28", "file": "fakes/world.py", "breaks": "a reassignment tells only the new assignee (fake world, reader-core draft 14)", "edits": [
+     ["        self.emit({old.name, to}, \"authorization_changed\", None)", "        self.emit({to}, \"authorization_changed\", None)"]]},
+    {"id": "rc15", "file": "fakes/stubs.py", "breaks": "the stub core skips the service token", "edits": [
+     ["        if not authorized:\n", "        if False:\n"]]},
+    {"id": "rc16", "file": "fakes/core.py", "breaks": "a send with another user's identity answers 403, not the 404 a missing one gets (fake core)", "edits": [
+     ["not in u.identities:\n            raise CoreError(\"not_found\")", "not in u.identities:\n            raise CoreError(\"forbidden\")"]]},
+    {"id": "rc17", "file": "fakes/core.py", "breaks": "a send to an out-of-scope contact answers 422, not the 404 (fake core)", "edits": [
+     ["            if tname is None or tname not in w.visible_contacts(u):\n                raise CoreError(\"not_found\")", "            if tname is None or tname not in w.visible_contacts(u):\n                raise CoreError(\"invalid\", \"validation_failed\")"]]},
+    {"id": "rc18", "file": "fakes/core.py", "breaks": "the login limit per client address is ignored (fake core)", "edits": [
+     ["        if client_address in self.login_limited:\n", "        if False:\n"]]},
+    {"id": "rc19", "file": "app.py", "breaks": "X-Forwarded-For is believed from a peer that is not a trusted proxy", "edits": [
+     ["    if not is_trusted(addr) or not forwarded_for:\n", "    if not forwarded_for:\n"]]}
+   ]},
+  {"group": "core-adapter-auth",
+   "reason": "auth: service token on core calls, redirects not followed, session_ended path",
+   "mutants": [
+    {"id": "hc1", "file": "http_core.py", "breaks": "core calls are sent without the service token", "edits": [
+     ["headers = {\"Accept\": \"application/json\", \"Authorization\": \"Bearer \" + self._token()}", "headers = {\"Accept\": \"application/json\"}"]]},
+    {"id": "hc3", "file": "http_core.py", "breaks": "403 session_ended becomes an ordinary forbidden (the facade's session-ended path is lost)", "edits": [
+     ["raise CoreError(\"forbidden\", \"session_ended\", retryable=False)", "raise CoreError(\"forbidden\", \"forbidden\", retryable=False)"]]},
+    {"id": "hc15", "file": "http_core.py", "breaks": "a redirect from the core is followed", "edits": [
+     ["resp = await self._client.send(req, stream=True, follow_redirects=False)", "resp = await self._client.send(req, stream=True, follow_redirects=True)"]]}
+   ]},
+  {"group": "bearer",
+   "reason": "auth: agent bearer tokens are looked up as tokens, never cookies, never cached, not with a cookie",
+   "mutants": [
+    {"id": "br1", "file": "app.py", "breaks": "a bearer is looked up as a cookie (no credential_kind agent_token)", "edits": [
+     ["            credential, kind = bearer, \"agent_token\"\n", "            credential, kind = bearer, \"cookie\"\n"]]},
+    {"id": "br2", "file": "app.py", "breaks": "a request with both a cookie and a bearer is served", "edits": [
+     ["            if cookie:\n                # Both a cookie and a bearer", "            if False:\n                # Both a cookie and a bearer"]]},
+    {"id": "br3", "file": "app.py", "breaks": "a malformed bearer is not refused before the lookup", "edits": [
+     ["            if bearer is None:\n", "            if False:\n"]]},
+    {"id": "br4", "file": "app.py", "breaks": "a bearer's refusal clears the session cookie", "edits": [
+     ["                if is_bearer(request):\n                    r.clear_cookie = False", "                if False:\n                    r.clear_cookie = False"]]},
+    {"id": "br5", "file": "observations.py", "breaks": "a bearer's refusal on an observation route clears the session cookie", "edits": [
+     ["                if is_bearer(request):\n                    r.clear_cookie = False", "                if False:\n                    r.clear_cookie = False"]]},
+    {"id": "br6", "file": "sessions.py", "breaks": "a bearer's answer is cached and served from the cache", "edits": [
+     ["        cacheable = purpose in (\"read\", \"session\") and not bearer\n", "        cacheable = purpose in (\"read\", \"session\")\n"]]},
+    {"id": "br7", "file": "sessions.py", "breaks": "a bearer's write lookup carries the request's CSRF token", "edits": [
+     ["csrf_token=csrf_token if purpose == \"write\" and not bearer else None,", "csrf_token=csrf_token if purpose == \"write\" else None,"]]},
+    {"id": "br8", "file": "sessions.py", "breaks": "a Caller of the other credential kind is served (a token's Caller for a cookie, or the reverse)", "edits": [
+     ["        if (answer.credential == \"agent_token\") != bearer:\n", "        if False:\n"]]},
+    {"id": "br9", "file": "sessions.py", "breaks": "GET /session with a bearer insists on a CSRF token the core never returns for one", "edits": [
+     ["if purpose == \"session\" and answer.csrf_token is None and not bearer:", "if purpose == \"session\" and answer.csrf_token is None:"]]},
+    {"id": "br10", "file": "app.py", "breaks": "GET /session with a bearer answers csrf_token null", "edits": [
+     ["            del body[\"csrf_token\"]\n            body[\"credential\"] = \"agent_token\"\n", "            body[\"credential\"] = \"agent_token\"\n"]]},
+    {"id": "br22", "file": "app.py", "breaks": "GET /session with a bearer does not name its credential", "edits": [
+     ["            body[\"credential\"] = \"agent_token\"\n", ""]]},
+    {"id": "br11", "file": "app.py", "breaks": "a bearer's logout reaches the core", "edits": [
+     ["        if c.credential == \"agent_token\":\n            # A token ends by", "        if False:\n            # A token ends by"]]},
+    {"id": "br13", "file": "observations.py", "breaks": "an observation stream re-resolves a bearer as a cookie", "edits": [
+     ["            now = await sessions.resolve(credential, \"read\", credential_kind=kind)", "            now = await sessions.resolve(credential, \"read\")"]]},
+    {"id": "br14", "file": "sessions.py", "breaks": "a Caller whose credential is outside the draft is served", "edits": [
+     ["                and c.credential in (None, \"session\", \"agent_token\")\n", ""]]},
+    {"id": "br15", "file": "app.py", "breaks": "the Bearer scheme is matched case-sensitively", "edits": [
+     ["BEARER = re.compile(r\"[Bb][Ee][Aa][Rr][Ee][Rr] +(", "BEARER = re.compile(r\"Bearer +("]]},
+    {"id": "br16", "file": "app.py", "breaks": "the first of two Authorization headers is taken as the bearer", "edits": [
+     ["    m = BEARER.fullmatch(values[0].strip()) if len(values) == 1 else None\n", "    m = BEARER.fullmatch(values[0].strip())\n"]]},
+    {"id": "br17", "file": "fakes/core.py", "breaks": "the fake core accepts a revoked agent token as a caller", "edits": [
+     ["            if t is None or t.user != u.name or t.revoked or t.expires_at <= now():", "            if t is None or t.user != u.name or t.expires_at <= now():"]]}
+   ]},
+  {"group": "token-routes",
+   "reason": "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens",
+   "mutants": [
+    {"id": "tk1", "file": "tokens.py", "breaks": "a presented token reaches the token routes", "edits": [
+     ["        if presents_token(request):\n", "        if False:\n"]]},
+    {"id": "tk2", "file": "tokens.py", "breaks": "only a well-formed bearer is refused at the token routes", "edits": [
+     ["    return \"authorization\" in request.headers\n", "    return request.headers.get(\"authorization\", \"\").startswith(\"Bearer \")\n"]]},
+    {"id": "tk3", "file": "tokens.py", "breaks": "the token refusal comes after the session lookup", "edits": [
+     ["        refuse_presented_token(request)\n        caller = await authenticate(request, \"write\")\n        body = await mint_body(request)\n", "        caller = await authenticate(request, \"write\")\n        refuse_presented_token(request)\n        body = await mint_body(request)\n"]]},
+    {"id": "tk4", "file": "tokens.py", "breaks": "a session the core finds ended is not answered 401", "edits": [
+     ["            if e.code == \"session_ended\":\n", "            if False:\n"]]},
+    {"id": "tk10", "file": "tokens.py", "breaks": "a mint's answer, the secret's, is not marked no-store", "edits": [
+     ["            resp.headers[\"Cache-Control\"] = \"no-store\"\n", ""]]},
+    {"id": "tk12", "file": "tokens.py", "breaks": "a mint is resolved as a read (no CSRF or Origin check)", "edits": [
+     ["        caller = await authenticate(request, \"write\")\n        body = await mint_body(request)", "        caller = await authenticate(request, \"read\")\n        body = await mint_body(request)"]]},
+    {"id": "tk13", "file": "tokens.py", "breaks": "a revoke is resolved as a read (no CSRF or Origin check)", "edits": [
+     ["        caller = await authenticate(request, \"write\")\n        token_id = ", "        caller = await authenticate(request, \"read\")\n        token_id = "]]},
+    {"id": "tk14", "file": "tokens.py", "breaks": "an unhandled error's message, which may hold the secret, is logged", "edits": [
+     ["log.warning(\"unhandled error in %s: %s\", op, type(exc).__name__)", "log.warning(\"unhandled error in %s: %s\", op, exc)"]]},
+    {"id": "tk15", "file": "fakes/tokens.py", "breaks": "the fake token core takes a caller that is a token", "edits": [
+     ["        if self.world.agent_token_by_id(caller.session_ref) is not None:\n", "        if False:\n"]]},
+    {"id": "tk16", "file": "fakes/tokens.py", "breaks": "the fake token core revokes another person's token", "edits": [
+     ["        if r is None or r[\"minted_by\"] != u.id:\n", "        if r is None:\n"]]},
+    {"id": "tk17", "file": "fakes/tokens.py", "breaks": "the fake token core lists every token", "edits": [
+     ["if r[\"minted_by\"] == u.id]}", "]}"]]},
+    {"id": "ht1", "file": "http_tokens.py", "breaks": "token calls are sent without the service token", "edits": [
+     ["headers = {\"Accept\": \"application/json\", \"Authorization\": \"Bearer \" + self._io._token()}", "headers = {\"Accept\": \"application/json\"}"]]},
+    {"id": "ht4", "file": "http_tokens.py", "breaks": "a token record with a member the contract does not name (a secret) is accepted", "edits": [
+     ["or not TOKEN_REQUIRED <= set(t) <= TOKEN_REQUIRED | {\"rate_limit_per_min\"}:", "or not TOKEN_REQUIRED <= set(t):"]]}
+   ]},
+  {"group": "exchange-session",
+   "reason": "auth: cross-instance grant exchange to a session (Origin, Secure cookie, lifetime, replay, exchanged-session limits)",
+   "mutants": [
+    {"id": "xg1", "file": "endpoint_discovery.py", "breaks": "a bearer is given a grant (the lookup is asked)", "edits": [
+     ["        if presented_bearer(request)[0]:\n            raise Refusal(403, \"forbidden\", \"a grant is for a session, not an access token\")\n", ""]]},
+    {"id": "xg2", "file": "endpoint_discovery.py", "breaks": "a grant is asked as a read: no CSRF token needed", "edits": [
+     ["caller = await authenticate(request, \"write\")", "caller = await authenticate(request, \"read\")"]]},
+    {"id": "xg10", "file": "endpoint_discovery.py", "breaks": "the Origin of an exchange is never passed to the core", "edits": [
+     ["origin if origin is None or len(origin) <= MAX_ORIGIN\n                                                     else None", "None"]]},
+    {"id": "xg12", "file": "endpoint_discovery.py", "breaks": "the session cookie of an exchange is not Secure", "edits": [
+     ["_set_cookie(resp, done.credential, done.expires_at, cookie_secure)", "_set_cookie(resp, done.credential, done.expires_at, False)"]]},
+    {"id": "xg13", "file": "endpoint_discovery.py", "breaks": "the session cookie of an exchange has no lifetime", "edits": [
+     ["_set_cookie(resp, done.credential, done.expires_at, cookie_secure)", "_set_cookie(resp, done.credential, None, cookie_secure)"]]},
+    {"id": "xg14", "file": "endpoint_discovery.py", "breaks": "the exchange body carries the session credential", "edits": [
+     ["resp = JSONResponse({\"expires\": int(done.expires_at.timestamp())})", "resp = JSONResponse({\"expires\": int(done.expires_at.timestamp()), \"credential\": done.credential})"]]},
+    {"id": "xg18", "file": "endpoint_discovery.py", "breaks": "a session that ended during a grant request keeps its cookie", "edits": [
+     ["raise Refusal(401, \"unauthenticated\", \"no valid session\", clear_cookie=True) from None\n            if e.kind == \"forbidden\"", "raise Refusal(401, \"unauthenticated\", \"no valid session\") from None\n            if e.kind == \"forbidden\""]]},
+    {"id": "xg23", "file": "endpoint_discovery.py", "breaks": "the exchange asks the session lookup about a cookie it was sent", "edits": [
+     ["        body = await json_object(request, \"grant\")\n", "        if request.cookies.get(COOKIE):\n            await authenticate(request, \"read\")\n        body = await json_object(request, \"grant\")\n"]]},
+    {"id": "xg26", "file": "ports.py", "breaks": "the facade does not accept the stale denial from the lookup", "edits": [
+     ["\"out_of_scope\",\n                  \"authorization_stale\")", "\"out_of_scope\")"]]},
+    {"id": "xg27", "file": "http_lookup.py", "breaks": "the lookup adapter does not accept the stale denial", "edits": [
+     ["\"out_of_scope\", \"authorization_stale\")\nCALLER_REQUIRED", "\"out_of_scope\")\nCALLER_REQUIRED"]]},
+    {"id": "xg28", "file": "http_lookup.py", "breaks": "the lookup adapter ignores that a session is exchanged", "edits": [
+     ["exchanged=obj.get(\"exchanged\") is True)", "exchanged=False)"]]},
+    {"id": "xg29", "file": "http_lookup.py", "breaks": "the lookup adapter accepts an exchanged member that is not true", "edits": [
+     ["    if \"exchanged\" in obj and obj[\"exchanged\"] is not True:", "    if False:"]]},
+    {"id": "xg32", "file": "fakes/lookup.py", "breaks": "the fake lookup denies a stale write on any session", "edits": [
+     ["            if s.exchanged and self.world.switches.get(\"endpoint_stale\") == \"on\":", "            if self.world.switches.get(\"endpoint_stale\") == \"on\":"]]},
+    {"id": "xg33", "file": "fakes/lookup.py", "breaks": "the fake lookup denies a stale write before the CSRF check", "edits": [
+     ["        expected = self.world.csrf_for(s)\n        if purpose == \"write\":", "        expected = self.world.csrf_for(s)\n        if purpose == \"write\" and s.exchanged and self.world.switches.get(\"endpoint_stale\") == \"on\":\n            return Denied(\"authorization_stale\")\n        if purpose == \"write\":"]]},
+    {"id": "xg34", "file": "fakes/discovery.py", "breaks": "the fake core records no replay", "edits": [
+     ["        seen[(grant[\"iss\"], grant[\"jti\"])] = grant[\"exp\"] + GRANT_SKEW_S\n", ""]]},
+    {"id": "xg35", "file": "fakes/discovery.py", "breaks": "the fake core gives an exchanged session no twelve hour limit", "edits": [
+     ["now() + timedelta(seconds=EXCHANGED_MAX_S))", "now() + timedelta(days=30))"]]},
+    {"id": "xg36", "file": "fakes/discovery.py", "breaks": "the fake core ignores the end of the session the grant came from", "edits": [
+     ["datetime.fromtimestamp(grant[\"session_exp\"], timezone.utc),\n                           now()", "now() + timedelta(days=30),\n                           now()"]]},
+    {"id": "xg37", "file": "fakes/discovery.py", "breaks": "the fake core does not mark an exchanged session", "edits": [
+     ["        s.exchanged = True\n", ""]]},
+    {"id": "xg38", "file": "fakes/discovery.py", "breaks": "the fake core takes any Origin", "edits": [
+     ["if origin is None or origin.rstrip(\"/\") not in w.reader_origins:", "if False:"]]}
+   ]},
+  {"group": "discovery-cors",
+   "reason": "auth: no credentialed or any-origin CORS on the discovery routes",
+   "mutants": [
+    {"id": "ed16", "file": "endpoint_discovery.py", "breaks": "the discovery routes allow credentials", "edits": [
+     ["CORS = {\"Access-Control-Allow-Origin\": \"*\",", "CORS = {\"Access-Control-Allow-Credentials\": \"true\", \"Access-Control-Allow-Origin\": \"*\","]]},
+    {"id": "ed17", "file": "endpoint_discovery.py", "breaks": "the identity route reads the session cookie", "edits": [
+     ["        wait = limiter.admit(address_of(request))\n", "        await has_session(request)\n        wait = limiter.admit(address_of(request))\n"]]},
+    {"id": "ed24", "file": "app.py", "breaks": "the Reader API answers any origin", "edits": [
+     ["            for k, val in _base_headers().items():\n                resp.headers.setdefault(k, val)\n            return resp", "            for k, val in (_base_headers() | {\"Access-Control-Allow-Origin\": \"*\"}).items():\n                resp.headers.setdefault(k, val)\n            return resp"]]}
+   ]},
+  {"group": "public-map-authority",
+   "reason": "authority and auth: only the owner's own fleet receivers count, signed cursors, service token and token file mode",
+   "mutants": [
+    {"id": "pm2", "file": "public_map.py", "breaks": "public map: a receiver of a fleet the owner does not own counts", "edits": [
+     ["        if (source, key) in self.other_fleet_receivers:\n            return False\n", ""]]},
+    {"id": "pm3", "file": "public_map.py", "breaks": "public map: a reception with no observer key counts", "edits": [
+     ["            return False  # a receiver with no key: its fleet cannot be told", "            return True"]]},
+    {"id": "pm26", "file": "public_map.py", "breaks": "public map: a cursor's signature is not checked", "edits": [
+     ["if not hmac.compare_digest(tag, self._mac(payload)):", "if False:"]]},
+    {"id": "pm50", "file": "public_map_eligibility.py", "breaks": "public map: a malformed observer key is accepted", "edits": [
+     ["        if not OBSERVER_KEY_RE.fullmatch(key):\n", "        if False:\n"]]},
+    {"id": "pm51", "file": "public_map_eligibility.py", "breaks": "public map: an observer key is checked by its prefix only", "edits": [
+     ["        if not OBSERVER_KEY_RE.fullmatch(key):\n", "        if not OBSERVER_KEY_RE.match(key):\n"]]},
+    {"id": "pm67", "file": "public_map.py", "breaks": "public map: a receiver of another owner's fleet counts (the core's sets ignored)", "edits": [
+     ["            if key in self.fleeted_receivers:\n", "            if False:\n"]]},
+    {"id": "pm74", "file": "public_map_fleet.py", "breaks": "public map: a fleet key is checked by its prefix only", "edits": [
+     ["        if not all(KEY_RE.fullmatch(k) for k in keys):\n", "        if not all(KEY_RE.match(k) for k in keys):\n"]]},
+    {"id": "pm77", "file": "public_map_fleet.py", "breaks": "public map: the service token is not sent", "edits": [
+     ["headers = {\"Authorization\": f\"Bearer {_read_token(self.token_file)}\", ", "_read_token(self.token_file); headers = {"]]},
+    {"id": "pm78", "file": "public_map_fleet.py", "breaks": "public map: an empty token file is used", "edits": [
+     ["    if not token:\n", "    if False:\n"]]},
+    {"id": "pm86", "file": "public_map.py", "breaks": "public map: with the core, a receiver key is checked by its prefix only", "edits": [
+     ["            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if not _FLEET_KEY_RE.match(key):\n"]]},
+    {"id": "pm84", "file": "public_map_fleet.py", "breaks": "public map: a token file others can read is used", "edits": [
+     ["            if os.fstat(f.fileno()).st_mode & 0o077:\n", "            if False:\n"]]},
+    {"id": "pm83", "file": "public_map_main.py", "breaks": "public map: a core URL without its token file is accepted", "edits": [
+     ["    if bool(args.fleet_receivers_url) != bool(args.service_token_file):\n", "    if not args.fleet_receivers_url and args.service_token_file:\n"]]}
+   ]},
+  {"group": "push-authority",
+   "reason": "authority: push endpoint host allowlist, another user's subscription or conversation peer",
+   "mutants": [
+    {"id": "wp21", "file": "fakes/push.py", "breaks": "a push endpoint on any host is accepted (the fake core's allowlist)", "edits": [
+     ["and u.hostname in hosts and", "and"]]},
+    {"id": "wp23", "file": "fakes/push.py", "breaks": "another user's subscription can be deleted or tested (the fake core)", "edits": [
+     ["if sub is None or sub[\"user\"] != u.name or sub not in live_subs(self.world, u.name):", "if sub is None:"]]},
+    {"id": "cw35", "file": "fakes/world.py", "breaks": "the fake core lists the peer of another user's conversation", "edits": [
+     ["            if key[0] == \"contact\" and key[1] in user.identities and key[2] not in out:", "            if key[0] == \"contact\" and key[2] not in out:"]]}
+   ]},
+  {"group": "public-map-privacy",
+   "reason": "irreversible: which nodes and positions become public (eligibility, off switch, revocation of a node, a node removed from the eligibility file, a read error fails closed); a publication cannot be undone",
+   "mutants": [
+    {"id": "pm1", "file": "public_map.py", "breaks": "public map: a reception through a source that is not eligible counts", "edits": [
+     ["        if source not in self.sources:\n            return False\n", ""]]},
+    {"id": "pm4", "file": "public_map.py", "breaks": "public map: a node whose newest advertisement has no position keeps its listed position", "edits": [
+     ["            if lat is None or lon is None:\n                continue  # its current advertisement carried no position\n", "            if lat is None or lon is None:\n                old = self._listed.get(key)\n                if old is None:\n                    continue\n                lat, lon = old.lat, old.lon\n"]]},
+    {"id": "pm33", "file": "public_map.py", "breaks": "public map: the off switch is ignored", "edits": [
+     ["        if not feed.enabled:\n", "        if False:\n"]]},
+    {"id": "pm34", "file": "public_map.py", "breaks": "public map: a node that stops being eligible is not announced as revoked", "edits": [
+     ["            for key in sorted(gone):\n", "            for key in sorted(gone)[:0]:\n"]]},
+    {"id": "pm35", "file": "public_map.py", "breaks": "public map: a revoked node's pulses stay readable", "edits": [
+     ["            if gone:\n                self._end(gone)\n", ""]]},
+    {"id": "pm37", "file": "public_map.py", "breaks": "public map: an unlisted transmitter gives a pulse", "edits": [
+     ["if tx is not None and tx in self._listed:", "if tx is not None:"]]},
+    {"id": "pm38", "file": "public_map.py", "breaks": "public map: who is eligible is not read again", "edits": [
+     ["        self._eligibility = eligibility or (lambda: cfg.eligibility)\n", "        _elig = (eligibility or (lambda: cfg.eligibility))()\n        self._eligibility = lambda: _elig\n"]]},
+    {"id": "pm44", "file": "public_map.py", "breaks": "public map: an eligibility provider that raises keeps the old catalogue", "edits": [
+     ["            return Eligibility(), True\n", "            raise\n"]]},
+    {"id": "pm45", "file": "public_map_eligibility.py", "breaks": "public map: a refused eligibility file keeps the last good answer", "edits": [
+     ["            except EligibilityRefused as e:\n                self._cached = None\n", "            except EligibilityRefused as e:\n                if self._cached is not None:\n                    return self._cached[1]\n"]]},
+    {"id": "pm56", "file": "public_map_eligibility.py", "breaks": "public map: a replaced eligibility file of the same size and mtime is not read again", "edits": [
+     ["    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)\n", "    return (st.st_size, st.st_mtime_ns)\n"]]},
+    {"id": "pm57", "file": "public_map_eligibility.py", "breaks": "public map: a changed processing config is not read again", "edits": [
+     ["                sig += (_signature(self.processing_config),)\n", "                _signature(self.processing_config)\n"]]},
+    {"id": "pm58", "file": "public_map_eligibility.py", "breaks": "public map: an unforeseen error reading the eligibility file escapes the provider", "edits": [
+     ["            except Exception as e:  # anything unforeseen fails closed too\n", "            except ZeroDivisionError as e:\n"]]},
+    {"id": "pm59", "file": "public_map.py", "breaks": "public map: a change of who is eligible waits for the catalogue's next scheduled re-read", "edits": [
+     ["if (failed or self._catalogue_at is None or elig != self._catalogue_elig\n", "if (failed or self._catalogue_at is None\n"]]},
+    {"id": "pm85", "file": "public_map.py", "breaks": "public map: with the core, a receiver not named by a public key counts as in no fleet", "edits": [
+     ["            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if False:\n"]]}
+   ]},
+  {"group": "push-log-privacy",
+   "reason": "security: a push endpoint (a capability URL) or a native push token is never logged",
+   "mutants": [
+    {"id": "wp17", "file": "app.py", "breaks": "the facade logs the endpoint of a registration", "edits": [
+     ["        body = v.push_subscription_create(await json_body(request))\n", "        body = v.push_subscription_create(await json_body(request))\n        log.info(\"registering %s\", body[\"endpoint\"])\n"]]},
+    {"id": "nf3", "file": "app.py", "breaks": "the facade logs the token of a registration", "edits": [
+     ["        res = await call_core(\"registerNativePush\", npc.register(c, body))", "        log.info(\"registering %s\", body[\"token\"])\n        res = await call_core(\"registerNativePush\", npc.register(c, body))"]]}
+   ]},
+  {"group": "native-push-authority",
+   "reason": "authority: one account's native push token is not taken, removed or kept by another's, nor kept past its session, and no answer carries a token (the relay check and the fake core the facade cases run against)",
+   "mutants": [
+    {"id": "nf7", "file": "http_nativepush.py", "breaks": "an answer that carries the token (or any extra member) is relayed", "edits": [
+     ["set(b) == {\"platform\", \"app_id\", \"environment\", \"registered_at\"}", "set(b) >= {\"platform\", \"app_id\", \"environment\", \"registered_at\"}"]]},
+    {"id": "nf10", "file": "fakes/nativepush.py", "breaks": "a deregistration removes the token of any account (the fake core)", "edits": [
+     ["                              if not (r[\"user\"] == u.name and self._install(r) == self._install(b)\n", "                              if not (self._install(r) == self._install(b)\n"]]},
+    {"id": "nf11", "file": "fakes/nativepush.py", "breaks": "a token another account holds is taken over (the fake core)", "edits": [
+     ["        if held is not None and held[\"user\"] != u.name:\n            raise _refuse(\"conflict\")\n", ""]]},
+    {"id": "nf12", "file": "fakes/nativepush.py", "breaks": "a token outlives its ended session (the fake core)", "edits": [
+     ["        return s is not None and not s.revoked and s.expires_at > now()\n\n    def tokens", "        return s is not None\n\n    def tokens"]]}
+   ]},
+  {"group": "lookup-adapter-auth-detail",
+   "reason": "auth: a 503 or 401 never becomes a caller or a session denial, a 403 is final, the token file is re-read, CSRF only on writes and well formed, a refused service token is reported and not leaked",
+   "mutants": [
+    {"id": "hl1", "file": "http_lookup.py", "breaks": "a 503 is read as a Caller", "edits": [
+     ["        if status == 200:\n", "        if status in (200, 503):\n"]]},
+    {"id": "hl2", "file": "http_lookup.py", "breaks": "a 503 becomes a session Denied (the cookie would be cleared)", "edits": [
+     ["        self._set_state(\"unavailable\")  # 503, a redirect, anything else\n        return _UNAVAILABLE\n", "        return Denied(\"unknown\") if status == 503 else _UNAVAILABLE\n"]]},
+    {"id": "hl3", "file": "http_lookup.py", "breaks": "a 401 service_unauthorized becomes Denied(unknown) (the cookie would be cleared)", "edits": [
+     ["            self._set_state(\"service_unauthorized\")\n            return _UNAVAILABLE\n", "            return Denied(\"unknown\")\n"]]},
+    {"id": "hl7", "file": "http_lookup.py", "breaks": "a 403 Denied marked retryable is accepted", "edits": [
+     ["    if obj[\"retryable\"] is not False:\n", "    if False:\n"]]},
+    {"id": "hl12", "file": "http_lookup.py", "breaks": "a changed token file is never read again", "edits": [
+     ["if key != self._token_key or self._token_value is None:", "if self._token_value is None:"]]},
+    {"id": "hl20", "file": "http_lookup.py", "breaks": "a CSRF token under 16 characters is accepted", "edits": [
+     ["_is_str(obj[\"csrf_token\"], 16, 512)", "_is_str(obj[\"csrf_token\"], 1, 512)"]]}
+   ]},
+  {"group": "lone-surrogate-body",
+   "reason": "regression of Issue #262: a body holding a lone surrogate escape is refused as 422, never forwarded to fail as a retryable 503",
+   "mutants": [
+    {"id": "ub1", "file": "app.py", "breaks": "a JSON body with a lone surrogate is forwarded, and the core call fails as a retryable outage", "edits": [
+     ["            return scalar_values_only(json.loads(raw))\n        except (ValueError, UnicodeDecodeError):\n", "            return json.loads(raw)\n        except (ValueError, UnicodeDecodeError):\n"]]},
+    {"id": "ub2", "file": "app.py", "breaks": "a coverage body with a lone surrogate is forwarded parsed, not as None", "edits": [
+     ["            return scalar_values_only(json.loads(raw))\n        except (ValueError, UnicodeDecodeError, RecursionError):\n", "            return json.loads(raw)\n        except (ValueError, UnicodeDecodeError, RecursionError):\n"]]},
+    {"id": "ub3", "file": "bodies.py", "breaks": "the check encodes with escapes, so no lone surrogate is ever found", "edits": [
+     ["        json.dumps(parsed, ensure_ascii=False).encode(\"utf-8\")\n", "        json.dumps(parsed, ensure_ascii=True).encode(\"utf-8\")\n"]]},
+    {"id": "ub4", "file": "endpoint_discovery.py", "breaks": "an exchange grant with a lone surrogate reaches the core and fails as a retryable outage", "edits": [
+     ["            body = scalar_values_only(json.loads(await request.body()))\n", "            body = json.loads(await request.body())\n"]]},
+    {"id": "ub5", "file": "tokens.py", "breaks": "a token mint body with a lone surrogate reaches the core and fails as a retryable outage", "edits": [
+     ["            body = scalar_values_only(json.loads(raw))\n", "            body = json.loads(raw)\n"]]}
+   ]},
+  {"group": "public-map-store-cost",
+   "reason": "regression of Issue #368: a catalogue read that scans every reception stopped the public map answering on a large store",
+   "mutants": [
+    {"id": "pm87", "file": "public_map_store.py", "breaks": "public map: the catalogue's hearings read scans every reception (Issue #368)", "edits": [
+     ["CURRENT_HEARINGS_SQL = (\"SELECT a.public_key, r.source, r.observer_key, r.received_at FROM \" + _CURRENT\n                        + \" CROSS JOIN receptions r ON r.packet_id = a.packet_id\")", "CURRENT_HEARINGS_SQL = (\"SELECT a.public_key, r.source, r.observer_key, r.received_at FROM adverts a\"\n                        \" JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank =\"\n                        \" (SELECT MAX(b.rank) FROM adverts b WHERE b.public_key = a.public_key)\")"]]},
+    {"id": "pm88", "file": "public_map_store.py", "breaks": "public map: the catalogue's passed-over read scans every reception (Issue #368)", "edits": [
+     ["PASSED_OVER_SQL = (\"SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM \" + _PASSED_OVER\n                   + \" CROSS JOIN receptions r ON r.packet_id = a.packet_id\")", "PASSED_OVER_SQL = (\"SELECT a.public_key, a.first_heard_at, r.source, r.observer_key FROM adverts a\"\n                   \" JOIN receptions r ON r.packet_id = a.packet_id WHERE a.rank IS NULL\")"]]}
+   ]},
+  {"group": "outage-statuses",
+   "reason": "auth: lookup outage answered 503 not 401, cookie kept, availability behaviour tied to sessions",
+   "mutants": [
+    {"id": "s2", "file": "sessions.py", "breaks": "a lookup error answered as no session (401, cookie cleared) instead of 503", "edits": [
+     ["            return Denied(\"core_unavailable\")\n        if isinstance(answer, Denied):", "            return Denied(\"unknown\")\n        if isinstance(answer, Denied):"]]},
+    {"id": "s3", "file": "app.py", "breaks": "core_unavailable refused as 401 instead of 503", "edits": [
+     ["return Refusal(503, \"unavailable\", \"session lookup unavailable\", retryable=True)", "return Refusal(401, \"unauthenticated\", \"no valid session\", clear_cookie=True)"]]},
+    {"id": "s10", "file": "app.py", "breaks": "a session lookup outage clears the cookie", "edits": [
+     ["return Refusal(503, \"unavailable\", \"session lookup unavailable\", retryable=True)", "return Refusal(503, \"unavailable\", \"session lookup unavailable\", retryable=True, clear_cookie=True)"]]},
+    {"id": "s11", "file": "app.py", "breaks": "a session lookup outage is not retryable", "edits": [
+     ["return Refusal(503, \"unavailable\", \"session lookup unavailable\", retryable=True)", "return Refusal(503, \"unavailable\", \"session lookup unavailable\", retryable=False)"]]}
+   ]},
+  {"group": "observations-detail",
+   "reason": "authority: observation cursors, correlation and observer ids (privacy), headers, rssi range",
+   "mutants": [
+    {"id": "b3", "file": "observations.py", "breaks": "observations: unavailable observations are served", "edits": [
+     ["    if state != \"available\":\n        raise Refusal(503,", "    if False:\n        raise Refusal(503,"]]},
+    {"id": "b5", "file": "observations.py", "breaks": "observations: Last-Event-ID is not preferred over ?cursor=", "edits": [
+     ["cursor = header if header is not None else cursor_param(request.query_params.get(\"cursor\"))", "cursor = cursor_param(request.query_params.get(\"cursor\")) or header"]]},
+    {"id": "b6", "file": "observations.py", "breaks": "observations: Cache-Control: no-store dropped", "edits": [
+     ["NO_STORE = {\"Cache-Control\": \"no-store\"}", "NO_STORE = {}"]]},
+    {"id": "b7", "file": "sqlite_receptions.py", "breaks": "observations: the packet hash is used as the correlation id (SQLite store)", "edits": [
+     ["return \"pkc_\" + _b64(self._mac(\"correlation\", caller.user_id, packet_id), 22)", "return \"pkc_\" + packet_id"]]},
+    {"id": "b10", "file": "sqlite_receptions.py", "breaks": "observations: an rssi outside -200..0 is served (SQLite store)", "edits": [
+     ["    return n if -200 <= n <= 0 else None", "    return n"]]},
+    {"id": "b11", "file": "fakes/observations.py", "breaks": "observations: the correlation id is the same for every caller (fake store)", "edits": [
+     ["hashlib.sha256(f\"{caller.user_id}|{packet}\".encode()).hexdigest()[:20]", "hashlib.sha256(f\"{packet}\".encode()).hexdigest()[:20]"]]},
+    {"id": "b13", "file": "sqlite_receptions.py", "breaks": "observations: a cursor shows the store position (no permutation; SQLite store)", "edits": [
+     ["        return (left << 32) | right\n", "        return x\n"]]},
+    {"id": "b18", "file": "sqlite_receptions.py", "breaks": "observations: the chunks are merged without the limit", "edits": [
+     ["        return out[:limit]\n", "        return out\n"]]},
+    {"id": "b20", "file": "sqlite_receptions.py", "breaks": "observations: the observer id is the same for every caller (SQLite store)", "edits": [
+     ["return \"ob_\" + _b64(self._mac(\"observer\", user_id, source, observer_key), 22)", "return \"ob_\" + _b64(self._mac(\"observer\", source, observer_key), 22)"]]},
+    {"id": "b21", "file": "fakes/world.py", "breaks": "observations: the observer id is the same for every caller (fake scope)", "edits": [
+     ["f\"{user_id}|{name}\".encode()", "f\"{name}\".encode()"]]},
+    {"id": "b22", "file": "fakes/world.py", "breaks": "observations: the observer id is a counter (fake scope)", "edits": [
+     ["return \"ob_\" + hmac.new(self.observer_secret, f\"{user_id}|{name}\".encode(), hashlib.sha256).hexdigest()[:24]", "return \"ob_\" + user_id[:0] + str(list(self.observers).index(name))"]]}
+   ]},
+  {"group": "lookup-adapter-detail",
+   "reason": "auth: lookup protocol robustness, some parts are auth-adjacent, the auth and send-safety ids moved to lookup-adapter-auth-detail",
+   "mutants": [
+    {"id": "hl4", "file": "http_lookup.py", "breaks": "extra Caller members are accepted", "edits": [
+     ["    if set(obj) - CALLER_FIELDS:\n", "    if False:\n"]]},
+    {"id": "hl6", "file": "http_lookup.py", "breaks": "an unknown Denied reason is passed through", "edits": [
+     ["if not _is_str(obj[\"reason\"]) or obj[\"reason\"] not in DENIED_403:", "if not _is_str(obj[\"reason\"]):"]]},
+    {"id": "hl8", "file": "http_lookup.py", "breaks": "the feed's silence bound is ignored", "edits": [
+     ["            wait = self.feed_silence_s\n", "            wait = 1e9\n"]]},
+    {"id": "hl15", "file": "http_lookup.py", "breaks": "the service token ERROR is logged on every refusal, not once per change", "edits": [
+     ["        if old == \"service_unauthorized\" and new != \"ok\":\n", "        if old == \"service_unauthorized\" and new not in (\"ok\", \"service_unauthorized\"):\n"],
+     ["        if new == old:\n            return\n", ""]]},
+    {"id": "hl16", "file": "http_lookup.py", "breaks": "a feed that never sends subscribed is kept open", "edits": [
+     ["subscribe_by = loop.time() + self.subscribe_timeout_s", "subscribe_by = loop.time() + 1e9"]]},
+    {"id": "hl18", "file": "http_lookup.py", "breaks": "a feed item of an unknown type is skipped instead of ending the feed", "edits": [
+     ["    raise _Malformed(\"unreadable feed item\")", "    return None"],
+     ["                        yield item\n", "                        if item is not None:\n                            yield item\n"]]},
+    {"id": "hl21", "file": "http_lookup.py", "breaks": "a user_id over 128 characters is accepted", "edits": [
+     ["_is_str(obj[\"user_id\"], 1, 128)", "_is_str(obj[\"user_id\"], 1)"]]},
+    {"id": "hl23", "file": "http_lookup.py", "breaks": "the data lines of one feed event are not bounded in total", "edits": [
+     ["                    if data_bytes > MAX_FEED_EVENT:\n", "                    if False:\n"]]}
+   ]},
+  {"group": "fake-core-detail",
+   "reason": "authority: degraded core, stream caps, rate-limit pass-through, stub bodies",
+   "mutants": [
+    {"id": "rc11", "file": "fakes/core.py", "breaks": "a degraded core answers anyway (fake core)", "edits": [
+     ["        if self.unavailable:\n", "        if False:\n"]]},
+    {"id": "rc12", "file": "app.py", "breaks": "a core session_ended reaches the browser as 403/404, not 401 with the cookie cleared", "edits": [
+     ["            if e.code == \"session_ended\":\n                # The session ended", "            if False:\n                # The session ended"]]},
+    {"id": "rc14", "file": "fakes/stubs.py", "breaks": "the stub core serves a body that breaks the request schema", "edits": [
+     ["if body is _NOT_JSON or not valid(self.validators[op], body):", "if body is _NOT_JSON:"]]},
+    {"id": "rc20", "file": "app.py", "breaks": "the core's login limit on start reaches the browser instead of the ordinary 202", "edits": [
+     ["                if e.kind != \"throttled\":\n                    raise\n                # Over the core", "                if True:\n                    raise\n                # Over the core"]]},
+    {"id": "rc21", "file": "app.py", "breaks": "the core's login limit on a poll reaches the browser instead of pending", "edits": [
+     ["                if e.kind != \"throttled\":\n                    raise\n                return LoginPoll(", "                if True:\n                    raise\n                return LoginPoll("]]},
+    {"id": "rc22", "file": "app.py", "breaks": "the per-user stream cap is not enforced (a stream over it ends nothing)", "edits": [
+     ["        while len(streams) > cfg.max_streams_per_user:\n", "        while False:\n"]]},
+    {"id": "rc23", "file": "app.py", "breaks": "a closed stream never frees its place under the cap", "edits": [
+     ["            if mine is not None and ended in mine:\n", "            if False:\n"]]},
+    {"id": "rc26", "file": "app.py", "breaks": "over the cap the newest stream is ended instead of the oldest", "edits": [
+     ["            streams.pop(0).set()\n", "            streams.pop().set()\n"]]},
+    {"id": "rc24", "file": "fakes/stubs.py", "breaks": "the stub core answers refused send content malformed_request instead of invalid", "edits": [
+     ["refusal = INVALID if (op == \"createSendAttempt\" and self._send_envelope_ok(body)) \\\n", "refusal = MALFORMED if True else INVALID if (op == \"createSendAttempt\" and self._send_envelope_ok(body)) \\\n"]]},
+    {"id": "rc25", "file": "app.py", "breaks": "a send no longer declares 404, so a core not_found on a send is answered 403 instead of 404", "edits": [
+     ["\"createSendAttempt\": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),", "\"createSendAttempt\": frozenset({200, 201, 401, 403, 409, 422, 429, 503}),"]]}
+   ]},
+  {"group": "token-adapter-detail",
+   "reason": "auth: token route and adapter validation and error mapping",
+   "mutants": [
+    {"id": "tk5", "file": "tokens.py", "breaks": "a core's rate_limited loses its Retry-After", "edits": [
+     ["headers={\"Retry-After\": str(e.retry_after_s or 60)}) from None\n            status = CODES.get(e.code)", "headers=None) from None\n            status = CODES.get(e.code)"]]},
+    {"id": "tk6", "file": "tokens.py", "breaks": "a code the contract does not declare is passed on as a 403", "edits": [
+     ["            status = CODES.get(e.code)\n", "            status = CODES.get(e.code, 403)\n"]]},
+    {"id": "tk7", "file": "tokens.py", "breaks": "a mint body that is not an object reaches the core", "edits": [
+     ["        if not isinstance(body, dict):\n", "        if False:\n"]]},
+    {"id": "tk8", "file": "tokens.py", "breaks": "a mint body is read without its size bound", "edits": [
+     ["            if len(raw) > MAX_BODY:\n", "            if False:\n"]]},
+    {"id": "tk11", "file": "tokens.py", "breaks": "a token route's request id is not the contract's req-<digits>", "edits": [
+     ["    return \"req-\" + str(secrets.randbelow(10 ** 18))", "    return \"req_\" + secrets.token_hex(8)"]]},
+    {"id": "ht2", "file": "http_tokens.py", "breaks": "a 2xx answer is not checked against the contract", "edits": [
+     ["            if not valid_answer(op, parsed):\n", "            if False:\n"]]},
+    {"id": "ht3", "file": "http_tokens.py", "breaks": "a mint's secret is not checked against its pattern", "edits": [
+     ["                and SECRET.fullmatch(body[\"secret\"]) is not None and valid_token(body[\"token\"]))", "                and valid_token(body[\"token\"]))"]]},
+    {"id": "ht5", "file": "http_tokens.py", "breaks": "a 401 unauthenticated is read as a refused service token", "edits": [
+     ["        if status == 401 and not (isinstance(parsed, dict) and parsed.get(\"code\") == \"unauthenticated\"):\n", "        if status == 401:\n"]]},
+    {"id": "ht6", "file": "http_tokens.py", "breaks": "401 unauthenticated is not the facade's session-ended path", "edits": [
+     ["            raise CoreError(\"forbidden\", \"session_ended\", retryable=False)", "            raise CoreError(\"forbidden\", \"unauthenticated\", retryable=False)"]]},
+    {"id": "ht7", "file": "http_tokens.py", "breaks": "a refusal code its status does not carry is accepted", "edits": [
+     ["        if codes is None or not isinstance(parsed, dict) or parsed.get(\"code\") not in codes \\\n", "        if codes is None or not isinstance(parsed, dict) \\\n"]]},
+    {"id": "ht8", "file": "http_tokens.py", "breaks": "422 malformed_request (an adapter bug) is passed on as invalid", "edits": [
+     ["        if code == \"malformed_request\":\n", "        if False:\n"]]},
+    {"id": "ht9", "file": "http_tokens.py", "breaks": "a 429 without retry_after_s ignores the Retry-After header", "edits": [
+     ["        if code == \"rate_limited\" and wait is None and retry_after is not None", "        if False and retry_after is not None"]]},
+    {"id": "ht10", "file": "http_tokens.py", "breaks": "a device token's id is accepted as null whatever the reason", "edits": [
+     ["        return t[\"revoked_reason\"] in REDACTED_REASONS\n", "        return True\n"]]},
+    {"id": "ht11", "file": "http_tokens.py", "breaks": "the token call timeout is removed", "edits": [
+     ["timeout=httpx.Timeout(self.timeout_s))", "timeout=None)"],
+     ["status, raw, retry_after = await asyncio.wait_for(self._io._send(req), self.timeout_s)", "status, raw, retry_after = await self._io._send(req)"]]},
+    {"id": "ht12", "file": "http_tokens.py", "breaks": "a record revoked without a reason, or with a reason and no revocation, is accepted", "edits": [
+     ["            and (t[\"revoked_at\"] is None) == (t[\"revoked_reason\"] is None)):", "            ):"]]}
+   ]},
+  {"group": "discovery-detail",
+   "reason": "auth: discovery session resolution and flag",
+   "mutants": [
+    {"id": "ed3", "file": "endpoint_discovery.py", "breaks": "any answer the session lookup gives, even a denial, counts as a session", "edits": [
+     ["return isinstance(answer, Caller)", "return True"]]},
+    {"id": "ed4", "file": "endpoint_discovery.py", "breaks": "the session is resolved as a write (CSRF required) instead of a read", "edits": [
+     ["sessions.resolve(cookie, \"read\",", "sessions.resolve(cookie, \"write\","]]},
+    {"id": "ed23", "file": "app.py", "breaks": "the discovery routes are served with the flag off", "edits": [
+     ["    if cfg.endpoint_discovery:\n", "    if True:\n"]]}
+   ]},
+  {"group": "capability-gates",
+   "reason": "authority: routes gated on optional capabilities (send extensions, contact and channel writes, web push, reports), the core enforces authority again",
+   "mutants": [
+    {"id": "ex1", "file": "app.py", "breaks": "the send-options route is not gated on the send_extensions capability", "edits": [
+     ["        c = await authenticate(request, \"read\")\n        require_send_extensions(c)\n", "        c = await authenticate(request, \"read\")\n"]]},
+    {"id": "ex2", "file": "app.py", "breaks": "the local-send-reports route is not gated on the send_extensions capability", "edits": [
+     ["        c = await authenticate(request, \"write\")\n        require_send_extensions(c)\n", "        c = await authenticate(request, \"write\")\n"]]},
+    {"id": "ex3", "file": "app.py", "breaks": "a capability that is merely not available also opens the routes", "edits": [
+     ["if c.capabilities.get(\"send_extensions\") != \"available\":", "if c.capabilities.get(\"send_extensions\") is None:"]]},
+    {"id": "cw1", "file": "app.py", "breaks": "the add-contact route is not gated on the contact_channel_writes capability", "edits": [
+     ["        require_contact_channel_writes(c)\n        body = v.contact_add(", "        body = v.contact_add("]]},
+    {"id": "cw2", "file": "app.py", "breaks": "the add-channel route is not gated on the contact_channel_writes capability", "edits": [
+     ["        require_contact_channel_writes(c)\n        body = v.channel_add(", "        body = v.channel_add("]]},
+    {"id": "cw3", "file": "app.py", "breaks": "the catalogue route is not gated on the contact_channel_writes capability", "edits": [
+     ["        require_contact_channel_writes(c)\n        return ok(_page(await call_core(\"listChannelCatalogue\"", "        return ok(_page(await call_core(\"listChannelCatalogue\""]]},
+    {"id": "cw4", "file": "app.py", "breaks": "the device-write route is not gated on the contact_channel_writes capability", "edits": [
+     ["        require_contact_channel_writes(c)\n        wid = ", "        wid = "]]},
+    {"id": "cw5", "file": "app.py", "breaks": "the invite route is not gated on the contact_channel_writes capability", "edits": [
+     ["        require_contact_channel_writes(c)\n        chid = v.opaque_id(request.path_params[\"channel_id\"], \"path.channel_id\")\n        raw", "        chid = v.opaque_id(request.path_params[\"channel_id\"], \"path.channel_id\")\n        raw"]]},
+    {"id": "cw6", "file": "app.py", "breaks": "a capability that is merely not available also opens the write routes", "edits": [
+     ["if c.capabilities.get(\"contact_channel_writes\") != \"available\":", "if c.capabilities.get(\"contact_channel_writes\") is None:"]]},
+    {"id": "wp1", "file": "app.py", "breaks": "the key route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        return ok(await call_core(\"getPushKey\"", "        return ok(await call_core(\"getPushKey\""]]},
+    {"id": "wp2", "file": "app.py", "breaks": "the subscription list route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        return ok(_page(await call_core(\"listPushSubscriptions\"", "        return ok(_page(await call_core(\"listPushSubscriptions\""]]},
+    {"id": "wp3", "file": "app.py", "breaks": "the registration route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        body = v.push_subscription_create(", "        body = v.push_subscription_create("]]},
+    {"id": "wp4", "file": "app.py", "breaks": "the delete route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        sid = v.opaque_id(request.path_params[\"subscription_id\"], \"path.subscription_id\")\n        await call_core(\"deletePushSubscription\"", "        sid = v.opaque_id(request.path_params[\"subscription_id\"], \"path.subscription_id\")\n        await call_core(\"deletePushSubscription\""]]},
+    {"id": "wp5", "file": "app.py", "breaks": "the test push route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        sid = v.opaque_id(request.path_params[\"subscription_id\"], \"path.subscription_id\")\n        return ok(await call_core(\"testPushSubscription\"", "        sid = v.opaque_id(request.path_params[\"subscription_id\"], \"path.subscription_id\")\n        return ok(await call_core(\"testPushSubscription\""]]},
+    {"id": "wp6", "file": "app.py", "breaks": "the preferences read route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        return ok(await call_core(\"getPushPreferences\"", "        return ok(await call_core(\"getPushPreferences\""]]},
+    {"id": "wp7", "file": "app.py", "breaks": "the preferences change route is not gated on the web_push capability", "edits": [
+     ["        require_web_push(c)\n        body = v.push_preferences_update(", "        body = v.push_preferences_update("]]},
+    {"id": "wp8", "file": "app.py", "breaks": "a capability that is merely not available also opens the push routes", "edits": [
+     ["if c.capabilities.get(\"web_push\") != \"available\":", "if c.capabilities.get(\"web_push\") is None:"]]},
+    {"id": "nf1", "file": "app.py", "breaks": "the registration route is not gated on the push_native capability", "edits": [
+     ["        npc = require_native_push(c)\n        body = v.native_push_request(await json_body(request))\n        res = await call_core(\"registerNativePush\", npc.register(c, body))", "        npc = native_push_core\n        body = v.native_push_request(await json_body(request))\n        res = await call_core(\"registerNativePush\", npc.register(c, body))"]]},
+    {"id": "nf2", "file": "app.py", "breaks": "the deregistration route is not gated on the push_native capability", "edits": [
+     ["        npc = require_native_push(c)\n        body = v.native_push_request(await json_body(request))\n        await call_core(\"deregisterNativePush\"", "        npc = native_push_core\n        body = v.native_push_request(await json_body(request))\n        await call_core(\"deregisterNativePush\""]]},
+    {"id": "nf5", "file": "app.py", "breaks": "a capability that is merely not available also opens the native push routes", "edits": [
+     ["c.capabilities.get(\"push_native\") != \"available\"", "c.capabilities.get(\"push_native\") is None"]]},
+    {"id": "rp1", "file": "app.py", "breaks": "the reports route is not gated on the reports capability", "edits": [
+     ["        c = await authenticate(request, \"write\")\n        require_reports(c)\n", "        c = await authenticate(request, \"write\")\n"]]},
+    {"id": "rp2", "file": "app.py", "breaks": "a capability that is merely not available also opens the reports route", "edits": [
+     ["if c.capabilities.get(\"reports\") != \"available\":", "if c.capabilities.get(\"reports\") is None:"]]},
+    {"id": "rp3", "file": "ports.py", "breaks": "reports is not relayed from the lookup (dropped from the optional capability names)", "edits": [
+     ["\"reports\", \"push_native\")", "\"push_native\")"]]}
+   ]},
+  {"group": "report-detail",
+   "reason": "authority: report request shape (reason, target, note length) and 201 or 200, the core enforces readability and idempotency",
+   "mutants": [
+    {"id": "rp4", "file": "http_core.py", "breaks": "a repeated report (200) is reported as created", "edits": [
+     ["        return ReportResult(answer=b, created=status == 201)", "        return ReportResult(answer=b, created=True)"]]},
+    {"id": "rp5", "file": "http_core.py", "breaks": "a first report (201) is reported as a repeat", "edits": [
+     ["        return ReportResult(answer=b, created=status == 201)", "        return ReportResult(answer=b, created=False)"]]},
+    {"id": "rp6", "file": "validation.py", "breaks": "a note over 1000 characters is accepted", "edits": [
+     ["len(body[\"note\"]) > REPORT_NOTE_MAX", "len(body[\"note\"]) > REPORT_NOTE_MAX + 1"]]},
+    {"id": "rp7", "file": "validation.py", "breaks": "a note of exactly 1000 characters is refused", "edits": [
+     ["len(body[\"note\"]) > REPORT_NOTE_MAX", "len(body[\"note\"]) >= REPORT_NOTE_MAX"]]},
+    {"id": "rp8", "file": "validation.py", "breaks": "any reason string is accepted", "edits": [
+     ["if not _is_str(body[\"reason\"]) or body[\"reason\"] not in REPORT_REASONS:", "if not _is_str(body[\"reason\"]):"]]},
+    {"id": "rp9", "file": "validation.py", "breaks": "a report may name the other target's id as well", "edits": [
+     ["    if other in body:\n        raise Invalid(f\"body.{other}\")\n", ""]]},
+    {"id": "rp10", "file": "validation.py", "breaks": "a report need not name its target's id", "edits": [
+     ["    if own not in body:\n        raise Invalid(f\"body.{own}\")\n", ""]]},
+    {"id": "rp12", "file": "validation.py", "breaks": "a report whose target is neither message nor contact is accepted", "edits": [
+     ["    if body[\"target\"] not in (\"message\", \"contact\"):\n        raise Invalid(\"body.target\")\n", ""]]},
+    {"id": "rp13", "file": "app.py", "breaks": "the reports route answers 200 for a first report", "edits": [
+     ["return ok(res.answer, 201 if res.created else 200)\n\n    # The device assignment offers", "return ok(res.answer, 200)\n\n    # The device assignment offers"]]}
+   ]},
+  {"group": "exchange-detail",
+   "reason": "auth: grant request shape, rate limit, stale denial, logging of the jti",
+   "mutants": [
+    {"id": "xg4", "file": "endpoint_discovery.py", "breaks": "a grant request or an exchange may carry other members", "edits": [
+     ["if not isinstance(body, dict) or set(body) != {member}:", "if not isinstance(body, dict) or member not in body:"]]},
+    {"id": "xg5", "file": "endpoint_discovery.py", "breaks": "a grant answer that breaks the contract is passed on", "edits": [
+     ["        if not valid(\"EndpointGrantDocument\", grant):\n            log.warning", "        if False:\n            log.warning"]]},
+    {"id": "xg6", "file": "endpoint_discovery.py", "breaks": "the exchange is not rate limited", "edits": [
+     ["    async def post_exchange(request: Request) -> Response:\n        retry_in = limiter.admit(address_of(request))\n", "    async def post_exchange(request: Request) -> Response:\n        retry_in = None\n"]]},
+    {"id": "xg7", "file": "endpoint_discovery.py", "breaks": "the exchange limit is 600 a minute", "edits": [
+     ["EXCHANGE_RATE_PER_MIN = 60 ", "EXCHANGE_RATE_PER_MIN = 600 "]]},
+    {"id": "xg8", "file": "endpoint_discovery.py", "breaks": "the exchange limit is shared by every source", "edits": [
+     ["    async def post_exchange(request: Request) -> Response:\n        retry_in = limiter.admit(address_of(request))\n", "    async def post_exchange(request: Request) -> Response:\n        retry_in = limiter.admit(\"one\")\n"]]},
+    {"id": "xg9", "file": "endpoint_discovery.py", "breaks": "the facade does not check the grant's shape before the core", "edits": [
+     ["        if not valid(\"EndpointGrantDocument\", grant):\n            raise v.Invalid(\"body.grant\")\n", ""]]},
+    {"id": "xg11", "file": "endpoint_discovery.py", "breaks": "an Origin of any length is passed to the core", "edits": [
+     ["len(origin) <= MAX_ORIGIN\n", "True\n"]]},
+    {"id": "xg17", "file": "endpoint_discovery.py", "breaks": "any code of a core's 403 is passed on", "edits": [
+     ["if e.kind == \"forbidden\" and e.code in forbidden:", "if e.kind == \"forbidden\":"]]},
+    {"id": "xg19", "file": "endpoint_discovery.py", "breaks": "an exchange passes on a refusal for an audience it cannot have", "edits": [
+     ["if invalid and e.kind == \"invalid\" and e.code == \"invalid\":", "if e.kind == \"invalid\":"]]},
+    {"id": "xg20", "file": "endpoint_discovery.py", "breaks": "an unknown audience is a 503, not a 422", "edits": [
+     ["if invalid and e.kind == \"invalid\" and e.code == \"invalid\":", "if False:"]]},
+    {"id": "xg21", "file": "endpoint_discovery.py", "breaks": "a core with no discovery is a 503 for the exchange routes", "edits": [
+     ["if e.kind == \"not_found\" and e.code == \"not_found\":", "if False:"]]},
+    {"id": "xg22", "file": "endpoint_discovery.py", "breaks": "the exchange logs the jti of a grant", "edits": [
+     ["        origin = request.headers.get(\"origin\")\n        done = await call(", "        log.warning(\"grant %s\", grant[\"jti\"])\n        origin = request.headers.get(\"origin\")\n        done = await call("]]},
+    {"id": "xg24", "file": "app.py", "breaks": "the stale denial is a 503", "edits": [
+     ["        if d.reason == \"authorization_stale\":", "        if False and d.reason == \"authorization_stale\":"]]},
+    {"id": "xg25", "file": "app.py", "breaks": "the stale denial clears the cookie", "edits": [
+     ["return Refusal(403, \"authorization_stale\", \"this endpoint cannot confirm your authorization right now\")", "return Refusal(403, \"authorization_stale\", \"this endpoint cannot confirm your authorization right now\", clear_cookie=True)"]]},
+    {"id": "xg30", "file": "http_core.py", "breaks": "the HTTP adapter sends no Origin with an accepted grant", "edits": [
+     ["body = {\"grant\": grant, \"origin\": origin if origin is None or len(origin) <= MAX_ORIGIN else None}", "body = {\"grant\": grant, \"origin\": None}"]]},
+    {"id": "xg31", "file": "http_core.py", "breaks": "the HTTP adapter passes on any code of a grant refusal", "edits": [
+     ["    (\"acceptEndpointGrant\", 409): {\"grant_replayed\"},", "    (\"acceptEndpointGrant\", 409): {\"grant_replayed\", \"conflict\"},"]]}
+   ]},
+  {"group": "session-csrf-delivery",
+   "reason": "auth: GET /session asks for and passes on the CSRF token, plumbing of the token the writes then present",
+   "mutants": [
+    {"id": "a2", "file": "app.py", "breaks": "GET /session does not ask the lookup for the token", "edits": [
+     ["c = await authenticate(request, \"session\")", "c = await authenticate(request, \"read\")"]]},
+    {"id": "a3", "file": "sessions.py", "breaks": "GET /session is served without the token it asked for", "edits": [
+     ["if purpose == \"session\" and answer.csrf_token is None and not bearer:", "if False:"]]},
+    {"id": "a4", "file": "sessions.py", "breaks": "GET /session answers from a cached Caller that carries no token", "edits": [
+     ["if hit is not None and purpose == \"session\" and hit.caller.csrf_token is None:", "if False:"]]}
+   ]},
+  {"group": "revoked-stream-event-name",
+   "reason": "auth: event name sent on a revoked stream, the stream still closes (e6)",
+   "mutants": [
+    {"id": "e8", "file": "sse.py", "breaks": "a revoked stream is told authorization_changed instead of session_revoked", "edits": [
+     ["env = {\"event_id\": cursor, \"kind\": \"session_revoked\",", "env = {\"event_id\": cursor, \"kind\": \"authorization_changed\","]]}
+   ]},
+  {"group": "observation-silent-close",
+   "reason": "auth: a session found ended closes without an event, notification detail",
+   "mutants": [
+    {"id": "b19", "file": "observations.py", "breaks": "observations: a re-resolve that finds the session ended closes silently", "edits": [
+     ["                if now.reason in (\"revoked\", \"expired\"):", "                if False:"]]}
+   ]},
+  {"group": "fake-core-repeat-and-cursor",
+   "reason": "authority: idempotent repeat, repeat with another body, aged-out cursor in the fake core, behaviour of a test double",
+   "mutants": [
+    {"id": "rc3", "file": "fakes/core.py", "breaks": "an idempotent repeat creates a new attempt (fake core)", "edits": [
+     ["        if key in w.attempt_index:\n            aid = w.attempt_index[key]\n", "        if False:\n            aid = w.attempt_index[key]\n"]]},
+    {"id": "rc4", "file": "fakes/core.py", "breaks": "the same client_attempt_id with a different body is accepted as a repeat (fake core)", "edits": [
+     ["if canonical_json(w.attempt_requests[aid]) != canonical_json(request):", "if False:"]]},
+    {"id": "rc6", "file": "fakes/core.py", "breaks": "an aged-out event cursor is read from now instead of 410 (fake core)", "edits": [
+     ["            if start is None:\n                raise CoreError(\"gone\", \"cursor_expired\",", "            if start is None:\n                start = w.event_seq\n            if False:\n                raise CoreError(\"gone\", \"cursor_expired\","]]}
+   ]},
+  {"group": "token-id-form",
+   "reason": "auth: malformed token id reaches the core, input form, the core checks it again",
+   "mutants": [
+    {"id": "tk9", "file": "tokens.py", "breaks": "a malformed token id reaches the core", "edits": [
+     ["        if not TOKEN_ID.fullmatch(token_id):\n", "        if False:\n"]]}
+   ]},
+  {"group": "exchange-form-and-status",
+   "reason": "auth: audience form, body end, status of a replayed grant, form and status mapping, replay is checked in the core",
+   "mutants": [
+    {"id": "xg3", "file": "endpoint_discovery.py", "breaks": "the audience of a grant request is not checked for its form", "edits": [
+     [" or INSTANCE_ID.fullmatch(audience) is None:", ":"]]},
+    {"id": "xg15", "file": "endpoint_discovery.py", "breaks": "the exchange body names another end than the session's", "edits": [
+     ["resp = JSONResponse({\"expires\": int(done.expires_at.timestamp())})", "resp = JSONResponse({\"expires\": int(done.expires_at.timestamp()) + 60})"]]},
+    {"id": "xg16", "file": "endpoint_discovery.py", "breaks": "a replayed grant is a 403", "edits": [
+     ["raise Refusal(409, \"grant_replayed\", \"grant replayed\")", "raise Refusal(403, \"grant_replayed\", \"grant replayed\")"]]}
+   ]},
+  {"group": "public-map-own-fleet-count",
+   "reason": "authority: a receiver of the owner own fleet does not count, availability of the map, not exposure",
+   "mutants": [
+    {"id": "pm66", "file": "public_map.py", "breaks": "public map: a receiver of the owner's own fleet does not count", "edits": [
+     ["            return key in self.own_fleet_receivers  #", "            return False  #"]]}
+   ]},
+  {"group": "public-map-eligibility-config",
+   "reason": "security: parsing, validation and re-reading of the eligibility file and processing config, config handling, the eligibility decision itself stays guarded",
+   "mutants": [
+    {"id": "pm46", "file": "public_map_eligibility.py", "breaks": "public map: an unknown top-level key in the eligibility file is accepted", "edits": [
+     ["    if set(raw) - TOP_KEYS:\n", "    if False:\n"]]},
+    {"id": "pm47", "file": "public_map_eligibility.py", "breaks": "public map: an unknown key in [eligibility] is accepted", "edits": [
+     ["    if set(sec) - ELIGIBILITY_KEYS:\n", "    if False:\n"]]},
+    {"id": "pm48", "file": "public_map_eligibility.py", "breaks": "public map: an unknown key in an other_fleet_receiver is accepted", "edits": [
+     ["        if set(r) != RECEIVER_KEYS:\n", "        if not RECEIVER_KEYS <= set(r):\n"]]},
+    {"id": "pm49", "file": "public_map_eligibility.py", "breaks": "public map: sources of the wrong type are accepted", "edits": [
+     ["    if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):\n", "    if sources is None:\n"]]},
+    {"id": "pm52", "file": "public_map_eligibility.py", "breaks": "public map: a source name the processor refuses is accepted", "edits": [
+     ["    if not all(SOURCE_NAME_RE.fullmatch(s) for s in names):\n", "    if False:\n"]]},
+    {"id": "pm53", "file": "public_map_eligibility.py", "breaks": "public map: a source the processing config does not name is accepted", "edits": [
+     ["    if known_sources is not None and not names <= known_sources:\n", "    if False:\n"]]},
+    {"id": "pm54", "file": "public_map_eligibility.py", "breaks": "public map: a receiver's source is not checked against the processing config", "edits": [
+     ["    if known_sources is not None and not names <= known_sources:\n", "    if known_sources is not None and not set(sources) <= known_sources:\n"]]},
+    {"id": "pm55", "file": "public_map_eligibility.py", "breaks": "public map: the processing config is never read", "edits": [
+     ["        known = None if self.processing_config is None else processing_source_names(self.processing_config)\n", "        known = None\n"]]}
+   ]},
+  {"group": "validation-message-text",
+   "reason": "security: a validation message echoes the refused value, or a refused report names the member, error message text",
+   "mutants": [
+    {"id": "wp18", "file": "validation.py", "breaks": "a validation message echoes the value it refused", "edits": [
+     ["    if not _is_str(v) or not low <= len(v) <= high:\n        raise Invalid(where)", "    if not _is_str(v) or not low <= len(v) <= high:\n        raise Invalid(f\"{where}={v}\")"]]},
+    {"id": "rp11", "file": "validation.py", "breaks": "a refusal of a report names the value it refused", "edits": [
+     ["        raise Invalid(\"body.reason\")\n    if \"note\"", "        raise Invalid(\"body.reason=\" + str(body[\"reason\"]))\n    if \"note\""]]}
+   ]},
+  {"group": "lookup-adapter-reporting",
+   "reason": "auth: CSRF sent on reads, health output, revocation reason enum, refused-token state, reporting and form",
+   "mutants": [
+    {"id": "hl13", "file": "http_lookup.py", "breaks": "the CSRF token is sent on lookups that are not writes", "edits": [
+     ["if purpose == \"write\" and csrf_token and", "if csrf_token and"]]},
+    {"id": "hl17", "file": "app.py", "breaks": "the public health output names a refused service token", "edits": [
+     ["body[\"session_lookup\"] = lookup_state if lookup_state in (\"unknown\", \"ok\") else \"unavailable\"", "body[\"session_lookup\"] = lookup_state"]]},
+    {"id": "hl19", "file": "http_lookup.py", "breaks": "a revocation reason outside expired/revoked is accepted", "edits": [
+     [" and obj[\"reason\"] in REVOCATION_REASONS:", ":"]]},
+    {"id": "hl22", "file": "http_lookup.py", "breaks": "an unavailable answer clears the refused-token state", "edits": [
+     ["        if old == \"service_unauthorized\" and new != \"ok\":\n", "        if False:\n"]]}
+   ]},
+  {"group": "send-safety",
+   "reason": "rule of AGENTS.md: an attempt is sent at most once, and its outcome is told as it is",
+   "mutants": [
+    {"id": "i1", "file": "app.py", "breaks": "an Idempotency-Key that differs from client_attempt_id accepted", "edits": [
+     ["if key != body[\"client_attempt_id\"]:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"createSendAttempt\"", "if False:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"createSendAttempt\""]]},
+    {"id": "i2", "file": "app.py", "breaks": "a missing Idempotency-Key accepted", "edits": [
+     ["        if key is None:\n            raise v.Invalid(\"header.Idempotency-Key\")\n        v.opaque_id(key, \"header.Idempotency-Key\")\n        if key != body[\"client_attempt_id\"]:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"createSendAttempt\"", "        if key is None:\n            key = body[\"client_attempt_id\"]\n        v.opaque_id(key, \"header.Idempotency-Key\")\n        if key != body[\"client_attempt_id\"]:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"createSendAttempt\""]]},
+    {"id": "ex6", "file": "app.py", "breaks": "a local send report is accepted without the Idempotency-Key matching client_attempt_id", "edits": [
+     ["        if key != body[\"client_attempt_id\"]:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"reportLocalSend\"", "        res = await call_core(\"reportLocalSend\""]]},
+    {"id": "ex7", "file": "app.py", "breaks": "a local send report is accepted without an Idempotency-Key", "edits": [
+     ["        if key is None:\n            raise v.Invalid(\"header.Idempotency-Key\")\n        v.opaque_id(key, \"header.Idempotency-Key\")\n        if key != body[\"client_attempt_id\"]:\n            raise v.Invalid(\"header.Idempotency-Key (must equal client_attempt_id)\")\n        res = await call_core(\"reportLocalSend\"", "        res = await call_core(\"reportLocalSend\""]]},
+    {"id": "ex10", "file": "http_core.py", "breaks": "a repeated local send report (200) is reported as created", "edits": [
+     ["return LocalSendResult(record=b, created=status == 201)", "return LocalSendResult(record=b, created=True)"]]},
+    {"id": "cw8", "file": "app.py", "breaks": "a contact add is accepted without an Idempotency-Key", "edits": [
+     ["        key = request.headers.get(\"idempotency-key\")\n        if key is None:\n            raise v.Invalid(\"header.Idempotency-Key\")\n        return v.opaque_id(key, \"header.Idempotency-Key\")", "        return request.headers.get(\"idempotency-key\") or \"idk_none\""]]},
+    {"id": "hc8", "file": "http_core.py", "breaks": "a refusal code the status does not carry is accepted", "edits": [
+     ["                or body[\"code\"] not in refusal_codes(op, status) \\\n", "                or False \\\n"]]},
+    {"id": "hc9", "file": "http_core.py", "breaks": "422 malformed_request (an adapter bug) is passed on as invalid", "edits": [
+     ["        if code == \"malformed_request\":\n", "        if False:\n"]]},
+    {"id": "hc10", "file": "http_core.py", "breaks": "a repeated send (200) is reported as created", "edits": [
+     ["SendResult(attempt=b, created=status == 201)", "SendResult(attempt=b, created=True)"]]}
+   ]},
+  {"group": "public-map-exposure",
+   "reason": "security: the anonymous map says no more than it may: no observer key, packet id, source or exact time, no guessed relay or route, no withdrawn position, and off unless switched on",
+   "mutants": [
+    {"id": "pm7", "file": "public_map.py", "breaks": "public map: a node of no public type is listed", "edits": [
+     ["            if a.node_type not in PUBLIC_TYPES:\n                continue\n", ""]]},
+    {"id": "pm8", "file": "public_map.py", "breaks": "public map: a node no eligible receiver heard is listed", "edits": [
+     ["            if key not in heard:\n                continue  # no eligible receiver heard this advertisement\n", ""]]},
+    {"id": "pm9", "file": "public_map.py", "breaks": "public map: a replay of an advertisement first heard long ago gives a pulse", "edits": [
+     ["                        and (t - r.advert_first_heard_at).total_seconds() <= LIFETIME_S):", "                        ):"]]},
+    {"id": "pm12", "file": "public_map.py", "breaks": "public map: an event carries the packet id", "edits": [
+     ["\"links\": [self._line(key, t, now) for t in targets]}", "\"links\": [self._line(key, t, now) for t in targets], \"packet_id\": p.packet_id}"],
+     ["def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n", "def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n    return dict(body)\n"]]},
+    {"id": "pm13", "file": "public_map.py", "breaks": "public map: a line carries the observer's key", "edits": [
+     ["return {\"ref\": held[0], \"lat\": node.lat, \"lon\": node.lon}", "return {\"ref\": held[0], \"lat\": node.lat, \"lon\": node.lon, \"observer_key\": dst}"],
+     ["\"links\": [{\"ref\": ln[\"ref\"], \"lat\": ln[\"lat\"], \"lon\": ln[\"lon\"]} for ln in body[\"links\"]]}", "\"links\": [dict(ln) for ln in body[\"links\"]]}"]]},
+    {"id": "pm14", "file": "public_map.py", "breaks": "public map: an event carries the reception's source", "edits": [
+     ["\"links\": [self._line(key, t, now) for t in targets]}", "\"links\": [self._line(key, t, now) for t in targets], \"source\": p.receptions[0].source}"],
+     ["def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n", "def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n    return dict(body)\n"]]},
+    {"id": "pm15", "file": "public_map.py", "breaks": "public map: last_heard is not floored to the minute", "edits": [
+     ["last.strftime(\"%Y-%m-%dT%H:%M:00Z\")", "last.strftime(\"%Y-%m-%dT%H:%M:%SZ\")"]]},
+    {"id": "pm17", "file": "public_map.py", "breaks": "public map: an expired transmission is kept and served without a cursor", "edits": [
+     ["held = [e for e in self._log if e.expires_at is not None and e.expires_at > now]", "held = [e for e in self._log if e.expires_at is not None]"],
+     ["self._append(body, expires, expires, key, list(targets))", "self._append(body, expires, expires + timedelta(seconds=600), key, list(targets))"]]},
+    {"id": "pm18", "file": "public_map.py", "breaks": "public map: occurred_at is the publish time, so old receptions are replayed as new", "edits": [
+     ["occurred = p.first.replace(microsecond=0)", "occurred = now.replace(microsecond=0)"]]},
+    {"id": "pm19", "file": "public_map.py", "breaks": "public map: a line ref is never renewed (nor dropped when its window ends)", "edits": [
+     ["if held is None or (now - held[1]).total_seconds() >= LIFETIME_S:", "if held is None:"],
+     ["self._refs = {k: v for k, v in self._refs.items() if (now - v[1]).total_seconds() < LIFETIME_S}", "self._refs = self._refs"]]},
+    {"id": "pm20", "file": "public_map.py", "breaks": "public map: a line ref's life is extended by each use", "edits": [
+     ["            self._refs[(src, dst)] = held\n        node = self._listed[dst]", "        self._refs[(src, dst)] = (held[0], now)\n        node = self._listed[dst]"]]},
+    {"id": "pm21", "file": "public_map.py", "breaks": "public map: a hash two known nodes share names a relay", "edits": [
+     ["        if count != 1:\n", "        if count < 1:\n"]]},
+    {"id": "pm22", "file": "public_map.py", "breaks": "public map: a one-byte path names relays", "edits": [
+     ["r.hash_size not in (2, 3)", "r.hash_size not in (1, 2, 3)"],
+     ["            for n in (4, 6):\n", "            for n in (2, 4, 6):\n"]]},
+    {"id": "pm23", "file": "public_map.py", "breaks": "public map: a direct-routed path names relays", "edits": [
+     ["if r.route_type not in FLOOD_ROUTES or r.hash_size", "if r.hash_size"]]},
+    {"id": "pm24", "file": "public_map.py", "breaks": "public map: a line joins two relays across an unnamed hop", "edits": [
+     ["nxt = named[i + 1] if i + 1 < len(named) else None", "nxt = next((k for k in named[i + 1:] if k), None)"]]},
+    {"id": "pm39", "file": "public_map.py", "breaks": "public map: a node whose clock went back stays listed at the position it withdrew", "edits": [
+     ["if a.first_heard_at is None or (key in later and later[key] - a.first_heard_at > STALE_MARGIN):", "if a.first_heard_at is None:"]]},
+    {"id": "pm39b", "file": "public_map.py", "breaks": "public map: the stale margin is zero", "edits": [
+     ["STALE_MARGIN = timedelta(seconds=60)", "STALE_MARGIN = timedelta(seconds=0)"]]},
+    {"id": "pm41", "file": "public_map_store.py", "breaks": "public map: a TRACE packet's path bytes are read as hop hashes", "edits": [
+     ["if ptype is None or ptype in NO_HASH_PATH_TYPES:", "if ptype is None:"]]},
+    {"id": "pm42", "file": "public_map_store.py", "breaks": "public map: an advertisement that never became current names its transmitter", "edits": [
+     [" AND a.rank IS NOT NULL", ""]]},
+    {"id": "pm43", "file": "public_map_store.py", "breaks": "public map: the catalogue reads any advertisement of a node, not its current one", "edits": [
+     [" CROSS JOIN adverts a ON a.public_key = c.public_key AND a.rank = c.rank\")", " CROSS JOIN adverts a ON a.public_key = c.public_key\")"]]},
+    {"id": "pm60", "file": "public_map_main.py", "breaks": "public map: the entry point serves the feed by default", "edits": [
+     ["default=_env_flag(p, \"MECON_PUBLIC_MAP_ENABLED\"),", "default=True,"]]},
+    {"id": "pm61", "file": "public_map_main.py", "breaks": "public map: an unknown MECON_PUBLIC_MAP_ENABLED value switches the feed on", "edits": [
+     ["    if value in TRUE:\n", "    if value not in FALSE:\n"]]},
+    {"id": "pm62", "file": "public_map.py", "breaks": "public map: the feed is on by default in its config", "edits": [
+     ["    enabled: bool = False  #", "    enabled: bool = True  #"]]},
+    {"id": "pm68", "file": "public_map_fleet.py", "breaks": "public map: an answer with no fleeted set is read as an empty one", "edits": [
+     ["    if set(raw) != ANSWER_KEYS:\n", "    raw.setdefault(\"fleeted\", [])\n    if set(raw) != ANSWER_KEYS:\n"]]},
+    {"id": "pm69", "file": "public_map_fleet.py", "breaks": "public map: a failed call keeps the last answer for the core's next 304", "edits": [
+     ["        kept, self._kept = self._kept, None  #", "        kept = self._kept  #"]]},
+    {"id": "pm70", "file": "public_map_fleet.py", "breaks": "public map: a refused status serves the last answer", "edits": [
+     ["        if status != 200:\n", "        if status != 200 and kept is not None:\n            self._kept = kept\n            return kept[1], kept[2]\n        if status != 200:\n"]]},
+    {"id": "pm71", "file": "public_map_fleet.py", "breaks": "public map: a 304 with no answer kept is read as two empty sets", "edits": [
+     ["                raise FleetRefused(\"not_modified_without_answer\")\n", "                return frozenset(), frozenset()\n"]]},
+    {"id": "pm75", "file": "public_map_fleet.py", "breaks": "public map: an own receiver missing from the fleeted set is accepted", "edits": [
+     ["    if not sets[0] <= sets[1]:\n", "    if False:\n"]]},
+    {"id": "pm81", "file": "public_map_fleet.py", "breaks": "public map: the file's deny list is dropped when the core is asked", "edits": [
+     ["other_fleet_receivers=base.other_fleet_receivers,\n", "\n"]]}
+   ]},
+  {"group": "public-map-limits",
+   "reason": "security: the anonymous feed's request limit holds per address, and only a trusted proxy names the address",
+   "mutants": [
+    {"id": "pm30", "file": "public_map.py", "breaks": "public map: no request limit", "edits": [
+     ["            if n >= self.rate_limit:\n", "            if False:\n"]]},
+    {"id": "pm31", "file": "public_map.py", "breaks": "public map: the request limit is shared by every address", "edits": [
+     ["w, n = self._rate.get(address, (window, 0))", "w, n = self._rate.get(\"all\", (window, 0))"],
+     ["self._rate[address] = (w, n + 1)", "self._rate[\"all\"] = (w, n + 1)"]]},
+    {"id": "pm63", "file": "public_map_main.py", "breaks": "public map: --trusted-proxy is not passed to the feed", "edits": [
+     ["trusted_proxies=tuple(args.trusted_proxy)", "trusted_proxies=()"]]},
+    {"id": "pm64", "file": "public_map_main.py", "breaks": "public map: uvicorn rewrites the peer from X-Forwarded-For before the feed's own rule", "edits": [
+     ["proxy_headers=False", "proxy_headers=True"]]}
+   ]},
+  {"group": "adapter-auth-more",
+   "reason": "auth: what the core adapter passes on about sessions, login origins and the service token",
+   "mutants": [
+    {"id": "e9", "file": "sse.py", "breaks": "the revocation envelope carries the cursor as its SSE id", "edits": [
+     ["    return frame(env, with_id=False)", "    return frame(env)"]]},
+    {"id": "hc11", "file": "http_core.py", "breaks": "a session_revoked envelope from the core is relayed", "edits": [
+     ["if any(e[\"kind\"] == \"session_revoked\" for e in b[\"events\"]):", "if False:"]]},
+    {"id": "hc12", "file": "http_core.py", "breaks": "an over-long login Origin is sent as it is", "edits": [
+     ["body = {\"email\": email,\n                \"origin\": origin if origin is None or len(origin) <= MAX_ORIGIN else None,", "body = {\"email\": email,\n                \"origin\": origin,"]]},
+    {"id": "hc12b", "file": "http_core.py", "breaks": "an over-long Origin on a link confirmation is sent as it is", "edits": [
+     ["body = {\"token\": token,\n                \"origin\": origin if origin is None or len(origin) <= MAX_ORIGIN else None,", "body = {\"token\": token,\n                \"origin\": origin,"]]},
+    {"id": "hc14", "file": "http_core.py", "breaks": "a changed token file is never read again", "edits": [
+     ["if key != self._token_key or self._token_value is None:", "if self._token_value is None:"]]},
+    {"id": "hc17", "file": "core_schema.py", "breaks": "schema patterns are compiled without re.ASCII (\\d matches any script's digits)", "edits": [
+     ["return re.compile(_ecma_anchors(pattern), re.ASCII)", "return re.compile(_ecma_anchors(pattern))"]]},
+    {"id": "hc18", "file": "core_schema.py", "breaks": "a schema pattern's $ also matches before a final newline", "edits": [
+     ["            c = r\"\\Z\"\n", "            c = \"$\"\n"]]}
+   ]},
+  {"group": "push-keys",
+   "reason": "security: a push subscription's keys are the right length and a point on the curve",
+   "mutants": [
+    {"id": "cw12", "file": "validation.py", "breaks": "a channel key of the wrong length is accepted", "edits": [
+     ["_CHANNEL_KEY = re.compile(r\"[0-9a-f]{32}\\Z\")", "_CHANNEL_KEY = re.compile(r\"[0-9a-f]{2,32}\\Z\")"]]},
+    {"id": "wp13", "file": "validation.py", "breaks": "a key of the wrong length is accepted (p256dh)", "edits": [
+     ["_PUSH_P256DH = re.compile(r\"[A-Za-z0-9_-]{87}\\Z\")", "_PUSH_P256DH = re.compile(r\"[A-Za-z0-9_-]{2,87}\\Z\")"]]},
+    {"id": "wp16", "file": "validation.py", "breaks": "a registration is accepted without the auth secret", "edits": [
+     ["keys = _require_object(body[\"keys\"], \"body.keys\", (\"p256dh\", \"auth\"), (\"p256dh\", \"auth\"))\n    if not _is_str(keys[\"p256dh\"])", "keys = _require_object(body[\"keys\"], \"body.keys\", (\"p256dh\",), (\"p256dh\", \"auth\"))\n    if not _is_str(keys[\"p256dh\"])"]]},
+    {"id": "wp24", "file": "validation.py", "breaks": "a p256dh with another prefix than 0x04 is accepted (the prefix check dropped)", "edits": [
+     ["    if len(raw) != 65 or raw[0] != 0x04:\n", "    if len(raw) != 65:\n"]]},
+    {"id": "wp25", "file": "validation.py", "breaks": "a p256dh off the curve is accepted (the curve check dropped)", "edits": [
+     ["    try:\n        ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()\n    except ValueError:\n        return False\n", ""]]},
+    {"id": "wp26", "file": "validation.py", "breaks": "a p256dh coordinate at or above the field prime is accepted (the range check dropped)", "edits": [
+     ["    if x >= _P256_FIELD or y >= _P256_FIELD:\n        return False\n", ""]]},
+    {"id": "wp27", "file": "validation.py", "breaks": "the facade checks only the shape of a p256dh, not that it is a point", "edits": [
+     [" or not is_p256_point(keys[\"p256dh\"]):", ":"]]}
+   ]},
+  {"group": "discovery-answers",
+   "reason": "security: a discovery answer is for the host and nonce asked, shows no pinned key or address, and is not cached or shared across sessions",
+   "mutants": [
+    {"id": "ed13", "file": "endpoint_discovery.py", "breaks": "an answer of another form than the one asked is passed on", "edits": [
+     ["if not isinstance(doc, dict) or doc.get(\"form\") != form:", "if not isinstance(doc, dict):"]]},
+    {"id": "ed14", "file": "endpoint_discovery.py", "breaks": "a public form that lists a pinned key or an address literal is passed on", "edits": [
+     ["if e.get(\"tls\", {}).get(\"mode\") != \"public_ca\" or _address_literal(e.get(\"origin\", \"\")):", "if False:"]]},
+    {"id": "ed15", "file": "endpoint_discovery.py", "breaks": "an identity answer for another nonce or host is passed on", "edits": [
+     ["return isinstance(doc, dict) and doc.get(\"nonce\") == nonce and doc.get(\"host\") == host", "return isinstance(doc, dict)"]]},
+    {"id": "ed18", "file": "endpoint_discovery.py", "breaks": "every preflight is answered as a private-network one", "edits": [
+     ["if request.headers.get(\"access-control-request-private-network\", \"\").lower() == \"true\":", "if True:"]]},
+    {"id": "ed19", "file": "endpoint_discovery.py", "breaks": "the identity answer may be cached", "edits": [
+     ["return JSONResponse(doc, headers={\"Cache-Control\": \"no-store\"})", "return JSONResponse(doc, headers={\"Cache-Control\": \"max-age=60\"})"]]},
+    {"id": "ed20", "file": "endpoint_discovery.py", "breaks": "the catalogue may be shared between a session and no session", "edits": [
+     ["headers={\"Cache-Control\": \"private, no-cache\", \"Vary\": \"Cookie\"}", "headers={\"Cache-Control\": \"public, max-age=60\"}"]]},
+    {"id": "ed28", "file": "fakes/discovery.py", "breaks": "the fake core signs the catalogue with the instance key", "edits": [
+     ["return {**doc, \"signature\": sign(self.root, doc)}", "return {**doc, \"signature\": sign(self.instance, doc)}"]]}
+   ]},
+  {"group": "app-test-access",
+   "reason": "auth: the test endpoint's control socket is private, and one account's sessions and codes stay its own",
+   "mutants": [
+    {"id": "at3", "file": "app_test/endpoint.py", "breaks": "an account left out of auto_approve is approved automatically", "edits": [
+     ["return (\"auto\" if name in self.auto_approve else \"account\"), name", "return \"auto\", name"]]},
+    {"id": "at5", "file": "app_test/endpoint.py", "breaks": "ending an account's sessions ends every account's", "edits": [
+     ["live = [s for s in self.world.sessions.values() if s.user == name and not s.revoked", "live = [s for s in self.world.sessions.values() if not s.revoked"]]},
+    {"id": "at10", "file": "app_test/control.py", "breaks": "the control socket is left open to every local user", "edits": [
+     ["    os.chmod(path, 0o600)\n", "    os.chmod(path, 0o666)\n"]]},
+    {"id": "at11", "file": "app_test/control.py", "breaks": "the control socket's directory may be shared", "edits": [
+     ["    if st.st_uid != os.getuid() or st.st_mode & 0o077:\n", "    if False:\n"]]},
+    {"id": "at14", "file": "app_test/endpoint.py", "breaks": "the code command answers every account's codes", "edits": [
+     ["reqs = [r for r in w.logins.values() if r.user == name and r.state == \"approved\" and r.expires_at > t]", "reqs = [r for r in w.logins.values() if r.state == \"approved\" and r.expires_at > t]"]]},
+    {"id": "at15", "file": "app_test/endpoint.py", "breaks": "the delivered address's request can still be confirmed here for a session", "edits": [
+     ["            req.state = \"delivered\"  #", "            pass  #"]]}
+   ]}
+ ]
+}

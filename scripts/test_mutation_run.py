@@ -212,6 +212,12 @@ class Selection(Case):
         with mock.patch.object(r.guarded_mutation, "night_of", return_value=3):
             self.assertEqual(quiet(c.changed, "0" * 40)[0], quiet(c.nightly, 3)[0])
 
+    def test_the_nights_are_the_data_files(self):
+        self.data(DATA | {"nights": 3})
+        c = self.component()
+        c.generated = list(range(6))
+        self.assertEqual(quiet(c.nightly, 4)[0][2:], [1, 4])
+
     def test_seven_nights_run_each_generated_mutant_once_and_the_others_every_night(self):
         c, seen = self.component(), []
         for night in range(100, 100 + r.NIGHTS):

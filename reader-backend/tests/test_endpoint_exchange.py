@@ -2,7 +2,7 @@
 reader-core draft 18; session lookup draft 11), slice 2.
 
 A grant is a credential that mints a session: every rule below has a test that fails when the rule is broken, and the
-mutants of scripts/mutation.py (xg1 and up) are each killed by one of them. The facade holds no key and judges no
+mutants of mutation.json (xg1 and up) are each killed by one of them. The facade holds no key and judges no
 grant: the core does, and these tests check what the facade adds (who may ask, the cookie, the rate, the mapping of
 the core's refusals, what a stale core does to an exchanged session) and what it must never do (log a grant, put a
 credential in a body, set a cookie on a refusal).

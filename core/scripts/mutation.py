@@ -2288,8 +2288,9 @@ def main(argv):
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
             tests, note = (None, None) if all_tests else mutant_tests(m, cmap, own)  # read before any edit is made
+            near = [] if tests is not None or all_tests or base_targets(own) else mutation_cov.near_tests(files, ROOT)
             if note:
-                print(f"{mid}: {note}")
+                print(f"{mid}: {note}" + (f"; first {' '.join(near)}" if near else ""))
             try:
                 for f in files:
                     b = pathlib.Path(tmp) / f"{mid}-{f.replace('/', '_')}"  # a module's file: identity/store.py
@@ -2307,6 +2308,7 @@ def main(argv):
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
                 t0 = time.monotonic()
+                tests = near or tests  # no line of the map: the closest test files first, the whole selection for a survivor
                 rc, out = run_tests(own, tests)
                 killed, how, rc = mutation_cov.settle(tests is not None, rc, lambda: run_tests(own)[0])
                 took = time.monotonic() - t0
@@ -2319,7 +2321,7 @@ def main(argv):
                 survived.append(mid)
                 print(f"SURVIVED {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")
             elif how:
-                print(f"killed   {mid}: {desc} (on re-run: {len(tests)} tests did not reach it) [{took:.1f}s]")
+                print(f"killed   {mid}: {desc} (on re-run: {mutation_cov.count(tests)} did not kill it) [{took:.1f}s]")
                 print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
             else:
                 print(f"killed   {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")

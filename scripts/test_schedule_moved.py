@@ -114,7 +114,7 @@ class Moved(unittest.TestCase):
 class Workflows(unittest.TestCase):
     """Every component workflow with a schedule asks about its own file, from a scope job that runs on the schedule
     (in the one-job components a step of the test job, which runs on every event: Issue #401)."""
-    ONE_JOB = ("core.yml", "reader-backend.yml")
+    ONE_JOB = {"core.yml": "test", "reader-backend.yml": "test", "ci.yml": "reader"}
     WF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
 
     def test_each_scheduled_component_workflow_checks_its_own_runs(self):
@@ -122,7 +122,7 @@ class Workflows(unittest.TestCase):
         for name in sorted(os.listdir(self.WF)):
             with open(os.path.join(self.WF, name), encoding="utf-8") as f:
                 text = f.read()
-            job = "test" if name in self.ONE_JOB else "scope"
+            job = self.ONE_JOB.get(name, "scope")
             if "\n  schedule:\n" not in text or f"\n  {job}:\n" not in text:
                 continue
             seen.append(name)

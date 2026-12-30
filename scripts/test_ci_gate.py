@@ -1112,9 +1112,12 @@ class Inherit(unittest.TestCase):
     def test_which_label_events_cancel_the_run_in_progress(self):
         """`mutation` and `full-ci` do: a label's run that waits behind a queued run waited 15 hours. No other label event
         does: a priority label, or the removal of a label, would throw away running tests for nothing."""
-        cases = [("pull_request", a, "", True) for a in ("opened", "synchronize", "reopened")]
-        cases += [("pull_request", "labeled", n, n in ("mutation", "full-ci")) for n in ("mutation", "full-ci", "P2", "area:core")]
-        cases += [("pull_request", "unlabeled", n, False) for n in ("mutation", "full-ci", "P2")]
+        # `labeled`, `unlabeled` and `synchronize` are the trigger types; the forge's payload says `label_updated`,
+        # `label_cleared` and `synchronized`.
+        cases = [("pull_request", a, "", True) for a in ("opened", "synchronize", "synchronized", "reopened")]
+        cases += [("pull_request", a, n, n in ("mutation", "full-ci")) for a in ("labeled", "label_updated")
+                  for n in ("mutation", "full-ci", "P2", "area:core")]
+        cases += [("pull_request", a, n, False) for a in ("unlabeled", "label_cleared") for n in ("mutation", "full-ci", "P2")]
         cases += [("schedule", "", "", True), ("push", "", "", False), ("workflow_dispatch", "", "", False)]
         seen = 0
         for _wf, fname, _job, _also in g.COMPONENTS.values():

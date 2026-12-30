@@ -19,7 +19,8 @@ concurrency:
   group: core-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
   # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
   # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
-  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || github.event.action == 'labeled' && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
+  # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # One job per component on a pull request (Issue #401): scope, lint, tests, start-up check, the count of the selected
   # mutants and the verdict. Its `core` and `jobs` outputs say how each mutant set runs: `one` job, `shards` or `none`.

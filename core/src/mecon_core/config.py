@@ -29,6 +29,10 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [fleet_receivers]             # optional; without it GET /fleet-receivers (the public map feed's question) is not served
+    token_file = "/run/secrets/fleet_receivers_token"  # this operation's own service token (mode 600, 32+ bytes), never the facade's
+    owner_account_id = "acc_..."  # the instance's owner: their fleets' receivers are `own`
+
     [custody]                     # optional; needs [endpoints] and [deployment]; without it no export is accepted
     kek_dir = "/var/lib/mecon-custody"   # the key-encryption keys (kek-<n>.key, mode 600), outside data_dir and any backup
 
@@ -125,6 +129,10 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "fleet_receivers": {
+        "token_file": (str, True, None),
+        "owner_account_id": (str, True, None),
+    },
     "signer": {
         "manager_key_file": (str, True, None),
         "deployment_id": (str, True, None),
@@ -163,8 +171,8 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
 }
 # absent: the feature is off
-OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "signer", "deployment", "enrolment",
-                   "endpoints", "custody")
+OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
+                   "deployment", "enrolment", "endpoints", "custody")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -278,6 +286,15 @@ class CustodyConfig:
 
 
 @dataclass(frozen=True)
+class FleetReceiversConfig:
+    """``[fleet_receivers]``: the public map feed's ``GET /fleet-receivers`` (contracts/fleet-receivers/v1). The token is
+    this operation's own and is accepted for nothing else; ``owner_account_id`` is the instance's owner, whose fleets'
+    receivers are ``own``."""
+    token_file: str
+    owner_account_id: str
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: str
     backup_dir: str
@@ -297,6 +314,7 @@ class Config:
     endpoints: EndpointsConfig | None = None
     enrolment: EnrolmentConfig | None = None
     custody: CustodyConfig | None = None
+    fleet_receivers: FleetReceiversConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -575,9 +593,14 @@ def parse(data: dict) -> Config:
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     custody = _custody(tables, data_dir, backup_dir, endpoints, deployment)
     coverage = tables.get("coverage_sources")
+    receivers = tables.get("fleet_receivers")
+    if receivers is not None and not str(receivers["owner_account_id"]).strip():
+        raise ConfigError("fleet_receivers.owner_account_id is empty")
     return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, broker=broker, broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
+                  fleet_receivers=None if receivers is None else FleetReceiversConfig(
+                      token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]
 
 

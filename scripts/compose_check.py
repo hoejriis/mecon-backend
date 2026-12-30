@@ -6,7 +6,7 @@ for these files: a required variable that is unset, malformed substitution, an u
 no image. It does not validate the whole compose schema. Optional checks assert the deploy properties CI relies on.
 
     compose_check.py FILE [--env-file F] [--env K=V ...]
-                     [--no-ports] [--ports SERVICE=HOST_IP:TARGET,...]
+                     [--no-ports] [--ports SERVICE=HOST_IP:PUBLISHED:TARGET,...]
                      [--read-only SERVICE] [--ro-mount SERVICE=TARGET]
 
 Substitution, as in the compose specification: $$ is a literal $; $VAR and ${VAR}; ${VAR:-d} (unset or empty) and
@@ -104,18 +104,17 @@ def structure(doc) -> list[str]:
     return bad
 
 
-def _ports(svc: dict) -> list[tuple[str, str]]:
-    """(host_ip, target) of each published port, short or long syntax; host_ip '' means every address."""
+def _ports(svc: dict) -> list[tuple[str, str, str]]:
+    """(host_ip, published, target) of each port, short or long syntax; host_ip '' means every address, published ''
+    a port the engine picks."""
     out = []
     for p in svc.get("ports") or []:
         if isinstance(p, dict):
-            out.append((str(p.get("host_ip", "")), str(p.get("target", ""))))
+            out.append((str(p.get("host_ip", "")), str(p.get("published", "")), str(p.get("target", ""))))
             continue
-        parts = str(p).split(":")
-        if len(parts) == 3:
-            out.append((parts[0], parts[2].split("/")[0]))
-        else:
-            out.append(("", parts[-1].split("/")[0]))
+        parts = str(p).split("/")[0].split(":")
+        parts = [""] * (3 - len(parts)) + parts if len(parts) < 3 else parts
+        out.append((parts[0], parts[1], parts[2]))
     return out
 
 
@@ -178,7 +177,7 @@ def main(argv=None) -> int:
     ap.add_argument("--env", action="append", default=[], type=lambda s: _pair(s, "--env"))
     ap.add_argument("--no-ports", action="store_true", help="no service publishes a port")
     ap.add_argument("--ports", action="append", default=[], type=lambda s: _pair(s, "--ports"),
-                    help="SERVICE=HOST_IP:TARGET[,HOST_IP:TARGET]: exactly these published ports")
+                    help="SERVICE=HOST_IP:PUBLISHED:TARGET[,...]: exactly these published ports")
     ap.add_argument("--read-only", action="append", default=[], metavar="SERVICE")
     ap.add_argument("--ro-mount", action="append", default=[], type=lambda s: _pair(s, "--ro-mount"),
                     metavar="SERVICE=TARGET", help="every mount at TARGET is read-only, and there is one")
@@ -186,6 +185,13 @@ def main(argv=None) -> int:
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
+    ports = {}
+    for name, spec in a.ports:
+        want = [tuple(p.rsplit(":", 2)) for p in spec.split(",") if p]
+        if any(len(w) != 3 for w in want):
+            print(f"--ports {name}: expected HOST_IP:PUBLISHED:TARGET, got {spec!r}", file=sys.stderr)
+            return 2
+        ports[name] = want
     try:
         env: dict[str, str] = {}
         for f in a.env_file:
@@ -200,9 +206,6 @@ def main(argv=None) -> int:
     except ComposeError as e:
         print(f"{a.file}: {e}")
         return 1
-    ports = {}
-    for name, spec in a.ports:
-        ports[name] = [tuple(p.rsplit(":", 1)) for p in spec.split(",") if p]
     bad = check(doc if isinstance(doc, dict) else {}, no_ports=a.no_ports, ports=ports, read_only=a.read_only,
                 ro_mounts=a.ro_mount) if isinstance(doc, dict) else structure(doc)
     for b in bad:

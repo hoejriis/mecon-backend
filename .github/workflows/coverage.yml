@@ -142,13 +142,14 @@ jobs:
       - name: Guarded mutants list is current
         working-directory: .
         run: python3 scripts/guarded_mutation.py check coverage
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
+        # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids coverage)
+          ids=$(python3 scripts/guarded_mutation.py ids coverage --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (dedup, durable acks, consent, bounds)
         if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'

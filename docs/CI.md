@@ -21,12 +21,20 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
+- A cancelled job is no verdict: `gate` waits, and says which test job to run again when no newer run is queued. An
+  earlier green verdict of the same head does not count then. A job stopped at its time limit looks the same to the gate.
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.
 - Advisory jobs never gate: image builds, the mutation jobs of `connector`, `capture`, `coverage` and `processing`,
   connector VM jobs, nightly and manual sets, release.
 - A pull request from a fork cannot post statuses, so its `gate` stays pending.
+- On a pull request the plan diffs the head against its base branch's tip as the forge reports it when the plan job
+  runs, not the base in the event. Retargeting a pull request (for example a stacked one moved to `main` once its
+  base merged) keeps its head and its statuses, so `gate` runs again on that `edited` event and plans against the new
+  base. A title or body edit also sends `edited`; it runs nothing and cannot cancel a gate run. If the new plan adds a
+  component, `gate` stays pending until that component runs on the head: push or rebase. When the base cannot be read,
+  every component counts as changed.
 
 ## Pull requests
 
@@ -109,9 +117,15 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
   `processing`) have a schedule.
-- A nightly run executes only the guarded mutants. They are listed in `.github/ci/guarded-mutation.yml`: security
-  and authentication, authority, destructive or irreversible logic, and regression tests of fixed bugs. Mutants in
-  the `unsure` and `not_guarded` groups do not run nightly. For the contracts, whole guarded scripts run.
+- A nightly run executes the guarded mutants and a seventh of the others. The guarded mutants are listed in
+  `.github/ci/guarded-mutation.yml`: security and authentication, authority, destructive or irreversible logic, and
+  regression tests of fixed bugs; they run every night. Every other mutant of the Python and Reader scripts (the
+  `unsure` and `not_guarded` groups and the unclassified ones) runs one night in seven:
+  `guarded_mutation.py ids <script> --rotate 7` adds every seventh of them, and the slice moves one a night, counted
+  from 12:00 UTC so every job of one nightly takes the same slice. The job log names the slice ("nightly rotation
+  i/7 of <script>: k of the n mutants outside the guarded list ..."). A pull request that samples a script-only change
+  leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one
+  seventh of its set by the day.
 - Nightly mutation results are advisory: the jobs do not fail the workflow, and `gate` does not read them.
 - Scheduled and manual runs put their mutation shards on the runners labelled `nightly` (two of the shared pool's runners),
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
@@ -154,7 +168,7 @@ reports its decision. `.github/workflows/release.yml` publishes on the tag.
 
 - `coverage.yml` is the `coverage` component's workflow (its verdict gates, see above). Like the other component workflows it has a nightly schedule for the guarded mutants.
 - `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
-- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `images.yml`'s `smoke` job runs it with `--no-reader` against the public map feed container (expected off) and the facade container (degraded health allowed). That job needs a Docker daemon and runs only when the `DOCKER_JOBS` variable is `on`.
+- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `scripts/reader_backend_process_check.sh`, in `reader-backend.yml`'s test job, runs it with `--no-reader` against the public map feed process (expected off) and the facade process (degraded health allowed), without a Docker daemon.
 - `dependency-audit.yml` runs weekly (and on demand) and audits the locked Python and npm dependencies; a finding files or updates one Issue on the forge. It blocks nothing.
 - `gate.yml` also runs the documentation link check (`python3 -m unittest scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py --anchors`) on every run.
 

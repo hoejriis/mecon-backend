@@ -136,7 +136,8 @@ PUSH_NATIVE_ROWS = {"push_native.manage"}
 # App diagnostics (Reader API draft 29): the caller's own session. No area: no agent token reaches it.
 DIAGNOSTICS_ROWS = {"diagnostics.submit"}
 # The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
-INSTANCE_ROWS = {"instance_events.read"}
+# One account's diagnostics and access lines (admin-api): likewise (tests/test_diagnostics_admin.py).
+INSTANCE_ROWS = {"instance_events.read", "account_diagnostics.read"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
 SOURCES_ROWS = {"sources.read", "sources.write"}
 

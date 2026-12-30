@@ -1100,9 +1100,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     if (event_core is None) != (log_ring is None):
         raise ValueError("the log events need both: an EventCore and this process's log ring")
     if event_core is not None and log_ring is not None:
-        from . import admin_events
+        from . import admin_account, admin_events
 
         routes += admin_events.event_routes(authenticate, event_core, log_ring, core_timeout_s=cfg.core_timeout_s)
+        routes += admin_account.account_routes(authenticate, event_core, log_ring, core_timeout_s=cfg.core_timeout_s)
 
     if cfg.endpoint_discovery:
         from . import endpoint_discovery as discovery

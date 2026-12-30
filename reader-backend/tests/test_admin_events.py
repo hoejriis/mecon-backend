@@ -451,6 +451,7 @@ def code(c, retryable=False, **extra):
 
 ANSWERS = [
     ("the session ended", 401, code("unauthenticated"), ("forbidden", "session_ended", False, None)),
+    ("the session ended, as the core says it", 403, code("session_ended"), ("forbidden", "session_ended", False, None)),
     ("forbidden", 403, code("forbidden"), ("forbidden", "forbidden", False, None)),
     ("rate limited", 429, code("rate_limited", True, retry_after_s=12), ("throttled", "rate_limited", True, 12)),
     ("our service token was refused", 401, code("service_unauthorized"), UNAVAILABLE),

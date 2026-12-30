@@ -535,3 +535,14 @@ class EventCore(Protocol):
                           limit: int) -> dict[str, Any]:
         """`{started_at, held_from, through, events}`: the oldest `limit` matching events after `since`, oldest first."""
         ...
+
+    async def account_diagnostics(self, caller: Caller, *, account_id: str, since: float | None, request_id: str | None,
+                                  after: str | None, limit: int) -> dict[str, Any]:
+        """The admin-api's `DiagnosticsPage` of one account; the core has written the read to its audit. An unknown account
+        is `not_found`."""
+        ...
+
+    async def account_requests(self, caller: Caller, *, account_id: str, since: float | None, request_id: str | None,
+                               limit: int) -> dict[str, Any]:
+        """As `read_events`, of the core's own access lines of one account's requests; audited, and `not_found`, as above."""
+        ...

@@ -1,4 +1,5 @@
-"""The diagnostics store: the check of a batch, its write under the hourly limit, and the retention. Internal to the
+"""The diagnostics store: the check of a batch, its write under the hourly limit, the retention, and the read of one
+account's records with its audit entry. Internal to the
 module. A refusal never names a value of the batch, and nothing of a batch is logged."""
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ ERROR_CLASS = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,63}")
 REQUEST_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 DATE_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})")
 EPOCH = datetime(1970, 1, 1)
+READ_MAX = 1000
 
 
 class Invalid(Exception):
@@ -107,3 +109,43 @@ def add(conn: sqlite3.Connection, account_id: str, session_ref: str, rows: list[
 def prune(conn: sqlite3.Connection, now: int) -> int:
     """Drop the batches received 14 days ago or earlier, with their records. Returns how many batches went."""
     return conn.execute("DELETE FROM diagnostics_batches WHERE received_at <= ?", (now - RETENTION_S,)).rowcount
+
+
+def _at(ms: int) -> str:
+    """As the admin-api writes it. An instant whose UTC year is before 1 or after 9999 reads as the nearest one within."""
+    low, high = datetime.min, datetime.max.replace(microsecond=999000)
+    ms = min(max(ms, (low - EPOCH) // timedelta(milliseconds=1)), (high - EPOCH) // timedelta(milliseconds=1))
+    return (EPOCH + timedelta(milliseconds=ms)).isoformat(timespec="milliseconds") + "Z"
+
+
+def read(conn: sqlite3.Connection, account_id: str, now: int, *, since: float | None, request_id: str | None,
+         after: tuple[int, int] | None, limit: int) -> dict:
+    """One account's records of the last 14 days in the order they were stored, after ``after`` (a batch and a place in
+    it): the admin-api's ``DiagnosticsPage``."""
+    rows = conn.execute(
+        "SELECT b.batch_id, r.seq, b.received_at, r.at_ms, r.kind, r.path, r.status, r.duration_ms, r.error_class, "
+        "r.request_id, r.app_version, r.app_build "
+        "FROM diagnostics_batches b JOIN diagnostics_records r ON r.batch_id = b.batch_id "
+        "WHERE b.account_id = ?1 AND b.received_at > ?2 AND (b.batch_id, r.seq) > (?3, ?4) "
+        "AND (?5 IS NULL OR r.at_ms > ?5) AND (?6 IS NULL OR r.request_id = ?6) "
+        "ORDER BY b.batch_id, r.seq LIMIT ?7",
+        (account_id, now - RETENTION_S, *(after or (-1, -1)), None if since is None else since * 1000, request_id,
+         limit + 1)).fetchall()
+    records = [{"id": f"dia-{batch}-{seq}", "received_at": received, "at": _at(at_ms), "kind": kind, "path": path,
+                "status": status, "duration_ms": ms, "error_class": err, "request_id": rid, "app_version": version,
+                "app_build": build}
+               for batch, seq, received, at_ms, kind, path, status, ms, err, rid, version, build in rows[:limit]]
+    return {"records": records, "next_after": records[-1]["id"] if len(rows) > limit else None}
+
+
+def audit(conn: sqlite3.Connection, now: int, actor_id: str, action: str, account_id: str) -> None:
+    """One audit entry, in the caller's write transaction: who read what of which account, never a value."""
+    conn.execute("INSERT INTO diagnostics_audit (at, actor_id, action, scope, subject_id) VALUES (?, ?, ?, 'account', ?)",
+                 (now, actor_id, action, account_id))
+
+
+def audit_entries(conn: sqlite3.Connection) -> list[dict]:
+    """Every audit entry, oldest first, for the admin-api's ``readAudit`` when the core serves it."""
+    return [{"at": at, "actor_id": actor, "action": action, "scope": scope, "subject_id": subject}
+            for at, actor, action, scope, subject in conn.execute(
+                "SELECT at, actor_id, action, scope, subject_id FROM diagnostics_audit ORDER BY seq")]

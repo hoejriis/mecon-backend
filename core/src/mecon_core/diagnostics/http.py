@@ -6,7 +6,7 @@ operation the facade calls for a signed-in caller. Internal, behind the service 
 ``body`` is the request's JSON body. The facade has bounded its bytes (413 over 64 KiB), which cannot be counted again
 here; the core judges the rest: 200 ``{accepted}``, 422 ``invalid``, or 429 ``throttled`` with ``retry_after_s``. The
 session is checked again in the transaction that writes (403 ``session_ended``). An agent token has no session and the
-capability no area, so it is refused by the resolver. No operation reads the records back yet (Issue #442).
+capability no area, so it is refused by the resolver. The records are read back in ``admin``.
 """
 from __future__ import annotations
 

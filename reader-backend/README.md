@@ -136,7 +136,7 @@ An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/REA
 
 ### The last log events
 
-`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), the one operation of it served here), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
+`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), served here with the two reads of one account below), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/events?device=$DEVICE_ID&limit=50"
@@ -146,6 +146,19 @@ curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin
 - **Reading on.** Send the answer's `next_since` as the next `since`: no event is missed or repeated.
 - **Without the core.** A session gets the facade's events with the core shown `unavailable`. An agent token gets 503, because only the core knows whether the token names a fleet. [`http_events.py`](src/mecon_reader_backend/http_events.py) reads the core's events and checks every answer.
 - **One process.** With several facade or core processes behind one address, an answer holds the events of the ones that answered it.
+
+### One account's diagnostics and requests
+
+For the question "why is the app slow for this person", in [`admin_account.py`](src/mecon_reader_backend/admin_account.py), with the same area and the same callers as the log events:
+
+- `GET /api/admin/v1/diagnostics?account_id=` (`readAccountDiagnostics`) answers the content-free records that account's app sent in the last 14 days, optionally `since` a time or for one `request_id`. `next_after` is the `after` of the next page.
+- `GET /api/admin/v1/requests?account_id=` (`readAccountRequests`) answers the access lines of that account's requests that the core and this facade still hold in memory, in the form of the log events and read on from in the same way.
+
+The same request id is in both, so a slow request can be followed from the app to the core. The core writes each read to its audit before it answers. **While it cannot answer or cannot write the audit, both are 503 for everybody,** and the facade's own lines are not shown alone. An account that does not exist is 404.
+
+```sh
+curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/requests?account_id=$ACCOUNT_ID&request_id=$REQUEST_ID"
+```
 
 ### The token routes
 

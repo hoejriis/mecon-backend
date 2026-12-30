@@ -276,6 +276,81 @@ def test_the_last_log_events_of_the_core_and_the_facade_are_read_by_an_instance_
 
 
 @pytest.mark.interop
+def test_an_instance_admin_follows_one_request_of_one_account_from_the_app_to_the_core():
+    """alice's app sends a record about her own request; dora reads the record and that request's access lines of both
+    services by alice's account and the one request id. alice herself is 403, and an account that does not exist is 404 to dora."""
+    import logging
+
+    import httpx
+    from facade_interop import COOKIE_DOMAIN, SocketTransport
+    from mecon_reader_backend import FacadeConfig, create_app
+    from mecon_reader_backend.admin_account import DIAGNOSTICS, REQUESTS
+    from mecon_reader_backend.app import COOKIE
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.http_diagnostics import HttpDiagnosticsCore
+    from mecon_reader_backend.http_events import HttpEventCore
+    from mecon_reader_backend.http_lookup import HttpSessionLookup
+    from mecon_reader_backend.logring import attach
+    from replay import BASE, PREFIX, READER, SAME_ORIGIN
+    from stub_core import serve
+
+    async def go():
+        driver, ring = interop_driver.make_driver(), attach("mecon_reader_backend")
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            args = (ep.core_url, str(ep.token_file))
+            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=10.0),
+                             HttpReaderCore(*args, timeout_s=5.0, events_margin_s=5.0),
+                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0),
+                             diagnostics_core=HttpDiagnosticsCore(*args, timeout_s=5.0),
+                             event_core=HttpEventCore(*args, timeout_s=5.0), log_ring=ring)
+            async with serve(app) as url:
+                def client():
+                    return httpx.AsyncClient(transport=SocketTransport(url), base_url=BASE, headers={"Origin": SAME_ORIGIN})
+                async with client() as admin, client() as person:
+                    admin.cookies.set(COOKIE, await driver.sign_in("dora"), domain=COOKIE_DOMAIN, path="/")
+                    person.cookies.set(COOKIE, await driver.sign_in("alice"), domain=COOKIE_DOMAIN, path="/")
+                    session = await person.get(PREFIX + "/session")
+                    rid = "00000000-0000-4000-8000-0000000000aa"
+                    assert (await person.get(PREFIX + "/devices", headers={"X-Request-Id": rid})).status_code == 200
+                    record = {"at": "2030-01-01T01:00:00+01:00", "kind": "request", "path": "/devices", "status": 200,
+                              "duration_ms": 12, "error_class": None, "request_id": rid, "app_version": "1.0", "app_build": "1"}
+                    sent = await person.post(PREFIX + "/diagnostics", json={"records": [record]},
+                                             headers={"X-CSRF-Token": session.json()["csrf_token"]})
+                    assert sent.status_code == 202, sent.text
+                    alice = await driver.identity.read(lambda c: c.execute(
+                        "SELECT b.account_id FROM diagnostics_batches b").fetchone()[0])
+                    one = {"account_id": alice, "request_id": rid}
+                    page = (await admin.get(DIAGNOSTICS, params=one)).json()
+                    [got] = page["records"]
+                    assert got.items() >= {**record, "at": "2030-01-01T00:00:00.000Z"}.items() and page["next_after"] is None
+                    lines = (await admin.get(REQUESTS, params=one)).json()
+                    assert {e["service"] for e in lines["events"]} == {"core", "facade"}
+                    assert {(e["fields"]["request_id"], e["fields"]["account"]) for e in lines["events"]} == {(rid, alice)}
+                    for path in (DIAGNOSTICS, REQUESTS):
+                        assert (await person.get(path, params=one)).status_code == 403
+                        assert (await admin.get(path, params={"account_id": "acc_none"})).status_code == 404
+                    audit = await driver.identity.read(lambda c: c.execute(
+                        "SELECT action, subject_id FROM diagnostics_audit ORDER BY seq").fetchall())
+                    assert [tuple(r) for r in audit] == [("diagnostics_read", alice), ("requests_read", alice)]
+            feed = app.state.sessions._feed_task
+            if feed is not None:
+                feed.cancel()
+                with __import__("contextlib").suppress(asyncio.CancelledError, Exception):
+                    await feed
+
+    loggers = [logging.getLogger(n) for n in ("mecon_reader_backend", "mecon_core")]
+    before = [(x.level, list(x.handlers)) for x in loggers]
+    for x in loggers:
+        x.setLevel(logging.INFO)
+    try:
+        asyncio.run(asyncio.wait_for(go(), 60))
+    finally:
+        for x, (level, handlers) in zip(loggers, before):
+            x.setLevel(level)
+            x.handlers[:] = handlers
+
+
+@pytest.mark.interop
 def test_a_core_with_no_endpoint_discovery_is_read_as_not_found_not_as_unavailable():
     """The core as started here has no `[endpoints]`: both discovery operations answer 401 without the token and 404
     `not_found` with it, and the facade's adapter reads that as `CoreError("not_found")` (which the facade answers 404),

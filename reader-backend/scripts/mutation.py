@@ -649,11 +649,11 @@ MUTANTS = [
      [('            and (t["revoked_at"] is None) == (t["revoked_reason"] is None)):', "            ):")]),
     # ---- the last log events (admin_events.py, http_events.py); these run only their own tests ----
     ("ae1", "an account without the admin area is not refused before the core", "admin_events.py",
-     [('        if caller.capabilities.get("admin") != "available":', "        if False:")]),
+     [('    if caller.capabilities.get("admin") != "available":', "    if False:")]),
     ("ae2", "an agent token sees the facade's events while the core cannot say whether it names a fleet", "admin_events.py",
      [('        if caller.credential == "agent_token":', "        if False:")]),
     ("ae3", "the core's refusal is read as a core that cannot answer", "admin_events.py",
-     [('            if e.code == "forbidden":', "            if False:")]),
+     [('    if e.code == "forbidden":', "    if False:")]),
     ("ae4", "a refused bearer clears the browser's cookie", "admin_events.py",
      [("                r.clear_cookie = False", "                pass")]),
     ("ae5", "an event later than the other service has answered for is shown, and the next is missed", "admin_events.py",
@@ -663,9 +663,18 @@ MUTANTS = [
     ("ae7", "a time to read on from is given while the core cannot answer", "admin_events.py",
      [('None if core is None else max(cut, since or 0)', "max(cut, since or 0)")]),
     ("ae8", "the core's answer is used unchecked", "http_events.py",
-     [("        if status == 200 and valid_answer(parsed, limit):", "        if status == 200:")]),
+     [("        if status == 200 and valid(parsed):", "        if status == 200:")]),
     ("ae9", "a parameter given twice is accepted", "admin_events.py",
-     [("        if len(values) > 1:", "        if False:")]),
+     [("    if len(values) > 1:", "    if False:")]),
+    ("ae10", "every account's lines of this facade are shown as one's", "admin_account.py",
+     [(', account=q["account_id"],', ",")]),
+    ("ae11", "this facade's lines are shown though the core did not answer, or could not write the audit", "admin_account.py",
+     [('        raise Refusal(503, "unavailable", "core unavailable", retryable=True)\n',
+       '        return {"started_at": 0, "held_from": 0, "through": 1e12, "events": [], "records": []}\n')]),
+    ("ae12", "a record with more than the contract's fields is passed on", "http_events.py",
+     [("isinstance(r, dict) and set(r) == _RECORD", "isinstance(r, dict) and set(r) >= _RECORD")]),
+    ("ae13", "an account that does not exist reads as a core that cannot answer", "http_events.py",
+     [('NO_ACCOUNT = {404: {"not_found"}}', "NO_ACCOUNT: dict[int, set[str]] = {}")]),
     # ---- the anonymous public map feed (public_map.py); these run only the feed's own tests ----
     ("pm1", "public map: a reception through a source that is not eligible counts", "public_map.py",
      [("        if source not in self.sources:\n            return False\n", "")]),
@@ -1392,7 +1401,7 @@ MUTANTS = [
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
                     "tests/test_public_map_fleet.py"]
-ADMIN_EVENTS_TESTS = ["tests/test_admin_events.py"]
+ADMIN_EVENTS_TESTS = ["tests/test_admin_events.py", "tests/test_admin_account.py"]
 APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
 # The isolation suite against the public core over HTTP and SSE (interop-marked: it starts the core on a socket).
 CORE_ISOLATION_TESTS = ["tests/test_core_isolation.py"]

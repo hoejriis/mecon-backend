@@ -411,6 +411,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             routes += custody_api.routes(identity, custody)
         if ring is not None:
             routes.append(events.route(identity, ring))
+            routes += diagnostics_api.admin_routes(identity, ring)
     if identity is not None:  # always routes: with no discovery configured they answer 404 not_found after the token
         routes += federation_api.discovery_routes(identity.service_token_ok, discovery)
         routes += endpoint_exchange.routes(identity, discovery)

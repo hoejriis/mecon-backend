@@ -131,6 +131,7 @@ ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
 DIAGNOSTICS_TESTS = ("tests/test_diagnostics.py",)
+DIAGNOSTICS_ADMIN_TESTS = ("tests/test_diagnostics_admin.py",)
 # The coverage map never sees a line of tokens/migrations.py (its SQL is built once, at import), so without a file of their own
 # these mutants ran the whole suite: two of them took 26 of a shard's 45 minutes.
 TOKENS_TESTS = ("tests/test_tokens.py",)
@@ -980,6 +981,36 @@ MUTANTS = [
          [("account_id  TEXT    NOT NULL REFERENCES identity_accounts (account_id) ON DELETE CASCADE", "account_id  TEXT    NOT NULL")]),
         ("dg13", "a dropped batch leaves its records", "diagnostics/migrations.py",
          [("INTEGER NOT NULL REFERENCES diagnostics_batches (batch_id) ON DELETE CASCADE", "INTEGER NOT NULL")]),
+    ]],
+    # ---- an Instance Admin's reads of one account's records and access lines, each audited (Issue #442) ----
+    *[(mid, desc, f, edits, DIAGNOSTICS_ADMIN_TESTS) for mid, desc, f, edits in [
+        ("dv1", "a token with another area reads an account's records", "access.py",
+         [('source="core", area="admin"),\n    # admin-api: the public', 'source="core", area="events"),\n    # admin-api: the public')]),
+        ("dv2", "every account's records are read as one's", "diagnostics/store.py",
+         [('"WHERE b.account_id = ?1 AND ', '"WHERE ?1 IS NOT NULL AND ')]),
+        ("dv3", "a read is not written to the audit", "diagnostics/admin.py",
+         [('            store.audit(c, now, allowed.account_id, action, body["account_id"])\n', "")]),
+        ("dv4", "a role that ended since the first check still reads", "diagnostics/admin.py",
+         [("            allowed = access.authorize(c, ref, CAPABILITY, now=now)\n",
+           "            allowed = access.Allowed(ref.user_id, True, CAPABILITY, None, frozenset())\n")]),
+        ("dv5", "an audit entry can be removed", "diagnostics/migrations.py",
+         [("BEFORE DELETE ON diagnostics_audit\nBEGIN\n", "BEFORE DELETE ON diagnostics_audit WHEN 0\nBEGIN\n")]),
+        ("dv6", "an audit entry can be changed", "diagnostics/migrations.py",
+         [("BEFORE UPDATE ON diagnostics_audit\nBEGIN\n", "BEFORE UPDATE ON diagnostics_audit WHEN 0\nBEGIN\n")]),
+        ("dv7", "the lines of every account's requests are read as one's", "logring.py",
+         [(' and fields.get("account") == account)', ")")]),
+        ("dv8", "a line that is no access line is read", "logring.py",
+         [('not (e["logger"].endswith(ACCESS) and ', "not (")]),
+        ("dv9", "a record is shown after its 14 days", "diagnostics/store.py",
+         [("AND b.received_at > ?2 AND", "AND ?2 IS NOT NULL AND")]),
+        ("dv10", "an account that does not exist is answered and audited", "diagnostics/admin.py",
+         [("                raise _NoAccount()\n", "                pass\n")]),
+        ("dv11", "the cursor is read as text or by its batch alone", "diagnostics/store.py",
+         [("(b.batch_id, r.seq) > (?3, ?4)", "b.batch_id > ?3 AND ?4 IS NOT NULL")]),
+        ("dv12", "the last page names a cursor", "diagnostics/store.py",
+         [("if len(rows) > limit else None", "if rows else None")]),
+        ("dv13", "a time outside the years 1 to 9999 fails the read", "diagnostics/store.py",
+         [("    ms = min(max(ms, ", "    ms = max(max(ms, ")]),
     ]],
     # ---- coverage sources (Reader API draft 22, native coverage credentials): its own tests only ----
     *[(mid, desc, f, edits, COVERAGE_TESTS) for mid, desc, f, edits in [
@@ -1901,7 +1932,7 @@ MUTANTS = [
         ("er2", "a token that names a fleet reads the whole instance", "access.py",
          [('    if grant.fleet_id is not None and row.resource == "instance":\n', "    if False:\n")]),
         ("er3", "a token with another area reads the events", "access.py",
-         [('source="core", area="admin"),', 'source="core", area="events"),')]),
+         [('content=False, served=True,\n               source="core", area="admin"),\n    # admin-api readAccountD', 'content=False, served=True,\n               source="core", area="events"),\n    # admin-api readAccountD')]),
         ("er4", "the text of an exception is kept", "logring.py",
          [("record.exc_info[0].__name__", "str(record.exc_info[1])")]),
         ("er5", "a field named like a credential is kept with its value", "logring.py",

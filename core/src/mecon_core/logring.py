@@ -29,6 +29,7 @@ MAX_SIZE = 20_000
 MAX_MSG = 500
 MAX_FIELDS = 20
 US = 1_000_000
+ACCESS = ".access"  # how the name of the logger of the access lines ends
 
 
 def to_us(seconds: float) -> int:
@@ -74,9 +75,10 @@ class Ring(logging.Handler):
         self._events.append((self._last, entry))
 
     def read(self, *, since_us: int = 0, device: str | None = None, request_id: str | None = None,
-             limit: int = 200) -> dict[str, object]:
+             account: str | None = None, limit: int = 200) -> dict[str, object]:
         """The oldest ``limit`` events after ``since_us`` that match, oldest first; the time the answer is complete
-        ``through``; when the ring ``started_at`` and the time from which it still holds every event (``held_from``)."""
+        ``through``; when the ring ``started_at`` and the time from which it still holds every event (``held_from``).
+        With ``account``, only the access lines (``accesslog``) of that account's requests match."""
         self.acquire()
         try:
             self._last = max(self._last, to_us(self._clock()))  # a later event is after this answer
@@ -87,7 +89,8 @@ class Ring(logging.Handler):
         for ts, e in kept:
             fields = e["fields"]
             if ts <= since_us or device is not None and fields.get("device") != device \
-                    or request_id is not None and fields.get("request_id") != request_id:
+                    or request_id is not None and fields.get("request_id") != request_id \
+                    or account is not None and not (e["logger"].endswith(ACCESS) and fields.get("account") == account):
                 continue
             if len(out) == limit:
                 through = to_us(out[-1]["ts"])  # type: ignore[arg-type]

@@ -56,7 +56,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
   and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
 - `diagnostics` holds the batches of content-free records an app sends about itself, for 14 days (see
-  [App diagnostics](#app-diagnostics)). Its step depends on identity: the batches go with their account.
+  [App diagnostics](#app-diagnostics)), and the audit of who read them. Its first step depends on identity: the batches
+  go with their account.
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
   generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
   other module's tables: the devices facts it needs come through `devices.api`.
@@ -977,7 +978,18 @@ token has no session and is refused):
   running core deletes older ones, and an account's removal takes its own with it.
 - **Size.** About 125 bytes a typical record with its indexes. The contract limits a session, not an account, so the
   limits alone allow 144,000 records a day from one session.
-- **Reading.** No operation reads the records back yet (Issue #442).
+- **Reading.** An Instance Admin, or its agent token with the area `admin` and no fleet, reads one account's records and
+  the access lines of its requests (admin-api `readAccountDiagnostics` and `readAccountRequests`):
+
+      POST /admin/diagnostics   {caller, account_id, since, request_id, after, limit}   200 {records, next_after}
+      POST /admin/requests      {caller, account_id, since, request_id, limit}          200 as POST /admin/events
+
+  Any other caller gets 403 `forbidden`, whether the account exists or not; an unknown account is 404 for the admin. The
+  second reads the last log events in memory, and only the lines of `mecon_core.access` that name the account.
+- **Audit.** Each read is one entry in `diagnostics_audit`: when, who, which of the two, and the account; never a filter
+  or a record. The caller is decided again and the entry written in one transaction before anything is shown, so when the
+  entry cannot be written the answer is 503. Triggers refuse a change or a removal of an entry, and it outlives its
+  account. No operation shows this audit yet.
 
 ## Native push tokens
 

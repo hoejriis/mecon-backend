@@ -109,7 +109,8 @@ def token_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core
             except Refusal as r:
                 return error_response(rid, r)
             except Exception as exc:  # noqa: BLE001 - only the class: a body here may hold a secret
-                log.warning("unhandled error in %s: %s", op, type(exc).__name__)
+                log.warning("unhandled error in %s: %s", op, type(exc).__name__,
+                            extra={"operation": op, "request_id": rid, "error": type(exc).__name__})
                 return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
             resp.headers["Cache-Control"] = "no-store"
             return resp

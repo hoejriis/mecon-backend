@@ -116,9 +116,11 @@ def _remove_one(read: Callable, write: Callable, hook: DeviceEnrolment, device_i
                 ("removed" if hook.removed(ident[0], ident[1]) else "failed")
             outcome = "removed" if code == "removed" else "unreachable" if code in UNREACHABLE else "pending"
         except Exception:  # noqa: BLE001 - the hook never raises; a broker problem is never the caller's
-            LOG.warning("broker login %s of device %s: removal raised", login, device_id, exc_info=True)
+            LOG.warning("broker login %s of device %s: removal raised", login, device_id, exc_info=True,
+                        extra={"device": device_id, "login": login})
     if outcome != "removed":
-        LOG.warning("broker login %s of device %s stays removal_pending", login, device_id)
+        LOG.warning("broker login %s of device %s stays removal_pending", login, device_id,
+                    extra={"device": device_id, "login": login, "outcome": outcome})
         write(lambda c: touch_broker_login(c, device_id, now))
         return outcome
 
@@ -156,7 +158,8 @@ def remove_pending_logins(read: Callable, write: Callable, hook: DeviceEnrolment
         if outcome == "removed":
             removed += 1
         elif outcome == "unreachable":
-            LOG.warning("broker login removal: the broker is unreachable, the round stops")
+            LOG.warning("broker login removal: the broker is unreachable, the round stops",
+                        extra={"device": device_id, "login": login})
             break
     pending = read(lambda c: c.execute("SELECT count(*) FROM devices_broker_logins "
                                        "WHERE state = 'removal_pending'").fetchone()[0])

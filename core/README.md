@@ -632,12 +632,16 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
   - No agent token reaches any of the three.
   - The session lookup reports `assignment_offers` as `available` when the table is on and `unavailable` when it is off.
 - **Not built yet:** the identity job of an assignment, so an accepted device is not sent the account's identity
-  (Issue #501), and the withdrawal when the account leaves the fleet (Issue #494).
+  (Issue #501).
+- **An account that leaves the fleet** (a member or a co-owner removed) loses its pending offers of that fleet's devices in
+  the same transaction, whoever removes it: one `offer_withdrawn` entry each, by `system`. Its offers in other fleets and
+  other accounts' offers stay. When the audit cannot be written the removal is refused and the offers stay; the same removal
+  made again withdraws them.
 - **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01` to `off-07`, `off-09`, `off-11` to
-  `off-13`, `off-16` and `off-17`
+  `off-13`, `off-16`, `off-17`, `off-19` and `off-20`
   in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account, and all 21 of
   reader-core's offer cases in `tests/test_reader_offer_cases.py`. The hand mutants are
-  the `of-*`, `ow-*`, `oe-*` and `oa-*` ones in `scripts/mutation-jobs.py`.
+  the `of-*`, `ow-*`, `oe-*`, `ol-*` and `oa-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

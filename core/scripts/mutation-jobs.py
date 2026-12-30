@@ -801,6 +801,25 @@ MUTANTS = [
      DM_TESTS),
     ("oe-w3", "the entry of that withdrawal does not name the fleet the device was in", OF,
      [('"offer_withdrawn", fleet_id=done["fleet"],', '"offer_withdrawn", fleet_id=None,')], DM_TESTS),
+    # the removal of an account from a fleet withdraws its pending offers there
+    ("ol-w1", "an account removed from a fleet keeps its pending offers there", V,
+     [("    if not offers.withdraw_removed(conn, fleet_id, account_id, now) and cur.rowcount == 0:", "    if cur.rowcount == 0:")],
+     OA_TESTS),
+    ("ol-w2", "a removal withdraws the account's offers in every fleet", OF,
+     [('"WHERE d.fleet_id = ? AND o.account_id = ?', '"WHERE (d.fleet_id = ? OR 1) AND o.account_id = ?')], OA_TESTS),
+    ("ol-w3", "a removal withdraws the offers of every account in the fleet", OF,
+     [('"WHERE d.fleet_id = ? AND o.account_id = ?', '"WHERE d.fleet_id = ? AND (o.account_id = ? OR 1)')], OA_TESTS),
+    ("ol-w4", "a removal withdraws an offer whose time is up", OF,
+     [("""AND o.state = 'pending' AND o.expires_at > ? "
+                         "ORDER""", """AND o.state = 'pending' AND (o.expires_at > ? OR 1) "
+                         "ORDER""")], OA_TESTS),
+    ("ol-u1", "the withdrawal at a removal is recorded as an operator's", OF,
+     [('audit(conn, now, store.SYSTEM, "offer_withdrawn"', 'audit(conn, now, store.LOCAL_OPERATOR, "offer_withdrawn"')], OA_TESTS),
+    ("ol-u2", "the withdrawal at a removal is not audited", OF,
+     [('        audit(conn, now, store.SYSTEM, "offer_withdrawn"', '        0 and audit(conn, now, store.SYSTEM, "offer_withdrawn"')], OA_TESTS),
+    ("ol-f1", "a stranger's request that names no operation is told so, not that the device is not found", A,
+     [('if unforbidden is not None and r.reason == "forbidden" else None', 'if unforbidden is not None else None')],
+     ["tests/test_jobs_dm_routes.py"]),
     # ---- a Fleet Owner's move of a device to another fleet (jobs/dm.py, devices/store.py, devices/offers.py) ----
     ("mv-a1", "a device is moved into a fleet the caller is only a member of", A,
      [('Capability("fleet.move_into", "fleet", frozenset({"fleet_owner"})', 'Capability("fleet.move_into", "fleet", frozenset({"fleet_owner", "fleet_member"})')], DM_TESTS),

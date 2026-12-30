@@ -8,7 +8,8 @@
 
 Each is declared through ``access.core_operation``: the service token, the envelope and the core's availability, then
 the caller's session (401 ``unauthenticated``). A preview is decided by the resolver on the device (``device.change``:
-no relation is 404 ``not_found``, a relation without being a Fleet Owner of its fleet 403 ``forbidden``). An apply
+no relation is 404 ``not_found``, a relation without being a Fleet Owner of its fleet 403 ``forbidden``, or 422
+``invalid_value`` when the request names no operation of the contract). An apply
 needs an ``Idempotency-Key`` (400 ``bad_request`` without) and is decided on the preview's device inside the operation,
 in the contract's order. The jobs are the caller's own, read and cancelled by the resolver's ``jobs.read`` and
 ``jobs.cancel`` on the caller's own account. An answer is ``{code, retryable}``; the facade adds the rest.
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from starlette.routing import Route
 
 from .. import access
-from .dm import STATUS, DeviceJobs, Refused, error
+from .dm import STATUS, DeviceJobs, Refused, error, known_operation
 
 DM = "/device-management"
 
@@ -58,6 +59,11 @@ def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
     if not isinstance(k, str) or not 1 <= len(k) <= 128:
         return error("bad_request")
     return None
+
+
+def _no_operation(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
+    """The contract's order: a name that is no operation is ``invalid_value`` before the caller's right is asked."""
+    return None if known_operation(body["request"]) else error("invalid_value")
 
 
 def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], None] | None = None) -> list[Route]:
@@ -106,7 +112,7 @@ def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], Non
     return [
         op(identity, f"{DM}/previews/create", "previewOperation", capability="device.change",
            request=_envelope(("device_id", "request")), answer=preview, resource=lambda b: b["device_id"],
-           refuse=_refused),
+           refuse=_refused, unforbidden=_no_operation),
         op(identity, f"{DM}/previews/apply", "applyPreview", capability="device.change",
            request=_envelope(("preview_id",), ("idempotency_key", "confirm_token")), answer=apply, before=_no_key,
            refuse=_refused),

@@ -164,6 +164,11 @@ def store_seq(dm_id: object) -> int | None:
     return int(m.group(1)) - JOB_BASE if m is not None and int(m.group(1)) > JOB_BASE else None
 
 
+def known_operation(body: object) -> bool:
+    """Whether a preview's request names an operation of the contract."""
+    return isinstance(body, dict) and body.get("operation") in PREVIEW_OPERATIONS
+
+
 def update_open(conn: sqlite3.Connection, device_id: str, now: int) -> bool:
     """Whether a firmware update of the device waits or runs, in the caller's transaction. One whose time is up before it was
     sent is not open, whether or not a sweep has ended it."""
@@ -282,9 +287,9 @@ class DeviceJobs:
         """``previewOperation``. The resolver has decided that ``actor`` is a Fleet Owner of the device's fleet."""
         now = self.now()
         self.sweep(c, now)
-        op = body.get("operation") if isinstance(body, dict) else None
-        if op not in PREVIEW_OPERATIONS:
+        if not known_operation(body):
             raise Refused("invalid_value")
+        op = body["operation"]
         facts = self._facts(c, device_id, now)
         self._ended(op, facts)
         self._available(c, op, device_id, facts)

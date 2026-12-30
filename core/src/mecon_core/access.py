@@ -537,13 +537,14 @@ Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
 
 def core_operation(identity, path: str, operation: str, *, capability: str, request: Callable[[object], dict],
                    answer: Answer, resource: Callable[[dict], str | None] | None = None, before: Before | None = None,
-                   refuse: Callable[[Refused], JSONResponse] = refusal) -> Route:
+                   refuse: Callable[[Refused], JSONResponse] = refusal, unforbidden: Before | None = None) -> Route:
     """A caller-scoped route. In order: the service token (401), the body against ``request`` and the ``caller``
     member (422), ``before`` (an operation's own first check, e.g. the tokens routes' refusal of a presented bearer),
     whether the core can answer (503), then ``authorize`` (``refuse``: reader-core's 403 ``session_ended`` or the
     same 404), then, for a caller that is an agent token, its per-minute limit (429 ``rate_limited``) and the record
     of its use (``last_used_at``, and for a write capability the audit entry, before the operation runs, so no write
-    is unaudited), and only then ``answer(allowed, body)``. The route is marked, so a test can tell it from any
+    is unaudited), and only then ``answer(allowed, body)``. ``unforbidden`` may answer instead of a ``forbidden``: a caller
+    with a relation to the resource whose request no one could make is told that. The route is marked, so a test can tell it from any
     other."""
     write_area = CAPABILITIES[capability].area if capability in CAPABILITIES and CAPABILITIES[capability].write \
         else None
@@ -574,7 +575,8 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
                     await identity.write(lambda c: token_used(c, grant, now, write_area=write_area))
             status, out = await answer(allowed, body)
         except Refused as r:
-            return refuse(r)
+            early = unforbidden(body, ref) if unforbidden is not None and r.reason == "forbidden" else None
+            return refuse(r) if early is None else _json(*early)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
         return _json(status, out)

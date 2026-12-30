@@ -17,6 +17,7 @@ import pytest
 from devices_helpers import T0, account, assign, device, tx, unassign
 from mecon_core.config import ConfigError, parse
 from mecon_core.db import transaction
+from mecon_core.devices import commands
 from mecon_core.devices import store as dstore
 from mecon_core.identity import store as istore
 from test_device_offers import WEEK, entries, offered, offers, stored, withdrawal
@@ -148,7 +149,7 @@ def test_a_decline_asks_nothing_of_the_offerer_the_fleet_or_the_devices_holder(o
     offered(o)
     assign(o.c, o.d2, o.user)
     tx(o.c, istore.disable, o.owner, T0)
-    tx(o.c, dstore.remove_role, o.north, o.member, T0)
+    leave(o)
     assert decline(o, o.member)[0] == 200
     unassign(o.c, o.d2)
 
@@ -226,7 +227,8 @@ def give_away(o):
 
 
 def leave(o):
-    tx(o.c, dstore.remove_role, o.north, o.member, T0)
+    """The account is out of the fleet and its offers are not withdrawn yet: a removal the core made withdraws them."""
+    o.c.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?", (o.north, o.member))
 
 
 def fill(o):
@@ -347,6 +349,97 @@ def test_a_reason_the_contract_has_no_code_for_is_unavailable_and_changes_nothin
     o.c.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (o.d2,))
     assert accept(o, o.member) == (503, {"code": "core_unavailable", "retryable": True})
     assert stored(o) == [(1, o.member, "pending")] and held(o) == []
+
+
+# -- the account leaves the fleet -----------------------------------------------------------------------------------------
+
+def remove(o, who=None, fleet_id=None):
+    return tx(o.c, dstore.remove_role, fleet_id or o.north, who or o.member, int(o.rig.clock()), o.owner2)
+
+
+def gone(o, who, offer, device_id):
+    return ("system", "offer_withdrawn", o.north, device_id, who, None, offer, None, None)
+
+
+@pytest.mark.parametrize("co_owner", [False, True])
+def test_an_account_removed_from_a_fleet_loses_its_open_offers_there_by_the_system(o, co_owner):
+    who = o.owner2 if co_owner else o.member
+    offered(o, to=who)
+    second = device(o.c, o.north, "companion", "second")
+    offered(o, to=who, device_id=second, key="k-2")
+    log = len(o.rows("SELECT 1 FROM devices_audit"))
+    o.rig.clock.advance(7)
+    tx(o.c, dstore.remove_role, o.north, who, T0 + 7, o.owner)
+    assert stored(o) == [(1, who, "withdrawn"), (2, who, "withdrawn")]
+    assert o.rows("SELECT withdrawn_at, answered_at FROM devices_offers") == [(T0 + 7, None)] * 2
+    assert o.rows("SELECT actor, action, fleet_id, device_id, account_id, preview_id, offer_id, replaced_by_offer_id, job_id "
+                  "FROM devices_audit ORDER BY seq")[log:] == [
+        (o.owner, "fleet_role_removed", o.north, None, who, None, None, None, None),
+        gone(o, who, "aoff-1", o.d2), gone(o, who, "aoff-2", second)]
+    assert listed(o, who) == []
+    assert accept(o, who) == refused("offer_withdrawn") == decline(o, who)
+
+
+def test_the_offers_of_other_accounts_and_fleets_and_the_closed_ones_stay(o):
+    offered(o, to=o.user)
+    tx(o.c, dstore.grant_role, o.south, o.member, "member", T0)
+    far = device(o.c, o.south, "companion", "far")
+    old = device(o.c, o.north, "companion", "old")
+    with transaction(o.c):
+        for d, state, ends, answered in ((far, "pending", T0 + 300, None), (old, "declined", T0 + 300, T0),
+                                         (o.d3, "pending", T0 + 1, None)):
+            o.c.execute("INSERT INTO devices_offers (device_id, account_id, offered_by, state, created_at, expires_at, "
+                        "answered_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (d, o.member, o.owner, state, T0 - 300, ends, answered))
+    before = stored(o)
+    o.rig.clock.advance(1)  # the last of them expires
+    remove(o)
+    assert stored(o) == before
+    assert o.rows("SELECT 1 FROM devices_audit WHERE action = 'offer_withdrawn'") == []
+
+
+def test_a_change_of_role_keeps_the_offers_and_a_return_does_not_bring_them_back(o):
+    offered(o)
+    tx(o.c, dstore.grant_role, o.north, o.member, "owner", T0)
+    assert stored(o) == [(1, o.member, "pending")]
+    remove(o)
+    tx(o.c, dstore.grant_role, o.north, o.member, "member", T0)
+    assert accept(o, o.member) == refused("offer_withdrawn")
+
+
+def test_a_removal_that_cannot_be_audited_withdraws_nothing_and_a_later_one_does(o):
+    offered(o)
+    for action in ("offer_withdrawn", "fleet_role_removed"):
+        o.c.execute(f"CREATE TRIGGER test_fails BEFORE INSERT ON devices_audit WHEN NEW.action = '{action}' "
+                    "BEGIN SELECT RAISE(ABORT, 'down'); END")
+        with pytest.raises(sqlite3.DatabaseError):
+            remove(o)
+        o.c.execute("DROP TRIGGER test_fails")
+        assert stored(o) == [(1, o.member, "pending")] and dstore.role_of(o.c, o.north, o.member) == "member"
+    remove(o)
+    assert stored(o) == [(1, o.member, "withdrawn")]
+
+
+def test_a_removal_reported_again_withdraws_what_is_left_once_and_writes_no_second_removal(o):
+    offered(o)
+    leave(o)
+    remove(o)
+    assert stored(o) == [(1, o.member, "withdrawn")]
+    assert o.rows("SELECT 1 FROM devices_audit WHERE action = 'fleet_role_removed'") == []
+    with pytest.raises(dstore.DevicesRefused) as r:
+        remove(o)
+    assert r.value.code == "not_in_fleet"
+
+
+def test_the_operator_command_withdraws_them_and_a_refused_removal_does_not(o):
+    offered(o)
+    mine = device(o.c, o.north, "companion", "mine")
+    assign(o.c, mine, o.member)
+    with pytest.raises(dstore.DevicesRefused):
+        commands.fleet_remove(o.c, o.north, o.member, T0)
+    assert stored(o) == [(1, o.member, "pending")]
+    unassign(o.c, mine)
+    commands.fleet_remove(o.c, o.north, o.member, T0)
+    assert stored(o) == [(1, o.member, "withdrawn")]
 
 
 # -- the key ----------------------------------------------------------------------------------------------------------------

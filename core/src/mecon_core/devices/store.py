@@ -198,16 +198,20 @@ def grant_role(conn: sqlite3.Connection, fleet_id: str, account_id: str, role: s
 
 def remove_role(conn: sqlite3.Connection, fleet_id: str, account_id: str, now: int,
                 actor: str = LOCAL_OPERATOR) -> None:
-    """Remove the account's role in the fleet. The database refuses the last owner (``last_owner``) and an account
-    that holds a device of the fleet (``member_assigned``)."""
+    """Remove the account's role in the fleet, and withdraw its pending offers there with it (``dm-offer-member-removed``),
+    whoever calls. The database refuses the last owner (``last_owner``) and an account that holds a device of the fleet
+    (``member_assigned``). A removal reported again withdraws what is still pending; with nothing left it is
+    ``not_in_fleet``."""
+    from . import offers  # imported here, since it imports this module
     if not fleet_exists(conn, fleet_id):
         raise DevicesRefused("fleet_not_found")
     with refusals():
         cur = conn.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?",
                            (fleet_id, account_id))
-    if cur.rowcount == 0:
+    if cur.rowcount == 1:
+        audit(conn, now, actor, "fleet_role_removed", fleet_id=fleet_id, account_id=account_id)
+    if not offers.withdraw_removed(conn, fleet_id, account_id, now) and cur.rowcount == 0:
         raise DevicesRefused("not_in_fleet")
-    audit(conn, now, actor, "fleet_role_removed", fleet_id=fleet_id, account_id=account_id)
 
 
 def fleets_without_owner(conn: sqlite3.Connection) -> list[str]:

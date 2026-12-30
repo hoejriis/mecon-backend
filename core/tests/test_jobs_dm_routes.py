@@ -175,6 +175,13 @@ def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operat
     assert (status, body["code"]) == (422, code) and w.previews() == []
 
 
+@pytest.mark.parametrize("operation", ["device.vanish", "system.offer.withdraw", None, 5, ["device.reboot"]])
+def test_a_name_that_is_no_operation_is_told_so_before_the_callers_right_but_never_to_a_stranger(w, operation):
+    assert [w.preview(who, w.d1, operation)[1]["code"] for who in (w.owner, w.member, w.outsider)] == [
+        "invalid_value", "invalid_value", "not_found"]
+    assert w.preview(w.member, w.d1)[1]["code"] == "forbidden" and w.previews() == []
+
+
 @pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply"])
 def test_an_operation_the_core_cannot_carry_is_refused_after_the_callers_right_and_nothing_is_kept(w, operation):
     assert w.preview(w.owner, w.d1, operation)[1] == {"code": "not_enabled", "retryable": False}

@@ -135,7 +135,9 @@ class Replay:
                     other = fleet(self.c, self.user["olga"], "south", now)
                     member(self.c, other, self.user[args["user"]], now=now)
                 tx(self.c, dstore.move, d, other, now, self.user["olga"])
-            tx(self.c, dstore.remove_role, self.north, self.user[args["user"]], now)
+            # the account is gone and the core has not withdrawn its offers yet: a removal it hears of does (``off-19``)
+            self.c.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?",
+                           (self.north, self.user[args["user"]]))
         elif name == "expire-offers":
             self.c.execute("UPDATE devices_offers SET state = 'expired' WHERE state = 'pending'")
         elif name == "withdraw-offer":

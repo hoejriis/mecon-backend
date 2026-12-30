@@ -155,6 +155,19 @@ def _with_offer(conn: sqlite3.Connection, device_id: str, done: dict, now: int, 
     return done
 
 
+def withdraw_removed(conn: sqlite3.Connection, fleet_id: str, account_id: str, now: int) -> list[str]:
+    """Withdraw the pending offers to an account that left the fleet, of the devices in it, as the system, with one entry
+    each (``dm-offer-member-removed``). Its offers in other fleets and other accounts' offers stay. Returns their ids."""
+    open_ = conn.execute("SELECT o.seq, o.device_id FROM devices_offers o JOIN devices_devices d ON d.device_id = o.device_id "
+                         "WHERE d.fleet_id = ? AND o.account_id = ? AND o.state = 'pending' AND o.expires_at > ? "
+                         "ORDER BY o.seq", (fleet_id, account_id, now)).fetchall()
+    for seq, device_id in open_:
+        _withdraw(conn, seq, now)
+        audit(conn, now, store.SYSTEM, "offer_withdrawn", offer_id=offer_id(seq), fleet_id=fleet_id, device_id=device_id,
+              account_id=account_id)
+    return [offer_id(seq) for seq, _ in open_]
+
+
 def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: str, ttl_s: int, now: int, actor: str,
          preview_id: str) -> tuple[dict, int]:
     """Make the offer, withdraw the device's older pending one, and write an entry for each. Returns the offer and the

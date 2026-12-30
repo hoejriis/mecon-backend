@@ -32,6 +32,7 @@ The adapter maps each step onto the core:
   the core made them, as the reference's one counter numbers its jobs.
 - ``offers``: ``/device-management/offers/list``. An offer's id is ``aoff-<n>`` in both, counted alike.
 - ``offer-answered``: ``/reader/assignment-offers/accept`` or ``/decline`` by the account, with a new session and key.
+- ``member-removed``: ``remove_role``, the function under the operator command ``fleet remove``.
 - ``device_rev``: the reference counts a device's revision from 0 and this core from 1, with every seeded assignment
   counted; the adapter shows a case the core's number less the one the device had when the case began.
 - Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
@@ -46,6 +47,7 @@ import hashlib
 import json
 import pathlib
 import re
+import sqlite3
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -73,6 +75,7 @@ PEER = "peer-a"
 JOB_ID = re.compile(r"job-[0-9]+")
 SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
 JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel", "offers"}
+AUDIT_DOWN = ("CREATE TRIGGER test_audit_down BEFORE INSERT ON devices_audit BEGIN SELECT RAISE(ABORT, 'audit down'); END")
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
 SKIPPED_CASES = {
@@ -159,6 +162,7 @@ class Adapter:
         self.numbered: set[str] = set()  # the job ids the core made, as the answers showed them
         self.previews: dict[str, dict] = {}  # a preview's answer, under the name its step gave it (``as``)
         self.answers = 0  # the answers to offers made so far: each has a key of its own
+        self.audit_down = False
         self._seed()
 
     def now(self) -> int:
@@ -382,11 +386,9 @@ class Adapter:
                     if a not in roles and ((role == "owner" and keep_owners) or (role == "member" and keep_members)):
                         # The core keeps no assignment of a fleet's device for an account outside the fleet: the
                         # removal ends it first, as the settings and fleet scopes contract's removal does.
-                        for (did,) in c.execute("SELECT a.device_id FROM devices_assignments a JOIN devices_devices "
-                                                "d ON d.device_id = a.device_id WHERE a.account_id = ? AND "
-                                                "a.ended_at IS NULL AND d.fleet_id = ?", (a, fid)).fetchall():
-                            dstore.unassign(c, did, now)
-                        dstore.remove_role(c, fid, a, now)
+                        self._give_back(c, fid, a)
+                        # The step changes the world only: a removal reported to the core is ``member-removed``.
+                        c.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?", (fid, a))
             tx(self.c, apply)
         elif op == "user":
             if st["set"].get("disabled") is True:
@@ -405,16 +407,51 @@ class Adapter:
             if "assigned" in want:
                 tx(self.c, self._assign, did, want["assigned"])
         elif op == "audit":
+            self.audit_down = st["down"]
             if st["down"]:
-                self.c.execute("CREATE TRIGGER test_audit_down BEFORE INSERT ON devices_audit "
-                               "BEGIN SELECT RAISE(ABORT, 'audit down'); END")
+                self.c.execute(AUDIT_DOWN)
             else:
                 self.c.execute("DROP TRIGGER test_audit_down")
+        elif op == "member-removed":
+            return self.member_removed(st)
         elif op == "offer-answered":
             return self.answered(st)
         else:
             raise Unmet(f"a change of the world ({op}) this core cannot make")
         return []
+
+    def _give_back(self, c, fid: str, account: str) -> None:
+        for (did,) in c.execute("SELECT a.device_id FROM devices_assignments a JOIN devices_devices d ON d.device_id = "
+                                "a.device_id WHERE a.account_id = ? AND a.ended_at IS NULL AND d.fleet_id = ?",
+                                (account, fid)).fetchall():
+            dstore.unassign(c, did, self.now())
+
+    def member_removed(self, st) -> list[str]:
+        """The removal of an account from a fleet reported to the core (``remove_role``). The core refuses all of it while
+        the audit is down, and the contract that removes the account has done so by then: its role goes here."""
+        fid, who, now = st["fleet"], st["user"], self.now()
+
+        def pending() -> set[str]:
+            return {f"aoff-{s}" for (s,) in self.c.execute(
+                "SELECT o.seq FROM devices_offers o JOIN devices_devices d ON d.device_id = o.device_id WHERE "
+                "o.account_id = ? AND d.fleet_id = ? AND o.state = 'pending' AND o.expires_at > ?", (who, fid, now))}
+        before = pending()
+        # The core keeps an account that holds a fleet's device in the fleet: its devices are given back first, a change of
+        # the world made whether or not the audit is up.
+        if self.audit_down:
+            self.c.execute("DROP TRIGGER test_audit_down")
+        tx(self.c, self._give_back, fid, who)
+        if self.audit_down:
+            self.c.execute(AUDIT_DOWN)
+        try:
+            tx(self.c, dstore.remove_role, fid, who, now)
+        except dstore.DevicesRefused as r:
+            if r.code != "not_in_fleet":
+                raise
+        except sqlite3.DatabaseError:
+            self.c.execute("DELETE FROM devices_fleet_roles WHERE fleet_id = ? AND account_id = ?", (fid, who))
+        got = {"withdrawn": sorted(before - pending()), "deferred": sorted(pending())}
+        return [] if got == st["expect"] else [f"expected {st['expect']}, got {got}"]
 
     def answered(self, st) -> list[str]:
         """The offered account answers on the reader-core operation, as the facade would call it; the mismatches."""
@@ -563,7 +600,8 @@ def classify(rig, case) -> str:
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
 REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-04", "off-05",
-            "off-06", "off-07", "off-09", "off-11", "off-12", "off-13", "off-16", "off-17"}
+            "off-06", "off-07", "off-09", "off-11", "off-12", "off-13", "off-16", "off-17",
+            "off-19", "off-20"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

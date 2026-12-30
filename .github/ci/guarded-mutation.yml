@@ -319,6 +319,12 @@ scripts:
       - group: ow-offer-withdrawal
         ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
         reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
+      - group: ol-offer-ends-with-membership
+        ids: [ol-w1, ol-w2, ol-w3, ol-w4, ol-u1, ol-u2]
+        reason: "authority: an account that left a fleet keeps no open offer of its devices, no other offer is touched, and each withdrawal is audited as the system's"
+      - group: ol-unknown-operation-order
+        ids: [ol-f1]
+        reason: "authority: an account with no relation to a device learns nothing of it from a request that names no operation"
       - group: oe-offer-ends-with-device
         ids: [oe-w1, oe-w2, oe-w3]
         reason: "authority: the end of a device's credentials withdraws its pending offer, audited, so that nobody can take the device by it"

@@ -10,6 +10,8 @@ Subcommands (standard library only):
                writes `run=true|false` to $GITHUB_OUTPUT, and `run=true` whenever it cannot tell. With --pr it also
                writes `mutation=true|false` (whether the pull request carries the `mutation` or `full-ci` label and a
                review approves its head) and `mutation_marker=on|off|early`, which the verdict carries
+  inherit      a label event's scope job: write `inherited_tests=N` when this head's test verdict is green, so the test
+               job does not run the same tests again; writes nothing when in doubt, and the tests run
   unlabel      the gate job after a push: take the `mutation` label off unless a review approves the new head
   plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
   verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
@@ -255,6 +257,19 @@ def mutation_marker(labels, approved):
     return "early" if labels is not None and approved is False else "on"
 
 
+def inheritable(statuses, component):
+    """The test count a label event's run takes over from an earlier run of this workflow on the same head, or None:
+    then the tests run. A label changes no code, so a green verdict of the head stands. The statuses are those of one
+    commit, so a verdict of another head is never among them. The test job's own newest status must not be red: a job
+    cancelled or failed after its verdict is a reason to run again."""
+    wf, _f, job, _also = COMPONENTS[component]
+    state, desc = statuses.get(f"verdict/{component}", (None, ""))
+    if state != "success" or find_native(statuses, wf, job) in BAD:
+        return None
+    n = tests_of(desc)
+    return n if n and n > 0 else None
+
+
 def decide(changed, statuses):
     """-> (verdict, reasons) with verdict 'pass', 'fail' or 'wait'.
 
@@ -271,7 +286,8 @@ def decide(changed, statuses):
         vctx = f"verdict/{name}"
         v = statuses.get(vctx)
         nctx, native = find_native_ctx(statuses, wf, job)
-        extras = {j: find_native(statuses, wf, j) for j in awaited_of(v and v[1], also)}
+        found = {j: find_native_ctx(statuses, wf, j) for j in awaited_of(v and v[1], also)}
+        extras = {j: s for j, (_c, s) in found.items()}
         bad_extra = [j for j, s in extras.items() if s in BAD]
         if bad_extra:
             fails.append(f"{name}: {', '.join(bad_extra)} {extras[bad_extra[0]]}")
@@ -302,7 +318,10 @@ def decide(changed, statuses):
                 # about a set that did not run. Only a run of the labelled, approved pull request on this head clears it.
                 fails.append(f"{name}: {NOT_RUN[mutation_of(desc)]}")
                 continue
-            open_ = [j for j, s in extras.items() if s in (None, "pending")]
+            # An aggregate needs the test job, so its result is always posted after that run's verdict. An older one is
+            # another run's: the push run's aggregate is green because its mutation jobs were skipped, and it stays the
+            # newest row while the label's run has posted its verdict and still tries its mutants (Issue #455).
+            open_ = [j for j, (c, s) in found.items() if s in (None, "pending") or newer(statuses, vctx, c)]
             if open_:
                 waits.append(f"{name}: {', '.join(open_)} not finished")
                 continue
@@ -533,15 +552,32 @@ def _job_state(s):
     return {"success": "success", "failure": "failure", "pending": "pending", "cancelled": "pending"}.get(s, "error")
 
 
+def cmd_inherit(a):
+    """Whether this run may take over the head's test verdict (see `inheritable`). Every failure means: run the tests."""
+    n = None
+    try:
+        n = inheritable(latest_statuses(make_api(a.api, os.environ["GH_TOKEN"]), a.repo, a.sha), a.component)
+    except Exception as e:
+        print(f"cannot read this head's statuses ({e})")
+    out = os.environ.get("GITHUB_OUTPUT")
+    if n and out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"inherited_tests={n}\n")
+    print(f"{a.component}: " + (f"the {n} tests of {a.sha[:8]} are green already: not run again" if n else "the tests run"))
+    return 0
+
+
 def cmd_verdict(a):
     state = _job_state(a.state)  # a cancelled job posts a pending verdict: an older one of this head stops counting
-    n = count_tests(a.junit, a.log) if state == "success" else 0
+    inherited = int(a.inherited_tests or 0)
+    n = (inherited or count_tests(a.junit, a.log)) if state == "success" else 0
     if state == "success" and n <= 0:
         state = "failure"
     api = make_api(a.api, os.environ["GH_TOKEN"])
-    post_status(api, a.repo, a.sha, f"verdict/{a.component}", state,
-                f"tests={n} mutation={a.mutation}" + ("" if a.awaits is None else f" await={a.awaits or 'none'}"))
-    print(f"verdict/{a.component}: {state} tests={n} mutation={a.mutation}")
+    text = (f"tests={n} mutation={a.mutation}" + ("" if a.awaits is None else f" await={a.awaits or 'none'}")
+            + (" inherited" if inherited and n else ""))
+    post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, text)
+    print(f"verdict/{a.component}: {state} {text}")
     # This job's own native status is still pending while this step runs: count the job as finished with this state,
     # else a component with no aggregate job would leave the gate pending for good.
     print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, COMPONENTS[a.component][2], state)))
@@ -620,7 +656,9 @@ def main(argv=None):
         un.add_argument(k, required=True)
     ev = sub.add_parser("evaluate")
     v = sub.add_parser("verdict")
-    for s_ in (plan, ev, v):
+    inh = sub.add_parser("inherit")
+    inh.add_argument("--component", required=True, choices=sorted(COMPONENTS))
+    for s_ in (plan, ev, v, inh):
         for k in ("--api", "--repo", "--sha"):
             s_.add_argument(k, required=True)
     plan.add_argument("--pr")  # a pull request: the plan's base is its base branch's tip now (Issue #404)
@@ -631,6 +669,7 @@ def main(argv=None):
     # `off`: a pull request without the label, whose mutation jobs were skipped; `early`: skipped too, labelled before an
     # approval of this head; `on`: it ran them; `na`: not a pull request
     v.add_argument("--mutation", choices=["on", "off", "early", "na"], default="na")
+    v.add_argument("--inherited-tests", default="")  # what `inherit` wrote; empty when this run ran the tests itself
     # the jobs of this run the gate still waits for, comma-separated (empty: none); without it the component's fixed list
     v.add_argument("--await", dest="awaits")
     v.add_argument("--junit", action="append", default=[])
@@ -638,7 +677,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         return {"components": lambda x: cmd_components(x) or 0, "verdict": lambda x: cmd_verdict(x) or 0,
-                "evaluate": lambda x: cmd_evaluate(x) or 0, "scope": cmd_scope, "unlabel": cmd_unlabel, "plan": cmd_plan}[a.cmd](a)
+                "evaluate": lambda x: cmd_evaluate(x) or 0, "scope": cmd_scope, "inherit": cmd_inherit,
+                "unlabel": cmd_unlabel, "plan": cmd_plan}[a.cmd](a)
     except PlanError as e:
         print(f"gate: fail ({e})")
         return 1

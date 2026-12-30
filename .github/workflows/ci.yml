@@ -23,8 +23,9 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  # A label event waits for the pull request's run in progress instead of cancelling it (Issue #400); a push cancels both.
-  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.event.action, 'label')) || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || github.event.action == 'labeled' && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
@@ -38,8 +39,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
@@ -71,6 +74,17 @@ jobs:
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component reader
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   reader:
     permissions:
@@ -93,19 +107,23 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: Guarded mutants list is current
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         run: python3 scripts/guarded_mutation.py check reader
       - uses: actions/setup-node@v4
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: reader/package-lock.json
       - name: Guarded list, typecheck, lint, unit tests, build and the bench-code check
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           RENDER_GIT_COMMIT: ${{ github.sha }}  # stamps /version.json in the build the smoke probe reads below
         run: make check-reader
       - name: The built Reader passes the smoke probe
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
           server=$!
@@ -116,9 +134,9 @@ jobs:
           done
           ../scripts/smoke.sh --commit "$GITHUB_SHA" http://127.0.0.1:4173
       - run: npx playwright install --with-deps chromium
-        if: needs.scope.outputs.full != 'false'
+        if: needs.scope.outputs.full != 'false' && !needs.scope.outputs.inherited_tests
       - run: npm run e2e
-        if: needs.scope.outputs.full != 'false'
+        if: needs.scope.outputs.full != 'false' && !needs.scope.outputs.inherited_tests
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
         if: always() && needs.scope.outputs.full != 'false'
         with:
@@ -135,6 +153,7 @@ jobs:
           --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log reader/vitest.log
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # Counts the mutants the run selects (the same selection the shards make), so that none start when it is empty: a pull
   # request that changes no mutated line, test or helper (documentation, say) would otherwise start eight shards

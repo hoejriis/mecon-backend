@@ -17,8 +17,9 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: reader-backend-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  # A label event waits for the pull request's run in progress instead of cancelling it (Issue #400); a push cancels both.
-  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.event.action, 'label')) || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || github.event.action == 'labeled' && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # One job per component on a pull request (Issue #401): scope, lint, tests, whether any mutant is selected, and the
   # verdict. Its output `mutation` says whether the two mutation jobs start: `on` or `none`.
@@ -68,6 +69,18 @@ jobs:
           elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): this job then takes
+      # over that verdict and only checks whether any mutant runs. No output means the tests run.
+      - id: inherit
+        if: steps.scope.outputs.run != 'false' && github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component reader-backend
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
       - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
         if: steps.scope.outputs.run != 'false'
         working-directory: .
@@ -84,7 +97,7 @@ jobs:
           cache: pip
           cache-dependency-path: reader-backend/requirements-dev.lock
       - name: Reader API and facade tests, then the interop harness (make check-reader-backend)
-        if: steps.scope.outputs.run != 'false'
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         working-directory: .
         env:
           PYTHON: python
@@ -96,7 +109,7 @@ jobs:
       # Docker daemon, on the processes those images run. reader-backend/.venv holds only requirements-dev.lock, so the
       # package comes from its source tree, as in the tests.
       - name: Start-up as plain processes (the feed off by default; the facade refuses without a core or token, degraded, 403, 401, smoke.sh)
-        if: steps.scope.outputs.run != 'false'
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         working-directory: .
         env:
           PYTHONPATH: ${{ github.workspace }}/reader-backend/src
@@ -106,7 +119,7 @@ jobs:
       # HTTP and the operator commands through its control socket. The image itself (uid 10001, entrypoint, no secret in its
       # environment) is checked by images.yml's kaniko tarball check of mecon-app-test.
       - name: The compose example publishes only the facade's port, on loopback unless told otherwise, and needs an origin
-        if: ${{ steps.scope.outputs.run != 'false' && steps.scope.outputs.full != 'false' }}
+        if: ${{ steps.scope.outputs.run != 'false' && steps.scope.outputs.full != 'false' && !steps.inherit.outputs.inherited_tests }}
         working-directory: deploy/app-test
         env:
           ORIGIN: https://app-test.example.org
@@ -119,7 +132,7 @@ jobs:
       # One step: the endpoint is a background process of this step's shell, stopped by its trap, so nothing relies on a
       # process outliving the step that started it.
       - name: Refuses to start without an origin; on loopback it reports this commit and passes the replay over HTTP
-        if: ${{ steps.scope.outputs.run != 'false' && steps.scope.outputs.full != 'false' }}
+        if: ${{ steps.scope.outputs.run != 'false' && steps.scope.outputs.full != 'false' && !steps.inherit.outputs.inherited_tests }}
         working-directory: .
         env:
           ORIGIN: https://app-test.example.org
@@ -198,7 +211,8 @@ jobs:
           python3 scripts/ci_gate.py verdict --component reader-backend --state "${{ job.status }}" --await "$await" \
             --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
-            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit reader-backend/pytest.xml \
+            --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
 
   # The selected mutants in two halves, each with its own install and control run. Measured 2026-12-29 on two runs of every
   # mutant (503 and 505): 39 and 45 minutes of mutants in all, and up to 13 minutes of setup and control runs per job. One

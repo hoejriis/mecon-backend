@@ -86,10 +86,10 @@ _DM_WRITES = frozenset({
 # The device-management operations this core serves: enrolment (``devices.enrolment``), the two reads of a device and
 # of a fleet's devices and the list of a device's offers (``devices.reads``), the fleet reads (``fleets.reads``; ``device.read`` is also the row
 # ``getCapabilities`` is decided on) and the changes that make no job: a device's removal, revocation and report of
-# loss, an offer of it to an account and the withdrawal of one (``jobs.dm``). The others are not yet.
+# loss, its move to another fleet, an offer of it to an account and the withdrawal of one (``jobs.dm``). The others are not yet.
 _DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory",
                         "fleets.list", "fleet.accounts", "device.remove", "device.revoke", "device.report_lost",
-                        "device.offer", "device.offer_withdraw", "offers.list"})
+                        "device.offer", "device.offer_withdraw", "offers.list", "device.move"})
 
 
 def _dm(name: str, resource: str, *allow: str) -> Capability:
@@ -126,6 +126,9 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # operation the preview names is a Fleet Owner's in the profile's allowlist, so one row decides them all), and the
     # caller's own jobs. None is a row of the profile, so none is checked against it.
     Capability("device.change", "device", frozenset({"fleet_owner"}), content=False, served=True, source="core",
+               area="fleet", write=True),
+    # the fleet a device is moved to (``dm-move``): an owner of it alone, looked up as any fleet is.
+    Capability("fleet.move_into", "fleet", frozenset({"fleet_owner"}), content=False, served=True, source="core",
                area="fleet", write=True),
     Capability("jobs.read", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet"),
     Capability("jobs.cancel", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet",

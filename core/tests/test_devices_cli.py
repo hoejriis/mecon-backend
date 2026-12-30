@@ -66,7 +66,7 @@ def test_a_fleet_a_device_and_an_assignment_with_their_audit(cfg, db, capsys):
         ("local operator", "device_unassigned")]
     assert set(entries[0]) == {"seq", "at", "actor", "action", "fleet_id", "device_id", "account_id",
                                "assignment_id", "enrolment_id", "job_id", "preview_id", "offer_id",
-                               "replaced_by_offer_id"}
+                               "replaced_by_offer_id", "from_fleet_id"}
     assert "handheld" not in out and "@" not in out and "Alice" not in out  # ids and times only
     rc, out, _ = run(cfg, capsys, "access", "audit", "--device", dev)
     assert [json.loads(line)["action"] for line in out.splitlines()] == [

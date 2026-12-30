@@ -123,13 +123,13 @@ TOKEN_ROWS = {"tokens.manage"}
 # the device-management rows this core serves.
 ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"}
 FLEET_READ_ROWS = {"fleets.list", "fleet.accounts", "device.read"}
-# A device's removal, revocation and report of loss (``jobs.dm``): rows of the profile, served now.
-LIFECYCLE_ROWS = {"device.remove", "device.revoke", "device.report_lost"}
+# A device's removal, revocation, report of loss and move (``jobs.dm``): rows of the profile, served now.
+LIFECYCLE_ROWS = {"device.remove", "device.revoke", "device.report_lost", "device.move"}
 # An offer of a device to an account and its withdrawal (``jobs.dm``) and the list of a device's offers (``devices.reads``).
 OFFER_ROWS = {"device.offer", "device.offer_withdraw", "offers.list"}
 # The device-management operations that make and manage jobs (``jobs.dm``): a change of a device a Fleet Owner previews
-# and applies, and the caller's own jobs. Rows of this core's own, beside the profile's.
-JOB_ROWS = {"device.change", "jobs.read", "jobs.cancel"}
+# and applies, the fleet a device is moved to, and the caller's own jobs. Rows of this core's own, beside the profile's.
+JOB_ROWS = {"device.change", "fleet.move_into", "jobs.read", "jobs.cancel"}
 # Native coverage credentials (Reader API draft 22): the caller's own sources.
 COVERAGE_ROWS = {"coverage_sources.read", "coverage_sources.write"}
 # Endpoint discovery (reader-core draft 18): a grant for the caller's own session. No area: no agent token reaches it.

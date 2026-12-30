@@ -41,6 +41,9 @@
   one audit entry, and one for the offer), in the caller's write transaction, for the jobs module's device-management operations. A removed
   device is in no read of this module: ``device_record``, ``device_facts``, ``fleet_devices``, the reads and the
   principals views leave it out.
+- ``move_device`` and ``may_hold``: a Fleet Owner's move of a device to another fleet (its fleet and revision change, its
+  pending offer is withdrawn; one audit entry that names both fleets, and one for the offer), and whether an account may
+  hold a device of a fleet, for the jobs module's ``device.move``.
 - ``device_capabilities`` (what the device advertised in the hello it enrolled with, or nothing), ``device_revision``
   and ``bump_revision`` (the device's revision, which every assignment and every Backend change to it raises), and
   ``record_audit`` (one audit entry, ids only, in the caller's transaction): for the jobs module's
@@ -77,6 +80,7 @@ from .offers import TTL_MIN_S as OFFER_TTL_MIN_S
 from .offers import check as check_offer
 from .offers import make as make_offer
 from .offers import end_credentials, open_offer
+from .offers import move as move_device
 from .offers import pending as pending_offer
 from .offers import withdraw as withdraw_offer
 from .proofs import open_signed_result
@@ -90,7 +94,8 @@ from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PR
                     assignment_skip, audit as record_audit, broker_login_of, bump_revision,
                     capabilities as device_capabilities, clean_name, device_exists, device_facts,
                     devices_without_broker_login, fleets_without_owner, import_assignment, import_device, import_fleet,
-                    import_revoke, import_role, lifecycle_after, live_assignment, live_holder, presence,
+                    import_revoke, import_role, lifecycle_after, live_assignment, live_holder,
+                    may_hold, presence,
                     record_broker_login,
                     record_presence, revision as device_revision)
 from .store import role_of as fleet_role

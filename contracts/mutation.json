@@ -1,0 +1,283 @@
+{
+ "kind": "node",
+ "src": ".",
+ "tests": [],
+ "always": [],
+ "groups": [
+  {"group": "map-feed",
+   "reason": "irreversible: a position or an identity the public map feed publishes cannot be taken back, so an absence is checked as declared",
+   "tests": ["absent-check.test.mjs"],
+   "mutants": [
+    {"id": "map-abs1", "file": "absent-check.mjs", "breaks": "schemaKeys does not follow $ref", "edits": [
+      ["    if (s.$ref) {\n      if (seen.has(s.$ref)) return;\n      seen.add(s.$ref);\n      walk(components.schemas[s.$ref.split('/').pop()]);\n      return;\n    }\n", ""]]},
+    {"id": "map-abs2", "file": "absent-check.mjs", "breaks": "schemaKeys does not descend into array items", "edits": [
+      ["    walk(s.items);\n  };\n  walk(schema);", "  };\n  walk(schema);"]]},
+    {"id": "map-abs3", "file": "absent-check.mjs", "breaks": "schemaKeys does not descend into oneOf/anyOf/allOf", "edits": [
+      ["    for (const part of ['allOf', 'oneOf', 'anyOf']) for (const v of s[part] ?? []) walk(v);\n    walk(s.items);", "    walk(s.items);"]]},
+    {"id": "map-abs4", "file": "absent-check.mjs", "breaks": "schemaKeys keeps property names case-sensitive", "edits": [
+      ["out.add(k.toLowerCase()); walk(v);", "out.add(k); walk(v);"]]},
+    {"id": "map-abs5", "file": "absent-check.mjs", "breaks": "an absent key is compared case-sensitively", "edits": [
+      ["if (carried.has(k.toLowerCase()))", "if (carried.has(k))"]]},
+    {"id": "map-abs6", "file": "absent-check.mjs", "breaks": "a key the schema allows is accepted", "edits": [
+      ["    if (carried.has(k.toLowerCase())) errors.push(", "    if (false) errors.push("]]},
+    {"id": "map-abs7", "file": "absent-check.mjs", "breaks": "an open schema no longer voids a key absence", "edits": [
+      ["if (keys.length && carried.has('*'))", "if (false)"]]},
+    {"id": "map-abs8", "file": "absent-check.mjs", "breaks": "a marker the world lacks is accepted", "edits": [
+      ["if (!world.includes(v.toLowerCase()))", "if (false)"]]},
+    {"id": "map-abs9", "file": "absent-check.mjs", "breaks": "the world marker match is case-sensitive", "edits": [
+      ["const world = ctx.worldText.toLowerCase();", "const world = ctx.worldText;"]]},
+    {"id": "map-abs10", "file": "absent-check.mjs", "breaks": "an absence with nothing positive beside it is accepted", "edits": [
+      ["  if (!ctx.positive) errors.push(", "  if (false) errors.push("]]},
+    {"id": "map-abs11", "file": "absent-check.mjs", "breaks": "an empty absent is accepted", "edits": [
+      ["if (!keys.length && !values.length) errors.push(", "if (false) errors.push("]]},
+    {"id": "map-wire1", "file": "validate-reader-cases.mjs", "breaks": "the case validator never runs the absent check", "edits": [
+      ["if (s.expect.absent) for (const e of checkAbsent(", "if (false) for (const e of checkAbsent("]]},
+    {"id": "map-rule1", "file": "validate-public-map.mjs", "breaks": "an open object schema is accepted", "edits": [
+      ["s.additionalProperties !== false) open.push(name);", "s.additionalProperties === 1) open.push(name);"]]},
+    {"id": "map-rule2", "file": "validate-public-map.mjs", "breaks": "a schema property the feed never publishes is accepted", "edits": [
+      ["if (FORBIDDEN_KEY.test(k)) forbidden.push(", "if (false) forbidden.push("]]},
+    {"id": "map-rule3", "file": "validate-public-map.mjs", "breaks": "a fixture field the feed never publishes is accepted", "edits": [
+      ["if (bad.length) fail(`fixtures/${f} has fields", "if (false) fail(`fixtures/${f} has fields"]]},
+    {"id": "map-rule4", "file": "validate-public-map.mjs", "breaks": "a missing absence category is accepted", "edits": [
+      ["if (!absentKeys.has(k)) fail(", "if (false) fail("]]}
+   ]},
+  {"group": "native-account",
+   "reason": "authority: a source, its credentials and its consent belong to one account, and end with it",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-a1", "file": "reader-native-reference.mjs", "breaks": "another account's source is found", "edits": [
+      ["this.sources.find((s) => s.owner === user && s.id === id)", "this.sources.find((s) => s.id === id)"]]},
+    {"id": "native-a2", "file": "reader-native-reference.mjs", "breaks": "another account's sources are listed", "edits": [
+      ["const items = this.sources.filter((s) => s.owner === user).sort(", "const items = this.sources.slice().sort("]]},
+    {"id": "native-a4", "file": "reader-native-reference.mjs", "breaks": "another account's source is 403, not 404", "edits": [
+      ["return s ? ok(200, this.sourceBody(s)) : err(404, 'not_found');", "return s ? ok(200, this.sourceBody(s)) : err(403, 'forbidden');"]]},
+    {"id": "native-a5", "file": "reader-native-reference.mjs", "breaks": "a credential can be revoked through another source", "edits": [
+      ["const c = s?.credentials.find((x) => x.id === req.path?.credential_id);", "const c = this.sources.flatMap((x) => x.credentials).find((x) => x.id === req.path?.credential_id);"]]},
+    {"id": "native-b8", "file": "reader-native-reference.mjs", "breaks": "a source is owned by nobody in particular", "edits": [
+      ["const src = { id: `src_${this.mint('', 16)}`, owner: user,", "const src = { id: `src_${this.mint('', 16)}`, owner: 'dora',"]]},
+    {"id": "native-n6", "file": "reader-native-reference.mjs", "breaks": "the consent names the source as its holder", "edits": [
+      ["granted_by: this.userId(user),", "granted_by: s.id,"]]},
+    {"id": "native-x3", "file": "reader-native-reference.mjs", "breaks": "an agent token may write", "edits": [
+      ["    else if (write && session.kind === 'token') res = err(403, 'forbidden');\n", ""]]},
+    {"id": "native-y1", "file": "reader-native-reference.mjs", "breaks": "a deleted account keeps its credentials", "edits": [
+      ["    for (const src of this.sources.filter((x) => x.owner === user)) this.retire(src);\n", ""]]},
+    {"id": "native-y2", "file": "reader-native-reference.mjs", "breaks": "a deleted account takes every account's sources with it", "edits": [
+      ["for (const src of this.sources.filter((x) => x.owner === user)) this.retire(src);", "for (const src of this.sources) this.retire(src);"]]},
+    {"id": "native-y3", "file": "reader-native-reference.mjs", "breaks": "a deleted account keeps its sessions", "edits": [
+      ["    for (const [c, s] of [...this.sessions]) if (s.user === user) this.sessions.delete(c);\n", ""]]},
+    {"id": "native-y4", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a deleted account keep an active source", "edits": [
+      ["if (this.deleted.has(s.owner) && (s.state !== 'retired' || s.credentials.some((c) => c.state === 'active'))) out.push(", "if (false) out.push("]]},
+    {"id": "native-z5", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a consent name another holder", "edits": [
+      ["if (s.consent && (s.consent.granted_by !== this.userId(s.owner) || s.consent.scope !== 'deployment_storage')) out.push(", "if (false) out.push("]]},
+    {"id": "native-z8", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a list show another account its sources", "edits": [
+      ["if (this.sources.find((s) => s.id === id)?.owner !== r.user) out.push(", "if (false) out.push("]]}
+   ]},
+  {"group": "native-secret",
+   "reason": "security: a credential's value is shown once, to its owner",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-c1", "file": "reader-native-reference.mjs", "breaks": "a replay carries the value", "edits": [
+      ["refBody(held) { return ok(200, { source_id: held.source.id, credential: this.credentialBody(held.credential) }); }", "refBody(held) { return ok(200, { source_id: held.source.id, credential: { ...this.credentialBody(held.credential), value: held.credential.value } }); }"]]},
+    {"id": "native-c2", "file": "reader-native-reference.mjs", "breaks": "every credential shown carries its value", "edits": [
+      ["expires_at: c.expires_at, state: c.state, revoked_at: c.revoked_at }; }", "expires_at: c.expires_at, state: c.state, revoked_at: c.revoked_at, value: c.value }; }"]]},
+    {"id": "native-c3", "file": "reader-native-reference.mjs", "breaks": "every credential has the same value", "edits": [
+      ["value: this.mint('mcc_', 48)", "value: `mcc_${'0'.repeat(48)}`"]]},
+    {"id": "native-c4", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a value leak", "edits": [
+      ["if (a.text.includes(i.value) && a.status !== 201) out.push(`a ${a.operation} answer (${a.status}) carries a credential value`);", ";"]]},
+    {"id": "native-c5", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a value be issued twice or never", "edits": [
+      ["if (i.answers !== 1) out.push(", "if (false) out.push("]]},
+    {"id": "native-d2", "file": "reader-api/v1/openapi.yaml", "breaks": "a credential may carry any member", "edits": [
+      ["      required: [id, kind, created_at, expires_at, state, revoked_at]\n      additionalProperties: false\n", "      required: [id, kind, created_at, expires_at, state, revoked_at]\n"]]},
+    {"id": "native-d4", "file": "reader-api/v1/openapi.yaml", "breaks": "a replay may carry any member", "edits": [
+      ["      required: [source_id, credential]\n      additionalProperties: false\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }", "      required: [source_id, credential]\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }"]]}
+   ]},
+  {"group": "native-once",
+   "reason": "security: one request issues one credential, and a source has one active",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-i1", "file": "reader-native-reference.mjs", "breaks": "a creation is never replayed", "edits": [
+      ["    const fingerprint = `${req.operation}|${JSON.stringify(b)}`;\n    const held = this.keys.get(`${user}|${key}`);\n    if (held) return held.fingerprint === fingerprint ? this.refBody(held) : err(409, 'conflict');\n", "    const fingerprint = `${req.operation}|${JSON.stringify(b)}`;\n"]]},
+    {"id": "native-i2", "file": "reader-native-reference.mjs", "breaks": "a creation key with another request replays the first answer", "edits": [
+      ["err(409, 'conflict');\n    const src = {", "err(409, 'conflict') && this.refBody(held);\n    const src = {"]]},
+    {"id": "native-i3", "file": "reader-native-reference.mjs", "breaks": "creation keys are not scoped to the caller", "edits": [
+      ["const fingerprint = `${req.operation}|${JSON.stringify(b)}`;\n    const held = this.keys.get(`${user}|${key}`);", "const fingerprint = `${req.operation}|${JSON.stringify(b)}`;\n    const held = this.keys.get(key);"],
+      ["this.keys.set(`${user}|${key}`, { fingerprint, source: src, credential: c });", "this.keys.set(key, { fingerprint, source: src, credential: c });"]]},
+    {"id": "native-i4", "file": "reader-native-reference.mjs", "breaks": "a creation needs no key", "edits": [
+      ["    if (!id128(key)) return err(422, 'invalid');\n    const b = req.body;", "    const b = req.body;"]]},
+    {"id": "native-i8", "file": "reader-native-reference.mjs", "breaks": "a rotation needs no key", "edits": [
+      ["    if (!id128(key)) return err(422, 'invalid');\n    const s = this.own(user, req.path?.source_id);\n    if (!s) return err(404, 'not_found');\n    const fingerprint", "    const s = this.own(user, req.path?.source_id);\n    if (!s) return err(404, 'not_found');\n    const fingerprint"]]},
+    {"id": "native-i9", "file": "reader-native-reference.mjs", "breaks": "a rotation key with another request replays the first answer", "edits": [
+      ["err(409, 'conflict');\n    if (s.state === 'retired')", "err(409, 'conflict') && this.refBody(held);\n    if (s.state === 'retired')"]]},
+    {"id": "native-i10", "file": "reader-native-reference.mjs", "breaks": "a rotation is never replayed", "edits": [
+      ["    const fingerprint = `${req.operation}|${s.id}`;\n    const held = this.keys.get(`${user}|${key}`);\n    if (held) return held.fingerprint === fingerprint ? this.refBody(held) : err(409, 'conflict');\n", "    const fingerprint = `${req.operation}|${s.id}`;\n"]]},
+    {"id": "native-t1", "file": "reader-native-reference.mjs", "breaks": "a rotation keeps the previous credential active", "edits": [
+      ["    for (const c of s.credentials) if (c.state === 'active') { this.record(c, 'revoked'); c.revoked_at = NOW; }\n    const c = this.newCredential(s);", "    const c = this.newCredential(s);"]]},
+    {"id": "native-z1", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a source hold two active credentials", "edits": [
+      ["if (active > 1) out.push(", "if (false) out.push("]]}
+   ]},
+  {"group": "native-consent",
+   "reason": "authority: nothing is uploaded without the consent it needs",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-b7", "file": "reader-native-reference.mjs", "breaks": "a new source starts with a consent record", "edits": [
+      ["state: 'active', consent: null, credentials: [], stored: 0 };", "state: 'active', consent: { source_id: 'src_0123456789abcdef', granted_by: 'x', granted_at: NOW_S, notice_version: 'n', scope: 'deployment_storage' }, credentials: [], stored: 0 };"]]},
+    {"id": "native-n1", "file": "reader-native-reference.mjs", "breaks": "an upload before consent is accepted", "edits": [
+      ["    else if (!found.source.consent) Object.assign(rec, { status: 403, code: 'consent_required', stored: 0 });\n", ""]]},
+    {"id": "native-n2", "file": "reader-native-reference.mjs", "breaks": "an upload after a withdrawal is accepted", "edits": [
+      ["    else if (found.source.consent.withdrawn_at !== undefined) Object.assign(rec, { status: 403, code: 'consent_withdrawn', stored: 0 });\n", ""]]},
+    {"id": "native-n3", "file": "reader-native-reference.mjs", "breaks": "a consent for another scope is accepted", "edits": [
+      ["b.notice_version.length <= 64) || b.scope !== 'deployment_storage') return err(422, 'invalid');", "b.notice_version.length <= 64)) return err(422, 'invalid');"]]},
+    {"id": "native-n4", "file": "reader-native-reference.mjs", "breaks": "a consent need not name its notice", "edits": [
+      [" || !(typeof b.notice_version === 'string' && b.notice_version.length >= 1 && b.notice_version.length <= 64)", ""]]},
+    {"id": "native-n8", "file": "reader-native-reference.mjs", "breaks": "a retired source takes a new consent", "edits": [
+      ["    if (s.state === 'retired') return err(409, 'source_retired');\n    if (s.consent && s.consent.withdrawn_at === undefined)", "    if (s.consent && s.consent.withdrawn_at === undefined)"]]},
+    {"id": "native-z7", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a store without consent pass", "edits": [
+      ["for (const sn of this.snapshots) if (sn.credential !== 'active' || !sn.consent || sn.retired) out.push(", "for (const sn of this.snapshots) if (false) out.push("]]}
+   ]},
+  {"group": "native-end",
+   "reason": "irreversible: a withdrawal, a revocation and a retirement end what they say, and a logout does not",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-v1", "file": "reader-native-reference.mjs", "breaks": "a revocation revokes nothing", "edits": [
+      ["    if (c.state === 'active') { this.record(c, 'revoked'); c.revoked_at = NOW; }\n    return ok(200, this.credentialBody(c));", "    return ok(200, this.credentialBody(c));"]]},
+    {"id": "native-v3", "file": "reader-native-reference.mjs", "breaks": "an upload ignores the revocation", "edits": [
+      ["    else if (found.credential.state !== 'active') Object.assign(rec, { status: 401, code: 'credential_revoked', stored: 0 });\n", ""]]},
+    {"id": "native-w1", "file": "reader-native-reference.mjs", "breaks": "a withdrawal without deletion retires the source", "edits": [
+      ["if (b.with_deletion) { s.consent.withdrawn_with_deletion = true;", "if (true) { s.consent.withdrawn_with_deletion = true;"]]},
+    {"id": "native-w2", "file": "reader-native-reference.mjs", "breaks": "a withdrawal with deletion does not retire the source", "edits": [
+      ["s.consent.withdrawn_with_deletion = true; this.retire(s); }", "s.consent.withdrawn_with_deletion = true; }"]]},
+    {"id": "native-w3", "file": "reader-native-reference.mjs", "breaks": "retiring a source leaves its credentials active", "edits": [
+      ["    for (const c of src.credentials) if (c.state === 'active') { this.record(c, 'revoked'); c.revoked_at = NOW; }\n", ""]]},
+    {"id": "native-w4", "file": "reader-native-reference.mjs", "breaks": "retiring a source keeps its records", "edits": [
+      ["    src.state = 'retired';\n    src.stored = 0;", "    src.state = 'retired';"]]},
+    {"id": "native-t3", "file": "reader-native-reference.mjs", "breaks": "a retired source takes a rotation", "edits": [
+      ["    if (s.state === 'retired') return err(409, 'source_retired');\n    // One operation", "    // One operation"]]},
+    {"id": "native-x1", "file": "reader-native-reference.mjs", "breaks": "a logout revokes the credentials", "edits": [
+      ["this.sessions.delete(client); res = { status: 204, body: null }; }", "this.sessions.delete(client); for (const s of this.sources.filter((x) => x.owner === user)) this.retire(s); res = { status: 204, body: null }; }"]]},
+    {"id": "native-x2", "file": "reader-native-reference.mjs", "breaks": "a revoked session revokes the credentials", "edits": [
+      ["if (name === 'end-session') { this.sessions.delete(args.client); return; }", "if (name === 'end-session') { const u = this.sessions.get(args.client)?.user; for (const s of this.sources.filter((x) => x.owner === u)) this.retire(s); this.sessions.delete(args.client); return; }"]]},
+    {"id": "native-z2", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a retired source hold an active credential", "edits": [
+      ["if (s.state === 'retired' && active) out.push(", "if (false) out.push("]]},
+    {"id": "native-z3", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a retired source keep records", "edits": [
+      ["if (s.state === 'retired' && s.stored !== 0) out.push(", "if (false) out.push("]]},
+    {"id": "native-z6", "file": "reader-native-reference.mjs", "breaks": "the invariant lets a revoked credential become active", "edits": [
+      ["if (first >= 0 && h.slice(first).some((x) => x !== h[first])) out.push(", "if (false) out.push("]]}
+   ]},
+  {"group": "native-writes",
+   "reason": "security: a write passes the CSRF and origin checks, and none is served with the capability off",
+   "tests": ["reader-native-check.test.mjs"],
+   "mutants": [
+    {"id": "native-k1", "file": "reader-native-reference.mjs", "breaks": "with the capability off the operations are still served", "edits": [
+      ["    else if (!this.on()) res = err(404, 'not_found');\n", ""]]},
+    {"id": "native-k4", "file": "reader-native-reference.mjs", "breaks": "a write needs no CSRF token", "edits": [
+      ["    else if (write && session.kind === 'cookie' && ['wrong', 'absent'].includes(req.csrf)) res = err(403, 'csrf_failed');\n", ""]]},
+    {"id": "native-k5", "file": "reader-native-reference.mjs", "breaks": "a write from a foreign origin is accepted", "edits": [
+      ["    else if (write && session.kind === 'cookie' && req.origin === 'foreign') res = err(403, 'origin_rejected');\n", ""]]},
+    {"id": "native-k7", "file": "reader-native-reference.mjs", "breaks": "a revocation needs no CSRF token", "edits": [
+      ["'rotateCoverageCredential', 'revokeCoverageCredential'];", "'rotateCoverageCredential'];"]]},
+    {"id": "native-d5", "file": "reader-api/v1/openapi.yaml", "breaks": "a rotation takes no CSRF token", "edits": [
+      ["        - $ref: '#/components/parameters/Csrf'\n        - $ref: '#/components/parameters/CoverageSourceId'\n        - name: Idempotency-Key", "        - $ref: '#/components/parameters/CoverageSourceId'\n        - name: Idempotency-Key"]]}
+   ]},
+  {"group": "offer-account",
+   "reason": "authority: only the account an offer is made to sees or answers it",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-a1", "file": "reader-offers-reference.mjs", "breaks": "another account's offer can be accepted", "edits": [
+      ["find((o) => o.to === user && this.idOf(o.name, 'aoff') === id)", "find((o) => this.idOf(o.name, 'aoff') === id)"]]},
+    {"id": "offers-a2", "file": "reader-offers-reference.mjs", "breaks": "another account's offers are listed", "edits": [
+      ["filter((o) => o.to === user && o.state === 'pending')", "filter((o) => o.state === 'pending')"]]},
+    {"id": "offers-a5", "file": "reader-offers-reference.mjs", "breaks": "another account's offer is 403, not 404", "edits": [
+      ["    if (!o) return err(404, 'not_found');", "    if (!o) return [...this.offers.values()].some((x) => this.idOf(x.name, 'aoff') === offerId) ? err(403, 'forbidden') : err(404, 'not_found');"]]}
+   ]},
+  {"group": "offer-authority",
+   "reason": "authority: an accept needs the right the offerer had when offering",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-b1", "file": "reader-offers-reference.mjs", "breaks": "the offerer's authority is not checked at the accept", "edits": [
+      ["      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');\n", ""]]},
+    {"id": "offers-b3", "file": "reader-offers-reference.mjs", "breaks": "the authority checked is the caller's", "edits": [
+      ["if (!this.holdsAssign(o.by, o.device)) return", "if (!this.holdsAssign(user, o.device)) return"]]},
+    {"id": "offers-b4", "file": "reader-offers-reference.mjs", "breaks": "a refused accept still assigns the device", "edits": [
+      ["      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');", "      if (!this.holdsAssign(o.by, o.device)) { this.assignee.set(o.device, user); return err(409, 'offer_authority_lost'); }"]]},
+    {"id": "offers-b7", "file": "reader-offers-reference.mjs", "breaks": "losing the right changes nothing", "edits": [
+      ["if (name === 'lose-assign-right') { this.owns.get(args.user)?.delete(args.fleet); return; }", "if (name === 'lose-assign-right') return;"]]},
+    {"id": "offers-b8", "file": "reader-offers-reference.mjs", "breaks": "losing any fleet loses every right", "edits": [
+      ["this.owns.get(args.user)?.delete(args.fleet); return; }", "this.owns.get(args.user)?.clear(); return; }"]]},
+    {"id": "offers-v2", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets an accept without authority pass", "edits": [
+      ["      if (!right) out.push(`the offer ${name} was accepted after its offerer lost device.assign`);\n", ""]]}
+   ]},
+  {"group": "offer-effect",
+   "reason": "authority: only an accepted offer assigns a device, once, and never one another account holds",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-e6", "file": "reader-offers-reference.mjs", "breaks": "a decline assigns the device", "edits": [
+      ["    if (outcome === 'accepted') {", "    if (outcome === 'declined') this.assignee.set(o.device, user);\n    if (outcome === 'accepted') {"]]},
+    {"id": "offers-h1", "file": "reader-offers-reference.mjs", "breaks": "an accept of a device another account holds takes it", "edits": [
+      ["      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n", ""]]},
+    {"id": "offers-h4", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets an accept take a held device", "edits": [
+      ["      if (holder !== null && holder !== this.offers.get(name).to) out.push(", "      if (false) out.push("]]},
+    {"id": "offers-v1", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets an assignment change without an accepted offer", "edits": [
+      ["for (const [d, u] of this.assignee) if (expected.get(d) !== u) out.push(", "for (const [d, u] of this.assignee) if (false) out.push("]]},
+    {"id": "offers-v6", "file": "reader-offers-reference.mjs", "breaks": "the invariant does not check one pending offer per device", "edits": [
+      ["if (new Set(pendingDevices).size !== pendingDevices.length) out.push('a device has two pending offers');", ""]]}
+   ]},
+  {"group": "offer-once",
+   "reason": "irreversible: an answered, withdrawn or expired offer stays so, and a repeated request answers nothing twice",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-i1", "file": "reader-offers-reference.mjs", "breaks": "a replay is answered anew", "edits": [
+      ["    if (held) return held.operation === req.operation && held.offerId === offerId ? structuredClone(held.res) : err(409, 'conflict');\n", ""]]},
+    {"id": "offers-i2", "file": "reader-offers-reference.mjs", "breaks": "the key with another operation replays the first answer", "edits": [
+      ["held.operation === req.operation && held.offerId === offerId ?", "held.offerId === offerId ?"]]},
+    {"id": "offers-i3", "file": "reader-offers-reference.mjs", "breaks": "the key with another offer replays the first answer", "edits": [
+      ["held.operation === req.operation && held.offerId === offerId ?", "held.operation === req.operation ?"]]},
+    {"id": "offers-i4", "file": "reader-offers-reference.mjs", "breaks": "keys are not scoped to the caller", "edits": [
+      ["this.keys.get(`${user}|${key}`)", "this.keys.get(key)"],
+      ["this.keys.set(`${user}|${key}`,", "this.keys.set(key,"]]},
+    {"id": "offers-i6", "file": "reader-offers-reference.mjs", "breaks": "a missing key is accepted", "edits": [
+      ["    if (!id128(key)) return err(422, 'invalid');\n", ""]]},
+    {"id": "offers-c3", "file": "reader-offers-reference.mjs", "breaks": "an answered offer can be answered again", "edits": [
+      ["    if (o.state === 'accepted' || o.state === 'declined') return err(409, 'offer_answered');\n", ""]]},
+    {"id": "offers-c6", "file": "reader-offers-reference.mjs", "breaks": "an expiry changes nothing", "edits": [
+      ["if (name === 'expire-offers') { for (const o of this.offers.values()) if (o.state === 'pending') this.record(o, 'expired'); return; }", "if (name === 'expire-offers') return;"]]},
+    {"id": "offers-t1", "file": "reader-offers-reference.mjs", "breaks": "an offer is still open at exactly its expires_at", "edits": [
+      ["this.now >= o.expires_at) this.record(o, 'expired');", "this.now > o.expires_at) this.record(o, 'expired');"]]},
+    {"id": "offers-t2", "file": "reader-offers-reference.mjs", "breaks": "the clock is never consulted, only a sweep", "edits": [
+      ["    this.settle();\n    if (!read", "    if (!read"]]},
+    {"id": "offers-v3", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets a final state change", "edits": [
+      ["if (firstFinal >= 0 && h.slice(firstFinal).some((s) => s !== h[firstFinal])) out.push(", "if (false) out.push("]]}
+   ]},
+  {"group": "offer-writes",
+   "reason": "security: a write passes the CSRF and origin checks, and none is served with the offers off",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-k1", "file": "reader-offers-reference.mjs", "breaks": "with the offers off the operations are still served", "edits": [
+      ["    else if (!this.on()) res = err(404, 'not_found');\n", ""]]},
+    {"id": "offers-k4", "file": "reader-offers-reference.mjs", "breaks": "a write needs no CSRF token", "edits": [
+      ["    else if (OFFER_WRITE_OPERATIONS.includes(req.operation) && ['wrong', 'absent'].includes(req.csrf)) res = err(403, 'csrf_failed');\n", ""]]},
+    {"id": "offers-k5", "file": "reader-offers-reference.mjs", "breaks": "a write from a foreign origin is accepted", "edits": [
+      ["    else if (OFFER_WRITE_OPERATIONS.includes(req.operation) && req.origin === 'foreign') res = err(403, 'origin_rejected');\n", ""]]},
+    {"id": "offers-k7", "file": "reader-offers-reference.mjs", "breaks": "a decline needs no CSRF token", "edits": [
+      ["export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer', 'declineAssignmentOffer'];", "export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer'];"]]},
+    {"id": "offers-d5", "file": "reader-api/v1/openapi.yaml", "breaks": "an accept takes no CSRF token", "edits": [
+      ["           reassignment.\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n", "           reassignment.\n      parameters:\n"]]}
+   ]},
+  {"group": "offer-privacy",
+   "reason": "security: an offer names its offerer by display name, never by an email address",
+   "tests": ["reader-offers-check.test.mjs"],
+   "mutants": [
+    {"id": "offers-o1", "file": "reader-offers-reference.mjs", "breaks": "the offer names the offerer by email", "edits": [
+      ["offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER }", "offered_by: { display_name: this.world.users[o.by].email }"]]},
+    {"id": "offers-o2", "file": "reader-offers-reference.mjs", "breaks": "the offer carries the offerer email beside the name", "edits": [
+      ["offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER }", "offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER, email: this.world.users[o.by].email }"]]},
+    {"id": "offers-o3", "file": "reader-offers-reference.mjs", "breaks": "a nameless offerer is named by the local part of the email", "edits": [
+      ["display_name || NEUTRAL_OFFERER }", "display_name || this.world.users[o.by].email.split('@')[0] }"]]},
+    {"id": "offers-v4", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets an email through", "edits": [
+      ["if (body.includes(u.email)) out.push('an answer carries an email address');", ";"]]},
+    {"id": "offers-v5", "file": "reader-offers-reference.mjs", "breaks": "the invariant lets an email local part through as a name", "edits": [
+      ["locals.includes(n.trim().toLowerCase())", "false"]]},
+    {"id": "offers-d2", "file": "reader-api/v1/openapi.yaml", "breaks": "the offerer may carry more than a display name", "edits": [
+      ["        offered_by:\n          type: object\n          required: [display_name]\n          additionalProperties: false\n", "        offered_by:\n          type: object\n          required: [display_name]\n"]]}
+   ]}
+ ]
+}

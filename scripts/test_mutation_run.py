@@ -254,6 +254,89 @@ class Vitest(Case):
         self.assertRaisesRegex(r.DataError, "run npm ci there first", self.component)
 
 
+CHECK = """import { test } from 'node:test';
+import { appendFileSync } from 'node:fs';
+import { allowed } from './gate.mjs';
+appendFileSync('ran.txt', 'NAME\\n');
+test('a ban is honoured', () => { if (allowed(true)) throw new Error('banned'); });
+test('a later test', () => { appendFileSync('ran.txt', 'later\\n'); });
+"""
+
+
+class Node(Case):
+    """The contracts' kind, with node itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("gate/gate.mjs", "export const allowed = (banned) => !banned;\nexport const spare = 1;\n")
+        for n in ("a", "b"):
+            self.write(f"gate/{n}.test.mjs", CHECK.replace("NAME", n))
+        self.edits("!banned", "true")
+
+    def edits(self, old, new):
+        self.data({"kind": "node", "src": ".", "tests": [], "always": [], "groups": [
+            {"group": n, "reason": "auth: a ban is honoured", "tests": [f"{n}.test.mjs"], "mutants": [
+                {"id": f"{n}-1", "breaks": "x", "file": "gate.mjs", "edits": [[old, new]]}]} for n in ("a", "b")]})
+
+    def component(self):
+        return r.component("gate", self.repo)
+
+    def run_ids(self, *ids):
+        (self.repo / "gate/ran.txt").unlink(missing_ok=True)
+        c = self.component()
+        rc, out = quiet(c.run, [m for m in c.hand if m["id"] in ids])
+        self.assertIn("!banned", (self.repo / "gate/gate.mjs").read_text())
+        return rc, out, (self.repo / "gate/ran.txt").read_text().split()
+
+    def test_a_mutant_runs_its_groups_file_up_to_the_first_failure(self):
+        rc, out, ran = self.run_ids("a-1")
+        self.assertEqual(rc, 0)
+        self.assertIn("killed   a-1: x\n         by FAILED a.test.mjs > a ban is honoured", out)
+        self.assertEqual(ran[:3], ["a", "later", "a"])  # the control run, then the mutant
+        self.assertNotIn("b", ran)
+
+    def test_two_groups_have_one_control_run_each_before_and_after(self):
+        rc, _, ran = self.run_ids("a-1", "b-1")
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(ran.count("b"), 3)
+
+    def test_a_survivor_fails_the_run(self):
+        self.edits("spare = 1", "spare = 2")
+        rc, out, _ = self.run_ids("a-1")
+        self.assertEqual(rc, 1)
+        self.assertIn("SURVIVED a-1", out)
+
+    def test_a_file_that_does_not_load_and_a_hang_are_no_verdict(self):
+        self.edits("!banned", "!banned; )")
+        rc, out, _ = self.run_ids("a-1")
+        self.assertEqual(rc, 1)
+        self.assertIn("a-1: NO VERDICT", out)
+        self.edits("!banned", "{ for (;;); }")
+        with mock.patch.object(r, "TIMEOUT_FLOOR_S", 2):
+            rc, out, _ = self.run_ids("a-1")
+        self.assertEqual(rc, 1)
+        self.assertIn("a-1: NO VERDICT: x\n         timeout: the suite hung", out)
+
+    def test_a_failing_control_run_tries_nothing(self):
+        self.write("gate/b.test.mjs", CHECK.replace("allowed(true)", "true").replace("NAME", "b"))
+        rc, out, _ = self.run_ids("a-1", "b-1")
+        self.assertEqual(rc, 2)
+        self.assertNotIn("killed", out)
+
+    def test_a_changed_test_file_selects_its_own_group(self):
+        self.base = self.commit()
+        self.write("gate/other.mjs", "x\n")
+        self.assertEqual(self.changed(), [])
+        self.write("gate/b.test.mjs", CHECK)
+        self.assertEqual(self.changed(), ["b-1"])
+
+    def test_a_group_names_its_tests(self):
+        d = json.loads((self.repo / "gate/mutation.json").read_text())
+        del d["groups"][0]["tests"]
+        self.data(d)
+        self.assertEqual(self.component().check(), ["a: a group of this kind names its tests"])
+
+
 class Selection(Case):
     def test_a_changed_line_selects_the_mutants_on_it(self):
         self.write("gate/src/gate/gate.py", SOURCE.replace("age < 18", "age < 21"))

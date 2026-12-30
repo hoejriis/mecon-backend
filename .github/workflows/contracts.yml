@@ -253,7 +253,8 @@ jobs:
           - { name: Device management 8/10, shard: 8/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 9/10, shard: 9/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 10/10, shard: 10/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
-          - { name: Public map, nightly: true, script: mutation-public-map.mjs }
+          # the contracts in contracts/mutation.json, on the shared runner (Issue #402)
+          - { name: Shared runner, nightly: true, script: mutation_run.py }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
           - { name: Broker discovery, script: mutation-broker-discovery.mjs }
@@ -275,8 +276,6 @@ jobs:
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }
-          - { name: Reader assignment offers, nightly: true, script: mutation-reader-offers.mjs }
-          - { name: Reader native coverage credentials, nightly: true, script: mutation-reader-native.mjs }
           - { name: Reader API case validator, script: mutation-reader-cases.mjs }
           - { name: Mutation selector, script: mutation-select-changed.mjs }
     name: mutation (${{ matrix.name }})
@@ -315,6 +314,7 @@ jobs:
           # The forge's shared runners are often several jobs to a host, so a whole check file can take several times as long
           # as on a dedicated runner: 20 minutes per run by default, the device management shards 30.
           MUTATION_TIMEOUT_MS: ${{ matrix.timeout_ms || '1200000' }}
+          MUTATION_TIMEOUT_S: '1200'  # the same limit, as the shared runner reads it
           # On a pull request every set gets the base, so its selector can tell why the set was planned whole: a change to
           # the script itself (outside its mutant list) runs a sample (scripts/lib/select-changed.mjs, `sample`), a change
           # to its tests or helpers every mutant, and in device management the mutants whose tests execute a changed line
@@ -331,7 +331,9 @@ jobs:
             export MUTATION_WORKERS=$(( (q + p - 1) / p ))
           fi
           echo "mutation workers: ${MUTATION_WORKERS:-4 (the default of the scripts, no CPU quota)}"
-          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.name }})" --out "$RUNNER_TEMP/mutation-outcome" -- node scripts/${{ matrix.script }}
+          run=(node "scripts/${{ matrix.script }}")
+          if [ "${{ matrix.script }}" = mutation_run.py ]; then run=(python3 "$GITHUB_WORKSPACE/scripts/mutation_run.py" contracts --ci); fi
+          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.name }})" --out "$RUNNER_TEMP/mutation-outcome" -- "${run[@]}"
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.pick.outputs.run == 'true'
         uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
@@ -381,6 +383,7 @@ jobs:
           WHOLE: ${{ needs.plan.outputs.scripts }}
           # Same limit as the matrix: 20 minutes per run, 30 for device management.
           MUTATION_TIMEOUT_MS: '1200000'
+          MUTATION_TIMEOUT_S: '1200'
         run: |
           git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"
           # One worker per CPU of the job's quota (the runners cap a job at 1 or 2), not the host's cores that nproc shows.
@@ -399,6 +402,8 @@ jobs:
             if MUTATION_TIMEOUT_MS=$t node "$f"; then echo "PASS $s"; else echo "FAIL $s"; failed="$failed $s"; fi
             echo "::endgroup::"
           done
+          echo "=== contracts/mutation.json ==="
+          if python3 ../scripts/mutation_run.py contracts --ci; then echo "PASS mutation_run.py"; else failed="$failed mutation_run.py"; fi
           if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
           echo "every script passed"
 

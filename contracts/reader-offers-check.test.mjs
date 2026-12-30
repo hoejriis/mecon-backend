@@ -3,8 +3,8 @@
 // offer-idempotent, offer-effect, offer-closed, offer-capability), that the published schemas say what the rules need,
 // that the extension is compatible (a draft 15 Backend omits it), that the invariants catch what they must, and that
 // the validator refuses broken inputs (a case that is not met, a missing refusal, action or switch, an accept that
-// never reads the devices, a world offer to nobody). The mutation script (scripts/mutation-reader-offers.mjs) breaks the
-// reference, the validator and the published files one rule at a time and requires a test here to fail for each.
+// never reads the devices, a world offer to nobody). The mutants in contracts/mutation.json
+// (groups offer-*) break the guarded rules of the reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -357,7 +357,7 @@ test('the invariants catch an assignment without an accepted offer, an accept wi
   assert.ok(c.b.invariantErrors().some((e) => e.includes('left its final state')));
   const d = world();
   d.b.sent.push(JSON.stringify({ offered_by: { display_name: 'Olga', email: 'olga@example.test' } }));
-  assert.ok(d.b.invariantErrors().some((e) => e.includes('email')));
+  assert.ok(d.b.invariantErrors().some((e) => e.includes('carries an email address')));
   assert.deepEqual(world().b.invariantErrors(), []);
 });
 

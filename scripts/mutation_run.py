@@ -32,10 +32,12 @@ mutation.json: `src` and `tests` (pytest arguments), `always`, optionally `narro
 and `groups` of {group, reason, mutants}, optionally with `tests`, the pytest arguments its mutants run in place of the
 suite (their own control run comes first), and `nights`, over how many nights the generated ones are spread (7).
 `kind: vitest` is a TypeScript component: its scripts/mutants_ts.mjs generates its mutants, and `narrow` runs the test files
-that import the changed file. A mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
+that import the changed file. `kind: node` is the contracts' JavaScript, run with node's own test runner: every group names its
+`tests`, files that run one after another, and nothing is generated. A mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
 """
 import argparse
 import ast
+import contextlib
 import hashlib
 import json
 import os
@@ -45,6 +47,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parents[1] / "core" / "scripts")]
@@ -255,6 +258,10 @@ class Component:
             return p.read_text("utf-8") if p.is_file() else None
 
         hand, why = mutation_select.select_from(self.hand, lines, self.spans, content, always)
+        own = {m["id"] for m in self.hand if any(f"{self.name}/{t}" in lines for t in m.get("tests", []))}
+        if own:  # a group's own test file changed: its mutants, and no other group's
+            keep = own | {m["id"] for m in hand}
+            hand = [m for m in self.hand if m["id"] in keep]
         entry = self.data_path.relative_to(self.repo).as_posix()
         if entry in lines and len(hand) < len(self.hand):
             before = json.loads(self.git("show", f"{base}:{entry}") or '{"groups": []}')
@@ -351,7 +358,7 @@ class Component:
         if rc != 0:
             print("control run FAILED; no mutant was tried\n" + out[-3000:])
             return 2
-        for own in {tuple(m["tests"]) for m in todo if "tests" in m}:
+        for own in {tuple(m["tests"]) for m in todo if "tests" in m} - {tuple(self.data["tests"])}:
             rc, out = self.tests(list(own))
             if rc != 0:
                 print(f"control run FAILED on {' '.join(own)}; no mutant was tried\n" + out[-3000:])
@@ -440,12 +447,72 @@ class VitestComponent(Component):
         return ["related", "--run", *(os.path.relpath(self.src / f, self.root) for f in sorted(files))]
 
 
+class NodeComponent(Component):
+    """JavaScript whose tests `node <file>` runs: a check file per group, and no generated mutants."""
+
+    def generate(self) -> list[dict]:
+        return []
+
+    def check(self) -> list[str]:
+        return super().check() + [f"{g['group']}: a group of this kind names its tests" for g in self.data["groups"] if not g.get("tests")]
+
+    def run(self, todo: list[dict]) -> int:
+        self.data["tests"] = sorted({t for m in todo for t in m["tests"]})  # the control runs cover what these mutants need
+        return super().run(todo)
+
+    def tests(self, only: list[str] | None = None) -> tuple[int, str]:
+        for file in only or self.data["tests"]:
+            rc, out = self.one(file)
+            if rc != 0:
+                return rc, out
+        return 0, ""
+
+    def one(self, file: str) -> tuple[int, str]:
+        """Runs one test file up to its first failing test. Not through `node --test`: that reports a file that cannot be
+        loaded as a failed test of the file's name, which is no kill."""
+        env = {k: v for k, v in os.environ.items() if k != "NODE_TEST_CONTEXT"}
+        p = subprocess.Popen(["node", "--test-reporter=tap", file], cwd=self.root, text=True, env=env, start_new_session=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        hung, out, failed = threading.Event(), [], None
+
+        def stop():
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+
+        def give_up():
+            hung.set()
+            stop()
+
+        timer = threading.Timer(self.limit(), give_up)
+        timer.start()
+        try:
+            for line in p.stdout:
+                out.append(line)
+                if hit := re.match(r"\s*not ok \d+ - (.+)", line):
+                    failed = hit[1].strip()
+                    break
+        finally:
+            timer.cancel()
+            if failed:
+                stop()
+            rc = p.wait()
+            p.stdout.close()
+        if failed:
+            return 1, f"{''.join(out)[-2000:]}\nFAILED {file} > {failed}"
+        if hung.is_set():
+            return 124, "timeout: the suite hung under this mutant"
+        return rc, "".join(out)[-3000:]
+
+
+KINDS = {"vitest": VitestComponent, "node": NodeComponent}
+
+
 def component(name: str, repo: pathlib.Path = REPO) -> Component:
     try:
         kind = json.loads((repo / name / "mutation.json").read_text("utf-8")).get("kind")
     except (OSError, ValueError) as e:
         raise DataError(f"{name}/mutation.json: {e}") from None
-    return (VitestComponent if kind == "vitest" else Component)(name, repo)
+    return KINDS.get(kind, Component)(name, repo)
 
 
 def main(argv: list[str]) -> int:

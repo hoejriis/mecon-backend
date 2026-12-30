@@ -116,6 +116,7 @@ reader/node_modules/.package-lock.json: reader/package-lock.json
 
 # contracts: contracts.yml's `validate` job (lint, validation and unit tests via `npm test`).
 check-contracts: contracts/node_modules/.package-lock.json
+	python3 scripts/mutation_run.py contracts --check
 	cd contracts && { npm test >npm-test.log 2>&1; status=$$?; cat npm-test.log; exit $$status; }
 
 contracts/node_modules/.package-lock.json: contracts/package-lock.json

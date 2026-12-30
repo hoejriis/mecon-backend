@@ -4,7 +4,7 @@
  * Reader API, observations, session lookup, reader-core and the public map against their OpenAPI documents. Those
  * cases have no reference model: the validator is the only thing that checks them here, so each of its rules is broken
  * once and a test in reader-cases-check.test.mjs must fail. (The `absent` and `spans` checks themselves are covered by
- * mutation-public-map.mjs, and the `observe` step also by mutation-reader-push.mjs.) The g mutants break the plumbing under
+ * contracts/mutation.json, and the `observe` step also by mutation-reader-push.mjs.) The g mutants break the plumbing under
  * those rules: how the document's $refs, the case files and captures are read (Issue #242). Two pieces of plumbing have no
  * mutant because every change to them is equivalent: the case schema makes an observe name non-empty, and requires every
  * match to carry a count or an at_least of 1 or more, so the `count: 0` check's skip of the other matches cannot be observed.

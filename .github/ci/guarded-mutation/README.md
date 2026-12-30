@@ -42,8 +42,9 @@ changed-lines job as before; a manual run and a pull request labelled `full-ci` 
 - Guarded (nightly): access-tokens (auth), identity-custody (custody), admin-api (authority), settings-scopes (authority),
   federation (authority and signatures), device-management (authorization rules, ten shards), join-recovery (recovery and
   authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch (irreversible
-  device operations), reader-native (coverage credentials), reader-offers (device assignment authority), public-map
-  (irreversible publication of positions).
+  device operations).
+- On the shared runner, from `contracts/mutation.json`, nightly too: reader-native (coverage credentials), reader-offers
+  (device assignment authority), public-map (irreversible publication of positions).
 - Not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
   reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
 

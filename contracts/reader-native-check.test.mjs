@@ -5,8 +5,8 @@
 // (and that the consent record is the coverage ingestion contract's, member for member), that the extension is
 // compatible (a draft 21 Backend omits it), that the invariants catch what they must, and that the validator refuses
 // broken inputs (a case that is not met, a missing refusal, action, observable or write refusal, a refused write
-// after which nothing is read). The mutation script (scripts/mutation-reader-native.mjs) breaks the reference, the
-// validator, the published files and the cases one rule at a time and requires a test here to fail for each.
+// after which nothing is read). The mutants in contracts/mutation.json
+// (groups native-*) break the guarded rules of the reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

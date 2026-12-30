@@ -686,14 +686,23 @@ class _Tx:
         # A transport retry of the identical bytes: only while no answer opened the job or may mean it ran.
         if j.state == "dispatched" and not cur["read_only"] \
                 and self.now - cur["last_delivery_at"] >= self.cfg.redeliver_s \
-                and (self.cfg.redeliver_unanswered or _asked_again(cur)):
+                and (self.cfg.redeliver_unanswered or self.retry_asked(cur)):
             held = self.send_attempt(j, cur)
             if held is not None:
                 return held
             return {"outcome": "redelivered", "attempt": f"att_{cur['seq']}", "delivery": cur["deliveries"]}
         later = j.state == "dispatched" and not cur["read_only"] \
-            and (self.cfg.redeliver_unanswered or _asked_again(cur))
+            and (self.cfg.redeliver_unanswered or self.retry_asked(cur))
         return {"outcome": "too_soon" if later else "idle"}
+
+    def retry_asked(self, a: dict) -> bool:
+        """The device's ``busy`` is its answer to the latest delivery (or came after it). One ``busy`` asks for one more
+        delivery: a repeat with no answer of its own may have left, and is not sent again. Nor is a repeat the transport
+        refused: the schema records no refusal after an answer, so that job ends ``unknown`` at the abandon deadline."""
+        if not _asked_again(a):
+            return False
+        ds = [] if self.rt is None else self.rt.deliveries(a["request_seq"])
+        return not ds or ds[-1]["settled"] == "device_answered" or a["answered_at"] > a["last_delivery_at"]
 
     def transport_ack(self, job_id: str, target: str) -> dict:
         j = self.find(job_id)

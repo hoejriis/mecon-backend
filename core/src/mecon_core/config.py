@@ -161,6 +161,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "broker_fingerprint": (str, False, None),
         "broker_ca": (str, False, None),
     },
+    "device_jobs": {
+        "peer_id": (str, True, None),
+    },
     "endpoints": {
         "catalogue_file": (str, True, None),
         "instance_key_file": (str, True, None),
@@ -180,7 +183,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
 }
 # absent: the feature is off
 OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
-                   "deployment", "enrolment", "endpoints", "custody")
+                   "deployment", "enrolment", "device_jobs", "endpoints", "custody")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -278,6 +281,12 @@ class EnrolmentConfig:
 
 
 @dataclass(frozen=True)
+class DeviceJobsConfig:
+    """The device-management job operations are served: this peer's id on the jobs it owns."""
+    peer_id: str
+
+
+@dataclass(frozen=True)
 class EndpointsConfig:
     """Endpoint discovery (contracts/endpoint-discovery/v1): the operator's catalogue spec, this instance's key file and
     its id in the catalogue. The Deployment's root key is ``[deployment]``'s. Both files are read at start only."""
@@ -322,6 +331,7 @@ class Config:
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
     enrolment: EnrolmentConfig | None = None
+    device_jobs: DeviceJobsConfig | None = None
     custody: CustodyConfig | None = None
     fleet_receivers: FleetReceiversConfig | None = None
 
@@ -516,6 +526,23 @@ def _enrolment(values: dict[str, dict[str, object]], deployment: DeploymentConfi
     return EnrolmentConfig(peer_id=str(e["peer_id"]), deployment_name=str(e["deployment_name"]), broker=broker)
 
 
+def _device_jobs(values: dict[str, dict[str, object]], identity: IdentityConfig | None, broker: BrokerConfig | None,
+                 enrolment: EnrolmentConfig | None) -> DeviceJobsConfig | None:
+    d = values.get("device_jobs")
+    if d is None:
+        return None
+    if identity is None:
+        raise ConfigError("[device_jobs] needs [identity]: its routes are called with the facade's service token")
+    if broker is None:
+        raise ConfigError("[device_jobs] needs [broker]: without its worker a job would be accepted and never sent")
+    peer = str(d["peer_id"])
+    if not INSTANCE_ID.fullmatch(peer):
+        raise ConfigError("device_jobs.peer_id is not 1 to 64 letters, digits, '_' or '-'")
+    if enrolment is not None and enrolment.peer_id != peer:
+        raise ConfigError("device_jobs.peer_id is not enrolment.peer_id: one peer has one id")
+    return DeviceJobsConfig(peer)
+
+
 def _endpoints(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
                identity: IdentityConfig | None) -> EndpointsConfig | None:
     e = values.get("endpoints")
@@ -611,6 +638,7 @@ def parse(data: dict) -> Config:
     return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
                   broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
+                  device_jobs=_device_jobs(tables, identity, broker, enrolment),
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),

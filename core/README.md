@@ -190,6 +190,9 @@ level = "info"                # debug, info, warn or error
   [Endpoint discovery](#endpoint-discovery)). It needs `[deployment]` and `[identity]`.
 - The optional `[enrolment]` table turns device enrolment on (see [Enrolment](#enrolment)). It needs `[deployment]` and
   `[identity]`. Without it the enrolment routes answer 404.
+- The optional `[device_jobs]` table (`peer_id`) serves the device-management job operations (see
+  [Delivery over a hold or a broker](#delivery-over-a-hold-or-a-broker)). It needs `[identity]` and `[broker]`. Without
+  it their routes answer 404.
 - The optional `[custody]` table (`kek_dir`) turns identity custody on (see [Identity custody](#identity-custody)). It
   needs `[endpoints]` (the instance key) and `[deployment]`, and `kek_dir` must not be inside `data_dir`.
 
@@ -981,8 +984,9 @@ reports it `available` (`forbidden` to an agent token).
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
 device run one typed command, from its committed acceptance to its outcome. It also holds the device dispatcher of
 `contracts/device-dispatch/v1`: over which route each delivery of a signed request goes, and what the transports, the
-gateways and the device report back. Neither has an HTTP route yet. Of the transports, the `direct` route has the broker
-transport (see [The broker transport](#the-broker-transport)), and, with `[broker]`, the core serves the connector-hold
+gateways and the device report back. With `[device_jobs]` the core serves the device-management job operations over it (see
+[Delivery over a hold or a broker](#delivery-over-a-hold-or-a-broker)). The `direct` route has two transports, the broker
+(see [The broker transport](#the-broker-transport)) and a Connector's hold; with `[broker]`, the core serves the connector-hold
 socket `/gateway/ws` of `contracts/connector-hold/v1` (`jobs.holdsocket`, behind a bridge or connector token; without
 `[broker]` the path is 404): `jobs.api.JobStore` and `jobs.api.Dispatcher` run over one SQLite
 connection, and the rest of the Backend reaches them through four ports,
@@ -1112,6 +1116,43 @@ poll_s = 1                    # how often the worker looks for due jobs
   `tests/test_jobs_broker_mosquitto.py` runs one job end to end through a real mosquitto with the contract's ACLs
   (skipped without a `mosquitto` binary; CI installs it). `scripts/mutation-jobs.py` breaks the transport's rules one
   at a time too.
+
+### Delivery over a hold or a broker
+
+The worker sends each request over one transport:
+
+- **The hold, when the device has an armed one** (`/gateway/ws`, after the agent's `iface_relay`), also when the device is
+  on a broker too. While the hold waits for an earlier answer (at most 8 s) the next job waits; it does not turn to the
+  broker.
+- **The broker otherwise.**
+
+A transport that refuses is never followed by the other in the same round. The job is settled as not transmitted, and
+a later round chooses again. That covers a hold that ended before the frame was queued, one whose token no longer holds,
+and a token check that failed. A frame that was queued may have reached the device, so it is not sent again: the job
+ends by the device's answer, by a status read or `unknown` at the abandon deadline.
+
+- **The token is asked at every send**, not only every 10 s. A request to a revoked token's socket is not sent, and the
+  socket is closed. A revoked or lost device is refused by the store before every delivery.
+- **One `busy` asks for one more delivery**, on either transport. A repeat with no answer of its own is not sent a third
+  time. Nor is a repeat the transport refused: that job ends `unknown`, although nothing ran.
+- **A held device is online while it is held.** Each round records it again when a broker status said otherwise, and a
+  start ends the sightings a stopped core left behind.
+
+`[device_jobs]` serves the job operations a manager uses:
+
+```toml
+[device_jobs]          # needs [identity] and [broker]
+peer_id = "peer-a"     # this peer on the jobs it owns; the same as enrolment.peer_id when both are set
+```
+
+    POST /device-management/previews/create   previewOperation
+    POST /device-management/previews/apply    applyPreview
+    POST /device-management/jobs/read         getJob
+    POST /device-management/jobs/list         listJobs
+    POST /device-management/jobs/cancel       cancelJob
+
+Only `device.reboot` is carried. With `[enrolment]`, an enrolment's own jobs are read, listed and cancelled here too.
+`tests/test_jobs_hold_delivery.py` runs a reboot from the HTTP request to the device's answer over a real socket.
 
 ### The device-request signer
 

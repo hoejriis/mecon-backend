@@ -344,6 +344,13 @@ def record_presence(conn: sqlite3.Connection, device_id: str, online: bool, sour
     return "recorded"
 
 
+def end_sightings(conn: sqlite3.Connection, broker: str, now: int) -> int:
+    """Every device last seen online on ``broker`` is offline now, in the caller's write transaction: what said so has
+    ended. Returns how many."""
+    return conn.execute("UPDATE devices_presence SET online = 0, live_at = max(live_at, ?) WHERE broker = ? AND online = 1",
+                        (now, broker)).rowcount
+
+
 def online_now(conn: sqlite3.Connection, device_id: str, now: int) -> bool:
     """The device's own link is up now: its last live status said online, and, for the firmware's own status, it
     arrived within ``PRESENCE_STALE_S``. No status at all is offline."""

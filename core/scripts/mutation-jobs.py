@@ -49,7 +49,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
-         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py"]
+         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
+         "tests/test_jobs_hold_delivery.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -424,11 +425,11 @@ MUTANTS = [
     ("b10", "a duplicate envelope is applied again", B,
      [('            if key in self.seen:', '            if False:')]),
     ("b11", "the worker delivers to a device no broker can reach (a delivery counted that never leaves)", W,
-     [('            if broker is None:\n                if self.held', '            if False:\n                if self.held')]),
+     [('            if transport is None:\n                if self.held', '            if False:\n                if self.held')]),
     ("b12", "acceptance is recorded at publish, before the broker took it", B,
      [('            taken = mid in self.early.get(broker, set())', '            taken = True')]),
     ("b13", "the store re-delivers an unanswered request even when told not to", S,
-     [('                and (self.cfg.redeliver_unanswered or _asked_again(cur)):', '                and True:')]),
+     [('                and (self.cfg.redeliver_unanswered or self.retry_asked(cur)):', '                and True:')]),
     ("b14", "a plain busy does not bring the identical bytes out again", S,
      [('    return answer is not None and answer["status"] == "busy" and answer["error"] is None',
        '    return False')]),
@@ -470,7 +471,7 @@ MUTANTS = [
     ("hd5", "a retry sends the bytes it is given, not the ones first sent", H,
      [('                payload = self.sent.d[request_id]\n', '                pass\n')]),
     ("hd6", "a second request goes while one is in flight", H,
-     [('now - hold.inflight[1] < REQ_GAP_S', 'now - hold.inflight[1] < 0')]),
+     [('int(self.clock()) - hold.inflight[1] < REQ_GAP_S', 'int(self.clock()) - hold.inflight[1] < 0')]),
     ("hd7", "a hold closed after a send reports the request as failed", H,
      [('            if hold.inflight is not None:\n                self.count("closed_unanswered")\n',
        '            if hold.inflight is not None:\n                self.count("closed_unanswered")\n'
@@ -487,6 +488,31 @@ MUTANTS = [
      [('        if not hold.armed:\n            return self._refuse("refused: not relaying")\n', '')]),
     ("hd13", "an answer is handed to the store twice", H,
      [('            if key in self.seen:\n                return "duplicate"\n', '')]),
+    # ---- one transport per delivery: the armed hold, else the broker (jobs/worker.py) ----
+    ("hw1", "a device with an armed hold is sent to over the broker", W,
+     [('        if self.hold is not None:\n            held, why = self.hold.route(device)', '        if False:\n            held, why = self.hold.route(device)')]),
+    ("hw2", "a busy hold turns the job to the broker", W,
+     [('            if why != "no_hold":\n                return None, why\n', '')]),
+    ("hw3", "a refusal by the hold is followed by the broker in the same round", W,
+     [('            if r["outcome"] == "refused":\n                self.log', '            if r["outcome"] == "refused":\n                r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]))\n            if r["outcome"] == "refused":\n                self.log')]),
+    ("hw4", "a handover the hold never took is left uncertain", W,
+     [(' \\\n    | HOLD_NEVER_SENT', '')]),
+    ("hw5", "a held device a broker calls offline is not recorded online again", W,
+     [('        self.keep_held_online()\n', '')]),
+    ("hw6", "an online written after the hold ended stays", W,
+     [('            if online and broker == HOLD_BROKER and', '            if False and')]),
+    ("hw7", "a start keeps the sightings of a stopped core's holds", W,
+     [('        self.write(lambda c: devices_api.end_sightings(c, HOLD_BROKER, int(clock())))', '        pass')]),
+    ("hw8", "a repeat after busy that got no answer goes out again", S,
+     [('        return not ds or ds[-1]["settled"] == "device_answered" or a["answered_at"] > a["last_delivery_at"]', '        return True')]),
+    ("hw9", "a request is sent on a revoked token's socket", H,
+     [('        if not ok:\n            self.revoke(hold.id)\n            return "no_hold"\n', '')]),
+    ("hw10", "a failed token check lets the request out", H,
+     [('            return "token_unchecked"\n', '            return None\n')]),
+    ("hw11", "the socket gives the hold no token check", K,
+     [('lambda: live(grant.token_id, grant.device_id))', 'None)')]),
+    ("hw12", "bytes the hold sent are settled as never sent", H,
+     [('"bad_bytes", "token_unchecked"))', '"bad_bytes", "token_unchecked", "already_sent"))')]),
     # ---- the hold socket (contracts/connector-hold/v1, 2 to 7) ----
     ("hs1", "a token in the Authorization header is not looked at", K,
      [('    header = ws.headers.get("authorization")\n    if header is not None:',

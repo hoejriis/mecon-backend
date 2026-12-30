@@ -271,6 +271,9 @@ scripts:
       - group: hold-authority-and-resend
         ids: [hd1, hd2, hd4-hd6, hd8]
         reason: "authority and irreversible: one agent per hold, no resend without explicit retry, a revoked hold is closed"
+      - group: hold-delivery-send-safety
+        ids: [hw1-hw12]
+        reason: "irreversible device operations and authority: a request goes out on one transport only, one that may have left is never sent again, and a revoked token gets nothing over an open hold"
       - group: hold-socket-auth
         ids: [hs1-hs7]
         reason: "auth: bridge token on the hold socket, no agent or revoked token, recheck revokes an open socket"

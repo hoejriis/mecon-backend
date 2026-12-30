@@ -74,7 +74,7 @@ from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PR
                     capabilities as device_capabilities, clean_name, device_exists, device_facts,
                     devices_without_broker_login, fleets_without_owner, import_assignment, import_device, import_fleet,
                     import_revoke, import_role, live_assignment, live_holder, presence, record_broker_login,
-                    record_presence, revision as device_revision)
+                    end_sightings, record_presence, revision as device_revision)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
 
@@ -130,7 +130,7 @@ MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), chec
 
 __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversOwnerUnknown", "RECEIVERS_MAX_KEYS",
            "RECEIVERS_MAX_BYTES", "commands", "DevicesRefused", "FLEET_ROLES", "DEVICE_ROLES", "check",
-           "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence",
+           "record_device_status", "device_record", "fleet_exists", "fleet_devices", "device_facts", "record_presence", "end_sightings",
            "PRESENCE_STALE_S", "presence", "Enrolments", "enrolment_routes", "read_routes", "AdminWriterRefused",
            "BrokerAdminError", "DeviceEnrolment", "broker_ensure_client", "broker_sweep", "broker_mark_login_removal",
            "broker_remove_pending_logins", "broker_login_of", "broker_retire_login",

@@ -14,7 +14,7 @@ is refused before accept with HTTP 403, so the client gets no frame. The token i
 (they queue onto the socket's event loop, where one writer task sends in order). Each text frame is decoded here; one
 that is not JSON, not an object or without a string ``type`` is logged and skipped, the socket stays open (2.6, 7).
 The rest go to ``HoldTransport.upload`` and its ``iface_ack`` is sent back. While the socket is open its token is
-asked again every ``HOLD_RECHECK_S``; once it no longer holds the transport sends ``refused`` "connector token
+asked again every ``HOLD_RECHECK_S`` and before every request sent on it; once it no longer holds the transport sends ``refused`` "connector token
 revoked" and closes 1008. When the socket ends, for any reason, the hold is released.
 """
 from __future__ import annotations
@@ -186,7 +186,8 @@ def route(core: Core, transport: HoldTransport, *, recheck_s: float = HOLD_RECHE
         await ws.accept(subprotocol=SUBPROTOCOL if SUBPROTOCOL in offered else None)
         adapter = SocketAdapter(asyncio.get_running_loop())
         sender = asyncio.create_task(writer(ws, adapter))
-        hold_id = await run_in_threadpool(transport.attach, grant.device_id, adapter)
+        hold_id = await run_in_threadpool(transport.attach, grant.device_id, adapter,
+                                          lambda: live(grant.token_id, grant.device_id))
         if hold_id is None:  # refused and closed by the transport
             await sender
             return

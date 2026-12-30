@@ -2,8 +2,9 @@
 
 ``BrokerService`` holds one ``broker.BrokerTransport`` with a link per configured broker, every one attached at once,
 and a ``worker.BrokerWorker`` that runs a round every ``poll_s`` on its own thread. It holds one ``hold.HoldTransport``
-too (``hold``), the second transport the core's ``/gateway/ws`` endpoint serves; the worker is its sink, so a result
-that came by a hold reaches the job store as one that came by a broker. Every store and presence write
+too (``hold``), the second transport the core's ``/gateway/ws`` endpoint serves; the worker sends a request over
+a device's armed hold and over the broker otherwise, and is the hold's sink, so a result that came by a hold reaches the
+job store as one that came by a broker. Every store and presence write
 goes through the core's writer of the jobs module's file.
 
 It is built only when ``[broker]`` is configured, and refuses (``ConfigError``) without ``Envelopes``. A running core
@@ -69,15 +70,15 @@ class BrokerService:
         # The hold transport (``/gateway/ws``) answers through the same worker, as its sink. Without a ``node_key``
         # source there is none.
         self.hold: HoldTransport | None = (None if node_key is None else
-                                           HoldTransport(envelopes.verifier, clock, node_key))
+                                           HoldTransport(envelopes.verifier, clock, node_key, seen=self.transport.seen,
+                                                         lock=self.transport.lock))
         self.worker: BrokerWorker | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock)
-        if self.hold is not None:
-            self.hold.sink = self.worker
+        self.worker = BrokerWorker(self.write, self.transport, signer=self.envelopes.signer, clock=self.clock,
+                                   hold=self.hold)
         self.transport.refresh()
         for link in self.transport.links.values():
             link.start()

@@ -143,6 +143,9 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: migration-rebuild
+        ids: [rb1-rb5]
+        reason: "immutability: a table rebuild that breaks a foreign key is refused with nothing changed, and never runs inside an open transaction or leaves the checks off"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]
@@ -292,6 +295,12 @@ scripts:
       - group: dm-schema-guards
         ids: [dm-s*]
         reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+      - group: authority-update-outcome
+        ids: [au3, au4, au14, au22, au24-au28]
+        reason: "irreversible device operations: an answer that proves nothing is never read as nothing ran, and one of another op, request or device is not applied"
+      - group: authority-update-authority
+        ids: [au1, au2, au5, au7, au12, au13, au15, au16, au19, au20]
+        reason: "authority and signature: only the Backend makes the op, for a device it may act on, with the signed bytes unchanged and never relayed; the schema lets no other op go unnumbered"
     unsure:
       - group: expiry
         ids: [e1, e2]
@@ -332,6 +341,10 @@ scripts:
       - group: hold-token-touch
         ids: [hs8]
         reason: "token touched on accept; last-use bookkeeping"
+    not_guarded:
+      - group: authority-update-detail
+        ids: [au6, au8-au11, au18, au21, au23]
+        reason: "shape and counting: a number the op does not need, one record per answer, the window of 8 statements the device enforces too, no status read, a busy that ends the job early"
 
   reader-backend:
     component: reader-backend

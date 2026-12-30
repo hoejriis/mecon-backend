@@ -49,7 +49,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "mecon_core"
 TESTS = ["tests/test_jobs_lifecycle_cases.py", "tests/test_jobs_dispatch_cases.py", "tests/test_jobs_device_ports.py",
-         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py"]
+         "tests/test_jobs_broker.py", "tests/test_jobs_hold.py", "tests/test_jobs_holdsocket.py",
+         "tests/test_jobs_authority_update.py"]
 S, D, G = "jobs/store.py", "jobs/dispatch.py", "jobs/migrations.py"
 R, O = "jobs/routes.py", "jobs/origins.py"
 P, V = "jobs/device_ports.py", "devices/store.py"
@@ -58,6 +59,10 @@ H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
 DM_TESTS = ["tests/test_jobs_dm_routes.py"]
+VERIFIER_TESTS = ["tests/test_devices_enrolment.py"]
+FED = "federation/authority.py"
+RT = "federation/rotation.py"
+C = "jobs/catalogue.py"
 
 sys.path.insert(0, str(ROOT.parent / "scripts"))
 import mutation_select  # noqa: E402  (the selection of the mutants a pull request has to run; standard library only)
@@ -128,10 +133,9 @@ MUTANTS = [
     ("l2", "an answer to a replaced attempt is applied", S,
      [(' or a["nothing_ran"] or a is not j.attempts[-1]:', ':')]),
     ("l3", "a result signed by another device correlates", D,
-     [('    return (isinstance(signed_by, str) and signed_by == device and result.get', '    return (result.get')]),
+     [('    same = isinstance(signed_by, str) and signed_by == device and result.get', '    same = result.get')]),
     ("l4", "a result's job number is not checked", D,
-     [('request_id") == request_id\n            and _same_number(result.get("job_number"), job_number))',
-       'request_id") == request_id)')]),
+     [('    return same and _same_number(result.get("job_number"), job_number)\n', '    return same\n')]),
     ("l5", "a malformed answer is applied", S,
      [('        if kind is None or j.state in TERMINAL', '        if j.state in TERMINAL'),
       ('        kind = dispatch.classify(r, j.command)\n', '        kind = dispatch.classify(r, j.command) or "open"\n')]),
@@ -209,12 +213,12 @@ MUTANTS = [
     # ---- the schema's own guards ----
     ("s1", "an attempt's bytes can be changed", G,
      [("WHEN NEW.bytes IS NOT OLD.bytes OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq",
-       "WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq")]),
+       "WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number\n  OR NEW.job_seq", G, 3)]),
     ("s2", "an attempt's delivery count can go down", G,
-     [("  OR NEW.deliveries < OLD.deliveries OR", "  OR")]),
+     [("  OR NEW.deliveries < OLD.deliveries OR", "  OR", G, 3)]),
     ("s3", "job numbers of a device need not increase", G,
      [("WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  OR",
-       "WHEN 0 AND NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  AND")]),
+       "WHEN 0 AND NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)\n  AND", G, 3)]),
     ("s4", "the schema lets a job move outside the transition table", G,
      [("WHEN NEW.state IS NOT OLD.state AND (OLD.state", "WHEN 0 AND (OLD.state")]),
     ("s5", "the schema lets a terminal job change", G,
@@ -233,7 +237,7 @@ MUTANTS = [
     ("t4", "a route change re-signs the request", R,
      [('        seq = _bump(self.c, "dlv")\n',
        '        if self.deliveries(u["request_seq"]):\n            u["bytes"] = self.signer.sign(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], u["command"])\n            self.c.execute("UPDATE jobs_requests SET bytes = ? WHERE request_seq = ?", (u["bytes"], u["request_seq"]))\n        seq = _bump(self.c, "dlv")\n'),
-      ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G)]),
+      ("  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))\n", "", G, 3)]),
     ("t5", "a gateway of another fleet is accepted", R,
      [('    if gw.get("fleet") is None or gw.get("fleet") != d.get("fleet"):\n        return False\n', '')]),
     ("t6", "a non-relayable op is relayed (route choice and create)", R,
@@ -282,7 +286,7 @@ MUTANTS = [
     ("t26", "a device answer does not settle the open delivery", R,
      [('            if d["settled"] is None:\n                self.settle(d, "device_answered")', '            pass')]),
     ("t27", "a result signed by the gateway is applied", R,
-     [('                or not dispatch.correlates(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], r)):', '):')]),
+     [('                or not dispatch.correlates(u["device"], f"rq-{u[\'request_seq\']}", u["job_number"], r,\n                                           None if u["job_number"] is not None else u["command"]["op"])):', '):')]),
     ("t28", "a result out of range (rf_count 0, epoch below 0) is applied", R,
      [('        if (u is None or u["bytes"] is None or not well_formed(r)\n', '        if (u is None or u["bytes"] is None\n')]),
     ("t29", "a plain busy ends the request", R,
@@ -617,6 +621,74 @@ MUTANTS = [
        "CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, fleet_id, preview_seq, args ON")], DM_TESTS),
     ("dm-s5", "a job's audit mark can fall", G,
      [("WHEN NEW.audited < OLD.audited\n", "WHEN 0\n")], DM_TESTS),
+
+    # ---- deployment.authority_update: one plain, already signed request with no job number (device-dispatch/v1, 1.1) ----
+    ("au1", "a user's create accepts the un-numbered op", D,
+     [('    if entry["internal"] and by != "backend":\n', '    if False:\n'),
+      ('_OP = re.compile(r"[a-z]+\\.[a-z]+")', '_OP = re.compile(r"[a-z]+\\.[a-z_]+")', S)]),
+    ("au2", "the internal check is dropped from the command check", D,
+     [('    if entry["internal"] and by != "backend":\n', '    if False:\n')]),
+    ("au3", "an un-numbered answer correlates by request id alone", D,
+     [('    if op is not None:\n        return same and result.get("op") == op and result.get("job_number") is None\n',
+       '    if op is not None:\n        return same\n')]),
+    ("au4", "an un-numbered answer may carry a job number", D,
+     [('        return same and result.get("op") == op and result.get("job_number") is None\n',
+       '        return same and result.get("op") == op\n')]),
+    ("au5", "the un-numbered request is passed through the signer", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": None, "bytes": self.s.signer.sign(device, rid, None, command),')]),
+    ("au6", "the un-numbered request is given a job number", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": self.next_number(device), "bytes": text,')]),
+    ("au7", "the stored request is re-encoded, not the bytes the builder gave", S,
+     [('"request_seq": req, "job_number": None, "bytes": text,',
+       '"request_seq": req, "job_number": None, "bytes": json.dumps(json.loads(text)),')]),
+    ("au8", "a duplicate answer is applied twice by the store", S,
+     [('        if kind is None or j.state in TERMINAL or a["nothing_ran"]', '        if kind is None or a["nothing_ran"]')]),
+    ("au9", "a duplicate answer is applied twice by the routes", R,
+     [('        if kind is None or (u["job_number"] is None and self.closed(u)):', '        if kind is None:')]),
+    ("au10", "the statement window is bypassed in the federation's window", RT,
+     [('    if behind > MAX_STATEMENTS:\n', '    if False:\n')]),
+    ("au11", "the statement window is bypassed in the request", FED,
+     [('    if len(statements) > MAX_STATEMENTS:\n', '    if False:\n')]),
+    ("au12", "the un-numbered op is relayable in the catalogue", C,
+     [('"relay": false,\n      "signed": false', '"relay": true,\n      "signed": false')]),
+    ("au13", "the un-numbered op is offered a lora_relay route", R,
+     [('        if not relayable(u["command"]["op"]):\n            return None, None, None\n', '')]),
+    ("au14", "the verifier opens a plain answer that names no un-numbered op", P,
+     [('        unnumbered = job is None and un_numbered(env.get("op"))', '        unnumbered = job is None')], VERIFIER_TESTS),
+    ("au15", "step 5 does not tie a missing job number to the op", G,
+     [('CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts\nWHEN (NEW.job_number IS NULL)',
+       'CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts\nWHEN 0 AND (NEW.job_number IS NULL)')]),
+    ("au16", "step 5 does not tie a request's missing job number to the op", G,
+     [('CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN (NEW.job_number IS NULL)',
+       'CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests\nWHEN 0 AND (NEW.job_number IS NULL)')]),
+    # au17 (step 5 down without its own guard) was dropped as equivalent: the rebuild copies into NOT NULL columns,
+    # so a request with no number refuses the step anyway
+    ("au18", "a status read is sent for the un-numbered op", S,
+     [('        if cur["job_number"] is not None and (j.read_wanted or due):', '        if j.read_wanted or due:')]),
+    ("au19", "the store takes a request whose id is not the one it chose", S,
+     [(' or doc["v"] != 1 or doc["id"] != request_id:', ' or doc["v"] != 1:')]),
+    ("au20", "the Backend's job is made for a device the Backend may not act on", S,
+     [('        if role is None or not self.s.authority.allowed(BACKEND, device):\n            return error("not_found")\n        # The request id',
+       '        if role is None:\n            return error("not_found")\n        # The request id')]),
+    ("au21", "a plain busy ends the un-numbered request", D,
+     [('    if status == "busy":\n        return "busy"\n    return "unknown_state" if status == "failed"',
+       '    return "unknown_state" if status == "failed"')]),
+    ("au22", "a refusal after a second delivery proves nothing ran", D,
+     [('"unknown_state" if status == "failed" or deliveries > 1 else', '"unknown_state" if status == "failed" else')]),
+    ("au24", "a failed authority update counts as not applied", D,
+     [('"unknown_state" if status == "failed" or deliveries > 1 else', '"unknown_state" if deliveries > 1 else')]),
+    ("au25", "the store does not tell the answer's reader of a second delivery", S,
+     [('dispatch.classify(r, j.command, _sent(a))', 'dispatch.classify(r, j.command)')]),
+    ("au26", "the routes count one delivery whatever was sent", R,
+     [('u["command"], len(self.deliveries(u["request_seq"])) if sent is None else sent)', 'u["command"])')]),
+    ("au27", "a delivery its transport refused counts as one the device may have applied", S,
+     [('dispatch.classify(r, j.command, _sent(a))', 'dispatch.classify(r, j.command, a["deliveries"])')]),
+    ("au28", "the device's record state is read as a job state", P,
+     [('if isinstance(inner, dict) and not unnumbered:', 'if isinstance(inner, dict):')], VERIFIER_TESTS),
+    ("au23", "the un-numbered answer may carry a state", D,
+     [('    if any(k in r for k in ("state", "mark", "outcome", "duty_held")):\n        return None\n    error = r.get("error")\n    if error is not None and not', '    error = r.get("error")\n    if error is not None and not')]),
 ]
 
 
@@ -714,10 +786,13 @@ def main(argv):
                 for e in edits:
                     old, new = e[0], e[1]
                     f = e[2] if len(e) > 2 else default_file
+                    # a fourth member: how many times the text occurs (a trigger that step 5 makes again as steps 1
+                    # and 2 made it is mutated in every copy, or the mutant would only change a replaced one)
+                    want = e[3] if len(e) > 3 else 1
                     text = (SRC / f).read_text("utf-8")
                     n = text.count(old)
-                    if n != 1:
-                        raise SystemExit(f"{mid}: the text to replace occurs {n} times in {f}, expected once")
+                    if n != want:
+                        raise SystemExit(f"{mid}: the text to replace occurs {n} times in {f}, expected {want}")
                     (SRC / f).write_text(text.replace(old, new), "utf-8")
                 for f in files:
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):

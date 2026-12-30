@@ -68,6 +68,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or
   `conftest.py`) selects only the mutants that run a test file importing it, directly or through another helper, in the
   same way a changed test file selects the mutants that name it. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
+  The change is read from the merge base with the base branch's tip, so what the base branch gained since the pull
+  request left it selects nothing; when no merge base can be read, the diff against the tip is used, which selects more.
 - In the Python mutation scripts (core, its jobs set, reader-backend, connector, capture, coverage, processing), a pull
   request whose selection of every mutant comes only from a changed mutation script (the component's script,
   `scripts/mutation_select.py`, a harness helper such as `core/scripts/mutation_cov.py`) runs a sample instead: what the

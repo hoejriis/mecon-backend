@@ -311,7 +311,7 @@ With a radio attached the same install covers stage C3; that is a separate step.
 cd connector
 pip install --require-hashes --no-deps -r requirements-dev.lock
 python -m pytest -q                 # unit tests; integration tests run when `mosquitto` is on PATH
-python scripts/mutation.py          # breaks each transport-safety rule and checks a test fails
+python ../scripts/mutation_run.py connector   # breaks each rule in mutation.json, and more, and checks a test fails
 python scripts/mutation_deploy.py   # breaks the packaging rules (config overwrite, secrets, root...) in a copy; needs docker or a Debian root shell
 sh deploy/test-install.sh           # inside a disposable Debian container as root: install, upgrade, uninstall checks
 sh scripts/test-in-docker.sh        # from the repo root: the same image shape CI uses, mosquitto included

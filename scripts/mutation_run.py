@@ -22,8 +22,15 @@ What runs:
   --check             the data file is sound and every pattern occurs exactly once; needs no installed package
 
 A control run of the unmutated tree comes first and must pass. A mutated file is restored, and compared, whatever happens.
-MUTATION_TIMEOUT_S raises the limit of one run of the tests. mutation.json: `src` and `tests` (pytest arguments), `always`,
-and `groups` of {group, reason, mutants}; a mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
+A mutant is killed only by a named failing test: a hang, a crash or a collection error is no verdict, and for a
+hand-written mutant that fails the run. MUTATION_TIMEOUT_S raises the limit of one run of the tests; under a mutant the limit
+is at most HANG_FACTOR times what the control run took, so a hang does not use up a job. MUTATION_SHARD=i/n runs part i of n.
+With `narrow` in the data file a mutant runs only the tests that reach its lines, as the control run recorded them
+(core/scripts/mutation_cov.py). A hand-written one that survives those runs the whole suite before it counts; a generated
+one does not, and one that no test is recorded to reach is listed without a run.
+mutation.json: `src` and `tests` (pytest arguments), `always`, optionally `narrow`,
+and `groups` of {group, reason, mutants}, optionally with `tests`, the pytest arguments its mutants run in place of the
+suite (their own control run comes first); a mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
 """
 import argparse
 import ast
@@ -34,17 +41,21 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parents[1] / "core" / "scripts")]
 import guarded_mutation  # noqa: E402
+import mutation_cov  # noqa: E402
 import mutation_select  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 NIGHTS = 7
 GENERATED_MAX = 20
 TIMEOUT_FLOOR_S = 120
-REASON = re.compile(r"(security|auth|authority|destructive|irreversible|regression of Issue #\d+)\b.*: \S")
+HANG_FACTOR = 4
+ID = re.compile(r"[a-z][a-z0-9-]*")  # never a generated one, which holds a colon
+REASON = re.compile(r"(rule of AGENTS\.md|security|auth|authority|destructive|irreversible|regression of Issue #\d+)\b.*: \S")
 
 
 class DataError(Exception):
@@ -168,7 +179,8 @@ class Component:
         except (OSError, ValueError) as e:
             raise DataError(f"{name}/mutation.json: {e}") from None
         self.src = self.root / self.data["src"]
-        self.hand = [m for g in self.data["groups"] for m in g["mutants"]]
+        self.control_s: float | None = None  # what the control run took, once it has run
+        self.hand = [m | {"tests": g["tests"]} if "tests" in g else m for g in self.data["groups"] for m in g["mutants"]]
         self.generated = generated(self.src)
 
     def texts(self, m: dict) -> dict[pathlib.Path, str]:
@@ -192,8 +204,8 @@ class Component:
             if not REASON.match(g.get("reason", "")):
                 problems.append(f"{g.get('group', '?')}: the reason does not start with why the code is guarded")
         for m in self.hand:
-            if not re.fullmatch(r"[a-z]+\d+", m["id"]) or m["id"] in seen:
-                problems.append(f"{m['id']}: not a letter-and-number id, or used twice")
+            if not ID.fullmatch(m["id"]) or m["id"] in seen:
+                problems.append(f"{m['id']}: not lower-case letters, digits and hyphens, or used twice")
             seen.add(m["id"])
             try:
                 self.texts(m)
@@ -204,7 +216,11 @@ class Component:
     # ---- what a change selects ----
 
     def spans(self, m: dict) -> list[tuple[str, str]]:
-        return [((self.src / (e[2] if len(e) == 3 else m["file"])).relative_to(self.repo).as_posix(), e[0]) for e in m["edits"]]
+        return [(self.path_of(e[2] if len(e) == 3 else m["file"]), e[0]) for e in m["edits"]]
+
+    def path_of(self, file: str) -> str:
+        """A mutant's file, from the repository's root; it may lie outside the source directory (../../scripts/x.py)."""
+        return pathlib.Path(os.path.normpath(self.src / file)).relative_to(self.repo).as_posix()
 
     def git(self, *args: str) -> str | None:
         r = subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True)
@@ -218,6 +234,8 @@ class Component:
             return self.nightly(guarded_mutation.night_of(time.time()), log)
         lines = mutation_select.parse_diff(diff)
         always = [*self.data["always"], "scripts/mutation_run.py", "scripts/mutation_select.py"]
+        if self.data.get("narrow"):
+            always.append("core/scripts/mutation_cov.py")
 
         def content(path):
             p = self.repo / path
@@ -228,11 +246,11 @@ class Component:
         if entry in lines and len(hand) < len(self.hand):
             before = json.loads(self.git("show", f"{base}:{entry}") or '{"groups": []}')
             old = {m["id"]: m for g in before["groups"] for m in g["mutants"]}
-            keep = {m["id"] for m in hand} | {m["id"] for m in self.hand if old.get(m["id"]) != m}
+            keep = {m["id"] for m in hand} | {m["id"] for m in self.hand if old.get(m["id"]) != {k: v for k, v in m.items() if k != "tests"}}
             hand = [m for m in self.hand if m["id"] in keep]
 
         def touched(m):
-            at = lines.get((self.src / m["file"]).relative_to(self.repo).as_posix())
+            at = lines.get(self.path_of(m["file"]))
             return at == "all" or any(a <= m["lines"][1] and b >= m["lines"][0] for a, b in at or ())
 
         near = [m for m in self.generated if touched(m)]
@@ -249,58 +267,110 @@ class Component:
 
     # ---- running ----
 
-    def tests(self) -> tuple[int, str]:
-        limit = max(TIMEOUT_FLOOR_S, int(os.environ.get("MUTATION_TIMEOUT_S") or 0))
+    def tests(self, only: list[str] | None = None) -> tuple[int, str]:
+        limit = self.limit()
         try:
-            p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *self.data["tests"]],
+            p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *(only or self.data["tests"])],
                                cwd=self.root, capture_output=True, text=True, timeout=limit,
                                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
         except subprocess.TimeoutExpired:
-            return 124, "FAILED (timeout: the suite hung under this mutant)"
+            return 124, "timeout: the suite hung under this mutant"
         return p.returncode, p.stdout + p.stderr
 
-    def survives(self, m: dict) -> tuple[bool, str]:
+    def limit(self) -> int:
+        most = max(TIMEOUT_FLOOR_S, int(os.environ.get("MUTATION_TIMEOUT_S") or 0))
+        return most if self.control_s is None else min(most, max(TIMEOUT_FLOOR_S, int(HANG_FACTOR * self.control_s)))
+
+    def control(self) -> tuple[int, str, dict | None]:
+        """The run of the unmutated tree: (return code, output, the map of which tests reach which lines, or None)."""
+        if not self.data.get("narrow"):
+            return *self.tests(), None
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, cmap, why = mutation_cov.control_run(self.root, self.src, self.data["tests"], self.limit(), tmp)
+        if rc == 0 and cmap is None:
+            print(f"every mutant runs the whole suite ({why})")
+        return rc, out, cmap
+
+    def reaching(self, m: dict, cmap: dict | None) -> list[str] | None:
+        """The tests that reach every place the mutant changes, or None when one is not on the map."""
+        places = []
+        for file, (first, last) in [(m["file"], m["lines"])] if "lines" in m else [
+                (e[2] if len(e) == 3 else m["file"], mutation_cov.locate((self.src / (e[2] if len(e) == 3 else m["file"])).read_text("utf-8"), e[0]))
+                for e in m["edits"]]:
+            look = mutation_cov.statement_lines((self.src / file).read_text("utf-8"), first, last)
+            places.append((mutation_cov.rel_key(file), first, last, look))
+        return mutation_cov.select_tests(cmap, places)[0]
+
+    def judge(self, m: dict, cmap: dict | None) -> tuple[str, str]:
+        """("killed" | "survived" | "no verdict", by what)."""
+        own = m.get("tests")
+        only = own or (self.reaching(m, cmap) if cmap else None)  # read before any edit is made
+        advisory = cmap and "text" in m
+        if advisory and not only:
+            return "survived", "no test is recorded to reach it"
         texts = self.texts(m)
         backups = {p: p.read_bytes() for p in texts}
         try:
             for path, text in texts.items():
                 path.write_text(text, "utf-8")
-            rc, out = self.tests()
+            rc, out = self.tests(only)
+            if rc == 0 and only and not own and not advisory:
+                rc, out = self.tests()
         finally:
             for path, raw in backups.items():
                 path.write_bytes(raw)
                 if path.read_bytes() != raw:
                     raise SystemExit(f"{m['id']}: {path} was not restored")
-        failed = [line for line in out.splitlines() if line.startswith(("FAILED", "ERROR"))]
-        return rc == 0, failed[0].split(" - ")[0] if failed else f"exit code {rc}"
+        if rc == 0:
+            return "survived", ""
+        failed = [line.split(" - ")[0] for line in out.splitlines() if line.startswith("FAILED ")]
+        if rc == 124 or not failed:
+            return "no verdict", (out.strip().splitlines() or [""])[-1][:200] or f"exit code {rc}"
+        return "killed", failed[0]
 
     def run(self, todo: list[dict]) -> int:
         if not todo:
             print("no mutant selected: nothing to run")
             return 0
-        rc, out = self.tests()
+        started = time.monotonic()
+        rc, out, cmap = self.control()
+        took = time.monotonic() - started
         if rc != 0:
             print("control run FAILED; no mutant was tried\n" + out[-3000:])
             return 2
+        for own in {tuple(m["tests"]) for m in todo if "tests" in m}:
+            rc, out = self.tests(list(own))
+            if rc != 0:
+                print(f"control run FAILED on {' '.join(own)}; no mutant was tried\n" + out[-3000:])
+                return 2
+        self.control_s = took
         hand = {m["id"] for m in self.hand}
-        survived, unnoticed = [], []
+        survived, unnoticed, unclear = [], [], []
         for m in todo:
-            lives, by = self.survives(m)
-            if not lives:
+            verdict, by = self.judge(m, cmap)
+            if verdict == "killed":
                 print(f"killed   {m['id']}: {m['breaks']}\n         by {by}", flush=True)
+            elif verdict == "no verdict":
+                if m["id"] in hand:
+                    unclear.append(m["id"])
+                print(f"{m['id']}: NO VERDICT: {m['breaks']}\n         {by}", flush=True)
             elif m["id"] in hand:
                 survived.append(m["id"])
                 print(f"SURVIVED {m['id']}: {m['breaks']}", flush=True)
             else:
                 unnoticed.append(m)
-                print(f"unnoticed {m['id']}: {m['breaks']}", flush=True)
+                print(f"unnoticed {m['id']}: {m['breaks']}{f' ({by})' if by else ''}", flush=True)
+        self.control_s = None
         if self.tests()[0] != 0:
             print("control run FAILED after the mutants; the tree was restored, so the tests are not steady")
             return 2
         if unnoticed:
             print(f"advisory: {len(unnoticed)} generated mutant(s) went unnoticed: {' '.join(m['id'] for m in unnoticed)}")
+        if unclear:
+            print(f"no named failing test for: {' '.join(unclear)}")
         if survived:
             print(f"{len(survived)} mutant(s) survived: {' '.join(survived)}")
+        if survived or unclear:
             return 1
         print(f"{len(todo)} mutants run, no hand-written one survived")
         return 0
@@ -332,6 +402,12 @@ def main(argv: list[str]) -> int:
         todo = c.changed(base)
     else:
         todo = c.nightly(guarded_mutation.night_of(time.time())) if a.ci else c.hand + c.generated
+    if shard := os.environ.get("MUTATION_SHARD"):
+        todo, err = mutation_select.shard_of(todo, shard)
+        if err:
+            print(err)
+            return 2
+        print(f"shard {shard}: {len(todo)} mutants")
     if a.list:
         print("\n".join(f"{m['id']}: {m['breaks']}" for m in todo))
     elif a.count:

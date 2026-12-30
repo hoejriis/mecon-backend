@@ -87,7 +87,7 @@ jobs:
           set -o pipefail
           python3 -m unittest scripts/test_mutation_select.py scripts/test_mutation_run.py scripts/test_guarded_mutation.py scripts/test_ci_main_scope.py \
             scripts/test_schedule_moved.py scripts/test_release_next.py core/scripts/test_mutation_cov.py \
-            connector/scripts/test_mutation_narrow.py reader-backend/scripts/test_mutation_narrow.py 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+            reader-backend/scripts/test_mutation_narrow.py 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Post the test verdict (the gate check reads it; a skipped job posts none)
         if: always()
         env:

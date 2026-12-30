@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mutation_run as r  # noqa: E402
+from mutation_run import mutation_cov  # noqa: E402
 
 SOURCE = '''"""A gate."""
 
@@ -139,7 +140,7 @@ class Data(Case):
         self.assertRegex(self.problems(edits=[["nowhere", ""]])[0], "g1: the text to replace occurs 0 times")
         self.assertRegex(self.problems(edits=[["return", ""]])[0], "g1: the text to replace occurs 4 times")
         self.assertRegex(self.problems(edits=[["banned:", "banned:"]])[0], "g1: an edit changes nothing")
-        self.assertRegex(self.problems(id="g2")[0], "g2: not a letter-and-number id, or used twice")
+        self.assertRegex(self.problems(id="g2")[0], "g2: not lower-case letters, digits and hyphens, or used twice")
         self.assertRegex(self.problems(file="gone.py")[0], "gone.py")
 
     def test_a_group_says_why_its_code_is_guarded(self):
@@ -251,15 +252,129 @@ class Run(Case):
         self.assertEqual(rc, 2)
         self.assertNotIn("killed", out)
 
+    def test_a_kill_needs_a_named_failing_test(self):
+        import mutation_outcome
+        self.write("gate/src/gate/gate.py", SOURCE + "\n\nLIMIT = 1\n")
+        data = json.loads(json.dumps(DATA))
+        data["groups"][0]["mutants"][0]["edits"] = [["LIMIT = 1", "LIMIT = 1 / 0"]]  # no test can be collected
+        self.data(data)
+        rc, out = self.run_ids("g1", "g2")
+        self.assertEqual(rc, 1)
+        self.assertIn("g1: NO VERDICT", out)
+        self.assertIn("no named failing test for: g1", out)
+        self.assertEqual(mutation_outcome.classify(rc, out)[0], "inconclusive")
+
+    def test_a_hang_is_no_verdict_and_a_generated_one_fails_nothing(self):
+        c = self.component()
+        hang = (124, "FAILED tests/x.py::y\ntimeout: the suite hung under this mutant")
+        for ids, want in ((("g1",), 1), (("gate.count:add:1",), 0)):
+            with mock.patch.object(r.Component, "tests", side_effect=[(0, ""), hang, (0, "")]):
+                rc, out = quiet(c.run, [m for m in c.hand + c.generated if m["id"] in ids])
+            self.assertEqual((rc, "NO VERDICT" in out), (want, True))
+
     def test_a_control_run_that_fails_afterwards_fails_the_run(self):
         with mock.patch.object(r.Component, "tests", side_effect=[(0, ""), (1, "FAILED x"), (1, "FAILED y")]):
             rc, out = self.run_ids("g1")
         self.assertEqual(rc, 2)
         self.assertIn("control run FAILED after the mutants", out)
 
+    def test_a_group_with_tests_of_its_own_runs_those_and_their_control(self):
+        self.write("gate/tests/test_gate.py", TESTS.replace("True) is False\n", "True) is False or True\n"))
+        self.write("gate/other/test_ban.py", TESTS)
+        data = json.loads(json.dumps(DATA))
+        data["groups"][0]["mutants"].pop()
+        self.data(data)
+        self.assertEqual(self.run_ids("g1")[0], 1)
+        data["groups"][0]["tests"] = ["other"]
+        self.data(data)
+        rc, out = self.run_ids("g1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("by FAILED other/test_ban.py", out)
+        self.write("gate/other/test_ban.py", "def test_x():\n    assert False\n")
+        rc, out = self.run_ids("g1")
+        self.assertEqual(rc, 2)
+        self.assertIn("control run FAILED on other", out)
+        self.assertNotIn("killed", out)
+
+    def test_a_hang_is_cut_short_by_what_the_control_run_took(self):
+        c = self.component()
+        with mock.patch.dict(os.environ, {"MUTATION_TIMEOUT_S": "1800"}):
+            self.assertEqual(c.limit(), 1800)  # the control run itself
+            for took, want in ((5, 120), (100, 400), (900, 1800)):
+                c.control_s = took
+                self.assertEqual(c.limit(), want)
+        limits, clock = [], iter((0, 100))
+        with mock.patch.dict(os.environ, {"MUTATION_TIMEOUT_S": "1800"}), mock.patch.object(r.time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(c, "tests", lambda only=None: (limits.append(c.limit()), (0, ""))[1]):
+            c.control_s = None
+            quiet(c.run, c.hand[:1])
+        self.assertEqual(limits, [1800, 400, 1800])
+
     def test_nothing_selected_starts_no_tests(self):
         with mock.patch.object(r.Component, "tests", side_effect=AssertionError):
             self.assertEqual(self.run_ids()[0], 0)
+
+
+class Narrow(Case):
+    A, B = "tests/test_gate.py::test_allowed", "tests/test_gate.py::test_count"
+
+    def setUp(self):
+        super().setUp()
+        self.data(DATA | {"narrow": True})
+        self.c = self.component()
+        self.ran = []
+
+    def judge(self, mid, cmap, *results):
+        results = list(results)
+
+        def tests(only=None):
+            self.ran.append(only)
+            return results.pop(0)
+        m = next(m for m in self.c.hand + self.c.generated if m["id"] == mid)
+        with mock.patch.object(self.c, "tests", tests):
+            return self.c.judge(m, cmap)[0]
+
+    def map(self, **lines):
+        return mutation_cov.CovMap({"gate.py": {int(k[1:]): v for k, v in lines.items()}})
+
+    def test_a_mutant_runs_the_tests_that_reach_its_lines(self):
+        failed = (1, "FAILED tests/x.py::y - no")
+        cmap = self.map(l5={self.A}, l13={self.B})
+        self.assertEqual(self.judge("g1", cmap, failed), "killed")
+        self.assertEqual(self.judge("gate.count:add:1", cmap, failed), "killed")
+        self.assertEqual(self.ran, [[self.A], [self.B]])
+
+    def test_a_survivor_of_those_runs_the_whole_suite_before_it_counts(self):
+        cmap = self.map(l5={self.A})
+        self.assertEqual(self.judge("g1", cmap, (0, ""), (1, "FAILED tests/x.py::y - no")), "killed")
+        self.assertEqual(self.judge("g1", cmap, (0, ""), (0, "")), "survived")
+        self.assertEqual(self.ran, [[self.A], None, [self.A], None])
+
+    def test_a_place_that_is_not_on_the_map_runs_the_whole_suite_once(self):
+        self.assertEqual(self.judge("g1", self.map(l13={self.B}), (0, "")), "survived")
+        self.assertEqual(self.judge("g1", None, (0, "")), "survived")
+        self.assertEqual(self.ran, [None, None])
+
+    def test_a_generated_mutant_never_runs_the_whole_suite_when_there_is_a_map(self):
+        cmap = self.map(l13={self.B})
+        self.assertEqual(self.judge("gate.count:add:1", cmap, (0, "")), "survived")
+        self.assertEqual(self.judge("gate.allowed:logic:1", cmap), "survived")
+        self.assertEqual(self.ran, [[self.B]])
+        self.assertEqual(self.judge("gate.count:add:1", None, (0, "")), "survived")
+        self.assertEqual(self.ran, [[self.B], None])
+
+    def test_the_whole_suite_restores_the_file_as_well(self):
+        self.judge("g1", self.map(l5={self.A}), (0, ""), (0, ""))
+        self.assertEqual((self.repo / "gate/src/gate/gate.py").read_text("utf-8"), SOURCE)
+
+    def test_a_file_outside_the_source_directory(self):
+        self.write("gate/scripts/tool.py", "READ_ONLY = True\n")
+        self.data({"narrow": True, "src": "src/gate", "tests": [], "always": [], "groups": [{"group": "t", "reason": "rule of AGENTS.md: x", "mutants": [
+            {"id": "tool-1", "breaks": "writes", "file": "../../scripts/tool.py", "edits": [["True", "False"]]}]}]})
+        self.base = self.commit()
+        self.assertEqual(self.component().check(), [])
+        self.write("gate/scripts/tool.py", "READ_ONLY = True  # x\n")
+        self.assertEqual(self.changed(), ["tool-1"])
 
 
 class Command(unittest.TestCase):
@@ -271,6 +386,13 @@ class Command(unittest.TestCase):
         self.assertEqual(self.main("nothing")[0], 2)
         rc, out = self.main("capture", "k1", "zz9")
         self.assertEqual((rc, out), (2, "no such mutant: zz9\n"))
+
+    def test_shards_split_the_list(self):
+        whole = self.main("capture", "--list")[1].splitlines()
+        parts = [self.main("capture", "--list", MUTATION_SHARD=f"{i}/3")[1].splitlines()[1:] for i in (1, 2, 3)]
+        self.assertEqual(sorted(sum(parts, [])), sorted(whole))
+        self.assertTrue(all(parts))
+        self.assertEqual(self.main("capture", "--list", MUTATION_SHARD="4/3")[0], 2)
 
     def test_list_and_count(self):
         self.assertRegex(self.main("capture", "k1", "--list")[1], r"^k1: a capture exactly the window old is deleted\n$")

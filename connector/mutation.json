@@ -1,0 +1,370 @@
+{
+ "src": "src/mecon_connector",
+ "narrow": true,
+ "tests": ["--deselect", "tests/test_integration_mosquitto.py"],
+ "always": ["connector/tests/", "connector/pyproject.toml", "contracts/connector/", "contracts/connector-hold/"],
+ "groups": [
+  {"group": "command-gate",
+   "reason": "authority: the downlink gate stays closed for an unprovisioned or unsigned device and after a reboot",
+   "mutants": [
+    {"id": "i1", "file": "bridge.py", "breaks": "gate opens on a device with no record (state none)", "edits": [
+     ["        elif label == \"provisioned\":\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)", "        elif label in (\"provisioned\", \"none\"):\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)"]]},
+    {"id": "i2", "file": "bridge.py", "breaks": "gate opens on a corrupt record", "edits": [
+     ["        elif label == \"provisioned\":\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)", "        elif label in (\"provisioned\", \"corrupt\"):\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)"]]},
+    {"id": "j", "file": "bridge.py", "breaks": "gate opens when the device does not answer", "edits": [
+     ["                self.m.inc(\"downlink_gate_probes_total\", 1, \"timeout\")\n                self._gate_result(False, \"probe_failed\", now)", "                self.m.inc(\"downlink_gate_probes_total\", 1, \"timeout\")\n                self._gate_result(True, \"\", now)"]]},
+    {"id": "k", "file": "bridge.py", "breaks": "an unsigned uplink message does not close the gate", "edits": [
+     ["        if self._gate_open and (obj is None or \"usig\" not in obj):", "        if False:"]]},
+    {"id": "l", "file": "bridge.py", "breaks": "no re-check after a reboot (new epoch)", "edits": [
+     ["                self._close_gate(\"epoch_changed\", now)  # rebooted: ask again before relaying anything", "                pass"]]},
+    {"id": "m", "file": "bridge.py", "breaks": "a refused downlink message is held and replayed when the gate reopens", "edits": [
+     ["            self.m.inc(\"downlink_closed_total\")\n        elif not payload:", "            self.m.inc(\"downlink_closed_total\")\n            self._down.append(_Entry(bytes(payload), now))\n        elif not payload:"],
+     ["                self._down.popleft()\n                self.m.inc(\"downlink_closed_total\")\n                continue", "                break"],
+     ["        self._down.clear()\n        self.m.inc(\"downlink_closed_total\", n)", "        n = 0"]]},
+    {"id": "p", "file": "bridge.py", "breaks": "gate not closed when a broker session is re-established", "edits": [
+     ["        self._close_gate(\"reconnect\", now, abandon=False)", "        pass"]]}
+   ]},
+  {"group": "no-repeat-of-device-commands",
+   "reason": "irreversible device operations: a command is not written again, not accepted retained, not held across an unplug",
+   "mutants": [
+    {"id": "b2", "file": "bridge.py", "breaks": "last device command written again after a broker reconnect", "edits": [
+     ["        self.m.inc(\"serial_bytes_out_total\", len(data))\n        self.m.inc(\"downlink_written_total\")", "        self.m.inc(\"serial_bytes_out_total\", len(data))\n        self.m.inc(\"downlink_written_total\")\n        self._last_cmd = message"],
+     ["        self._last_connected = self._active\n", "        self._last_connected = self._active\n        if getattr(self, \"_last_cmd\", None) and self._link is not None:\n            self._write_down(self._last_cmd, now)\n"]]},
+    {"id": "f1", "file": "bridge.py", "breaks": "retained downlink message accepted", "edits": [
+     ["        if retain:\n", "        if False:\n"]]},
+    {"id": "f3", "file": "bridge.py", "breaks": "downlink written twice", "edits": [
+     ["            self._link.write(data)\n        except SerialGone:", "            self._link.write(data)\n            self._link.write(data)\n        except SerialGone:"]]},
+    {"id": "f4", "file": "bridge.py", "breaks": "command held across an unplug and written after replug", "edits": [
+     ["            if self._link is None:\n                # A command is never held", "            if self._link is None and False:\n                # A command is never held"],
+     ["        self._close_gate(\"serial_lost\", now)\n", ""]]}
+   ]},
+  {"group": "broker-tls",
+   "reason": "auth: certificate and host name verification",
+   "mutants": [
+    {"id": "fb2", "file": "paho_transport.py", "breaks": "the probe skips certificate and host name verification", "edits": [
+     ["            ctx = self._tls_context(broker) if broker.tls else None", "            ctx = ssl._create_unverified_context() if broker.tls else None"]]},
+    {"id": "fb3", "file": "paho_transport.py", "breaks": "the TLS context no longer checks the host name (sessions and probe)", "edits": [
+     ["        ctx.check_hostname = True", "        ctx.check_hostname = False"]]}
+   ]},
+  {"group": "c3-stand-in",
+   "reason": "irreversible device operations, signature: the stand-in builds read requests only, the observer takes signed events only",
+   "mutants": [
+    {"id": "u1", "file": "../../scripts/c3_standin.py", "breaks": "the stand-in builds any request (no allowlist)", "edits": [
+     ["    if op not in READ_ONLY_REQUESTS:", "    if False:"]]},
+    {"id": "u2", "file": "../../scripts/c3_standin.py", "breaks": "the stand-in gains a non-read request", "edits": [
+     ["    \"deployment.get\": \"c3-dg-1\",\n", "    \"deployment.get\": \"c3-dg-1\",\n    \"device.reboot\": \"c3-x-1\",\n"]]},
+    {"id": "u7", "file": "../../scripts/c3_observer.py", "breaks": "the observer accepts an unsigned event", "edits": [
+     ["\"usig\": bool(obj is not None and \"usig\" in obj),", "\"usig\": True,"]]}
+   ]},
+  {"group": "fixed-bug-gate-busy",
+   "reason": "regression of Issue #151: how a busy answer counts toward closing the gate",
+   "mutants": [
+    {"id": "gp1", "file": "bridge.py", "breaks": "a busy answer to deployment.get is read as not provisioned (the code before Issue 151)", "edits": [
+     ["        if label == \"busy\":\n            # The gate", "        if label == \"busy\":\n            self._gate_result(False, \"not_provisioned\", now)\n            return\n        if label == \"busy\":\n            # The gate"]]},
+    {"id": "gp2", "file": "bridge.py", "breaks": "no quick retry after a busy answer (asked again on the normal interval)", "edits": [
+     ["                self._next_probe = now + delay", "                self._next_probe = now + (g.recheck_s if self._gate_open else g.retry_s)"]]},
+    {"id": "gp3", "file": "bridge.py", "breaks": "the failed count is never started again by a decided answer", "edits": [
+     ["        self._gate_failures = 0  # a decided answer ends a run of `failed` answers\n", ""]]},
+    {"id": "gp4", "file": "bridge.py", "breaks": "the gate closes one failed answer early (threshold off by one)", "edits": [
+     ["            if self._gate_failures >= g.failed_threshold:", "            if self._gate_failures >= g.failed_threshold - 1:"]]},
+    {"id": "gp5", "file": "bridge.py", "breaks": "the warn line for a failed answer carries the usig", "edits": [
+     ["            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\", **probe_log_fields(obj))", "            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\", usig=obj.get(\"usig\"), **probe_log_fields(obj))"]]},
+    {"id": "gb9", "file": "bridge.py", "breaks": "closing the gate does not end a busy run (no run-ended line)", "edits": [
+     ["        self._busy.end(self.log)\n        if abandon:", "        if abandon:"]]},
+    {"id": "gb11", "file": "bridge.py", "breaks": "a newly opened port does not start a new busy run and window", "edits": [
+     ["        self._busy.decided(now, self.log)  # a new link also starts a new busy run and a new recheck window\n", ""]]},
+    {"id": "gb12", "file": "bridge.py", "breaks": "a failed answer does not end a busy run", "edits": [
+     ["            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\"", "            self.log.warn(\"gate_probe_not_ok\""]]},
+    {"id": "gb1", "file": "gate.py", "breaks": "no back-off: a busy answer is always asked again after busy_retry_s", "edits": [
+     ["        delay = gate.busy_retry_s if self.count <= gate.busy_backoff_after else gate.retry_s", "        delay = gate.busy_retry_s"]]},
+    {"id": "gb2", "file": "gate.py", "breaks": "the back-off starts one busy answer early (off by one)", "edits": [
+     ["self.count <= gate.busy_backoff_after", "self.count < gate.busy_backoff_after"]]},
+    {"id": "gb3", "file": "gate.py", "breaks": "busy never counts as failed, however long no decided answer has come", "edits": [
+     ["        return delay, (now - self.since) > 2 * gate.recheck_s", "        return delay, False"]]},
+    {"id": "gb4", "file": "gate.py", "breaks": "busy counts as failed before the window has passed (once recheck_s, not twice)", "edits": [
+     ["(now - self.since) > 2 * gate.recheck_s", "(now - self.since) > gate.recheck_s"]]},
+    {"id": "gb5", "file": "gate.py", "breaks": "every busy answer is a warning, not only the first of a run", "edits": [
+     ["        if self.count == 1:\n            log.warn", "        if True:\n            log.warn"]]},
+    {"id": "gb6", "file": "gate.py", "breaks": "the end of a busy run is not logged", "edits": [
+     ["            log.info(\"gate_probe_busy_run_ended\", count=self.count)\n", "            pass\n"]]},
+    {"id": "gb7", "file": "gate.py", "breaks": "a decided answer does not start the window again (the time stays at the port opening)", "edits": [
+     ["        self.end(log)\n        self.since = now", "        self.end(log)"]]},
+    {"id": "gb8", "file": "gate.py", "breaks": "the run-ended line carries the wrong count", "edits": [
+     ["count=self.count)", "count=self.count + 1)"]]}
+   ]},
+  {"group": "topic-injection",
+   "reason": "security: an unsafe event name becomes a topic level, so requests go to other topics",
+   "mutants": [
+    {"id": "s2", "file": "bridge.py", "breaks": "an unsafe ev name becomes a topic level (wildcard, slash)", "edits": [
+     ["if isinstance(name, str) and EVENT_NAME_RE.match(name):", "if isinstance(name, str) and name:"]]},
+    {"id": "s3", "file": "bridge.py", "breaks": "an unsafe ev falls back to the response topic", "edits": [
+     ["            return f\"{ev_topic}/{name}\"\n        return None\n", "            return f\"{ev_topic}/{name}\"\n"]]},
+    {"id": "s10", "file": "bridge.py", "breaks": "the Connector also subscribes to the response topic", "edits": [
+     ["        subs = [(c.topic_req, 0)]", "        subs = [(c.topic_req, 0), (c.topic_resp, 0)]"]]},
+    {"id": "s11", "file": "bridge.py", "breaks": "a request arriving on another topic is accepted", "edits": [
+     ["        if topic != self.cfg.mqtt.topic_req:\n            return", "        if False:\n            return"]]}
+   ]},
+  {"group": "port-path-validation",
+   "reason": "security: serial port selector injection and traversal (raw tty, dot-dot, wildcard)",
+   "mutants": [
+    {"id": "t1", "file": "config.py", "breaks": "a raw kernel tty path is accepted as --port or select.path", "edits": [
+     ["    elif RAW_TTY_RE.match(path):", "    elif False:"]]},
+    {"id": "t2", "file": "config.py", "breaks": "a path with '..' is accepted", "edits": [
+     ["or \"..\" in path.split(\"/\")", ""]]},
+    {"id": "t3", "file": "config.py", "breaks": "a path with a wildcard is accepted", "edits": [
+     ["or re.search(r\"[\\s*?\\[\\]]\", path):", ":"]]},
+    {"id": "t4", "file": "config.py", "breaks": "two selector kinds are accepted together", "edits": [
+     ["    elif n > 1:\n", "    elif False:\n"]]},
+    {"id": "t5", "file": "serial_link.py", "breaks": "a regular file is opened as the port", "edits": [
+     ["    if not stat.S_ISCHR(mode):", "    if False:"]]},
+    {"id": "t6", "file": "__main__.py", "breaks": "--port is not validated", "edits": [
+     ["    problems = check_path(port, \"--port\")", "    problems = []"]]},
+    {"id": "t7", "file": "__main__.py", "breaks": "--port does not replace the configured selector", "edits": [
+     ["selector=Selector(path=port)", "selector=cfg.device.selector"]]}
+   ]},
+  {"group": "transparency",
+   "reason": "rule of AGENTS.md: an envelope is forwarded byte for byte, and only a device's own, to its own topic",
+   "mutants": [
+    {"id": "a1", "file": "bridge.py", "breaks": "payload modified in transit (upstream, trailing whitespace stripped)", "edits": [
+     ["self._up.append(_Entry(payload, now, topic))", "self._up.append(_Entry(payload.rstrip(), now, topic))"]]},
+    {"id": "a2", "file": "bridge.py", "breaks": "payload modified in transit (downlink, stripped)", "edits": [
+     ["self._down.append(_Entry(bytes(payload), now))", "self._down.append(_Entry(bytes(payload).strip(), now))"]]},
+    {"id": "a3", "file": "framing.py", "breaks": "payload modified in transit (reassembly drops trailing NULs)", "edits": [
+     ["message = b\"\".join(self._slots[i] for i in range(self._count))", "message = b\"\".join(self._slots[i] for i in range(self._count)).rstrip(b\"\\x00\")"]]},
+    {"id": "f2", "file": "bridge.py", "breaks": "native companion frames forwarded", "edits": [
+     ["                if frame[0] == CMD_MECON:", "                if True:"]]},
+    {"id": "n", "file": "bridge.py", "breaks": "the device's answer to the Connector's own request is published upstream", "edits": [
+     ["            self._on_probe_reply(obj, mid.group(0), now)  # type: ignore[arg-type]\n            return", "            self._on_probe_reply(obj, mid.group(0), now)  # type: ignore[arg-type]"]]},
+    {"id": "o", "file": "bridge.py", "breaks": "uplink altered while the gate and routing look at it (re-serialised JSON)", "edits": [
+     ["        self._on_envelope(payload, now, route_topic(obj, c.topic_resp, c.topic_ev))", "        self._on_envelope(json.dumps(obj).encode() if obj is not None else payload, now, route_topic(obj, c.topic_resp, c.topic_ev))"]]},
+    {"id": "s1", "file": "bridge.py", "breaks": "events are routed to the response topic (ev ignored)", "edits": [
+     ["    if \"ev\" in obj:\n", "    if False:\n"]]},
+    {"id": "s4", "file": "bridge.py", "breaks": "a message with no route is published to the response topic", "edits": [
+     ["        return resp_topic\n    return None", "        return resp_topic\n    return resp_topic"]]}
+   ]},
+  {"group": "no-resend",
+   "reason": "rule of AGENTS.md: a publish whose outcome is unknown is never sent again, nor a message twice",
+   "mutants": [
+    {"id": "b1", "file": "bridge.py", "breaks": "in-doubt publish re-queued after a broker reconnect", "edits": [
+     ["        self.m.inc(\"upstream_uncertain_total\", len(self._inflight))\n        self._inflight.clear()\n        i = self._active", "        self.m.inc(\"upstream_uncertain_total\", len(self._inflight))\n        self._up.extendleft(reversed(list(self._inflight.values())))\n        self._inflight.clear()\n        i = self._active"]]},
+    {"id": "d1", "file": "framing.py", "breaks": "duplicate publish when a completed message's frame is repeated", "edits": [
+     ["        if self._done == (xid, count):", "        if False:"]]},
+    {"id": "d2", "file": "framing.py", "breaks": "completed message not remembered (a split frame can publish twice)", "edits": [
+     ["        self._done = (xid, count)\n        self._reset()", "        self._reset()"]]},
+    {"id": "g1", "file": "paho_transport.py", "breaks": "old MQTT client left running after its session (library may resend its queue)", "edits": [
+     ["        c.loop_stop()", "        pass"]]},
+    {"id": "g2", "file": "paho_transport.py", "breaks": "callbacks from a dead session are accepted", "edits": [
+     ["            if session == self._session:\n                self.callbacks.on_message(", "            if True:\n                self.callbacks.on_message("]]}
+   ]},
+  {"group": "every-drop-is-counted",
+   "reason": "rule of AGENTS.md: every drop is counted",
+   "mutants": [
+    {"id": "e1", "file": "bridge.py", "breaks": "queue overflow drops silently (upstream, no metric)", "edits": [
+     ["            self.m.inc(\"upstream_dropped_total\", 1, \"queue_full\")\n            if now", "            pass\n            if now"]]},
+    {"id": "e2", "file": "bridge.py", "breaks": "TTL expiry drops silently (upstream)", "edits": [
+     ["            self.m.inc(\"upstream_dropped_total\", 1, \"ttl\")", "            pass"]]},
+    {"id": "e3", "file": "bridge.py", "breaks": "downlink queue overflow drops silently", "edits": [
+     ["            self.m.inc(\"downlink_dropped_total\", 1, \"queue_full\")", "            pass"]]},
+    {"id": "s7", "file": "bridge.py", "breaks": "an unroutable message is dropped without a count", "edits": [
+     ["            self.m.inc(\"upstream_dropped_total\", 1, \"unroutable\")\n", ""]]}
+   ]},
+  {"group": "hold-token",
+   "reason": "auth: a refused token is not retried, never in a log or the URL, token file mode, no keys or signatures in logs",
+   "mutants": [
+    {"id": "hold-h4", "file": "hold.py", "breaks": "a rejected token (close 1008, or a 401/403 handshake) is retried", "edits": [
+     ["        if kind == \"bad_token\":\n            self._stop_hold", "        if False:\n            self._stop_hold"],
+     ["        elif code == 1008:", "        elif False:"]]},
+    {"id": "hold-h4b", "file": "hold_transport.py", "breaks": "an HTTP 403 on the upgrade is retried", "edits": [
+     ["\"bad_token\" if e.response.status_code in (401, 403) else \"http\"", "\"http\""]]},
+    {"id": "hold-h5", "file": "hold_transport.py", "breaks": "the token appears in a log line", "edits": [
+     ["        threading.Thread(target=self._run, args=(session, token)", "        __import__(\"sys\").stderr.write(\"hold connect with \" + token + \"\\n\")\n        threading.Thread(target=self._run, args=(session, token)"]]},
+    {"id": "hold-h22", "file": "hold_transport.py", "breaks": "the token is sent in the URL query", "edits": [
+     ["                c.ws_url,\n", "                c.ws_url + \"?access_token=\" + kw.get(\"additional_headers\", {}).get(\"Authorization\", \"x x\").split(\" \")[1],\n"]]},
+    {"id": "hold-h23", "file": "hold_transport.py", "breaks": "the subprotocol form leaves out mecon-bridge", "edits": [
+     ["kw[\"subprotocols\"] = [SUBPROTOCOL, f\"bearer.{token}\"]", "kw[\"subprotocols\"] = [f\"bearer.{token}\"]"]]},
+    {"id": "hold-h24", "file": "config.py", "breaks": "a world-readable token file is accepted", "edits": [
+     ["if os.stat(path).st_mode & 0o004:", "if os.stat(path).st_mode & 0o000:"]]},
+    {"id": "hold-hd8", "file": "hold.py", "breaks": "the uploaded-hello log line carries the whole hello (keys and signatures)", "edits": [
+     ["self.log.info(\"hello_uploaded\", source=source, **fields)", "self.log.info(\"hello_uploaded\", source=source, hello=json.dumps(self._hello), **fields)"]]}
+   ]},
+  {"group": "hold-gate",
+   "reason": "authority: the socket and the gate open only with a link, a hello and a known device",
+   "mutants": [
+    {"id": "hold-h14", "file": "hold.py", "breaks": "the socket opens without a device link, a hello or an open gate", "edits": [
+     ["        want = keep and self._gate_open", "        want = True"]]},
+    {"id": "hold-h19", "file": "hold.py", "breaks": "an unsigned uplink message does not close the gate", "edits": [
+     ["        if self._gate_open and (obj is None or \"usig\" not in obj):", "        if False:"]]},
+    {"id": "hold-h20", "file": "hold.py", "breaks": "the gate opens on a device with no record", "edits": [
+     ["        elif label == \"provisioned\":\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)", "        elif label in (\"provisioned\", \"none\"):\n            self._busy.decided(now, self.log)\n            self._gate_result(True, \"\", now)"]]},
+    {"id": "hold-h21", "file": "hold.py", "breaks": "the gate opens when the device does not answer", "edits": [
+     ["            self.m.inc(\"downlink_gate_probes_total\", 1, \"timeout\")\n            self._gate_result(False, \"probe_failed\", now)", "            self.m.inc(\"downlink_gate_probes_total\", 1, \"timeout\")\n            self._gate_result(True, \"\", now)"]]}
+   ]},
+  {"group": "hold-no-resend",
+   "reason": "irreversible device operations: one request at a time, a duplicate id is ignored, no resend after a refused acknowledgement",
+   "mutants": [
+    {"id": "hold-h7", "file": "hold.py", "breaks": "a second request is sent before the first is answered", "edits": [
+     ["            if now < s.deadline:\n                return", "            if now < s.deadline:\n                self._dispatch_relay(now)\n                return"]]},
+    {"id": "hold-h9", "file": "hold.py", "breaks": "a duplicate id in flight is not ignored", "edits": [
+     ["        elif (self._slot is not None and self._slot.kind == \"relay\" and self._slot.id == rid) or any(\n            q.id == rid for q in self._queue\n        ):", "        elif False:"]]},
+    {"id": "hold-h10", "file": "hold.py", "breaks": "a refused acknowledgement makes the agent send the same frame again", "edits": [
+     ["        if not self._send({\"type\": typ, \"ref\": self._ref, **extra}):", "        self._last = {\"type\": typ, \"ref\": self._ref, **extra}\n        if not self._send({\"type\": typ, \"ref\": self._ref, **extra}):"],
+     ["self.log.warn(\"hold_ack_refused\", of=of, outcome=outcome)", "self.log.warn(\"hold_ack_refused\", of=of, outcome=outcome)\n            self._send(self._last)"]]}
+   ]},
+  {"group": "dfu-package",
+   "reason": "irreversible device operations: package SHA-256 and size checked, DFU only inside an armed job's window",
+   "mutants": [
+    {"id": "hold-x1", "file": "nordic_dfu.py", "breaks": "the package's SHA-256 is not checked", "edits": [
+     ["    if hashlib.sha256(data).hexdigest() != sha256:\n", "    if False:\n"]]},
+    {"id": "hold-x2", "file": "nordic_dfu.py", "breaks": "the package's size is not checked", "edits": [
+     ["    if len(data) != size:\n", "    if False:\n"]]},
+    {"id": "hold-x4", "file": "hold.py", "breaks": "the arming window is not checked", "edits": [
+     ["        return now - self._dfu_armed_at > self._dfu_cfg.arm_window_s", "        return False"]]},
+    {"id": "hold-x5", "file": "hold.py", "breaks": "the bootloader port is opened while no job is armed", "edits": [
+     ["            if now >= self._next_open and self._dfu_phase not in (\"waiting-bootloader\", \"transferring\"):\n                self._try_open(now)\n", "            if now >= self._next_open and self._dfu_phase not in (\"waiting-bootloader\", \"transferring\"):\n                self._try_open(now)\n            if self._boot_opener is not None and self._dfu_phase == \"none\":\n                try:\n                    self._boot_opener().close()\n                except Exception:  # noqa: BLE001\n                    pass\n"]]},
+    {"id": "hold-x7", "file": "nordic_dfu.py", "breaks": "any acknowledgement is taken as the packet's own (ack number not checked)", "edits": [
+     ["                if ack == want:\n", "                if ack is not None:\n"]]},
+    {"id": "hold-x8", "file": "hold.py", "breaks": "DFU is entered on a reset before ready (the window runs from the job)", "edits": [
+     ["        if self._dfu_phase == \"armed\" and self._dfu_fetch_state == \"ok\" and not self._dfu_window_over(now):", "        if self._dfu_phase == \"armed\" and not self._dfu_window_over(now):"]]}
+   ]},
+  {"group": "dfu-interrupted-marker",
+   "reason": "irreversible device operations: the needs-UF2 marker blocks a serial retry and clears only for the same device",
+   "mutants": [
+    {"id": "hold-u2", "file": "hold.py", "breaks": "the marker is never written", "edits": [
+     ["            write_marker(self._dfu_cfg.state_dir, mark)", "            pass"]]},
+    {"id": "hold-u3", "file": "hold.py", "breaks": "the marker is ignored at start", "edits": [
+     ["            self._uf2 = read_marker(dc.state_dir)", "            self._uf2 = None"]]},
+    {"id": "hold-u4", "file": "hold.py", "breaks": "a serial retry is allowed while marked", "edits": [
+     ["        if mark is not None:\n            self._enter_uf2(mark)", "        if False:\n            self._enter_uf2(mark)"]]},
+    {"id": "hold-u7", "file": "hold.py", "breaks": "a new job is not refused while marked", "edits": [
+     ["        if phase == UF2:\n            # Never a serial transfer", "        if False:\n            # Never a serial transfer"]]},
+    {"id": "hold-u13", "file": "hold.py", "breaks": "the marker clears on any hello (the identity is not compared)", "edits": [
+     ["            if who is None or hello_identity(self._hello) != who:", "            if False:"]]},
+    {"id": "hold-u14", "file": "hold.py", "breaks": "the device identity is read from the wrong field (device_id, not node_key)", "edits": [
+     ["    v = hello.get(\"node_key\")", "    v = hello.get(\"device_id\")"]]},
+    {"id": "hold-u15", "file": "hold.py", "breaks": "a marker with no identity clears on a hello", "edits": [
+     ["            if who is None or hello_identity(self._hello) != who:", "            if who is not None and hello_identity(self._hello) != who:"]]}
+   ]},
+  {"group": "fixed-bug-gate-busy-hold",
+   "reason": "regression of Issue #151: the same, in hold mode",
+   "mutants": [
+    {"id": "hold-gp1h", "file": "hold.py", "breaks": "a busy answer to deployment.get is read as not provisioned (the code before Issue 151)", "edits": [
+     ["        if label == \"busy\":\n            # The gate", "        if label == \"busy\":\n            self._gate_result(False, \"not_provisioned\", now)\n            return\n        if label == \"busy\":\n            # The gate"]]},
+    {"id": "hold-gp2h", "file": "hold.py", "breaks": "no quick retry after a busy answer (asked again on the normal interval)", "edits": [
+     ["                self._next_probe = now + delay", "                self._next_probe = now + (g.recheck_s if self._gate_open else g.retry_s)"]]},
+    {"id": "hold-gp3h", "file": "hold.py", "breaks": "the failed count is never started again by a decided answer", "edits": [
+     ["        self._gate_failures = 0  # a decided answer ends a run of `failed` answers\n", ""]]},
+    {"id": "hold-gp4h", "file": "hold.py", "breaks": "the gate closes one failed answer early (threshold off by one)", "edits": [
+     ["            if self._gate_failures >= g.failed_threshold:", "            if self._gate_failures >= g.failed_threshold - 1:"]]},
+    {"id": "hold-gp5h", "file": "hold.py", "breaks": "the warn line for a failed answer carries the usig", "edits": [
+     ["            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\", **probe_log_fields(obj))", "            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\", usig=obj.get(\"usig\"), **probe_log_fields(obj))"]]},
+    {"id": "hold-gb9h", "file": "hold.py", "breaks": "closing the gate does not end a busy run (no run-ended line)", "edits": [
+     ["        self._busy.end(self.log)\n        self._next_probe = now", "        self._next_probe = now"]]},
+    {"id": "hold-gb11h", "file": "hold.py", "breaks": "a newly opened port does not start a new busy run and window", "edits": [
+     ["        self._busy.decided(now, self.log)  # a new link also starts a new busy run and a new recheck window\n", ""]]},
+    {"id": "hold-gb12h", "file": "hold.py", "breaks": "a failed answer does not end a busy run", "edits": [
+     ["            self._busy.end(self.log)\n            self.log.warn(\"gate_probe_not_ok\"", "            self.log.warn(\"gate_probe_not_ok\""]]},
+    {"id": "hold-gb1h", "file": "gate.py", "breaks": "no back-off: a busy answer is always asked again after busy_retry_s", "edits": [
+     ["        delay = gate.busy_retry_s if self.count <= gate.busy_backoff_after else gate.retry_s", "        delay = gate.busy_retry_s"]]},
+    {"id": "hold-gb2h", "file": "gate.py", "breaks": "the back-off starts one busy answer early (off by one)", "edits": [
+     ["self.count <= gate.busy_backoff_after", "self.count < gate.busy_backoff_after"]]},
+    {"id": "hold-gb3h", "file": "gate.py", "breaks": "busy never counts as failed, however long no decided answer has come", "edits": [
+     ["        return delay, (now - self.since) > 2 * gate.recheck_s", "        return delay, False"]]},
+    {"id": "hold-gb4h", "file": "gate.py", "breaks": "busy counts as failed before the window has passed (once recheck_s, not twice)", "edits": [
+     ["(now - self.since) > 2 * gate.recheck_s", "(now - self.since) > gate.recheck_s"]]},
+    {"id": "hold-gb5h", "file": "gate.py", "breaks": "every busy answer is a warning, not only the first of a run", "edits": [
+     ["        if self.count == 1:\n            log.warn", "        if True:\n            log.warn"]]},
+    {"id": "hold-gb6h", "file": "gate.py", "breaks": "the end of a busy run is not logged", "edits": [
+     ["            log.info(\"gate_probe_busy_run_ended\", count=self.count)\n", "            pass\n"]]},
+    {"id": "hold-gb7h", "file": "gate.py", "breaks": "a decided answer does not start the window again (the time stays at the port opening)", "edits": [
+     ["        self.end(log)\n        self.since = now", "        self.end(log)"]]},
+    {"id": "hold-gb8h", "file": "gate.py", "breaks": "the run-ended line carries the wrong count", "edits": [
+     ["count=self.count)", "count=self.count + 1)"]]},
+    {"id": "hold-gb13h", "file": "hold.py", "breaks": "three failed answers in hold mode keep the hold (the closed state is not for good after probe_failed)", "edits": [
+     ["            self._gate_closed_for_good = True  # every close", "            self._gate_closed_for_good = reason != \"probe_failed\"  # every close"]]}
+   ]},
+  {"group": "hold-detail",
+   "reason": "authority: what the hold forwards, unchanged, and which connection a device update may use",
+   "mutants": [
+    {"id": "hold-h1", "file": "hold.py", "breaks": "the wire is re-serialised before it reaches the device", "edits": [
+     ["if self._write_request(r.wire, now):", "if self._write_request(json.dumps(json.loads(r.wire)).encode(), now):"]]},
+    {"id": "hold-h1b", "file": "hold.py", "breaks": "the wire is stripped before it reaches the device", "edits": [
+     ["if self._write_request(r.wire, now):", "if self._write_request(r.wire.strip(), now):"]]},
+    {"id": "hold-h6", "file": "hold.py", "breaks": "the Connector's own probe answer is uploaded", "edits": [
+     ["never uploaded\n            return", "never uploaded\n            self._upload_text(payload, \"iface_result\", \"result\", {})\n            return"]]},
+    {"id": "hold-h12", "file": "hold.py", "breaks": "an event whose stream is `result` is forwarded", "edits": [
+     ["STREAM_RE.match(name) and name != \"result\":", "STREAM_RE.match(name):"]]},
+    {"id": "hold-h12b", "file": "hold.py", "breaks": "any event name is forwarded as a stream", "edits": [
+     ["isinstance(name, str) and STREAM_RE.match(name) and name != \"result\":", "isinstance(name, str) and name != \"result\":"]]},
+    {"id": "hold-h27", "file": "hold.py", "breaks": "an uploaded text is re-serialised", "edits": [
+     ["            text = payload.decode(\"utf-8\")", "            text = json.dumps(json.loads(payload.decode(\"utf-8\")))"]]},
+    {"id": "hold-h34", "file": "hold.py", "breaks": "a late answer to a request that was not asked is uploaded", "edits": [
+     ["            else:\n                self.m.inc(\"upstream_dropped_total\", 1, \"unmatched\")", "            else:\n                self._upload_text(payload, \"iface_result\", \"result\", {})"]]},
+    {"id": "hold-x3", "file": "hold.py", "breaks": "the socket is kept on any link loss while DFU is configured (no arm check)", "edits": [
+     ["        if why == \"device_link_lost\" and self._dfu_keeps_socket():", "        if why == \"device_link_lost\" and self._dfu_cfg is not None:"]]},
+    {"id": "hold-x3b", "file": "hold.py", "breaks": "DFU is entered on a link loss without an armed job", "edits": [
+     ["        if self._dfu_phase == \"armed\" and self._dfu_fetch_state == \"ok\" and not self._dfu_window_over(now):", "        if self._dfu_cfg is not None and (self._dfu_phase != \"armed\" or not self._dfu_window_over(now)):"]]},
+    {"id": "hold-x9", "file": "hold.py", "breaks": "the current dfu_state is not sent again on a new socket", "edits": [
+     ["            self._send(self._dfu_last)  # a new socket", "            pass  # a new socket"]]},
+    {"id": "hold-x10", "file": "hold.py", "breaks": "a failed job holds the socket for ever (no cap)", "edits": [
+     ["        return now - self._dfu_failed_at >= self._dfu_cfg.failed_hold_s", "        return False"]]},
+    {"id": "hold-x11", "file": "hold.py", "breaks": "a bootloader port the device selector also takes is used", "edits": [
+     ["            self._boot_opener.avoid = self.cfg.device.selector", "            self._boot_opener.avoid = None"]]},
+    {"id": "hold-x12", "file": "hold.py", "breaks": "an application port the bootloader selector also takes is used while a DFU waits", "edits": [
+     ["            self.opener.avoid = dc.bootloader if dc is not None and self._dfu_phase in DFU_RECONNECT else None", "            self.opener.avoid = None"]]}
+   ]},
+  {"group": "hold-transparency",
+   "reason": "rule of AGENTS.md: a hello is uploaded as the device sent it, from this link and boot, and every drop is counted",
+   "mutants": [
+    {"id": "hold-v11", "file": "hold.py", "breaks": "the version is added to the uploaded hello", "edits": [
+     ["self._upload(\"iface_hello\", \"hello\", {\"hello\": self._hello})", "self._upload(\"iface_hello\", \"hello\", {\"hello\": {**self._hello, \"mecon_firmware_version\": \"x\"}})"]]},
+    {"id": "hold-hd1", "file": "hold.py", "breaks": "a hello kept from another application link is uploaded", "edits": [
+     ["if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:", "if self._link is None or self._hello_stale:"]]},
+    {"id": "hold-hd2", "file": "hold.py", "breaks": "a hello kept from before the device's last reboot is uploaded", "edits": [
+     ["if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:", "if self._link is None or self._hello_gen != self._link_gen:"]]},
+    {"id": "hold-h32", "file": "hold.py", "breaks": "an event is dropped without a count when the hold is down", "edits": [
+     ["        if self._state != \"connected\":\n            self.m.inc(\"upstream_dropped_total\", 1, \"socket_down\")\n            if timing is not None:", "        if self._state != \"connected\":\n            if timing is not None:"]]}
+   ]},
+  {"group": "hold-reboot-closes-gate",
+   "reason": "authority: a reboot closes the downlink gate",
+   "mutants": [
+    {"id": "hold-hd4", "file": "hold.py", "breaks": "a reboot seen in the device's answer to its enrolment probe is not noticed", "edits": [
+     ["                self._note_reboot(now)\n                if kind == \"hello\":", "                if kind == \"hello\":"]]},
+    {"id": "hold-hd12", "file": "hold.py", "breaks": "a reboot first seen in the hello answer leaves the downlink gate open", "edits": [
+     ["                    self._close_gate(\"epoch_changed\", now)  # as for any other first sight of a reboot\n", ""]]}
+   ]},
+  {"group": "console-injection",
+   "reason": "security: a wire with a line break, or over the length bound, is never written to the console",
+   "mutants": [
+    {"id": "hold-h17", "file": "hold.py", "breaks": "a console wire with CR or LF is written", "edits": [
+     ["elif self.cfg.device.mode == \"console\" and (b\"\\r\" in data or b\"\\n\" in data):", "elif False:"]]},
+    {"id": "hold-h18", "file": "hold.py", "breaks": "an over-long wire is written", "edits": [
+     ["        elif len(data) > self._max_wire:", "        elif False:"]]}
+   ]},
+  {"group": "dfu-interrupted-detail",
+   "reason": "irreversible device operations: a device cut off in an update is remembered, not updated blindly, and a stop is obeyed",
+   "mutants": [
+    {"id": "hold-z1", "file": "nordic_dfu.py", "breaks": "the transfer ignores the stop signal (no check before a frame)", "edits": [
+     ["        if self.stop is not None and self.stop.is_set():\n            raise TransferInterrupted", "        if False:\n            raise TransferInterrupted"]]},
+    {"id": "hold-z1b", "file": "hold.py", "breaks": "shutdown never sets the transfer's stop signal", "edits": [
+     ["        self._dfu_halt.set()  # a transfer ends", "        pass  # a transfer ends"]]},
+    {"id": "hold-z3", "file": "nordic_dfu.py", "breaks": "the stop packet is sent anyway when the stop comes after the last data packet", "edits": [
+     ["        if self.stop is not None and self.stop.is_set():\n            raise TransferInterrupted", "        if self.stop is not None and self.stop.is_set() and self.sent < self.total:\n            raise TransferInterrupted"]]},
+    {"id": "hold-u1", "file": "hold.py", "breaks": "a transfer cut before the first data packet counts as past the erase (sent >= 0)", "edits": [
+     ["    return sent > 0", "    return sent >= 0"]]},
+    {"id": "hold-u5", "file": "hold.py", "breaks": "the marker is cleared on the application port without a hello", "edits": [
+     ["        if self._link is not None and self._hello is not None:\n            assert self._dfu_cfg is not None and self._uf2", "        if self._link is not None:\n            assert self._dfu_cfg is not None and self._uf2"]]},
+    {"id": "hold-u8", "file": "dfu_marker.py", "breaks": "the marker is written in place, not atomically", "edits": [
+     ["    tmp = path + \".tmp\"", "    tmp = path"]]},
+    {"id": "hold-u11", "file": "hold.py", "breaks": "the marker is written by the loop, not the writer (a stop at shutdown leaves none)", "edits": [
+     ["                mark = self._record_uf2(jid, tr.sent, tr.total, err)  # here", "                mark = None  # here"]]},
+    {"id": "hold-u17", "file": "hold.py", "breaks": "an erase-phase cut is not remembered for the retry", "edits": [
+     ["        self._erase_cut = True  # before the first", "        pass  # before the first"]]},
+    {"id": "hold-u19", "file": "dfu_marker.py", "breaks": "an unreadable marker file is read as no marker", "edits": [
+     ["    except OSError:\n        return dict(UNREADABLE)", "    except OSError:\n        return None"]]},
+    {"id": "hold-u21", "file": "hold.py", "breaks": "the identity is not cleared when a new application link opens", "edits": [
+     ["        self._last_identity = None  # a new application link is", "        pass  # a new application link is"]]},
+    {"id": "hold-u22", "file": "hold.py", "breaks": "a dfu_job is armed before the current link's hello", "edits": [
+     ["        elif phase in (\"none\", \"armed\") and self._hello is None:", "        elif False:"]]}
+   ]}
+ ]
+}

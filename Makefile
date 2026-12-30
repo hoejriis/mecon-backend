@@ -95,8 +95,8 @@ check-reader-backend: ruff-setup reader-backend/.venv/.ok
 check-connector: ruff-setup connector/.venv/.ok
 	$(call ruff_check,connector)
 	cd connector && .venv/bin/python -m pytest -q -ra -n $(CONNECTOR_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS)
-	cd connector && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest scripts/test_mutation_narrow.py
-	python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
+	python3 scripts/guarded_mutation.py check connector-deploy
+	python3 scripts/mutation_run.py connector --check
 	cd connector && .venv/bin/python scripts/gen_fixtures.py
 	git diff --exit-code -- contracts/connector/v1/fixtures
 	cd connector && .venv/bin/python scripts/gen_hold_fixtures.py --check

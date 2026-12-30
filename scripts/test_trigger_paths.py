@@ -27,7 +27,7 @@ WF = os.path.join(ROOT, ".github", "workflows")
 SCRIPTS = {
     "core": ["core/scripts/mutation.py", "core/scripts/mutation-jobs.py"],
     "reader-backend": ["reader-backend/scripts/mutation.py"],
-    "connector": ["connector/scripts/mutation.py"],
+    "connector": ["connector/mutation.json"],
     "capture": ["capture/mutation.json"],
     "coverage": ["coverage/mutation.json"],
     "processing": ["processing/mutation.json"],
@@ -174,7 +174,7 @@ class Scaffolding(unittest.TestCase):
     def test_a_guarded_list_starts_scaffolding_alone(self):
         lists = [f for f in os.listdir(os.path.join(ROOT, ".github/ci/guarded-mutation")) if f.endswith(".yml")]
         moved = [s for scripts in SCRIPTS.values() for s in scripts if s.endswith("/mutation.json")]
-        self.assertGreaterEqual(len(lists) + len(moved), 10)
+        self.assertGreaterEqual(len(lists) + len(moved), 9)  # the connector's two lists are one mutation.json
         for f in lists:
             self.assertEqual(g.components_for([f".github/ci/guarded-mutation/{f}"], self.paths), {"scaffolding"}, f)
         for f in moved:
@@ -207,7 +207,7 @@ class Scaffolding(unittest.TestCase):
         tests = [f for f in self.shared if os.path.basename(f).startswith("test_")]
         # core/scripts/mutation_cov.py is imported by connector's and reader-backend's mutation scripts too, and those two
         # workflows no longer start on it: their narrowing tests run in the scaffolding job instead.
-        tests += ["connector/scripts/test_mutation_narrow.py", "reader-backend/scripts/test_mutation_narrow.py"]
+        tests += ["reader-backend/scripts/test_mutation_narrow.py"]
         self.assertGreaterEqual(len(tests), 7)
         step = re.search(r"- name: The scaffolding's own unit tests\n(.*?)(?=\n      - name:)", text, re.S)
         self.assertIsNotNone(step, "scaffolding.yml has no unit-test step")

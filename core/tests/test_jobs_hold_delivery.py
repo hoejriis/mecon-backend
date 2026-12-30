@@ -307,6 +307,28 @@ def test_repeats_refused_before_they_were_sent_never_end_the_job_unknown(w, over
     assert v["state"] == "refused" and v["outcome"]["reason"] == "nothing_ran" and v["outcome"]["device_status"] == "busy"
 
 
+@pytest.mark.parametrize("over", ["hold", "broker"])
+def test_every_repeat_answered_busy_ends_the_job_refused_at_the_abandon_deadline(w, over):
+    a = w.agent() if over == "hold" else None
+    if over == "broker":
+        w.devices[w.dev].connect("cloud")
+    job, sent = w.job(), 0
+    for _ in range(70):
+        w.worker.step()
+        if over == "broker":
+            w.links["cloud"].accept()
+        now = sent_to(a, w, job) if a else published(w, job)
+        if now > sent and w.view(job)["state"] == "dispatched":
+            answer = w.result(job, status="busy", epoch=now)  # each envelope is new: the same bytes twice are one answer
+            a.answer(answer) if a else w.devices[w.dev].send("resp", TestOnlyEnvelopes.answer(w.dev, answer))
+        sent = now
+        w.later(60)
+        if over == "broker":
+            w.devices[w.dev].status()
+    v = w.view(job)
+    assert sent > 50 and v["state"] == "refused" and v["outcome"]["device_status"] == "busy"
+
+
 def test_a_frame_with_no_answer_ends_unknown_though_the_next_was_answered_busy_and_the_hold_is_gone(w):
     a, job = w.agent(), w.job()
     w.worker.step()

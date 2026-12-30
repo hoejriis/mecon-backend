@@ -723,9 +723,13 @@ class _Tx:
 
     def nothing_left(self, a: dict) -> bool:
         """Every delivery that went out was answered ``busy``, and any other was refused before it was sent: nothing of
-        the attempt can have run."""
-        if not _asked_again(a) or self.rt is None:
+        the attempt can have run. Without the route table (no ``Reach`` port) only one delivery can be matched to its
+        answer, so more than one that went out leaves the end unknown."""
+        if not _asked_again(a):
             return False
+        if self.rt is None:
+            return _sent(a) == 1 and self.c.execute("SELECT 1 FROM jobs_controls WHERE attempt_seq = ?",
+                                                    (a["seq"],)).fetchone() is None
         _, unsent = self.handed(a)
         return all(n in unsent or d["settled"] == "device_answered"
                    for n, d in enumerate(self.rt.deliveries(a["request_seq"]), 1))

@@ -1763,7 +1763,7 @@ A mutant may name its own test files (the enrolment mutants do), and then runs o
   the revocation feed. `tests/test_tokens_cases.py` replays every case of `contracts/access-tokens/v1/cases` against
   the core, with the holds and frames the core does not serve yet emulated by the test.
 - `tests/test_jobs_lifecycle_cases.py` replays every lifecycle fixture of `contracts/job-lifecycle/v1/fixtures`
-  (A to I) step by step against the job store on a SQLite file, comparing each step's response, deliveries, ignored
+  (A to J) step by step against the job store on a SQLite file, comparing each step's response, deliveries, ignored
   count and every job's view exactly and checking each against its schema; a restart closes and reopens the store
   and must leave the persisted state unchanged. Every document of fixture K must fail its schema, and its create
   requests must be refused by the store. Beyond the fixtures it covers expiry (no fixture reaches `expired`), the

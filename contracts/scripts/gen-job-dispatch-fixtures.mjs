@@ -170,7 +170,14 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     dispatchStep('result', 18, { result: res('rq-4', 4, 'applied', { outcome: 'transmitted' }) }),
   ];
   const got = replayDispatch(s, steps);
-  write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message', kind: 'dispatch', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) });
+  write(LDIR, 'J-abandon-after-busy', lifecycle('J', 'The abandon deadline after a busy: a job whose every delivery was answered busy ends refused; one delivery that may have left without an answer keeps it unknown', [
+  create({ command: put('ctc_1') }), claim('job_1'), deliver('job_1'), refuse('rq-1', 1, 'busy'), advance(3599), advance(1),
+  create({ command: put('ctc_2') }), claim('job_2'), deliver('job_2'), refuse('rq-2', 2, 'busy'), advance(61), claim('job_2'), deliver('job_2'), advance(3539),
+  create({ command: put('ctc_3') }), claim('job_3'), deliver('job_3'), advance(61), claim('job_3'), deliver('job_3'), refuse('rq-3', 3, 'busy'), advance(3539),
+  create({ command: put('ctc_4') }), claim('job_4'), deliver('job_4'), advance(900), claim('job_4'), deliver('job_4'), refuse('rq-5', 4, 'busy'), advance(2700),
+]));
+
+write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message', kind: 'dispatch', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) });
 }
 {
   const cases = [

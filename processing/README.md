@@ -26,7 +26,7 @@ mecon-processing --config config.toml --prune             # runs one retention p
 
 Python 3.11 or newer. One runtime dependency, `cryptography` (hash-pinned in `requirements.lock`, the same pin as `reader-backend/`), for the Ed25519 check of node advertisements in the public map projection; the processing contract's own outputs use the standard library only (`sqlite3`, `json`, `hashlib`).
 
-Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && python -m pytest -q`, then `python scripts/mutation.py` (see [Mutation check](#mutation-check)).
+Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && python -m pytest -q`, then `python ../scripts/mutation_run.py processing` (see [Mutation check](#mutation-check)).
 
 ## Run against the public Meshat feed
 
@@ -122,7 +122,7 @@ SIGTERM or SIGINT stops the loop after the batch in flight has committed (or rol
 
 ### Mutation check
 
-`python scripts/mutation.py` breaks each rule in the source in turn (a reception exactly the window old deleted, the cutoff taken on the wrong side of now, a batch without its row bound, a packet a reception in the window refers to deleted, an outcome of a kept reception deleted, the hourly rebuild wiping aggregates older than the window, a dry run that deletes, a pass that never runs or gives no space back; TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older or equal advertisement becoming current, an unverified advertisement recorded, a bad key verifying, last heard moving back, the observer of a hearing lost, a replay ranked again, the clock-reset margin and its boundary, a newer advertisement without a position not withdrawing it, an undecodable advertisement not counted as a reception, each decoding limit, duplicates counted as hearings, TRACE SNR bytes stored as a path, the path bytes or their hash size lost, and the backfill counting a duplicate report, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
+`python ../scripts/mutation_run.py processing` first runs the suite on the unmutated tree (it must pass), then breaks the source in one place at a time, checks that a test fails, and restores the file. `mutation.json` holds the breaks of guarded code, each with the reason it is guarded: what the retention prune may delete, an advertisement whose signature does not verify, and the withdrawal of a position. One that no test notices fails the run. The other breaks (a comparison, a condition, a call left out) are generated from the source and only reported.
 
 ## Parity with another implementation
 

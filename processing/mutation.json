@@ -1,0 +1,76 @@
+{
+ "src": "src/mecon_processing",
+ "tests": [],
+ "always": ["processing/tests/", "processing/pyproject.toml", "contracts/observation-processing/"],
+ "groups": [
+  {"group": "retention-deletion",
+   "reason": "destructive: retention window, no deletion of rows still referenced, aggregates rebuild, retention mark, dry run",
+   "mutants": [
+    {"id": "r1", "file": "store.py", "breaks": "a reception exactly the window old is deleted", "edits": [
+     ["\" WHERE received_at < ? ORDER BY received_at LIMIT ?\", (cutoff, limit))", "\" WHERE received_at <= ? ORDER BY received_at LIMIT ?\", (cutoff, limit))"]]},
+    {"id": "r2", "file": "store.py", "breaks": "the cutoff is the window after now, not before", "edits": [
+     ["    ms = int(now * 1000) - days * 86_400_000", "    ms = int(now * 1000) + days * 86_400_000"]]},
+    {"id": "r7", "file": "store.py", "breaks": "a packet a reception in the window refers to is deleted", "edits": [
+     ["            \" AND NOT EXISTS (SELECT 1 FROM receptions r WHERE r.packet_id = packets.packet_id AND r.received_at >= ?)\"\n            \" LIMIT ?\", (cutoff, cutoff, limit)).fetchall()", "            \" LIMIT ?\", (cutoff, limit)).fetchall()"]]},
+    {"id": "r8", "file": "store.py", "breaks": "a packet exactly the window old is deleted", "edits": [
+     ["\"SELECT packet_id FROM packets INDEXED BY packets_last_seen WHERE last_seen_at < ?\"", "\"SELECT packet_id FROM packets INDEXED BY packets_last_seen WHERE last_seen_at <= ?\""]]},
+    {"id": "r9", "file": "store.py", "breaks": "the rebuild wipes the aggregates older than the window", "edits": [
+     ["                b._c.execute(\"DELETE FROM hours WHERE hour >= ?\", (floor,))", "                b._c.execute(\"DELETE FROM hours\")"]]},
+    {"id": "r10", "file": "store.py", "breaks": "the rebuild ignores the retention mark", "edits": [
+     ["            floor = None if row is None else first_whole_hour(row[0])", "            floor = None"]]},
+    {"id": "r11", "file": "store.py", "breaks": "the rebuild floor is rounded down to the hour the cutoff falls in", "edits": [
+     ["    ms = -(-ms // 3_600_000) * 3_600_000", "    ms = ms // 3_600_000 * 3_600_000"]]},
+    {"id": "r12", "file": "store.py", "breaks": "an outcome of a reception still held is deleted", "edits": [
+     ["        if low is not None:\n            bound = min(bound, low - 1)\n        ids =", "        if low is not None:\n            bound = bound\n        ids ="]]},
+    {"id": "r13", "file": "store.py", "breaks": "a dry run deletes", "edits": [
+     ["        if dry_run:\n            return self._prune_plan(cutoff)", "        if False:\n            return self._prune_plan(cutoff)"]]},
+    {"id": "r14", "file": "store.py", "breaks": "the retention mark can move back", "edits": [
+     ["pruned_before = MAX(pruned_before, excluded.pruned_before),", "pruned_before = excluded.pruned_before,"],
+     ["pruned_capture_id = MAX(pruned_capture_id, excluded.pruned_capture_id)", "pruned_capture_id = excluded.pruned_capture_id"]]},
+    {"id": "r15", "file": "store.py", "breaks": "a deleted reception leaves its path behind", "edits": [
+     ["        self._c.executemany(\"DELETE FROM reception_paths WHERE capture_id = ?\", ids)\n", ""]]},
+    {"id": "r16", "file": "store.py", "breaks": "a window under a day is accepted by the cutoff", "edits": [
+     ["isinstance(days, int) and not isinstance(days, bool) and days >= MIN_RETENTION_DAYS", "isinstance(days, int) and days >= 0"]]},
+    {"id": "r17", "file": "config.py", "breaks": "a window under a day is accepted by the configuration", "edits": [
+     ["_is_int(days) and days >= MIN_RETENTION_DAYS", "_is_int(days) and days >= 0"]]},
+    {"id": "r22", "file": "__main__.py", "breaks": "the command line prune ignores the dry run", "edits": [
+     ["dry_run=a.dry_run, log=log)", "dry_run=False, log=log)"]]}
+   ]},
+  {"group": "advertisement-signature",
+   "reason": "security: an advertisement whose signature does not verify is never recorded",
+   "mutants": [
+    {"id": "v11", "file": "adverts.py", "breaks": "the signature is part of the signed bytes", "edits": [
+     ["signed=key + ts_bytes + app,", "signed=key + ts_bytes + signature + app,"]]},
+    {"id": "v22", "file": "processor.py", "breaks": "an advertisement whose signature does not verify is recorded", "edits": [
+     ["            if verified(advert):", "            if True:"]]},
+    {"id": "v23", "file": "adverts.py", "breaks": "a key that is not a curve point verifies", "edits": [
+     ["    except (InvalidSignature, ValueError):\n        return False", "    except (InvalidSignature, ValueError):\n        return True"]]}
+   ]},
+  {"group": "position-privacy",
+   "reason": "irreversible: a newer advertisement without a position withdraws it, so a position is not kept public",
+   "mutants": [
+    {"id": "v21", "file": "store.py", "breaks": "a newer advertisement without a position does not withdraw the position", "edits": [
+     ["        elif supersedes(", "        elif a.latitude is not None and supersedes("]]}
+   ]},
+  {"group": "retention-detail",
+   "reason": "destructive: the prune's batch bound, its stop between batches and its schedule",
+   "mutants": [
+    {"id": "r3", "file": "store.py", "breaks": "a reception batch has no row bound", "edits": [
+     ["\" WHERE received_at < ? ORDER BY received_at LIMIT ?\", (cutoff, limit))", "\" WHERE received_at < ? ORDER BY received_at\", (cutoff,))"]]},
+    {"id": "r4", "file": "store.py", "breaks": "a packet batch has no row bound", "edits": [
+     ["            \" LIMIT ?\", (cutoff, cutoff, limit)).fetchall()", "            \"\", (cutoff, cutoff)).fetchall()"]]},
+    {"id": "r5", "file": "store.py", "breaks": "an outcome batch has no row bound", "edits": [
+     ["ORDER BY capture_id LIMIT ?\",\n                              (bound, limit)).fetchall()", "ORDER BY capture_id\",\n                              (bound,)).fetchall()"]]},
+    {"id": "r6", "file": "store.py", "breaks": "a batch size over the bound is accepted", "edits": [
+     ["        if not (isinstance(batch, int) and 1 <= batch <= PRUNE_BATCH):", "        if False:"]]},
+    {"id": "r18", "file": "store.py", "breaks": "a stop between batches is ignored", "edits": [
+     ["                if stop is not None and stop():\n                    counts[\"complete\"] = False", "                if False:\n                    counts[\"complete\"] = False"]]},
+    {"id": "r19", "file": "store.py", "breaks": "a new store is not incremental", "edits": [
+     ["        self._conn.execute(\"PRAGMA auto_vacuum=INCREMENTAL\")\n", ""]]},
+    {"id": "r20", "file": "__main__.py", "breaks": "a pass does not give freed pages back", "edits": [
+     ["counts[\"vacuumed_pages\"] = store.incremental_vacuum(stop=stop)", "counts[\"vacuumed_pages\"] = 0"]]},
+    {"id": "r21", "file": "__main__.py", "breaks": "the service never prunes", "edits": [
+     ["    pruner.start()\n", "    pass\n"]]}
+   ]}
+ ]
+}

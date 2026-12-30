@@ -30,7 +30,7 @@ SCRIPTS = {
     "connector": ["connector/scripts/mutation.py"],
     "capture": ["capture/mutation.json"],
     "coverage": ["coverage/scripts/mutation.py"],
-    "processing": ["processing/scripts/mutation.py"],
+    "processing": ["processing/mutation.json"],
 }
 
 # The representative component: the one workflow besides scaffolding that a scaffolding change starts, and the shared

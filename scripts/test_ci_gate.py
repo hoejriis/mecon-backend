@@ -158,6 +158,8 @@ class Plan(unittest.TestCase):
             scheduled = re.search(r"^  schedule:", text, re.M) is not None
             self.assertTrue(group.group(1).endswith("-" + (nightly if scheduled else per_commit)), (fname, group.group(1)))
             self.assertIsNotNone(cancel, fname)
+            if "labeled" in text:  # Inherit.test_which_label_events_cancel_the_run_in_progress reads these
+                continue
             self.assertEqual(cancel.group(1), pr_or_nightly if scheduled else pr_only, fname)
         self.assertGreaterEqual(checked, len(g.COMPONENTS))
 
@@ -621,7 +623,8 @@ class Scope(unittest.TestCase):
 
     def test_every_job_waits_for_scope(self):
         for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
-            self._check_workflow(fname)
+            if comp != "core":  # one job per component: its scope is a step of the test job (OneJobCore)
+                self._check_workflow(fname)
         self._check_workflow("images.yml")
 
     def _check_workflow(self, fname):
@@ -698,6 +701,140 @@ class Scope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneJobCore(unittest.TestCase):
+    """Issue #401: core's test job also scopes, counts the mutants and says which mutation jobs follow it."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "core.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+
+    def _shell(self, step):
+        """The `run: |` text of a step of the test job."""
+        block = self.jobs["test"].split(f"      - name: {step}", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        return "".join(line[10:] if line.strip() else "\n" for line in body.splitlines(True))
+
+    def _plan(self, counts=(5, 5), labels="[]", base="HEAD", **env):
+        """Runs the planning step in a scratch repository with a stub `python` (the counts) and `curl` (the labels)."""
+        with tempfile.TemporaryDirectory() as d:
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", d]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            os.makedirs(os.path.join(d, "core"))
+            os.makedirs(os.path.join(d, "bin"))
+            stub = ('#!/bin/sh\n[ -n "$FAIL" ] && exit 3\n[ -z "$MUTATION_BASE" ] && echo "every mutant"\n'
+                    f'case "$1" in scripts/mutation.py) echo {counts[0]} ;; *) echo {counts[1]} ;; esac\n')
+            curl = "#!/bin/sh\nexit 7\n" if labels is None else f"#!/bin/sh\necho '{labels}'\n"
+            for name, text in (("python", stub), ("curl", curl)):
+                path = os.path.join(d, "bin", name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(path, 0o755)
+            out = os.path.join(d, "out")
+            open(out, "w").close()
+            if base == "HEAD":
+                base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            full = {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_OUTPUT": out,
+                    "RUNNER_TEMP": d, "EVENT": "pull_request", "GITHUB_REF": "refs/pull/1/head", "PR": "1", "BASE": base,
+                    "FULL": "", "MUTATION": "true", "GH_TOKEN": "x", "GITHUB_API_URL": "u", "GITHUB_REPOSITORY": "o/r", **env}
+            p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self._shell("How the mutants run")], cwd=d, env=full,
+                               capture_output=True, text=True)
+            with open(out, encoding="utf-8") as f:
+                got = dict(line.split("=", 1) for line in f.read().splitlines())
+            return p.returncode, got, base
+
+    def test_a_pull_request_runs_each_set_in_one_job(self):
+        rc, got, base = self._plan((300, 200))
+        self.assertEqual((rc, got), (0, {"base": base, "core": "one", "jobs": "one"}))
+
+    def test_nothing_selected_starts_no_job_and_a_large_selection_keeps_the_shards(self):
+        self.assertEqual({k: v for k, v in self._plan((0, 201))[1].items() if k != "base"}, {"core": "none", "jobs": "shards"})
+        self.assertEqual(self._plan((301, 0))[1]["core"], "shards")
+
+    def test_full_ci_unknown_labels_and_an_unknown_base_select_every_mutant(self):
+        for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"base": "f" * 40}, {"base": ""}):
+            rc, got, _ = self._plan((810, 196), **kw)
+            self.assertEqual((rc, got), (0, {"base": "", "core": "shards", "jobs": "one"}), kw)
+
+    def test_runs_without_mutants(self):
+        none = {"core": "none", "jobs": "none"}
+        for env in ({"MUTATION": "false"}, {"FULL": "false"}, {"EVENT": "push", "GITHUB_REF": "refs/heads/main", "MUTATION": ""}):
+            self.assertEqual(self._plan(**env)[:2], (0, none), env)
+
+    def test_nightly_and_manual_runs_keep_the_shards(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(self._plan(EVENT=event, MUTATION="")[1], {"core": "shards", "jobs": "shards"})
+
+    def test_a_failed_count_fails_the_job(self):
+        self.assertNotEqual(self._plan(FAIL="1")[0], 0)
+
+    def test_the_verdict_awaits_exactly_the_jobs_that_follow(self):
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        for event, core, jobs, want in (
+                ("pull_request", "one", "one", "mutation-changed,jobs-mutation-changed"), ("pull_request", "one", "none", "mutation-changed"),
+                ("push", "none", "none", ""), ("pull_request", "shards", "one", "jobs-mutation-changed,mutation-all"),
+                ("pull_request", "none", "shards", "mutation-all"), ("pull_request", "", "", ""),
+                # a nightly is advisory: nothing re-evaluates main's gate after its shards, so it must not wait for them
+                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "mutation-all")):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
+                                 check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, core, jobs))
+
+    def test_jobs_start_only_after_a_green_test_job(self):
+        for job, out, how in (("mutation-changed", "core", "one"), ("jobs-mutation-changed", "jobs", "one"),
+                              ("mutation", "core", "shards"), ("jobs-mutation", "jobs", "shards")):
+            cond = re.search(r"(?m)^    if:(.*)$", self.jobs[job]).group(1)
+            self.assertIn("!failure() && !cancelled()", cond, job)
+            self.assertIn(f"needs.test.outputs.{out} == '{how}'", cond, job)
+            self.assertRegex(self.jobs[job], r"(?m)^    needs: test$", job)
+        for job in ("mutation-changed", "jobs-mutation-changed", "mutation-all"):  # each gating job ends with an evaluation
+            self.assertIn(f"evaluate --component core --job {job} ", self.jobs[job])
+        self.assertEqual(sorted(self.jobs), sorted(["test", "mutation-changed", "jobs-mutation-changed", "mutation",
+                                                    "jobs-mutation", "mutation-all", "mutation-report"]))
+
+    def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
+        steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
+        self.assertIn("continue-on-error: true", steps[1])  # no answer: everything runs
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', steps[1])
+        for s in steps[2:]:
+            self.assertRegex(s, r"(?m)^        if: .*steps\.scope\.outputs\.run != 'false'", s[:80])
+
+    def test_the_gate_waits_for_the_awaited_jobs_only(self):
+        def st(await_, **native):
+            rows = {"verdict/core": ("success", f"tests=5 mutation=on await={await_}"), "core / test (pull_request)": ("success", "")}
+            rows.update({f"core / {j.replace('_', '-')} (pull_request)": (s, "") for j, s in native.items()})
+            return g.decide({"core"}, rows)[0]
+        self.assertEqual(st("none"), "pass")
+        self.assertEqual(st("none", mutation_all="pending"), "pass")  # it will be skipped: not waited for
+        self.assertEqual(st("mutation-changed", mutation_all="success"), "wait")  # not reported yet
+        self.assertEqual(st("mutation-changed", mutation_changed="pending"), "wait")
+        self.assertEqual(st("mutation-changed", mutation_changed="failure"), "fail")
+        both = "mutation-changed,jobs-mutation-changed"
+        self.assertEqual(st(both, mutation_changed="success"), "wait")
+        self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="failure"), "fail")
+        self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="success"), "pass")
+
+    def test_a_manual_run_on_a_pull_requests_head_does_not_turn_its_gate_green(self):
+        # Its verdict replaces the pull request's own, so it must name the job that judges the full set, and that job must run.
+        cond = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-all"]).group(1)
+        self.assertNotIn("workflow_dispatch", cond)
+        self.assertIn("github.event_name != 'schedule'", cond)
+        for before in ({"core / mutation-changed (pull_request)": ("failure", "")},  # a mutant survived
+                       {"core / mutation-changed (pull_request)": ("pending", "")}, {}):  # still running; no label
+            rows = {"verdict/core": ("success", "tests=5 mutation=na await=mutation-all"),
+                    "core / test (workflow_dispatch)": ("success", ""), **before}
+            self.assertEqual(g.decide({"core"}, rows)[0], "wait")
+            for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+                # newest first, as the API lists them: the pull request's own mutation-all was skipped, which reads success
+                rows2 = {"core / mutation-all (workflow_dispatch)": (state, ""), **rows, "core / mutation-all (pull_request)": ("success", "")}
+                self.assertEqual(g.decide({"core"}, rows2)[0], want, (before, state))
+
+    def test_the_longest_verdict_fits_a_status_description(self):
+        text = "tests=99999 mutation=early await=mutation-changed,jobs-mutation-changed,mutation-all"
+        self.assertLessEqual(len(text), g.DESCRIPTION_CAP)
 
 
 class MutationLabel(unittest.TestCase):
@@ -831,12 +968,13 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("--mutation", text, fname)
                 continue
             self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
-            self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+            if comp != "core":
+                self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
             self.assertIn("--pr \"$PR\"", text, fname)
             self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
-        for fname, jobs in {"core.yml": ["select", "mutation"], "reader-backend.yml": ["select", "mutation"],
+        for fname, jobs in {"reader-backend.yml": ["select", "mutation"],
                             "ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
                             "contracts.yml": ["mutation", "mutation-changed"], "connector.yml": ["mutation"]}.items():
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
@@ -937,6 +1075,17 @@ class Inherit(unittest.TestCase):
         g.evaluate_and_post(f, "o/r", "s")
         self.assertEqual(f.gate(), "success")
 
+    def test_an_inherited_verdict_still_names_the_jobs_that_follow(self):
+        """Core's label run counts its mutants and names the jobs that try them; the gate waits for exactly those."""
+        forge, f = self._pushed()
+        for await_, want, gate in (("mutation-changed", "await=mutation-changed", "pending"), ("", "await=none", "success")):
+            self._main(forge, "verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests",
+                       "2020", "--await", await_, "--sha", "aaaa")
+            self.assertEqual([r for r in f.rows if r["context"] == "verdict/core"][-1]["description"],
+                             f"tests=2020 mutation=on {want} inherited")
+            self.assertEqual(f.gate(), gate)
+            self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "inherited_tests=2020\n")
+
     def test_an_inherited_count_does_not_hide_a_failed_job(self):
         """Three components run their mutants in the test job: a surviving mutant fails it, and the next run tests again."""
         forge, f = self._pushed()
@@ -960,8 +1109,31 @@ class Inherit(unittest.TestCase):
                 needs = re.search(r"(?m)^    needs:(.*)$", jobs[a]).group(1)
                 self.assertIn(job, re.findall(r"[A-Za-z0-9_-]+", needs), f"{fname}: {a}")
 
+    def test_which_label_events_cancel_the_run_in_progress(self):
+        """`mutation` and `full-ci` do: a label's run that waits behind a queued run waited 15 hours. No other label event
+        does: a priority label, or the removal of a label, would throw away running tests for nothing."""
+        cases = [("pull_request", a, "", True) for a in ("opened", "synchronize", "reopened")]
+        cases += [("pull_request", "labeled", n, n in ("mutation", "full-ci")) for n in ("mutation", "full-ci", "P2", "area:core")]
+        cases += [("pull_request", "unlabeled", n, False) for n in ("mutation", "full-ci", "P2")]
+        cases += [("schedule", "", "", True), ("push", "", "", False), ("workflow_dispatch", "", "", False)]
+        seen = 0
+        for _wf, fname, _job, _also in g.COMPONENTS.values():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            if "labeled" not in text:
+                continue
+            seen += 1
+            expr = re.search(r"(?m)^  cancel-in-progress: \$\{\{ (.*) \}\}$", text).group(1)
+            py = re.sub(r"!(?!=)", " not ", expr).replace("&&", " and ").replace("||", " or ")
+            for name in ("github.event_name", "github.event.action", "github.event.label.name"):
+                py = re.sub(re.escape(name) + r"\b", name.replace(".", "_"), py)
+            for event, action, label, want in cases:
+                got = eval(py, {"contains": lambda a, b: b in a, "github_event_name": event, "github_event_action": action,
+                                "github_event_label_name": label})
+                self.assertIs(got, want, (fname, event, action, label))
+        self.assertEqual(seen, 8)
+
     def test_every_labelled_workflow_is_wired(self):
-        run_tests = "!needs.scope.outputs.inherited_tests"
         for comp, (_wf, fname, job, _also) in g.COMPONENTS.items():
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 text = f.read()
@@ -969,13 +1141,18 @@ class Inherit(unittest.TestCase):
                 self.assertNotIn("inherited_tests", text, fname)
                 continue
             jobs = Scope._jobs(text)
-            self.assertIn("inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}", jobs["scope"], fname)
-            step = jobs["scope"].split("      - id: inherit\n", 1)[1]
+            if "scope" in jobs:
+                where, run_tests = "scope", "!needs.scope.outputs.inherited_tests"
+                self.assertIn("inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}", jobs["scope"], fname)
+            else:  # one job per component (Issue #401): the step stands in the test job itself
+                where, run_tests = job, "!steps.inherit.outputs.inherited_tests"
+            step = jobs[where].split("      - id: inherit\n", 1)[1].split("\n      - ", 1)[0]
+            self.assertIn("continue-on-error: true", step, fname)
             # only a label event: a push and a reopened pull request always test
-            self.assertIn("if: github.event_name == 'pull_request' && contains(github.event.action, 'label')\n", step, fname)
+            self.assertRegex(step, r"(?m)^        if: .*github\.event_name == 'pull_request' && contains\(github\.event\.action, 'label'\)$", fname)
             self.assertIn(f"ci_gate.py inherit --component {comp}\n", step, fname)
             self.assertIn('--sha "${{ github.event.pull_request.head.sha }}"', step, fname)
-            self.assertIn('--inherited-tests "${{ needs.scope.outputs.inherited_tests }}"', jobs[job], fname)
+            self.assertIn(f'--inherited-tests "${{{{ {run_tests[1:]} }}}}"', jobs[job], fname)
             steps = re.split(r"(?m)^(?=      - )", jobs[job])[1:]
             suites = [s for s in steps if re.search(r"make check-|npm run e2e|_process_check\.sh", s)]
             self.assertTrue(any("make check-" in s for s in suites), fname)

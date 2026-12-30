@@ -22,7 +22,9 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: contracts-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || github.event.action == 'labeled' && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
   # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every

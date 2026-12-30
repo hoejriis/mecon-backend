@@ -43,12 +43,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   branch is ready for review. Adding the label starts the mutation jobs on the current head; a push to a labelled
   pull request runs them on the new head; removing the label stops them on later pushes. Lint, unit tests and build
   run on every push as before. The label (like `full-ci`, which counts as having it) is read by each workflow's
-  `scope` job, which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
+  `scope` job (in core a step of the `test` job), which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
   gate fails a verdict that says `off`, since a skipped job reports success. Pushes to `main`, nightly runs and manual
-  runs do not read the label. Adding or removing any label starts the workflows again on the same head (they
-  replace the run in progress).
+  runs do not read the label. Adding or removing any label starts the workflows again on the same head. Adding
+  `mutation` or `full-ci` cancels the run in progress; any other label event waits for it.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
-  only the mutation jobs (Issue #455): the `scope` job's `inherit` step writes the output `inherited_tests`, the test
+  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core has it in its one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
   verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
   Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.
@@ -68,6 +68,14 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `MUTATION_ROTATE=i/n` runs every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n
   nights; `MUTATION_SAMPLE=off` turns the sample off.
   If nothing is selected, no mutation shards start.
+- In core, a pull request runs one `test` job and at most one job per mutant set (Issue #401). The `test` job decides
+  the scope, runs lint, the tests and the start-up check, counts the selected mutants and posts the verdict. Then
+  `mutation-changed` runs the `mutation.py` mutants and `jobs-mutation-changed` the `mutation-jobs.py` ones, each with
+  one install and one control run; a set with nothing selected starts no job. A selection of more than 300 or 200
+  mutants, which would not fit in 45 minutes, runs in the shards instead; the same limits apply with `full-ci`, while
+  nightly and manual runs always use the shards. The
+  verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The other components still
+  have separate `scope` and selection jobs.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -97,7 +105,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
-  (`scripts/ci_gate.py scope`). Every other job waits for it and is skipped when the diff is outside the filter; when
+  (`scripts/ci_gate.py scope`; in core it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
   the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main

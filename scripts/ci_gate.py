@@ -192,6 +192,13 @@ def mutation_of(description):
     return m.group(1) if m else None
 
 
+def awaited_of(description, default):
+    """The gating jobs that follow a verdict's own job: the ones it names (`await=a,b`, or `await=none`), else the
+    component's fixed list. A run that knows which mutation jobs it starts names exactly those (Issue #401)."""
+    m = re.search(r"\bawait=([\w,-]+)", description or "")
+    return list(default) if not m else [] if m.group(1) == "none" else m.group(1).split(",")
+
+
 def mutation_wanted(labels):
     """Whether a pull request's mutation jobs run: it carries the `mutation` or the `full-ci` label. None (labels
     unknown) counts as wanted: when in doubt the jobs run."""
@@ -239,7 +246,7 @@ def decide(changed, statuses):
         vctx = f"verdict/{name}"
         v = statuses.get(vctx)
         nctx, native = find_native_ctx(statuses, wf, job)
-        found = {j: find_native_ctx(statuses, wf, j) for j in also}
+        found = {j: find_native_ctx(statuses, wf, j) for j in awaited_of(v and v[1], also)}
         extras = {j: s for j, (_c, s) in found.items()}
         bad_extra = [j for j, s in extras.items() if s in BAD]
         if bad_extra:
@@ -498,7 +505,8 @@ def cmd_verdict(a):
     if state == "success" and n <= 0:
         state = "failure"
     api = make_api(a.api, os.environ["GH_TOKEN"])
-    text = f"tests={n} mutation={a.mutation}" + (" inherited" if inherited and n else "")
+    text = (f"tests={n} mutation={a.mutation}" + ("" if a.awaits is None else f" await={a.awaits or 'none'}")
+            + (" inherited" if inherited and n else ""))
     post_status(api, a.repo, a.sha, f"verdict/{a.component}", state, text)
     print(f"verdict/{a.component}: {state} {text}")
     # This job's own native status is still pending while this step runs: count the job as finished with this state,
@@ -589,6 +597,8 @@ def main(argv=None):
     # `off`: a pull request without the label, whose mutation jobs were skipped; `on`: it ran them; `na`: not a pull request
     v.add_argument("--mutation", choices=["on", "off", "na"], default="na")
     v.add_argument("--inherited-tests", default="")  # what `inherit` wrote; empty when this run ran the tests itself
+    # the jobs of this run the gate still waits for, comma-separated (empty: none); without it the component's fixed list
+    v.add_argument("--await", dest="awaits")
     v.add_argument("--junit", action="append", default=[])
     v.add_argument("--log", action="append", default=[])
     a = p.parse_args(argv)

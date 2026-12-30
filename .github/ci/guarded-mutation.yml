@@ -316,6 +316,9 @@ scripts:
       - group: of-offer-once-and-final
         ids: [of-s1, of-s2, of-s3, of-u1, of-u2, of-u3, of-b1]
         reason: "irreversible: an offer is made once with its audit or not at all, a closed one is final and never deleted, and it never asks for the removal of the broker login of a device in use"
+      - group: oa-offer-to-address
+        ids: [oa-l1, oa-l2, oa-l3, oa-l4, oa-l5, oa-l6, oa-i1, oa-i2, oa-i3, oa-i4, oa-i5, oa-n1, oa-n2, oa-n3, oa-s1, oa-s2]
+        reason: "authority and disclosure: a Fleet Owner never learns whether an address has an account, and an offer invites only an address with no account, as a user, once per apply that committed and within the caps"
       - group: ow-offer-withdrawal
         ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
         reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
@@ -328,17 +331,17 @@ scripts:
       - group: mv-move-audited
         ids: [mv-u1, mv-u2, mv-u3, mv-s1]
         reason: "authority: a move is in the audit of both fleets and raises the device's revision, so that a preview made before it is stale"
-      - group: oa-offer-answer-authority
-        ids: [oa-a1, oa-a2, oa-a3, oa-a4, oa-a5, oa-s1, oa-s2, oa-s3, oa-s4]
+      - group: an-offer-answer-authority
+        ids: [an-a1, an-a2, an-a3, an-a4, an-a5, an-s1, an-s2, an-s3, an-s4]
         reason: "authority: only the account a device is offered to sees and answers the offer, only while it is open, and no agent token does"
-      - group: oa-offer-answer-once
-        ids: [oa-k1, oa-k2, oa-k3, oa-k4, oa-u1, oa-u2, oa-m1]
+      - group: an-offer-answer-once
+        ids: [an-k1, an-k2, an-k3, an-k4, an-u1, an-u2, an-m1]
         reason: "authority: one answer per offer, audited, repeated only to the same caller for the same request"
-      - group: oa-offer-accept-rules
-        ids: [oa-r1, oa-r2, oa-r3, oa-r4, oa-r5, oa-r6, oa-r7, oa-r8]
+      - group: an-offer-accept-rules
+        ids: [an-r1, an-r2, an-r3, an-r4, an-r5, an-r6, an-r7, an-r8]
         reason: "authority: an accept asks every rule of an assignment again, the offerer's right first, and assigns in the offerer's name"
-      - group: oa-offer-capability-truth
-        ids: [oa-c1, oa-c2]
+      - group: an-offer-capability-truth
+        ids: [an-c1, an-c2]
         reason: "authority: the lookup never promises offers the core does not serve, and a facade that does not know the capability is not sent it"
     unsure:
       - group: dl-lifecycle-request-form

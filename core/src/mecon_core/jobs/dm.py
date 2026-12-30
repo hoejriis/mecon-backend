@@ -10,9 +10,9 @@ before every delivery (``dm-authority-recheck``).
 
 **What is carried.** ``device.reboot``: it is in the dispatch catalogue, signed by this Backend and delivered by
 the broker worker. And the changes that make no job: a Fleet Owner's removal, revocation and report of loss of
-a device (``NO_JOB``, below), its move to another fleet (``MOVE``, below), an offer of it to an account of the fleet, and
+a device (``NO_JOB``, below), its move to another fleet (``MOVE``, below), an offer of it to an account of the fleet or to an email address, and
 the withdrawal of one (``OFFER`` and ``WITHDRAW``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
-settings, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
+settings) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
 the core never accepts work it cannot carry. The three reads (health, diagnostics and logs) need dispatch ops the
 catalogue does not hold yet (device-management contract, "needs from other contracts"), so no read route is served.
 
@@ -38,6 +38,13 @@ older one and writes an entry for each, in one transaction. It answers ``job: nu
 device's revision and its credentials as they are. **A withdrawal** (``device.offer_withdraw``, ``dm-offer-withdraw``) is
 any Fleet Owner's, whoever made the offer. An offer that is not the device's is ``not_found``, and one no longer pending is
 ``offer_expired``, ``offer_answered`` or ``offer_withdrawn``, at the preview and again at the apply.
+
+**An offer to an address** (``address`` in place of ``account_id``, ``dm-offer-address``) needs no account. The address is
+normalised as the identity module does it and never looked up for the caller: the preview, the apply, the offers and the
+device's audit are the same whether or not it has an account. The apply asks the identity module (``invite``, the route's)
+for the invitation of an address with no account in the same transaction, and the route mails it once that has committed, so
+a mail that fails changes no answer. A core that cannot mail refuses every address alike (``not_enabled``), and so does a
+cap on such offers (``unavailable``), which counts every address.
 
 **A move** (``device.move`` with ``fleet_id``, ``dm-move``) is a Fleet Owner's who owns the destination too. The destination is
 looked up as any fleet is: ``not_found`` for one the caller has no relation to, ``forbidden`` for one they do not own. A
@@ -71,15 +78,20 @@ import json
 import re
 import secrets
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import access
 from ..devices import api as devices_api
+from ..identity import api as identity_api
 from ..tokens import api as tokens_api
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
 from .store import JobStore, Settings
+
+# (connection, address, the account that offers, now): the invitation of an address with no account, in the transaction.
+Invite = Callable[[sqlite3.Connection, str, str, int], None]
 
 PREVIEW_TTL_S = 300
 JOB_TTL_S = 604800
@@ -180,6 +192,7 @@ class DeviceJobs:
     peer_id: str
     enrolments: object | None = None
     clock: Clock | None = None
+    mails: bool = False  # the core can mail an invitation (set by the routes): without it no address is offered a device
     _store: JobStore | None = field(default=None, init=False, repr=False)
 
     # ---- the store on the writer's connection ---------------------------------------------------------------------
@@ -326,7 +339,7 @@ class DeviceJobs:
         return out
 
     @staticmethod
-    def _may_offer(c: sqlite3.Connection, device_id: str, account_id: str) -> None:
+    def _may_offer(c: sqlite3.Connection, device_id: str, account_id: str | None) -> None:
         try:
             devices_api.check_offer(c, device_id, account_id)
         except devices_api.DevicesRefused as e:
@@ -334,7 +347,7 @@ class DeviceJobs:
 
     def _offer_change(self, c: sqlite3.Connection, device_id: str, body: dict, now: int) -> tuple[dict, dict]:
         """The arguments of an offer and what it does, as its preview names it. An offer names exactly one of an account
-        and an address; an offer to an address is not carried yet (Issue #495), and says so whatever the address is."""
+        and an address."""
         if not set(body) <= {"operation", "account_id", "address", "expires_in_s"} \
                 or ("account_id" in body) == ("address" in body):
             raise Refused("invalid_value")
@@ -342,18 +355,32 @@ class DeviceJobs:
         if type(ttl) is not int or not devices_api.OFFER_TTL_MIN_S <= ttl <= devices_api.OFFER_TTL_MAX_S:
             raise Refused("invalid_value")
         if "address" in body:
-            raise Refused("not_enabled")
-        account = body["account_id"]
-        if not isinstance(account, str) or _ID.fullmatch(account) is None:
-            raise Refused("invalid_value")
-        self._may_offer(c, device_id, account)
-        return {"account_id": account, "expires_in_s": ttl}, {
-            "offer_account_id": account, "offer_expires_at": now + ttl,
+            to = {"address": self._address(body["address"])}
+            if not self.mails:
+                raise Refused("not_enabled")
+        else:
+            to = {"account_id": body["account_id"]}
+            if not isinstance(to["account_id"], str) or _ID.fullmatch(to["account_id"]) is None:
+                raise Refused("invalid_value")
+        self._may_offer(c, device_id, to.get("account_id"))
+        return {**to, "expires_in_s": ttl}, {
+            **{f"offer_{k}": v for k, v in to.items()}, "offer_expires_at": now + ttl,
             "withdraws_offer_id": devices_api.pending_offer(c, device_id, now)}
 
     @staticmethod
-    def _open_offer(c: sqlite3.Connection, device_id: str, offer_id: str, now: int) -> str:
-        """The account offered the device by its pending offer ``offer_id``."""
+    def _address(v: object) -> str:
+        """An email address as the identity module keeps it, or ``invalid_value``."""
+        try:
+            if not isinstance(v, str):
+                raise Refused("invalid_value")
+            v.encode("utf-8")  # a lone surrogate is no text the core can keep
+            return identity_api.normalize_address(v)
+        except (UnicodeEncodeError, identity_api.IdentityRefused):
+            raise Refused("invalid_value") from None
+
+    @staticmethod
+    def _open_offer(c: sqlite3.Connection, device_id: str, offer_id: str, now: int) -> str | None:
+        """The account offered the device by its pending offer ``offer_id``, or None for one made to an address."""
         try:
             return devices_api.open_offer(c, device_id, offer_id, now)[1]
         except devices_api.DevicesRefused as e:
@@ -364,8 +391,8 @@ class DeviceJobs:
         offer_id = body.get("offer_id")
         if set(body) != {"operation", "offer_id"} or not isinstance(offer_id, str) or _ID.fullmatch(offer_id) is None:
             raise Refused("invalid_value")
-        return {"offer_id": offer_id}, {"offer_id": offer_id,
-                                        "offer_account_id": self._open_offer(c, device_id, offer_id, now)}
+        account = self._open_offer(c, device_id, offer_id, now)
+        return {"offer_id": offer_id}, {"offer_id": offer_id, **({} if account is None else {"offer_account_id": account})}
 
     @staticmethod
     def _nothing_open(c: sqlite3.Connection, device_id: str) -> None:
@@ -398,8 +425,9 @@ class DeviceJobs:
     # ---- applyPreview ---------------------------------------------------------------------------------------------
 
     def apply(self, c: sqlite3.Connection, ref: access.CallerRef, actor: str, preview_id: str, idem: str,
-              token: object) -> tuple[int, dict]:
-        """``applyPreview``: the contract's order (``dm-order``), then the job, its audit entry and the new revision."""
+              token: object, invite: Invite | None = None) -> tuple[int, dict]:
+        """``applyPreview``: the contract's order (``dm-order``), then the job, its audit entry and the new revision.
+        ``invite`` makes the invitation an offer to an address may need."""
         now = self.now()
         self.sweep(c, now)
         m = _PREVIEW_ID.fullmatch(preview_id) if isinstance(preview_id, str) else None
@@ -432,7 +460,7 @@ class DeviceJobs:
         if devices_api.device_revision(c, device_id) != rev:
             raise Refused("stale_preview")
         if op == OFFER:  # the account and the offers are not the device's: its revision does not show a change of them
-            self._may_offer(c, device_id, json.loads(args)["account_id"])
+            self._may_offer(c, device_id, json.loads(args).get("account_id"))
             if devices_api.pending_offer(c, device_id, now) not in (None, json.loads(change)["withdraws_offer_id"]):
                 raise Refused("stale_preview")
         if op == WITHDRAW:
@@ -450,7 +478,7 @@ class DeviceJobs:
         if op in NO_JOB:
             return self._end_credentials(c, actor, seq, idem, NO_JOB[op], device_id, now)
         if op in (OFFER, WITHDRAW):
-            return self._offer(c, actor, seq, idem, op, json.loads(args), device_id, facts["fleet"], now)
+            return self._offer(c, actor, seq, idem, op, json.loads(args), device_id, facts["fleet"], now, invite)
         if op == MOVE:
             return self._move(c, actor, seq, idem, json.loads(args)["fleet_id"], device_id, now)
         answer = self.store(c).create(actor, {"device": device_id, "command": {"op": op, "args": json.loads(args)},
@@ -505,13 +533,19 @@ class DeviceJobs:
         return 202, json.loads(canon(body))  # the bytes a replay of the key answers
 
     def _offer(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, op: str, args: dict, device_id: str,
-               fleet: str, now: int) -> tuple[int, dict]:
-        """The apply of an offer (with the withdrawal of the older one) or of a withdrawal: the offer and the entries, then
-        the preview is used and the answer is kept under the key. A database that refuses any of it keeps nothing."""
+               fleet: str, now: int, invite: Invite | None) -> tuple[int, dict]:
+        """The apply of an offer (with the withdrawal of the older one) or of a withdrawal: the offer and the entries, for an
+        address the invitation it may need, then the preview is used and the answer is kept under the key. A database that
+        refuses any of it keeps nothing."""
+        address = args.get("address")
+        if address is not None and (invite is None or not self.mails):
+            raise Refused("not_enabled")  # the core stopped mailing after the preview
         try:
             if op == OFFER:
-                offer, audit_seq = devices_api.make_offer(c, device_id, fleet, args["account_id"], args["expires_in_s"],
-                                                          now, actor, f"prv-{seq}")
+                if address is not None:
+                    invite(c, address, actor, now)
+                offer, audit_seq = devices_api.make_offer(c, device_id, fleet, args.get("account_id"),
+                                                          args["expires_in_s"], now, actor, f"prv-{seq}", address)
             else:
                 offer, audit_seq = devices_api.withdraw_offer(c, device_id, fleet, args["offer_id"], now, actor,
                                                               f"prv-{seq}")

@@ -589,13 +589,13 @@ applied through the same routes as every change. It is in force at the apply, wh
 
 ### Device offers
 
-A Fleet Owner offers a device to an account of its fleet with `device.offer`, previewed and applied through the same
+A Fleet Owner offers a device to an account of its fleet, or to an email address, with `device.offer`, previewed and applied through the same
 routes as every change, and reads a device's offers with `listDeviceAssignmentOffers`:
 
     POST /device-management/offers/list  {caller, device_id}
 
 - **The request** is `{"operation": "device.offer", "account_id": …}` with an optional `expires_in_s` (300 to 604800
-  seconds, 604800 when absent). An offer to an `address` is `not_enabled`: Issue #495.
+  seconds, 604800 when absent), or `address` in place of `account_id`.
 - **Refused where an assignment would be**, at the preview and again at the apply: `unsupported` (not a Companion),
   `user_not_in_fleet`, `device_assigned` and `assignment_limit`.
 - **The apply** answers `202` with `job: null` and the `offer` (`aoff-<n>`, `pending`). It assigns nothing, makes no job
@@ -603,6 +603,18 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **One pending offer per device.** The preview names the pending offer it would withdraw. The apply withdraws that one
   in the same transaction, with an `offer_withdrawn` entry that names the newer offer. A pending offer made since the
   preview makes it `stale_preview`. An audit that cannot be written refuses the apply and keeps the older offer.
+- **An offer to an address** needs no account and no membership. The address is trimmed and lower-cased as the identity
+  module does it, and nothing says whether it has an account: the preview (`offer_address`), the apply and the offers
+  (`offered_to`, never an `account_id`), the refusals and the device's audit (the offer's id, never the address) are the same.
+  - When it has none, the apply makes an `invited` account and its 7-day invitation in the same transaction, and mails the
+    link once that has committed. An address that is still `invited` is invited again: its earlier links stop working, and
+    the name and the Instance Admin flag an operator gave it stay. An active or a disabled account gets no mail.
+  - A mail that fails or is dropped changes no answer; the owner offers again to send another.
+  - Without `[identity.smtp]` every address is `not_enabled`.
+  - An owner makes at most 50 such offers a day, and each counts in the instance-wide mail cap (200 an hour), whatever the
+    address. Past either the apply is `unavailable`, retryable, and nothing is made.
+  - The invitation is in the identity audit, which only an operator on the host reads: the account's id, no address.
+  - **Known limit:** inviting takes a few more writes than not inviting, so the apply's time is not strictly the same.
 - **Expiry is the clock's.** A pending offer reads `expired` from the second it expires, with no sweep and no audit entry.
 - **The list** has every offer of the device, newest first, for a Fleet Owner of its fleet only. The offers of a revoked
   or lost device stay readable.
@@ -632,12 +644,12 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
   - No agent token reaches any of the three.
   - The session lookup reports `assignment_offers` as `available` when the table is on and `unavailable` when it is off.
 - **Not built yet:** the identity job of an assignment, so an accepted device is not sent the account's identity
-  (Issue #501), and the withdrawal when the account leaves the fleet (Issue #494).
-- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01` to `off-07`, `off-09`, `off-11` to
-  `off-13`, `off-16` and `off-17`
+  (Issue #501), the answer to an offer made to an address (Issue #496), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01` to `off-07`, `off-09`, `off-11` to
+  `off-13`, `off-16`, `off-17`, `off-22` and `off-27`
   in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account, and all 21 of
   reader-core's offer cases in `tests/test_reader_offer_cases.py`. The hand mutants are
-  the `of-*`, `ow-*`, `oe-*` and `oa-*` ones in `scripts/mutation-jobs.py`.
+  the `of-*`, `oa-*`, `ow-*`, `oe-*` and `an-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

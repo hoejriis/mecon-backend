@@ -185,6 +185,8 @@ jobs:
             [ -z "$base" ] && full "no base commit: every mutant runs"
           fi
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || full "cannot fetch $base: every mutant runs"
+          # From where the head left that commit, so that what the base branch gained meanwhile plans nothing (Issue #315).
+          base=$(python3 scripts/mutation_select.py --merge-base "$base") || full "no merge base read: every mutant runs"
           # A change to a file a script lists as `always` (the script, its tests, the helpers its mutants run against)
           # selects that script, and only that script: those sets run in the sharded job, and the changed-lines job runs
           # the other scripts. A change to a script's own file inside its mutant list selects only the entries it touches

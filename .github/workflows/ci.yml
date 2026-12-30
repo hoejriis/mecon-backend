@@ -201,6 +201,8 @@ jobs:
           base="$BASE_SHA"
           if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          # From where the head left that commit, so that what the base branch gained meanwhile selects nothing (Issue #315).
+          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Nightly run covers the guarded mutants and a seventh of the rest
@@ -279,6 +281,8 @@ jobs:
           base="$BASE_SHA"
           if [ -z "$base" ]; then echo "no base commit: every mutant runs"; exit 0; fi
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
+          # From where the head left that commit, so that what the base branch gained meanwhile selects nothing (Issue #315).
+          base=$(python3 scripts/mutation_select.py --merge-base "$base") || { echo "no merge base read: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Nightly run covers the guarded mutants and a seventh of the rest

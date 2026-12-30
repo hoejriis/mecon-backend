@@ -536,6 +536,126 @@ class SampleInSelect(unittest.TestCase):
         self.assertEqual(len(self.selection("pull_request", {"MUTATION_SAMPLE": "off"})[0]), len(BIG))
 
 
+class BehindTheBase(unittest.TestCase):
+    """A pull request that left its base branch before the tip is charged only with its own change (Issue #315)."""
+
+    def git(self, cwd, *a):
+        r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=cwd, check=True,
+                           capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name) / "origin"
+        for d in ("core/src", "core/tests"):
+            (self.root / d).mkdir(parents=True)
+        (self.root / "core/src/f.py").write_text("x = 1\n" + "#\n" * 9 + "y = 1\n")
+        (self.root / "core/tests/conftest.py").write_text("a = 1\n")
+        self.git(self.root, "init", "-q", "-b", "main")
+        self.git(self.root, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.git(self.root, "add", ".")
+        self.git(self.root, "commit", "-qm", "start")
+        self.git(self.root, "checkout", "-qb", "pr")
+        (self.root / "core/src/f.py").write_text("x = 1  # pr\n" + "#\n" * 9 + "y = 1\n")
+        self.git(self.root, "commit", "-qam", "the pull request changes x")
+        self.git(self.root, "commit", "-q", "--allow-empty", "-m", "a second commit, so a depth of one cuts off the first")
+        self.head = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "checkout", "-q", "main")
+        self.base = self.advance("a = 2", "main changes a shared test file")
+
+    def advance(self, text, message):
+        (self.root / "core/tests/conftest.py").write_text(text + "\n")
+        self.git(self.root, "commit", "-qam", message)
+        return self.git(self.root, "rev-parse", "HEAD")
+
+    def pick(self, root, base):
+        log, old, ms.REPO = [], ms.REPO, root
+        try:
+            sel = ms.select(MUTANTS, lambda m: [("core/src/" + m[2], e[0]) for e in m[3]] if m[2] == "f.py" and m[0] in ("d1", "d2") else [],
+                            ("core/tests/",), env={"MUTATION_BASE": base}, log=log.append)
+        finally:
+            ms.REPO = old
+        return ids(sel), log
+
+    def shallow(self, *refs, name="clone", depth=1):
+        clone = self.root.parent / name
+        self.git(self.root.parent, "init", "-q", str(clone))
+        self.git(clone, "remote", "add", "origin", self.root.as_uri())
+        for ref in refs:
+            self.git(clone, "fetch", "-q", "--no-tags", f"--depth={depth}", "origin", ref)
+        self.git(clone, "checkout", "-q", self.head)
+        return clone
+
+    def test_what_the_base_branch_gained_selects_nothing(self):
+        self.git(self.root, "checkout", "-q", self.head)
+        self.assertEqual(self.pick(self.root, self.base)[0], ["d1"])
+
+    def test_the_pull_requests_own_change_to_a_shared_file_still_selects_everything(self):
+        self.git(self.root, "checkout", "-q", self.head)
+        (self.root / "core/tests/conftest.py").write_text("a = 3\n")
+        self.git(self.root, "commit", "-qam", "the pull request changes a shared test file too")
+        self.assertEqual(len(self.pick(self.root, self.base)[0]), len(MUTANTS))
+
+    def test_a_shallow_checkout_gets_the_history_it_lacks(self):
+        clone = self.shallow(self.head, self.base)
+        self.assertEqual(self.pick(clone, self.base)[0], ["d1"])
+
+    def test_a_cut_off_history_never_gives_an_earlier_merge_base(self):
+        # The pull request merged main in. With the merge's main parent cut off, the start commit is the only one both
+        # sides seem to share, and main's change would count as the pull request's.
+        self.git(self.root, "checkout", "-q", self.head)
+        self.git(self.root, "merge", "-q", "--no-edit", self.base)
+        self.head = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "checkout", "-q", "main")
+        tip = self.advance("a = 4", "main moves on")
+        clone = self.shallow(self.head, tip)
+        self.assertEqual(self.pick(clone, tip)[0], ["d1"])
+        # nor when the history cannot be fetched: the tip is used, not a merge base read from what is there
+        clone = self.shallow(self.head, tip, name="cut", depth=2)
+        self.git(clone, "remote", "set-url", "origin", (self.root.parent / "gone").as_uri())
+        sel, log = self.pick(clone, tip)
+        self.assertIn(f"since {tip[:12]}", log[-1])
+        self.assertIn("d1", sel)
+
+    def test_without_the_history_the_wider_diff_is_used(self):
+        clone = self.shallow(self.head, self.base)
+        self.git(clone, "remote", "set-url", "origin", (self.root.parent / "gone").as_uri())
+        sel, log = self.pick(clone, self.base)
+        self.assertEqual(len(sel), len(MUTANTS))
+        self.assertIn("cannot be fetched", log[0])
+
+    def test_unrelated_histories_use_the_wider_diff(self):
+        self.git(self.root, "checkout", "-q", "--orphan", "other")
+        self.git(self.root, "commit", "-qm", "another root")
+        other = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "checkout", "-q", self.head)
+        sel, log = self.pick(self.root, other)
+        self.assertEqual(len(sel), len(MUTANTS))
+        self.assertIn("no merge base", log[0])
+
+    def test_the_command_prints_the_merge_base_and_nothing_else(self):
+        start = self.git(self.root, "merge-base", self.head, self.base)
+        script = pathlib.Path(ms.__file__)
+        self.git(self.root, "checkout", "-q", self.head)
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts/mutation_select.py").write_bytes(script.read_bytes())
+
+        def call(*args):
+            return subprocess.run([sys.executable, "scripts/mutation_select.py", *args], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(call("--merge-base", self.base).stdout, start + "\n")
+        unknown = call("--merge-base", "f" * 40)
+        self.assertEqual((unknown.returncode, unknown.stdout), (0, "f" * 40 + "\n"))
+        self.assertIn("no merge base", unknown.stderr)
+        self.assertNotEqual(call("--merge-base", "").returncode, 0)
+
+    def test_a_push_is_diffed_against_the_commit_before_it(self):
+        self.git(self.root, "checkout", "-q", "main")
+        before = self.base
+        self.advance("a = 5", "the push")
+        self.assertEqual(len(self.pick(self.root, before)[0]), len(MUTANTS))
+
+
 class Rotation(unittest.TestCase):
     """MUTATION_ROTATE=i/n on a full run: n nights cover every mutant once."""
 

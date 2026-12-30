@@ -49,7 +49,7 @@ from .tokens import api as tokens_api
 # ``self`` is the caller toward their own account. ``fleet_member`` is a relation and never a permission: no row
 # allows it. An Instance Admin's relation to every device and fleet comes from the account flag, not a view row.
 PRINCIPALS = frozenset({"assigned_user", "enrolee", "fleet_owner", "fleet_member", "instance_admin", "self"})
-RESOURCE_KINDS = frozenset({"device", "fleet", "account", "enrolment"})
+RESOURCE_KINDS = frozenset({"device", "fleet", "account", "enrolment", "instance"})  # instance: the whole instance
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,12 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api: the public observation sources, the Instance Admin's alone (listSources, createSource and the
+    # source.pause and source.resume actions). The resource is the instance: only the Instance Admin flag, read on
+    # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
+    Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),
@@ -244,6 +250,14 @@ def _decide(conn: sqlite3.Connection, who: identity_api.Standing, row: Capabilit
             resource_id: str | None) -> Allowed:
     if not row.allow:
         raise Refused("not_found")
+    if row.resource == "instance":
+        # The instance has no row to find: the caller holds ``instance_admin`` toward it exactly while its Instance Admin
+        # flag is set (``who`` reads it on this call), and an account without it is refused ``forbidden``, never shown
+        # a list. Checked before the list path below, which trusts ``scope`` to narrow and would otherwise allow it.
+        granted = row.allow & ({"instance_admin"} if who.instance_admin else set())
+        if not granted:
+            raise Refused("forbidden")
+        return Allowed(who.account_id, who.instance_admin, row.name, None, frozenset(granted))
     if resource_id is None and row.resource == "account":
         resource_id = who.account_id  # the caller's own account
     if resource_id is None:

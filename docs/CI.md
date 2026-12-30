@@ -21,6 +21,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
+- A cancelled job is no verdict: `gate` waits, and says which test job to run again when no newer run is queued. An
+  earlier green verdict of the same head does not count then. A job stopped at its time limit looks the same to the gate.
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.
@@ -41,7 +43,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   branch is ready for review. Adding the label starts the mutation jobs on the current head; a push to a labelled
   pull request runs them on the new head; removing the label stops them on later pushes. Lint, unit tests and build
   run on every push as before. The label (like `full-ci`, which counts as having it) is read by each workflow's
-  `scope` job, which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
+  `scope` job (in core a step of the `test` job), which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
   gate fails a verdict that says `off`, since a skipped job reports success. Pushes to `main`, nightly runs and manual
   runs do not read the label. Adding or removing any label starts the workflows again on the same head (they
   replace the run in progress).
@@ -59,11 +61,19 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `MUTATION_ROTATE=i/n` runs every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n
   nights; `MUTATION_SAMPLE=off` turns the sample off.
   If nothing is selected, no mutation shards start.
+- In core, a pull request runs one `test` job and at most one job per mutant set (Issue #401). The `test` job decides
+  the scope, runs lint, the tests and the start-up check, counts the selected mutants and posts the verdict. Then
+  `mutation-changed` runs the `mutation.py` mutants and `jobs-mutation-changed` the `mutation-jobs.py` ones, each with
+  one install and one control run; a set with nothing selected starts no job. A selection of more than 300 or 200
+  mutants, which would not fit in 45 minutes, runs in the shards instead; the same limits apply with `full-ci`, while
+  nightly and manual runs always use the shards. The
+  verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
 - In reader-backend, a pull request runs one `test` job and two mutation jobs (Issue #401). The `test` job decides the
   scope, runs lint, the tests, the interop harness and the app test endpoint, checks whether any mutant is selected and
   posts the verdict. Then `mutation-1` and `mutation-2` each run half of the selected mutants, with one install and one control run; with
   nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
-  use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
+  use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The
+  other components still have separate `scope` and selection jobs.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -93,7 +103,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
-  (`scripts/ci_gate.py scope`; in reader-backend it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
+  (`scripts/ci_gate.py scope`; in core and reader-backend it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
   the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main
@@ -171,7 +181,7 @@ reports its decision. `.github/workflows/release.yml` publishes on the tag.
 
 - `coverage.yml` is the `coverage` component's workflow (its verdict gates, see above). Like the other component workflows it has a nightly schedule for the guarded mutants.
 - `core-image.yml` and `images.yml` build the container images (the core's, and capture, processing, the public map feed, the app test endpoint and the facade) with kaniko, check each tarball with `scripts/image_tar_check.py` and, on a push, publish exactly that tarball. They are advisory: neither posts a verdict. Pull requests build and check but never push, and hold no registry credential.
-- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `images.yml`'s `smoke` job runs it with `--no-reader` against the public map feed container (expected off) and the facade container (degraded health allowed). That job needs a Docker daemon and runs only when the `DOCKER_JOBS` variable is `on`.
+- `scripts/smoke.sh`, the post-deploy probe ([development](DEVELOPMENT.md)), also runs in CI. The `CI` workflow serves the built Reader locally and runs it with `--commit` set to the commit under test, so the build's `/version.json` must name that commit. `scripts/reader_backend_process_check.sh`, in `reader-backend.yml`'s test job, runs it with `--no-reader` against the public map feed process (expected off) and the facade process (degraded health allowed), without a Docker daemon.
 - `dependency-audit.yml` runs weekly (and on demand) and audits the locked Python and npm dependencies; a finding files or updates one Issue on the forge. It blocks nothing.
 - `gate.yml` also runs the documentation link check (`python3 -m unittest scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py --anchors`) on every run.
 

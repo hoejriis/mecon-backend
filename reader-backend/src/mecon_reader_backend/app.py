@@ -384,7 +384,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 if e.kind in ("forbidden", "not_found") and 404 in DECLARED[op]:
                     status, code = 404, "not_found"  # never an existence oracle
                     raise Refusal(404, code, "not found") from None
-                log.warning("core answered %s for %s, which does not declare it", e.kind, op)
+                log.warning("core answered %s for %s, which does not declare it", e.kind, op,
+                            extra={"operation": op, "code": e.kind})
                 raise Refusal(503, "unavailable", "temporarily unavailable", retryable=True) from None
             headers = {"Retry-After": str(e.retry_after_s)} if e.kind == "throttled" and e.retry_after_s else None
             raise Refusal(status, e.code, e.message, e.retryable, headers=headers, extra=e.extra) from None
@@ -404,7 +405,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             except v.Invalid as e:
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001
-                log.exception("unhandled error in %s", op)
+                log.exception("unhandled error in %s", op, extra={"operation": op, "request_id": rid})
                 return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
             for k, val in _base_headers().items():
                 resp.headers.setdefault(k, val)
@@ -418,7 +419,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             try:
                 return await fn(request)
             except Exception as exc:  # noqa: BLE001
-                log.warning("unhandled error in %s: %s", op, type(exc).__name__)
+                log.warning("unhandled error in %s: %s", op, type(exc).__name__,
+                            extra={"operation": op, "error": type(exc).__name__})
                 return status_page(503)
         handler.__name__ = op
         return handler

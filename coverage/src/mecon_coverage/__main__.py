@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
+from . import jsonlog
 from .server import CONFIG_ENV, ConfigError, read_config
 
 
@@ -25,10 +26,15 @@ def main(argv: list[str]) -> int:
         return 2
     import uvicorn
 
+    try:
+        level = read_config(os.environ.get(CONFIG_ENV)).get("log_level", "info")
+    except ConfigError:  # the service starts off and says why, at the default level
+        level = "info"
+    jsonlog.configure(level, "mecon_coverage")
     uvicorn.run("mecon_coverage.server:app_from_env", factory=True,
                 host=os.environ.get("MECON_COVERAGE_HOST", "0.0.0.0"),
                 port=int(os.environ.get("MECON_COVERAGE_PORT", "8080")),
-                server_header=False, date_header=False, access_log=False)
+                server_header=False, date_header=False, access_log=False, log_config=None, log_level=None)
     return 0
 
 

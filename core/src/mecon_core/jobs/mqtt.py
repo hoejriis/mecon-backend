@@ -78,7 +78,10 @@ class PahoLink:
                 c.disconnect()
             except Exception:  # noqa: BLE001
                 pass
-            c.loop_stop()
+            try:
+                c.loop_stop()
+            except AttributeError:  # paho's thread ended between loop_stop's check and its join: it is stopped (Issue #468)
+                pass
         if was_up:
             self.transport.lost(self.name)
 
@@ -90,7 +93,7 @@ class PahoLink:
             password = read_secret_file(self.cfg.credential_file, what="broker.credential_file").decode("utf-8")
         except (ConfigError, UnicodeDecodeError) as e:
             self.log.error("broker %s: %s", self.name, e if isinstance(e, ConfigError) else
-                           "broker.credential_file: not UTF-8")
+                           "broker.credential_file: not UTF-8", extra={"broker": self.name})
             self._retry()
             return
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.cfg.login, protocol=mqtt.MQTTv311,
@@ -111,7 +114,8 @@ class PahoLink:
             if session != self._session:
                 return
             if rc.is_failure:
-                self.log.warning("broker %s refused the session: %s", self.name, rc)
+                self.log.warning("broker %s refused the session: %s", self.name, rc,
+                                 extra={"broker": self.name, "reason": str(rc)})
                 threading.Thread(target=self._fail, args=(session,), daemon=True).start()
                 return
             with self._lock:
@@ -120,7 +124,7 @@ class PahoLink:
 
         def on_connect_fail(_c, _u):  # type: ignore[no-untyped-def]
             if session == self._session:
-                self.log.warning("broker %s: no connection", self.name)
+                self.log.warning("broker %s: no connection", self.name, extra={"broker": self.name})
                 threading.Thread(target=self._fail, args=(session,), daemon=True).start()
 
         def on_disconnect(_c, _u, _flags, _rc, _props):  # type: ignore[no-untyped-def]
@@ -132,14 +136,16 @@ class PahoLink:
                 try:
                     self.transport.message(self.name, msg.topic, bytes(msg.payload), bool(msg.retain))
                 except Exception:  # noqa: BLE001 - one bad message never stops the session
-                    self.log.exception("broker %s: a message on %s could not be handled", self.name, msg.topic)
+                    self.log.exception("broker %s: a message on %s could not be handled", self.name, msg.topic,
+                                       extra={"broker": self.name, "topic": msg.topic})
 
         def on_publish(_c, _u, mid, _rc, _props):  # type: ignore[no-untyped-def]
             if session == self._session:
                 try:
                     self.transport.published(self.name, mid)
                 except Exception:  # noqa: BLE001
-                    self.log.exception("broker %s: an acceptance could not be recorded", self.name)
+                    self.log.exception("broker %s: an acceptance could not be recorded", self.name,
+                                       extra={"broker": self.name})
 
         c.on_connect, c.on_connect_fail, c.on_disconnect = on_connect, on_connect_fail, on_disconnect
         c.on_message, c.on_publish = on_message, on_publish
@@ -147,7 +153,8 @@ class PahoLink:
             c.connect_async(self.url.host, self.url.port, self.cfg.keepalive_s)
             c.loop_start()
         except (OSError, ValueError) as e:
-            self.log.warning("broker %s: %s", self.name, type(e).__name__)
+            self.log.warning("broker %s: %s", self.name, type(e).__name__,
+                             extra={"broker": self.name, "error": type(e).__name__})
             self._fail(session)
 
     def _fail(self, session: int) -> None:

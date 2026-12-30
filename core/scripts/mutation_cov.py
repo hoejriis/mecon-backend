@@ -3,8 +3,8 @@
 Once per run, the control run (the unmutated suite, which has to pass anyway) is made with this module loaded as a pytest
 plugin (``-p mutation_cov``): it records, with coverage.py, which test node ids execute which lines of the core's source.
 The result is a map ``{path relative to src/mecon_core: {line: {node id, ...}}}``. A mutant then runs only the node ids
-that reach the lines its edits replace (``locate`` finds them; ``select_tests`` takes the union over the lines and the
-edits). Nothing is guessed: when any edit has no line in the map (a file the map does not know, a line only a subprocess
+that reach the lines its edits change (``locate`` finds them and leaves out the unchanged lines an edit quotes only to
+be unique; ``select_tests`` takes the union over the lines and the edits). Nothing is guessed: when any edit has no line in the map (a file the map does not know, a line only a subprocess
 or a thread reaches, a line no test runs, an edit outside the source tree) the mutant falls back to the test selection it
 had before, and the fallback is printed. ``--all-tests`` or MUTATION_ALL_TESTS=1 turns the narrowing off.
 
@@ -21,12 +21,17 @@ Two kinds of edit have no per-test line and still get a bounded set (Issue #332)
     module without running a line of this one is missed), and that is why a narrowed survivor is never final: ``settle``
     re-runs it on the mutant's whole selection before it counts, so the narrowing can cost a second run but cannot hide a
     survivor, and a kill by the narrowed set is a kill. A file with no per-test line at all (a module of data only, such
-    as a migration list read by the database layer) has no such set and keeps the fallback.
+    as a migration list read by the database layer) has no such set.
+
+An edit without any such set, in a module's migration list or in a test helper, still has test files that are about it:
+``near_tests`` names them (the module's own test files, or the test files that import the helper). The mutant runs those
+first and, through ``settle``, everything else only when they do not kill it.
 
 The pure helpers import nothing outside the standard library; coverage is imported only inside the plugin and the reader.
 """
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -141,11 +146,25 @@ def control_run(root, src, targets, timeout, tmp, extra_env=None):
 
 # ---- the lines a mutant's edit replaces, and the tests that reach them ----
 
-def locate(text, old):
-    """The 1-based (first line, last line) the text ``old`` occupies in ``text`` (which holds it once)."""
+def locate(text, old, new=None):
+    """The 1-based (first line, last line) the text ``old`` occupies in ``text`` (which holds it once). With ``new``, the
+    lines the edit changes: whole lines that open or close both texts are context that only makes ``old`` unique, and a
+    context line can be one every test runs (a ``def`` that runs whenever the app is built). An edit that only adds
+    lines changes none of the old ones, so it keeps the whole span."""
     start = text.index(old)
     first = text.count("\n", 0, start) + 1
-    return first, first + old.count("\n")
+    last = first + old.count("\n")
+    if new is None:
+        return first, last
+    was, now = old.split("\n"), new.split("\n")
+    shorter = min(len(was), len(now))
+    head = 0
+    while head < shorter and was[head] == now[head]:
+        head += 1
+    tail = 0
+    while tail < shorter - head and was[-1 - tail] == now[-1 - tail]:
+        tail += 1
+    return (first + head, last - tail) if head + tail < len(was) else (first, last)
 
 
 def rel_key(f):
@@ -200,12 +219,35 @@ def select_tests(cmap, locations):
     return sorted(chosen), None
 
 
+def near_tests(files, root):
+    """The test files, relative to ``root`` (the component's directory), closest to edits no line of the map covers:
+    for a module's ``migrations.py`` the files named after the module (``devices/migrations.py``: tests/test_devices*.py),
+    for a helper in tests/ the test files that import it. Empty when no edited file has such files: the mutant then runs
+    everything at once. A guess about where the kill is, never about the verdict: ``settle`` re-runs a survivor."""
+    tests, out = pathlib.Path(root) / "tests", set()
+    for f in files:
+        parts = rel_key(f).split("/")
+        if parts[:-1] == ["..", "..", "tests"]:
+            name = re.escape(parts[-1].removesuffix(".py"))
+            imports = re.compile(rf"^\s*(?:from {name} import|import {name}\b)", re.M)
+            out.update(p.name for p in tests.glob("test_*.py") if imports.search(p.read_text("utf-8")))
+        elif len(parts) == 2 and parts[1] == "migrations.py":
+            out.update(p.name for p in tests.glob("test_*.py") if re.match(rf"test_{re.escape(parts[0])}(_|\.py$)", p.name))
+    return sorted(f"tests/{n}" for n in out)
+
+
 def describe(tests):
     """'12 tests: a, b, c, ...' for a log line or a survivor report."""
     if tests is None:
         return "all tests of the selection"
     head = ", ".join(tests[:SHOW]) + (", ..." if len(tests) > SHOW else "")
-    return f"{len(tests)} test{'s' if len(tests) != 1 else ''}: {head}"
+    return f"{count(tests)}: {head}"
+
+
+def count(tests):
+    """'1 test', '12 tests', or '3 test files' for the closest files of ``near_tests``."""
+    what = "test file" if tests and all(t.endswith(".py") for t in tests) else "test"
+    return f"{len(tests)} {what}{'s' if len(tests) != 1 else ''}"
 
 
 def settle(narrowed, rc, rerun):

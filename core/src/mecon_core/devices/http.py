@@ -134,7 +134,8 @@ async def administer_broker(identity, enrolments, status: int, answer: dict) -> 
         try:  # the enrolment is committed and answered 200 whatever happens here: a row not written is what the
             await identity.write(lambda c: store.record_broker_login(c, device_id, login, "created", now))
         except Exception:  # noqa: BLE001 - startup sweep counts and ``broker ensure-client`` records
-            LOG.error("broker login of %s created but not recorded", device_id, exc_info=True)
+            LOG.error("broker login of %s created but not recorded", device_id, exc_info=True,
+                      extra={"device": device_id, "login": login})
 
 
 def enrolment_routes(identity, enrolments) -> list[Route]:

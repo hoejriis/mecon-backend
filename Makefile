@@ -18,6 +18,8 @@ PYTEST_ARGS ?=
 RUFF := $(CURDIR)/.venv-ruff/bin/ruff
 
 PY_COMPONENTS := core capture coverage processing connector reader-backend
+# The connector's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #392).
+CONNECTOR_TEST_WORKERS ?= 2
 COMPONENTS := $(PY_COMPONENTS) reader contracts
 
 .PHONY: help check format-check $(addprefix check-,$(COMPONENTS)) ruff-setup
@@ -59,7 +61,7 @@ $(1)/.venv/.ok: $(1)/requirements-dev.lock
 endef
 $(foreach c,$(PY_COMPONENTS),$(eval $(call py_venv,$(c))))
 
-# core: pytest, then the checks core.yml's select job runs on the mutation lists and helpers.
+# core: pytest, then the checks on the mutation lists and helpers.
 check-core: ruff-setup core/.venv/.ok
 	$(call ruff_check,core)
 	cd core && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
@@ -92,7 +94,7 @@ check-reader-backend: ruff-setup reader-backend/.venv/.ok
 
 check-connector: ruff-setup connector/.venv/.ok
 	$(call ruff_check,connector)
-	cd connector && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	cd connector && .venv/bin/python -m pytest -q -ra -n $(CONNECTOR_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS)
 	cd connector && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest scripts/test_mutation_narrow.py
 	python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
 	cd connector && .venv/bin/python scripts/gen_fixtures.py
@@ -112,9 +114,17 @@ check-reader: reader/node_modules/.package-lock.json
 reader/node_modules/.package-lock.json: reader/package-lock.json
 	cd reader && npm ci
 
-# contracts: contracts.yml's `validate` job (lint, validation and unit tests via `npm test`).
-check-contracts: contracts/node_modules/.package-lock.json
+# contracts: contracts.yml's `validate` job: reader-core's document is what its generator writes, then lint, validation
+# and unit tests via `npm test`. PyYAML goes to contracts/.pydeps from its lock (`--target`: not every CI image has venv).
+check-contracts: contracts/node_modules/.package-lock.json contracts/.pydeps/.ok
+	cd contracts && PYTHONPATH=.pydeps python3 scripts/gen_reader_core.py --check
+	cd contracts && PYTHONPATH=.pydeps python3 -m unittest scripts/test_gen_reader_core.py
 	cd contracts && { npm test >npm-test.log 2>&1; status=$$?; cat npm-test.log; exit $$status; }
+
+contracts/.pydeps/.ok: scripts/requirements-compose-check.lock
+	rm -rf contracts/.pydeps
+	python3 -m pip install --quiet --require-hashes --no-deps --target contracts/.pydeps -r $<
+	touch $@
 
 contracts/node_modules/.package-lock.json: contracts/package-lock.json
 	cd contracts && npm ci --ignore-scripts

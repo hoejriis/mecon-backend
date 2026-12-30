@@ -17,7 +17,8 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: core-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A label event waits for the pull request's run in progress instead of cancelling it (Issue #400); a push cancels both.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !contains(github.event.action, 'label')) || github.event_name == 'schedule' }}
 jobs:
   # One job per component on a pull request (Issue #401): scope, lint, tests, start-up check, the count of the selected
   # mutants and the verdict. Its `core` and `jobs` outputs say how each mutant set runs: `one` job, `shards` or `none`.
@@ -189,7 +190,7 @@ jobs:
           if [ "$CORE" = shards ] || [ "$JOBS" = shards ]; then await="$await,mutation-all"; fi
           case "$EVENT" in schedule) await="" ;; esac
           python3 scripts/ci_gate.py verdict --component core --state "${{ job.status }}" --await "${await#,}" \
-            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}" \
+            --mutation "${{ github.event_name == 'pull_request' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
             --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
             --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit core/pytest.xml
 

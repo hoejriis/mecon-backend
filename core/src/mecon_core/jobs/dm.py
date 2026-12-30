@@ -9,9 +9,9 @@ device as it is now; the job is then the caller's in the store, so its ``Authori
 before every delivery (``dm-authority-recheck``).
 
 **What is carried.** ``device.reboot``: it is in the dispatch catalogue, signed by this Backend and delivered by
-the broker worker. And the three changes that make no job, a Fleet Owner's removal, revocation and report of loss of
-a device (``NO_JOB``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
-settings, a move, an offer) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
+the broker worker. And the changes that make no job: a Fleet Owner's removal, revocation and report of loss of
+a device (``NO_JOB``, below) and an offer of it to an account of the fleet (``OFFER``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
+settings, a move, the withdrawal of an offer, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
 the core never accepts work it cannot carry. The three reads (health, diagnostics and logs) need dispatch ops the
 catalogue does not hold yet (device-management contract, "needs from other contracts"), so no read route is served.
 
@@ -26,9 +26,15 @@ every answer. One audit entry names the actor, the fleet, the device, the assign
 cannot be written refuses the whole change (``unavailable``). After a revocation only a removal and a report of loss
 are previewed; after a report of loss, only a removal; anything else is ``device_revoked``. A replay of one of the
 three is answered with the first answer before the device is looked at, since the change ended what the later checks
-look at (``dm-order``). This core holds no assignment offer and no contest of a device id yet, so the cascade ends
-neither. **Known gap:** the custody of the device's identity key (``ic-follows-assignment``,
+look at (``dm-order``). This core holds no contest of a device id yet, so the cascade ends none. **Known gap:** a
+pending offer of the device is not withdrawn yet (``dm-offer-one-pending``); Issue #498 does it in this transaction. **Known gap:** the custody of the device's identity key (``ic-follows-assignment``,
 contracts/identity-custody/v1) does not end here yet; Issue #135 ends it in this transaction and on an unassignment.
+
+**An offer** (``device.offer``, contracts/device-management/v1 ``dm-offer``) is refused where an assignment would be, at the
+preview and again at the apply (``devices.offers.check``). The preview names the expiry it would have and the pending
+offer it would withdraw; a pending offer made since makes it ``stale_preview``. The apply makes the offer, withdraws the
+older one and writes an entry for each, in one transaction. It answers ``job: null`` and the offer, and leaves the
+device's revision and its credentials as they are.
 
 **A preview** writes only itself: no job, no audit entry. It names the device's revision, an expiry (300 s) and a
 confirmation token (128 bits from a CSPRNG, kept with the preview and compared in constant time). **An apply**
@@ -74,6 +80,9 @@ CARRIED = ("device.reboot",)
 # The changes that make no job: in force at the apply, with the answer ``job: null``. The change each is in the devices
 # module's ``end_credentials``.
 NO_JOB = {"device.remove": "remove", "device.revoke": "revoke", "device.report_lost": "lost"}
+# The other change that makes no job: it ends nothing of the device, so it is never in ``NO_JOB``.
+OFFER = "device.offer"
+SERVED = (*CARRIED, *NO_JOB, OFFER)
 # Why a device token ends: a removal retires the device, a revocation or a report of loss revokes its enrolment.
 TOKEN_END = {"remove": "device_retired", "revoke": "enrolment_revoked", "lost": "enrolment_revoked"}
 # A change that has not ended keeps another from being previewed on the same device (``device_busy``).
@@ -95,10 +104,12 @@ STILL_ALLOWED_WHEN_REVOKED = ("device.remove", "device.report_lost")  # a lost d
 STATUS = {
     "bad_request": 400, "unauthenticated": 401, "forbidden": 403, "not_found": 404, "preview_not_found": 404,
     "device_busy": 409, "not_cancellable": 409, "device_revoked": 409, "stale_preview": 409, "preview_expired": 409,
-    "preview_consumed": 409, "confirmation_invalid": 409, "idempotency_conflict": 409, "invalid_value": 422,
+    "preview_consumed": 409, "device_assigned": 409, "assignment_limit": 409, "user_not_in_fleet": 422,
+    "confirmation_invalid": 409, "idempotency_conflict": 409, "invalid_value": 422,
     "confirmation_required": 428, "unsupported": 501, "not_enabled": 501, "unavailable": 503,
 }
 _PREVIEW_ID = re.compile(r"prv-([1-9][0-9]{0,17})")
+_ID = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,64}")  # the contract's ``Id``
 _JOB_ID = re.compile(r"job-([1-9][0-9]{0,17})")
 _OPEN = ("accepted", "dispatched", "running")
 _PHASE = {"accepted": "requested", "dispatched": "requested", "running": "rebooting", "succeeded": "rebooting"}
@@ -253,11 +264,14 @@ class DeviceJobs:
         facts = self._facts(c, device_id, now)
         self._ended(op, facts)
         self._available(c, op, device_id, facts)
-        if op not in CARRIED and op not in NO_JOB:
+        if op not in SERVED:
             raise Refused("not_enabled")
-        if set(body) != {"operation"}:
+        args: dict = {}
+        if op == OFFER:
+            args, change = self._offer_change(c, device_id, body, now)
+        elif set(body) != {"operation"}:
             raise Refused("invalid_value")
-        if op in NO_JOB:  # nothing else open keeps a device's credentials from ending
+        elif op in NO_JOB:  # nothing else open keeps a device's credentials from ending
             change = self._lifecycle_change(NO_JOB[op], facts)
         else:
             if self._busy(c, device_id):
@@ -268,7 +282,7 @@ class DeviceJobs:
         expires = now + PREVIEW_TTL_S
         seq = c.execute("INSERT INTO jobs_dm_previews (actor, device_id, operation, args, rev, change, created_at, "
                         "expires_at, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (actor, device_id, op, canon({}), rev, canon(change), now, expires, token)).lastrowid
+                        (actor, device_id, op, canon(args), rev, canon(change), now, expires, token)).lastrowid
         return 200, {"preview_id": f"prv-{seq}", "device_id": device_id, "operation": op, "device_rev": rev,
                      "expires_at": expires, "requires_confirmation": True, "confirm_token": token, "change": change}
 
@@ -284,10 +298,37 @@ class DeviceJobs:
         return out
 
     @staticmethod
-    def device_of(c: sqlite3.Connection, preview_id: str) -> str:
-        """The device of a preview that exists."""
-        return c.execute("SELECT device_id FROM jobs_dm_previews WHERE seq = ?",
-                         (int(preview_id.removeprefix("prv-")),)).fetchone()[0]
+    def _may_offer(c: sqlite3.Connection, device_id: str, account_id: str) -> None:
+        try:
+            devices_api.check_offer(c, device_id, account_id)
+        except devices_api.DevicesRefused as e:
+            raise Refused(e.code) from None
+
+    def _offer_change(self, c: sqlite3.Connection, device_id: str, body: dict, now: int) -> tuple[dict, dict]:
+        """The arguments of an offer and what it does, as its preview names it. An offer names exactly one of an account
+        and an address; an offer to an address is not carried yet (Issue #495), and says so whatever the address is."""
+        if not set(body) <= {"operation", "account_id", "address", "expires_in_s"} \
+                or ("account_id" in body) == ("address" in body):
+            raise Refused("invalid_value")
+        ttl = body.get("expires_in_s", devices_api.OFFER_TTL_DEFAULT_S)
+        if type(ttl) is not int or not devices_api.OFFER_TTL_MIN_S <= ttl <= devices_api.OFFER_TTL_MAX_S:
+            raise Refused("invalid_value")
+        if "address" in body:
+            raise Refused("not_enabled")
+        account = body["account_id"]
+        if not isinstance(account, str) or _ID.fullmatch(account) is None:
+            raise Refused("invalid_value")
+        self._may_offer(c, device_id, account)
+        return {"account_id": account, "expires_in_s": ttl}, {
+            "offer_account_id": account, "offer_expires_at": now + ttl,
+            "withdraws_offer_id": devices_api.pending_offer(c, device_id, now)}
+
+    @staticmethod
+    def ended_device(c: sqlite3.Connection, preview_id: str) -> str | None:
+        """The device whose credentials the applied preview ended, or None when it ended none."""
+        device_id, op = c.execute("SELECT device_id, operation FROM jobs_dm_previews WHERE seq = ?",
+                                  (int(preview_id.removeprefix("prv-")),)).fetchone()
+        return device_id if op in NO_JOB else None
 
     # ---- applyPreview ---------------------------------------------------------------------------------------------
 
@@ -302,7 +343,7 @@ class DeviceJobs:
             "FROM jobs_dm_previews WHERE seq = ?", (int(m.group(1)),)).fetchone()
         if row is None or row[1] != actor:
             raise Refused("preview_not_found")
-        seq, _, device_id, op, args, rev, _change, expires_at, expected, consumed = row
+        seq, _, device_id, op, args, rev, change, expires_at, expected, consumed = row
         seen = c.execute("SELECT preview_seq, body FROM jobs_dm_applies WHERE actor = ? AND idem_key = ?",
                          (actor, idem)).fetchone()
         # A removal, a revocation and a report of loss end what the checks below look at (the right on the device,
@@ -315,7 +356,7 @@ class DeviceJobs:
         facts = self._facts(c, device_id, now)
         self._ended(op, facts)
         self._available(c, op, device_id, facts)
-        if op not in CARRIED and op not in NO_JOB:
+        if op not in SERVED:
             raise Refused("not_enabled")
         if seen is not None:
             return self._replay(seen, seq)
@@ -325,12 +366,18 @@ class DeviceJobs:
             raise Refused("preview_expired")
         if devices_api.device_revision(c, device_id) != rev:
             raise Refused("stale_preview")
+        if op == OFFER:  # the account and the offers are not the device's: its revision does not show a change of them
+            self._may_offer(c, device_id, json.loads(args)["account_id"])
+            if devices_api.pending_offer(c, device_id, now) not in (None, json.loads(change)["withdraws_offer_id"]):
+                raise Refused("stale_preview")
         if token is None:
             raise Refused("confirmation_required")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
             raise Refused("confirmation_invalid")
         if op in NO_JOB:
             return self._end_credentials(c, actor, seq, idem, NO_JOB[op], device_id, now)
+        if op == OFFER:
+            return self._offer(c, actor, seq, idem, json.loads(args), device_id, facts["fleet"], now)
         answer = self.store(c).create(actor, {"device": device_id, "command": {"op": op, "args": json.loads(args)},
                                               "ttl_s": JOB_TTL_S}, f"dm-prv-{seq}")
         out = answer.response
@@ -373,6 +420,22 @@ class DeviceJobs:
                       "VALUES (?, ?, ?, ?, ?)", (actor, idem, seq, canon(body), now))
         except devices_api.DevicesRefused as e:
             raise Refused(e.code if e.code in STATUS else "unavailable") from None
+        except sqlite3.DatabaseError:
+            raise Refused("unavailable") from None
+        return 202, json.loads(canon(body))  # the bytes a replay of the key answers
+
+    def _offer(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, args: dict, device_id: str, fleet: str,
+               now: int) -> tuple[int, dict]:
+        """The apply of an offer: the offer and the withdrawal of the older one with their entries, then the preview is
+        used and the answer is kept under the key. A database that refuses any of it keeps nothing."""
+        try:
+            offer, audit_seq = devices_api.make_offer(c, device_id, fleet, args["account_id"], args["expires_in_s"], now,
+                                                      actor, f"prv-{seq}")
+            self._use(c, seq)
+            body = {"preview_id": f"prv-{seq}", "device_rev": devices_api.device_revision(c, device_id),
+                    "audit_id": f"aud-{audit_seq}", "job": None, "offer": offer}
+            c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) "
+                      "VALUES (?, ?, ?, ?, ?)", (actor, idem, seq, canon(body), now))
         except sqlite3.DatabaseError:
             raise Refused("unavailable") from None
         return 202, json.loads(canon(body))  # the bytes a replay of the key answers

@@ -176,7 +176,7 @@ def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operat
 
 
 @pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply",
-                                       "device.offer", "device.offer_withdraw", "device.move"])
+                                       "device.offer_withdraw", "device.move"])
 def test_an_operation_the_core_cannot_carry_is_refused_after_the_callers_right_and_nothing_is_kept(w, operation):
     assert w.preview(w.owner, w.d1, operation)[1] == {"code": "not_enabled", "retryable": False}
     assert w.preview(w.member, w.d1, operation)[1]["code"] == "forbidden"  # the right is decided first
@@ -585,6 +585,7 @@ def test_the_routes_are_core_operations_of_the_resolvers_rows(rig):
                       f"{DM}/jobs/cancel": ("cancelJob", "jobs.cancel"),
                       f"{DM}/devices/read": ("getDevice", "device.read"),
                       f"{DM}/fleets/devices": ("listFleetDevices", "fleet.inventory"),
+                      f"{DM}/offers/list": ("listDeviceAssignmentOffers", "offers.list"),
                       f"{DM}/fleets/list": ("listFleets", "fleets.list"),
                       f"{DM}/fleets/accounts": ("listFleetAccounts", "fleet.accounts"),
                       f"{DM}/capabilities": ("getCapabilities", "device.read")}

@@ -373,9 +373,9 @@ mecon-core [--config PATH] disable ACCOUNT
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
 operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
 caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations)),
-enrolment, the two reads of a device and of a fleet's devices, and the removal, revocation and report of loss of a
-device from the device-management API (see [Enrolment](#enrolment), [Device reads](#device-reads) and
-[Device lifecycle](#device-lifecycle)); the rest of the device-management API is not built yet, so its capabilities are
+enrolment, the two reads of a device and of a fleet's devices, the removal, revocation and report of loss of a device,
+and the offer of a device to an account from the device-management API (see [Enrolment](#enrolment),
+[Device reads](#device-reads), [Device lifecycle](#device-lifecycle) and [Device offers](#device-offers)); the rest of the device-management API is not built yet, so its capabilities are
 `unavailable`.
 
 - **Fleets** have owners and members (`devices_fleet_roles`). A fleet is created with its first owner in the same
@@ -547,12 +547,36 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
   with the first answer before the device or the caller's right is looked at.
 - **Known gap.** The custody of the device's identity key (`contracts/identity-custody/v1`, "How custody ends") does
   not end with these changes, nor with an unassignment, yet: Issue #135.
-- **Not held.** This core holds no offers and no contests, so there is no pending offer to withdraw and no contest to
-  end; the audit has no contest member.
+- **Known gap.** A pending [offer](#device-offers) of the device is not withdrawn by these changes yet: Issue #498.
+- **Not held.** This core holds no contests, so there is none to end; the audit has no contest member.
 - **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
   step and the answers for a removed device; `tests/test_device_lifecycle_cases.py` replays the contract's lifecycle
   cases as far as this core serves them (cases that move, update, assign, read a health or involve two peers stop at
   the first step the core does not carry). The hand mutants are the `dl-*` ones in `scripts/mutation-jobs.py`.
+
+### Device offers
+
+A Fleet Owner offers a device to an account of its fleet with `device.offer`, previewed and applied through the same
+routes as every change, and reads a device's offers with `listDeviceAssignmentOffers`:
+
+    POST /device-management/offers/list  {caller, device_id}
+
+- **The request** is `{"operation": "device.offer", "account_id": …}` with an optional `expires_in_s` (300 to 604800
+  seconds, 604800 when absent). An offer to an `address` is `not_enabled`: Issue #495.
+- **Refused where an assignment would be**, at the preview and again at the apply: `unsupported` (not a Companion),
+  `user_not_in_fleet`, `device_assigned` and `assignment_limit`.
+- **The apply** answers `202` with `job: null` and the `offer` (`aoff-<n>`, `pending`). It assigns nothing, makes no job
+  and leaves the device's revision and credentials as they are. The audit has one `offer_made` entry, ids only.
+- **One pending offer per device.** The preview names the pending offer it would withdraw. The apply withdraws that one
+  in the same transaction, with an `offer_withdrawn` entry that names the newer offer. A pending offer made since the
+  preview makes it `stale_preview`. An audit that cannot be written refuses the apply and keeps the older offer.
+- **Expiry is the clock's.** A pending offer reads `expired` from the second it expires, with no sweep and no audit entry.
+- **The list** has every offer of the device, newest first, for a Fleet Owner of its fleet only. The offers of a revoked
+  or lost device stay readable.
+- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), an owner's withdrawal
+  (Issue #488), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05` and `off-17`
+  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

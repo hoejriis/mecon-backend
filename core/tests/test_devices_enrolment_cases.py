@@ -1,10 +1,10 @@
 """The device-management contract's cases (contracts/device-management/v1/cases), read in place and replayed against this
 core's routes: the enrolment cases (``enrol.json``) against its enrolment routes, and every other case file against
 the routes that make and manage jobs (``previewOperation``, ``applyPreview``, ``getJob``, ``listJobs`` and
-``cancelJob``). A case of the second kind is **replayed** only when every one of its steps is one this core serves
+``cancelJob``) and the list of a device's offers (``listDeviceAssignmentOffers``). A case of the second kind is **replayed** only when every one of its steps is one this core serves
 (or one of the four reads it leaves unchecked, below) and every answer is the case's; any other case is **unmet**,
 and ``test_every_other_case_is_unmet_for_a_named_reason`` names why: a step this core does not serve (delivery and
-device events, the reads, the console, the live log, the configuration, the offers, the contests ...), a change of
+device events, the reads, the console, the live log, the configuration, the answer to an offer, the contests ...), a change of
 the world it cannot make, or an answer it does not give. No case is counted as passing that was not replayed.
 
 Each case starts from ``cases/world.json`` (with its ``setup`` patch: objects merge, arrays replace), seeded into a
@@ -30,6 +30,9 @@ The adapter maps each step onto the core:
   ``/device-management/jobs/...``). A preview is kept under its ``as`` name and an apply names it (``preview`` and
   ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
   the core made them, as the reference's one counter numbers its jobs.
+- ``offers``: ``/device-management/offers/list``. An offer's id is ``aoff-<n>`` in both, counted alike.
+- ``device_rev``: the reference counts a device's revision from 0 and this core from 1, with every seeded assignment
+  counted; the adapter shows a case the core's number less the one the device had when the case began.
 - Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
   ``capabilities`` and ``peek`` (the reference's own jobs, audit and federation events). ``SKIPPED_CASES`` names a
   case that cannot run at all and why.
@@ -68,7 +71,7 @@ ALL = json.loads((CASES / "enrol.json").read_text("utf-8"))["cases"]
 PEER = "peer-a"
 JOB_ID = re.compile(r"job-[0-9]+")
 SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
-JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel"}
+JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel", "offers"}
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
 SKIPPED_CASES = {
@@ -189,6 +192,7 @@ class Adapter:
                          node_key=d["node_key"], now=now)
             if d.get("assigned"):
                 tx(self.c, self._assign, did, d["assigned"])
+        self.first_rev = dict(self.c.execute("SELECT device_id, revision FROM devices_devices").fetchall())
         self.c.execute("DELETE FROM devices_audit")  # the world starts with no audit, as the reference's does
 
     def _identity(self, did: str, uid: str | None, key: str | None) -> None:
@@ -294,6 +298,9 @@ class Adapter:
                 body["confirm_token"] = (self.previews.get(st["confirm"][1:]) or made)["confirm_token"] \
                     if st["confirm"].startswith("$") else st["confirm"]
             path = "previews/apply"
+        elif do == "offers":
+            body["device_id"] = self.core_id(st["device"])
+            path = "offers/list"
         elif do == "jobs":
             if "device" in st:
                 body["device_id"] = self.core_id(st["device"])
@@ -305,7 +312,14 @@ class Adapter:
         out = r.json()
         if do == "preview" and r.status_code == 200 and "as" in st:
             self.previews[st["as"]] = out
+        if "device_rev" in out:  # counted from the case's start, as the reference counts it
+            device = self.core_id(st["device"]) if do == "preview" else self.device_of(out["preview_id"])
+            out = {**out, "device_rev": out["device_rev"] - self.first_rev.get(device, 1)}
         return r.status_code, out
+
+    def device_of(self, preview_id: str) -> str:
+        return self.c.execute("SELECT device_id FROM jobs_dm_previews WHERE seq = ?",
+                              (int(preview_id.removeprefix("prv-")),)).fetchone()[0]
 
     def name_device(self, name) -> None:
         """A device the core named at a bind (``dev_<hex>``) is the case's name for it from the case's first mention
@@ -530,7 +544,7 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-08", "lc-13"}
+REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-08", "lc-13", "off-01", "off-02", "off-03", "off-05", "off-17"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

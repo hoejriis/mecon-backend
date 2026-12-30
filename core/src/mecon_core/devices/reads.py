@@ -1,10 +1,13 @@
-"""The device-management reads (contracts/device-management/v1): ``getDevice`` and ``listFleetDevices``.
+"""The device-management reads (contracts/device-management/v1): ``getDevice``, ``listFleetDevices`` and
+``listDeviceAssignmentOffers``.
 
-    POST /device-management/devices/read   getDevice          {caller, device_id}
-    POST /device-management/fleets/devices listFleetDevices   {caller, fleet_id, cursor?, limit?}
+    POST /device-management/devices/read   getDevice                    {caller, device_id}
+    POST /device-management/fleets/devices listFleetDevices             {caller, fleet_id, cursor?, limit?}
+    POST /device-management/offers/list    listDeviceAssignmentOffers   {caller, device_id}
 
 Each is declared through ``access.core_operation``; the resolver decides (``device.read``: the device's assigned user
-or a Fleet Owner of its fleet; ``fleet.inventory``: a Fleet Owner of the fleet). No relation, or no such device or
+or a Fleet Owner of its fleet; ``fleet.inventory``: a Fleet Owner of the fleet; ``offers.list``: a Fleet Owner
+of the device's fleet, whatever the device's lifecycle). No relation, or no such device or
 fleet, is 404 ``not_found``; a relation without the right (a member of the fleet who is not the assignee, an Instance
 Admin who does not own it) is 403 ``forbidden``. A ``limit`` or ``cursor`` that is not valid is 422 ``invalid_value``,
 judged only after the caller is known to own the fleet.
@@ -24,7 +27,7 @@ from __future__ import annotations
 from starlette.routing import Route
 
 from .. import access
-from . import store
+from . import offers, store
 from .enrolment import ID, error
 from .http import DM, _refused
 
@@ -92,6 +95,11 @@ def read_routes(identity) -> list[Route]:
         view = await identity.read(lambda c: device_view(c, body["device_id"], now))
         return error("not_found") if view is None else (200, view)
 
+    async def offered(allowed: access.Allowed, body: dict) -> tuple[int, dict]:
+        now = identity.now()
+        items = await identity.read(lambda c: offers.of_device(c, body["device_id"], now))
+        return 200, {"device_id": body["device_id"], "items": items}
+
     async def inventory(allowed: access.Allowed, body: dict) -> tuple[int, dict]:
         limit, cursor = body.get("limit", LIMIT_DEFAULT), body.get("cursor", "")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= LIMIT_MAX:
@@ -113,4 +121,6 @@ def read_routes(identity) -> list[Route]:
            answer=device, resource=lambda b: b["device_id"], refuse=_refused),
         op(identity, f"{DM}/fleets/devices", "listFleetDevices", capability="fleet.inventory",
            request=_inventory_request, answer=inventory, resource=lambda b: b["fleet_id"], refuse=_refused),
+        op(identity, f"{DM}/offers/list", "listDeviceAssignmentOffers", capability="offers.list",
+           request=_device_request, answer=offered, resource=lambda b: b["device_id"], refuse=_refused),
     ]

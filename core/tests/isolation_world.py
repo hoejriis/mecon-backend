@@ -64,6 +64,10 @@ class World:
         self.assign("b", "alice")
         self.assign("r", "alice")
         self.assign("c", "carol")
+        # an offer of a device of each fleet, so that the list of a device's offers has an account to show or to withhold
+        for key, by, to in (("n", "nora", "bram"), ("s", "sam", "carol")):
+            self.c.execute("INSERT INTO devices_offers (device_id, account_id, offered_by, created_at, expires_at) "
+                           "VALUES (?, ?, ?, ?, ?)", (self.dev[key], self.id[to], self.id[by], self.now, self.now + 604800))
         self.ref = {n: self.session(n) for n in CALLERS}
 
     def close(self) -> None:
@@ -147,10 +151,11 @@ class World:
         """What the fleet-read route ``operation`` may show ``who`` of others by contract, per operation:
         ``listFleetAccounts`` the accounts of their fleets, ``getCapabilities`` the devices of their fleets,
         ``getDevice`` and ``listFleetDevices`` the devices of their fleets and their assignees (accounts of those
-        fleets), ``listFleets`` nothing."""
+        fleets), ``listDeviceAssignmentOffers`` a device of their fleets and the accounts offered it, ``listFleets``
+        nothing."""
         both = lambda w: self.owner_devices(w) | self.owner_accounts(w)  # noqa: E731
         return {"listFleetAccounts": self.owner_accounts, "getCapabilities": self.owner_devices, "getDevice": both,
-                "listFleetDevices": both}.get(operation, lambda _: set())(who)
+                "listFleetDevices": both, "listDeviceAssignmentOffers": both}.get(operation, lambda _: set())(who)
 
     def forbidden(self, who: str | None) -> set[str]:
         """The canaries ``who`` must never be shown (every canary, for a route with no caller). The walker subtracts

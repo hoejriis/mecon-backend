@@ -48,6 +48,13 @@ Step 5: a Fleet Owner's removal of a device (contracts/device-management/v1, "Li
   ``lost``: its credentials do not come back.
 - ``devices_audit.preview_id``: the preview a Fleet Owner confirmed, on the entry of a removal, a revocation or a report
   of loss.
+
+Step 6: device assignment offers (contracts/device-management/v1, ``dm-offer``).
+- ``devices_offers``: one row per offer of a device to an account, ``aoff-<seq>``: who offered it, its state and its
+  times. A device has at most one ``pending`` row (a partial unique index). What an offer names and its expiry never
+  change, a closed offer never changes at all, and none is deleted, so an id is never used again. A pending offer whose
+  time is up reads as expired whatever its row says (``offers.state_at``).
+- ``devices_audit`` gains ``offer_id`` and ``replaced_by_offer_id`` (the newer offer that withdrew this one).
 """
 from __future__ import annotations
 
@@ -423,6 +430,52 @@ CREATE VIEW devices_v_principals AS
      WHERE acc.state = 'active';
 ALTER TABLE devices_audit DROP COLUMN preview_id;
 ALTER TABLE devices_devices DROP COLUMN removed_at;
+""",
+    ),
+    Step(
+        6,
+        up="""
+CREATE TABLE devices_offers (
+    seq          INTEGER PRIMARY KEY,
+    device_id    TEXT    NOT NULL REFERENCES devices_devices (device_id),
+    account_id   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    offered_by   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    state        TEXT    NOT NULL DEFAULT 'pending'
+                 CHECK (state IN ('pending', 'accepted', 'declined', 'withdrawn', 'expired')),
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL CHECK (expires_at - created_at BETWEEN 300 AND 604800),
+    answered_at  INTEGER,
+    withdrawn_at INTEGER,
+    CHECK ((state IN ('accepted', 'declined')) = (answered_at IS NOT NULL)),
+    CHECK ((state = 'withdrawn') = (withdrawn_at IS NOT NULL))
+);
+CREATE INDEX devices_offers_device ON devices_offers (device_id, seq);
+CREATE UNIQUE INDEX devices_offers_one_pending ON devices_offers (device_id) WHERE state = 'pending';
+CREATE TRIGGER devices_offers_fixed BEFORE UPDATE OF seq, device_id, account_id, offered_by, created_at, expires_at
+    ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_fixed');
+END;
+CREATE TRIGGER devices_offers_closed BEFORE UPDATE ON devices_offers WHEN OLD.state != 'pending'
+BEGIN
+    SELECT RAISE(ABORT, 'offer_closed');
+END;
+CREATE TRIGGER devices_offers_no_delete BEFORE DELETE ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_history');
+END;
+ALTER TABLE devices_audit ADD COLUMN offer_id TEXT;
+ALTER TABLE devices_audit ADD COLUMN replaced_by_offer_id TEXT;
+""",
+        down="""
+ALTER TABLE devices_audit DROP COLUMN replaced_by_offer_id;
+ALTER TABLE devices_audit DROP COLUMN offer_id;
+DROP TRIGGER devices_offers_no_delete;
+DROP TRIGGER devices_offers_closed;
+DROP TRIGGER devices_offers_fixed;
+DROP INDEX devices_offers_one_pending;
+DROP INDEX devices_offers_device;
+DROP TABLE devices_offers;
 """,
     ),
 )

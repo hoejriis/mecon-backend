@@ -301,6 +301,15 @@ scripts:
       - group: dl-removed-device-in-no-answer
         ids: [dl-v1, dl-v2, dl-v3, dl-v4, dl-v5, dl-b2]
         reason: "authority: a removed device is in no principals view and no read, and nothing a revoked device says is opened or recorded"
+      - group: of-offer-authority
+        ids: [of-a1, of-a2, of-a3, of-a4, of-a5, of-a6, of-a7, of-a8]
+        reason: "authority: a device is offered only to an account that could be assigned it, checked again at the apply, and only a Fleet Owner reads its offers"
+      - group: of-one-pending-offer
+        ids: [of-p1, of-p2, of-p3, of-p4, of-p5, of-p6, of-t1, of-t2, of-t3, of-t4]
+        reason: "authority: one account at a time can take a device: one pending offer, an older one withdrawn only by a preview that named it and audited, an offer ended by the clock"
+      - group: of-offer-once-and-final
+        ids: [of-s1, of-s2, of-s3, of-u1, of-u2, of-u3, of-b1]
+        reason: "irreversible: an offer is made once with its audit or not at all, a closed one is final and never deleted, and it never asks for the removal of the broker login of a device in use"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3]

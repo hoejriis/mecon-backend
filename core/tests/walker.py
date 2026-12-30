@@ -38,6 +38,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "listDeviceAssignmentOffers": "fleet_reads",
               "listSources": "sources", "createSource": "sources"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
@@ -46,7 +47,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices",
+                         "listFleetAccounts", "getDevice", "listFleetDevices", "listDeviceAssignmentOffers",
                          "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
@@ -210,7 +211,7 @@ class Walker:
                 return [{"caller": ref, "fleet_id": f} for f in (self.w.north, self.w.south)]
             if route.operation == "getCapabilities":
                 return [{"caller": ref}, *({"caller": ref, "device_id": d} for d in self.w.dev.values())]
-            if route.operation == "getDevice":
+            if route.operation in ("getDevice", "listDeviceAssignmentOffers"):
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
             return [{"caller": ref}]
         if route.cls == "sources":

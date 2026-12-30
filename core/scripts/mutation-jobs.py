@@ -770,6 +770,21 @@ MUTANTS = [
      DM_TESTS),
     ("of-b1", "an offer asks for the removal of the broker login of a device that is in use", M,
      [('        return device_id if op in NO_JOB else None', '        return device_id')], DM_TESTS),
+    # a Fleet Owner's withdrawal of an offer
+    ("ow-a1", "an offer of another device is withdrawn", OF,
+     [('WHERE seq = ? AND device_id = ?",', 'WHERE seq = ? OR device_id = ?",')], DM_TESTS),
+    ("ow-a2", "an offer that is no longer pending is previewed for withdrawal", OF,
+     [('    if state != "pending":\n        raise DevicesRefused(CLOSED[state])\n', '')], DM_TESTS),
+    ("ow-a3", "an offer whose time is up is withdrawn", OF,
+     [('    state = state_at(row[2], row[3], now)\n    if', '    state = row[2]\n    if')], DM_TESTS),
+    ("ow-a4", "an apply looks at the offer only after the confirmation", M,
+     [('        if op == WITHDRAW:\n            self._open_offer(c, device_id, json.loads(args)["offer_id"], now)\n', '')], DM_TESTS),
+    ("ow-u1", "a withdrawal leaves the offer pending", OF,
+     [('    seq, account_id = open_offer(conn, device_id, wanted, now)\n    _withdraw(conn, seq, now)\n',
+       '    seq, account_id = open_offer(conn, device_id, wanted, now)\n')], DM_TESTS),
+    ("ow-u2", "the entry of a withdrawal does not name the account", OF,
+     [('"offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=account_id,',
+       '"offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=None,')], DM_TESTS),
 ]
 
 

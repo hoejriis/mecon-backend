@@ -1,5 +1,5 @@
-"""A Fleet Owner's offer of a device to an account (``device.offer``, ``jobs.dm`` and ``devices.offers``) and the list of a
-device's offers (``listDeviceAssignmentOffers``), against a real SQLite core with every module at its head and the real
+"""A Fleet Owner's offer of a device to an account and its withdrawal (``device.offer`` and ``device.offer_withdraw``,
+``jobs.dm`` and ``devices.offers``) and the list of a device's offers (``listDeviceAssignmentOffers``), against a real SQLite core with every module at its head and the real
 resolver.
 
 The contract's own cases (``off-01``, ``off-02``, ``off-03``, ``off-05``, ``off-17``) are replayed in
@@ -182,6 +182,89 @@ def test_an_offer_of_another_device_is_left_alone(w):
     assert offer(w, device_id=d)[1]["change"]["withdraws_offer_id"] is None
     offered(w, device_id=d, key="k-2")
     assert [s for _, _, s in stored(w)] == ["pending", "pending"]
+
+
+# -- a Fleet Owner's withdrawal ---------------------------------------------------------------------------------------------
+
+def withdrawal(w: World, offer_id="aoff-1", who=None, device_id=None, **more):
+    return w.preview(who or w.owner, device_id or w.d2, "device.offer_withdraw", offer_id=offer_id, **more)
+
+
+def test_a_co_owner_withdraws_an_offer_and_it_is_audited_and_changes_nothing_of_the_device(w):
+    offered(w)
+    before = revision(w, w.d2)
+    w.rig.clock.advance(10)
+    status, p = withdrawal(w, who=w.owner2)
+    assert status == 200 and p["change"] == {"offer_id": "aoff-1", "offer_account_id": w.member}
+    assert stored(w) == [(1, w.member, "pending")] and len(entries(w)) == 1  # a preview withdraws nothing
+    status, a = w.apply(w.owner2, p)
+    assert status == 202 and a["job"] is None and a["device_rev"] == before == revision(w, w.d2)
+    assert a["offer"] == {"id": "aoff-1", "device_id": w.d2, "account_id": w.member, "offered_by": w.owner,
+                          "state": "withdrawn", "created_at": T0, "expires_at": T0 + WEEK, "withdrawn_at": T0 + 10}
+    assert offers(w)[1]["items"] == [a["offer"]] and w.jobs() == []
+    assert entries(w)[1:] == [(w.owner2, "offer_withdrawn", w.north, w.d2, w.member, "prv-2", "aoff-1", None, None)]
+    assert w.apply(w.owner2, p) == (200, a) and len(entries(w)) == 2  # the replay withdraws nothing again
+    assert offer(w)[1]["change"]["withdraws_offer_id"] is None  # the device can be offered again
+
+
+@pytest.mark.parametrize("offer_id, status, code", [
+    ("aoff-9", 404, "not_found"), ("aoff-0", 404, "not_found"), ("other", 404, "not_found"),
+    ("aoff-" + "9" * 30, 404, "not_found"), ("", 422, "invalid_value"), ("a b", 422, "invalid_value"),
+    (5, 422, "invalid_value"), (None, 422, "invalid_value")])
+def test_an_offer_that_does_not_exist_is_not_found_and_a_bad_id_is_an_invalid_value(w, offer_id, status, code):
+    offered(w)
+    assert withdrawal(w, offer_id) == (status, {"code": code, "retryable": False}) and len(w.previews()) == 1
+
+
+def test_a_withdrawal_names_an_offer_and_nothing_else(w):
+    offered(w)
+    assert w.preview(w.owner, w.d2, "device.offer_withdraw")[1]["code"] == "invalid_value"
+    assert withdrawal(w, reason="x")[1]["code"] == "invalid_value"
+
+
+def test_an_offer_of_another_device_is_not_found(w):
+    offered(w)
+    d = device(w.c, w.north, label="four")
+    assert withdrawal(w, device_id=d)[1]["code"] == "not_found" and stored(w)[0][2] == "pending"
+
+
+def test_only_an_owner_of_the_fleet_withdraws_an_offer_and_the_right_is_asked_again_at_the_apply(w):
+    offered(w, w.owner2)
+    for who, code in ((w.member, "forbidden"), (w.other_owner, "not_found")):  # the account offered it declines instead
+        assert withdrawal(w, who=who)[1]["code"] == code
+    _, p = withdrawal(w, who=w.owner2)
+    tx(w.c, dstore.grant_role, w.north, w.owner2, "member", T0)  # the offerer has no right of their own over the offer
+    assert w.apply(w.owner2, p)[1]["code"] == "forbidden" and stored(w)[0][2] == "pending"
+
+
+@pytest.mark.parametrize("close, code", [
+    ("state = 'withdrawn', withdrawn_at = 1", "offer_withdrawn"), ("state = 'accepted', answered_at = 1", "offer_answered"),
+    ("state = 'declined', answered_at = 1", "offer_answered"), ("state = 'expired'", "offer_expired")])
+def test_an_offer_no_longer_pending_is_refused_by_its_state_at_the_preview_and_at_the_apply(w, close, code):
+    offered(w)
+    _, p = withdrawal(w)
+    w.c.execute(f"UPDATE devices_offers SET {close}")
+    assert w.apply(w.owner, p, key="k-2", token=False) == (409, {"code": code, "retryable": False})  # before the confirmation
+    assert withdrawal(w) == (409, {"code": code, "retryable": False}) and len(entries(w)) == 1
+
+
+def test_an_offer_whose_time_is_up_is_not_withdrawn(w):
+    offered(w, expires_in_s=300)
+    w.rig.clock.advance(299)
+    _, p = withdrawal(w)
+    w.rig.clock.advance(1)
+    assert w.apply(w.owner, p, key="k-2")[1]["code"] == "offer_expired" and withdrawal(w)[1]["code"] == "offer_expired"
+
+
+def test_a_withdrawal_needs_its_confirmation_and_an_audit(w):
+    offered(w)
+    _, p = withdrawal(w)
+    assert w.apply(w.owner, p, key="k-2", token=False)[1]["code"] == "confirmation_required"
+    w.c.execute("CREATE TRIGGER test_down BEFORE INSERT ON devices_audit BEGIN SELECT RAISE(ABORT, 'down'); END")
+    assert w.apply(w.owner, p, key="k-2") == (503, {"code": "unavailable", "retryable": True})
+    assert stored(w)[0][2] == "pending"
+    w.c.execute("DROP TRIGGER test_down")
+    assert w.apply(w.owner, p, key="k-2")[0] == 202
 
 
 # -- the clock ----------------------------------------------------------------------------------------------------------------

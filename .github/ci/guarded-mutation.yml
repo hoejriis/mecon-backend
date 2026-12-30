@@ -310,6 +310,9 @@ scripts:
       - group: of-offer-once-and-final
         ids: [of-s1, of-s2, of-s3, of-u1, of-u2, of-u3, of-b1]
         reason: "irreversible: an offer is made once with its audit or not at all, a closed one is final and never deleted, and it never asks for the removal of the broker login of a device in use"
+      - group: ow-offer-withdrawal
+        ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
+        reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3]

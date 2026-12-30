@@ -573,10 +573,12 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Expiry is the clock's.** A pending offer reads `expired` from the second it expires, with no sweep and no audit entry.
 - **The list** has every offer of the device, newest first, for a Fleet Owner of its fleet only. The offers of a revoked
   or lost device stay readable.
-- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), an owner's withdrawal
-  (Issue #488), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
+  previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
+  pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
+- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
 - **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05` and `off-17`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` ones in `scripts/mutation-jobs.py`.
+  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` and `ow-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

@@ -71,7 +71,8 @@ def test_check_reports_a_broken_file(cfg, tmp_path, capsys):
     assert "foreign_key_check" in capsys.readouterr().out
 
 
-def test_serve_refuses_a_bad_start_with_status_1(cfg, tmp_path, capsys):
+def test_serve_refuses_a_bad_start_with_status_1(cfg, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("mecon_core.jsonlog.configure", lambda *a, **kw: None)  # in this process: pytest's logging stays
     assert main(["--config", cfg, "migrate", "up"]) == 0
     c = raw(str(tmp_path / "data" / "core.sqlite3"))
     c.execute("INSERT INTO schema_migrations VALUES ('operations', 9, 'x', 0)")

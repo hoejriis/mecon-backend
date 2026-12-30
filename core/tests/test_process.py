@@ -94,6 +94,19 @@ def test_a_fresh_directory_starts_stops_and_restarts_with_the_same_instance(setu
     assert cli("--config", cfg, "check").returncode == 0
 
 
+def test_the_log_of_a_served_core_is_json_lines_at_the_configured_level(setup, tmp_path):
+    cfg, port, data = setup
+    for level, said in (("info", True), ("error", False)):
+        cfg = write_toml(tmp_path / f"{level}.toml", str(data), port=port, extra=f'[log]\nlevel = "{level}"')
+        p = spawn(cfg)
+        try:
+            wait_up(p, port)
+        finally:
+            lines = [json.loads(x) for x in stop(p).splitlines()]
+        ready = [x for x in lines if x["msg"].startswith(f"mecon-core ready on 127.0.0.1:{port}, instance ")]
+        assert [(x["level"], x["port"]) for x in ready] == ([("info", port)] if said else [])
+
+
 def test_a_kill_during_health_probe_writes_leaves_a_clean_file(setup):
     cfg, port, data = setup
     p = spawn(cfg)

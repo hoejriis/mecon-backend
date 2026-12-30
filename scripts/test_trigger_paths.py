@@ -158,6 +158,8 @@ class Scaffolding(unittest.TestCase):
             "scripts/guarded_mutation.py", "scripts/test_guarded_mutation.py",
             ".github/ci/guarded-mutation.yml", ".github/ci/guarded-mutation-baseline.txt",
             "scripts/ci_main_scope.py", "scripts/test_ci_main_scope.py",
+            "scripts/schedule_moved.py", "scripts/test_schedule_moved.py",
+            "scripts/ci_push_base.py", "scripts/test_ci_push_base.py",
             "scripts/release_next.py", "scripts/test_release_next.py",
             "core/scripts/mutation_cov.py", "core/scripts/test_mutation_cov.py"]))
         for f in self.shared:

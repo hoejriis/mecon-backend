@@ -16,6 +16,7 @@ Subcommands (standard library only):
   plan         the gate job: post `gate/plan` (the changed components) and a first `gate` status, then exit
   verdict      a test job's last step: post `verdict/<component>` (state, `tests=N`), then re-evaluate the gate
   evaluate     a gating job's last step: re-evaluate the gate, counting this job as finished with --state
+               (on a manual run both post nothing: see `manual_run`)
 
 Every evaluation reads all statuses of the commit, applies the pure function `decide`, and posts `gate` as success,
 failure or pending (pending also while a changed component's jobs have not reported: that blocks the merge). The last
@@ -570,12 +571,23 @@ def cmd_inherit(a):
     return 0
 
 
+def manual_run():
+    """Whether this job belongs to a manual run (`workflow_dispatch`), which is advisory and posts neither a verdict nor
+    `gate` (Issue #419). Its verdict would say `mutation=na` and, on a pull request's branch, replace the pull request's
+    own `off` or `early`: with the earlier run's skipped aggregate still reading as success, the gate would turn green
+    although no mutant had been tried."""
+    return os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+
+
 def cmd_verdict(a):
     state = _job_state(a.state)  # a cancelled job posts a pending verdict: an older one of this head stops counting
     inherited = int(a.inherited_tests or 0)
     n = (inherited or count_tests(a.junit, a.log)) if state == "success" else 0
     if state == "success" and n <= 0:
         state = "failure"
+    if manual_run():
+        print(f"{a.component}: {state} tests={n}; a manual run is advisory: no verdict and no gate status posted")
+        return
     api = make_api(a.api, os.environ["GH_TOKEN"])
     text = (f"tests={n} mutation={a.mutation}" + ("" if a.awaits is None else f" await={a.awaits or 'none'}")
             + (" inherited" if inherited and n else ""))
@@ -587,6 +599,9 @@ def cmd_verdict(a):
 
 
 def cmd_evaluate(a):
+    if manual_run():
+        print(f"{a.component}: {a.job} {a.state}; a manual run is advisory: no gate status posted")
+        return
     api = make_api(a.api, os.environ["GH_TOKEN"])
     print("gate:", evaluate_and_post(api, a.repo, a.sha, (a.component, a.job, _job_state(a.state))))
 

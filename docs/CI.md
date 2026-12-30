@@ -172,7 +172,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   job and ends within minutes: its `scope` job runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
   runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
   different commit, no finished nightly, or any error runs the set in full.
-- A manual run (`workflow_dispatch`) runs every mutant.
+- A manual run (`workflow_dispatch`) runs every mutant. It is advisory: it posts neither a verdict nor `gate`, on `main`
+  or on a pull request's branch, so it can turn the gate neither green nor red (Issue #419).
 - Every mutant must be classified in `.github/ci/guarded-mutation.yml` (guarded, unsure or not_guarded), or be in
   `.github/ci/guarded-mutation-baseline.txt`. A new mutant is classified in the pull request that adds it, or
   the component workflow's guarded-mutation check step fails. Check before you push:

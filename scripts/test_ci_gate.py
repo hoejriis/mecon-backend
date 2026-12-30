@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import ci_gate as g  # noqa: E402
@@ -1314,6 +1315,70 @@ class MainSkip(unittest.TestCase):
             for name, blk in self._blocks(fname).items():
                 if "mutation" in name and "matrix:" in blk and not name.endswith("-go"):
                     self.assertIn(name, SHARDS[fname], f"{fname}: {name} is a shard set without a go job")
+
+
+class ManualRun(unittest.TestCase):
+    """Issue #419: a manual run on a pull request's branch posts on the same head. It is advisory and must not move the gate."""
+    AGG = "contracts / mutation-all (pull_request)"
+
+    def _run(self, forge, event, *argv):
+        with mock.patch.object(g, "make_api", lambda base, tok: forge), \
+                mock.patch.dict(os.environ, {"GH_TOKEN": "x", "GITHUB_EVENT_NAME": event}):
+            self.assertEqual(g.main([argv[0], "--component", "contracts", "--api", "u", "--repo", "o/r", "--sha", "s", *argv[1:]]), 0)
+
+    def _verdict(self, forge, event, marker, state="success"):
+        with tempfile.TemporaryDirectory() as d:
+            junit = os.path.join(d, "r.xml")
+            with open(junit, "w", encoding="utf-8") as f:
+                f.write('<testsuites><testsuite tests="1"><testcase name="a"/></testsuite></testsuites>')
+            self._run(forge, event, "verdict", "--state", state, "--mutation", marker, "--junit", junit)
+
+    def _pull_request(self, marker):
+        """A pull request's run of the head has ended, its mutation jobs skipped or green."""
+        f = forge_with_plan("contracts")
+        f.put("contracts / validate (pull_request)", "success")
+        self._verdict(f, "pull_request", marker)
+        f.put(self.AGG, "success", "Has been skipped" if marker != "on" else "Successful in 9m")
+        g.evaluate_and_post(f, "o/r", "s")
+        return f
+
+    def test_the_gate_of_an_untested_head_stays_red_through_a_manual_run(self):
+        for marker, reason in (("off", g.NO_MUTATION_REASON), ("early", "label before approval")):
+            f = self._pull_request(marker)
+            for step in (("evaluate", "--job", "validate", "--state", "pending"), None,
+                         ("evaluate", "--job", "mutation-all", "--state", "success")):
+                if step:
+                    self._run(f, "workflow_dispatch", *step)
+                else:
+                    self._verdict(f, "workflow_dispatch", "na")
+                g.evaluate_and_post(f, "o/r", "s")  # any other job that ends now
+                last = [r for r in f.rows if r["context"] == "gate"][-1]
+                self.assertEqual(last["status"], "failure", (marker, step))
+                self.assertIn(reason, last["description"])
+
+    def test_a_red_manual_run_leaves_a_green_gate_alone(self):
+        f = self._pull_request("on")
+        self.assertEqual(f.gate(), "success")
+        before = list(f.rows)
+        self._verdict(f, "workflow_dispatch", "na", "failure")
+        self._run(f, "workflow_dispatch", "evaluate", "--job", "mutation-all", "--state", "failure")
+        self.assertEqual(f.rows, before)
+
+    def test_a_manual_run_does_not_end_the_wait_for_the_pull_requests_own_mutants(self):
+        f = self._pull_request("on")
+        f.put(self.AGG, "pending")
+        g.evaluate_and_post(f, "o/r", "s")
+        self._verdict(f, "workflow_dispatch", "na")
+        self._run(f, "workflow_dispatch", "evaluate", "--job", "mutation-all", "--state", "success")
+        self.assertEqual(f.gate(), "pending")
+
+    def test_every_other_event_still_posts(self):
+        for event in ("pull_request", "push", "schedule"):
+            f = forge_with_plan("contracts")
+            self._verdict(f, event, "na")
+            self.assertEqual([c for c, _s in f.posts], ["verdict/contracts", "gate"], event)
+            self._run(f, event, "evaluate", "--job", "mutation-all", "--state", "success")
+            self.assertEqual(f.gate(), "success", event)
 
 
 class CommitForge(FakeForge):

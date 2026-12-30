@@ -436,8 +436,8 @@ scripts:
         ids: [b19]
         reason: "a session found ended closes without an event; notification detail"
       - group: fake-core-repeat-and-cursor
-        ids: [rc3-rc4, rc6]
-        reason: "idempotent repeat, repeat with another body, aged-out cursor in the fake core; behaviour of a test double"
+        ids: [rc3-rc4, rc6, hc35-hc37]
+        reason: "idempotent repeat, repeat after sending was switched off or the device was given away, repeat with another body, aged-out cursor in the fake core; behaviour of a test double"
       - group: token-id-form
         ids: [tk9]
         reason: "malformed token id reaches the core; input form, the core checks it again"

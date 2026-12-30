@@ -224,7 +224,7 @@ const MUTANTS = [
   m('ph9', 'the validator does not require a TRACE vector', V, ["if (!vec.vectors.some((v) => v.payload_type === 9)) fail(", "if (false) fail("]),
   m('ph10', 'a vector hash is accepted in lowercase', V, ["if (!/^[0-9A-F]{16}$/.test(v.packet_hash)) fail(", "if (!/^[0-9A-Fa-f]{16}$/.test(v.packet_hash)) fail("]),
   m('ph11', 'a case may name a hash that no vector has', V, ["if (h !== undefined && !seen.has(h)) fail(", "if (false) fail("]),
-  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.28", "version: 1.0.0-draft.29"]),
+  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.30", "version: 1.0.0-draft.31"]),
   m('d2', 'the session no longer describes the extensions capability', API, ["            send_extensions:\n              allOf:", "            send_extensions_removed:\n              allOf:"]),
   m('d3', 'the new scope member of a send is required', API, ["required: [client_draft_id, client_attempt_id, identity_id, target, content]\n      additionalProperties: false", "required: [client_draft_id, client_attempt_id, identity_id, target, content, scope_id]\n      additionalProperties: false"]),
   m('d4', 'an identity must state whether it is primary', API, ["required: [id, display_name, public_key_prefix, device_id, can_send]", "required: [id, display_name, public_key_prefix, device_id, can_send, primary]"]),

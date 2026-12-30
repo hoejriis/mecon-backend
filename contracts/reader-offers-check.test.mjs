@@ -29,11 +29,12 @@ const ONE = 'North companion one (synthetic)';
 const TWO = 'North companion two (synthetic)';
 const THREE = 'North companion three (synthetic)';
 const FOUR = 'North companion four (synthetic)';
+const FIVE = 'North companion five (synthetic)';
 
 /** A backend with pia, quinn and olga signed in, and the calls a test needs. */
 const world = (opts, w = WORLD) => {
   const b = new OffersBackend(w, opts);
-  for (const u of ['pia', 'quinn', 'olga']) b.action('sign-in', { client: u, user: u });
+  for (const u of ['pia', 'quinn', 'olga', 'rosa']) b.action('sign-in', { client: u, user: u });
   const call = (operation, rest = {}, client = 'pia') => b.handle(client, { operation, ...rest });
   const offers = (client = 'pia') => call('listAssignmentOffers', {}, client).body.items;
   const idOf = (label, client = 'pia') => offers(client).find((o) => o.device.label === label)?.id;
@@ -197,6 +198,70 @@ test('offer-held: an accept of a device another account holds is 409 device_assi
   assert.deepEqual(w.b.invariantErrors(), []);
 });
 
+// ---- offer-recheck
+test('offer-recheck: an accept checks the fleet, the five devices and an open update again, changes nothing when refused, and a decline still works', () => {
+  for (const [code, client, label, action, args] of [
+    ['user_not_in_fleet', 'pia', ONE, 'leave-fleet', { user: 'pia', fleet: 'north' }],
+    ['assignment_limit', 'rosa', FIVE, null, null],
+    ['device_busy', 'pia', ONE, 'set-update', { device: 'north_companion_1', state: 'open' }],
+  ]) {
+    const w = world();
+    const id = w.idOf(label, client);
+    const before = w.devices(client).length;
+    if (action) w.b.action(action, args);
+    const r = w.accept(id, 'k1', client);
+    assert.deepEqual([r.status, r.body.code, r.body.retryable], [409, code, false]);
+    assert.equal(valid('Error', r.body), true);
+    assert.equal(w.devices(client).length, before);
+    assert.equal(w.offers(client).find((o) => o.id === id).state, 'pending');
+    assert.equal(w.decline(id, 'k1', client).body.state, 'declined'); // the refusal recorded no key
+    assert.deepEqual(w.b.invariantErrors(), []);
+  }
+});
+
+test('offer-recheck: it is the device\'s fleet, the caller\'s own count and the offered device that count', () => {
+  const w = world();
+  w.b.action('leave-fleet', { user: 'pia', fleet: 'south' });
+  w.b.action('leave-fleet', { user: 'quinn', fleet: 'north' });
+  w.b.action('set-update', { device: 'north_companion_2', state: 'open' });
+  assert.equal(w.accept(w.idOf(ONE), 'k1').status, 200);
+  assert.equal(w.accept(w.idOf(TWO), 'k2').body.code, 'device_busy');
+  w.b.action('set-update', { device: 'north_companion_2', state: 'ended' });
+  assert.equal(w.accept(w.idOf(TWO), 'k2').status, 200);
+  assert.throws(() => w.b.action('set-update', { device: 'north_companion_2', state: 'over' }));
+  // a fifth device is still accepted, and an offer of a device the caller already holds counts nothing twice
+  const r = world();
+  r.b.assignee.set('rosa_companion_5', null); r.b.initial.set('rosa_companion_5', null);
+  assert.equal(r.accept(r.idOf(FIVE, 'rosa'), 'k1', 'rosa').status, 200);
+  assert.equal(r.devices('rosa').length, 5);
+  const h = world();
+  h.b.assignee.set('north_companion_5', 'rosa'); h.b.initial.set('north_companion_5', 'rosa'); h.b.assignee.set('rosa_companion_5', null); h.b.initial.set('rosa_companion_5', null);
+  assert.equal(h.accept(h.idOf(FIVE, 'rosa'), 'k1', 'rosa').status, 200);
+});
+
+test('offer-recheck: another holder, then the fleet, then the five devices, then the open update', () => {
+  const w = world();
+  for (const device of ['north_companion_4', 'north_companion_5']) w.b.action('set-update', { device, state: 'open' });
+  const six = w.idOf(FIVE, 'rosa');
+  assert.equal(w.accept(six, 'k1', 'rosa').body.code, 'assignment_limit');
+  w.b.action('leave-fleet', { user: 'rosa', fleet: 'north' });
+  assert.equal(w.accept(six, 'k1', 'rosa').body.code, 'user_not_in_fleet');
+  w.b.action('leave-fleet', { user: 'pia', fleet: 'north' });
+  assert.equal(w.accept(w.idOf(FOUR), 'k1').body.code, 'device_assigned');
+});
+
+test('the invariants catch an accept outside the fleet, over the limit and during an update', () => {
+  const accepted = { name: 'pia_offer', right: true, holder: null, member: true, updating: false };
+  for (const [change, text] of [[{ member: false }, 'outside the fleet'], [{ updating: true }, 'an update was open']]) {
+    const w = world();
+    w.b.accepted.push({ ...accepted, ...change });
+    assert.ok(w.b.invariantErrors().some((e) => e.includes(text)), text);
+  }
+  const w = world();
+  w.b.assignee.set('north_companion_1', 'rosa');
+  assert.ok(w.b.invariantErrors().some((e) => e.includes('holds more than 5 devices')));
+});
+
 // ---- expiry by the clock
 test('expiry by the clock: an offer is open until the second before expires_at and expired at it, with no sweep', () => {
   const w = world();
@@ -333,7 +398,7 @@ test('the operations: the writes take the CSRF token and a required key, and eac
   assert.ok(!caps.required.includes('assignment_offers'));
   const examples = doc.components.schemas.Error.properties.code.examples;
   for (const code of Object.keys(OFFER_REFUSALS)) assert.ok(examples.includes(code), code);
-  assert.deepEqual(Object.keys(OFFER_REFUSALS).sort(), ['device_assigned', 'offer_answered', 'offer_authority_lost', 'offer_expired', 'offer_withdrawn']);
+  assert.deepEqual(Object.keys(OFFER_REFUSALS).sort(), ['assignment_limit', 'device_assigned', 'device_busy', 'offer_answered', 'offer_authority_lost', 'offer_expired', 'offer_withdrawn', 'user_not_in_fleet']);
 });
 
 // ---- the invariants
@@ -381,8 +446,10 @@ test('the validator requires each refusal, the write refusals, each action and t
   assert.ok(s.out.some((l) => l.includes('no case uses the switch assignment_offers')), s.out.join('\n'));
   const k = withCopy((dir) => editCases(dir, (d) => { d.cases = d.cases.filter((c) => !['offers-13', 'offers-15'].includes(c.id)); }));
   assert.ok(k.out.some((l) => l.includes('no case uses the action advance-clock')), k.out.join('\n'));
-  const h = withCopy(dropCase('offers-14'));
+  const h = withCopy((dir) => editCases(dir, (d) => { d.cases = d.cases.filter((c) => !['offers-14', 'offers-19'].includes(c.id)); }));
   assert.ok(h.out.some((l) => l.includes('no case asserts the refusal device_assigned')), h.out.join('\n'));
+  const q = withCopy((dir) => editCases(dir, (d) => { d.cases = d.cases.filter((c) => !['offers-16', 'offers-17', 'offers-18', 'offers-19'].includes(c.id)); }));
+  for (const text of ['refusal user_not_in_fleet', 'refusal assignment_limit', 'refusal device_busy', 'action leave-fleet', 'action set-update']) assert.ok(q.out.some((l) => l.startsWith('FAIL no case') && l.endsWith(text)), text);
 });
 
 test('the validator refuses an accept that never reads the devices afterwards, and a world offer to an account it does not have', () => {

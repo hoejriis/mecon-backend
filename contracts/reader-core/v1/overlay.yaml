@@ -2,7 +2,7 @@
 # ../../scripts/gen_reader_core.py; the prose is in overlay.md. `Name` is a component; [Name, {example: file}] adds fixtures.
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.21
+  version: 1.0.0-draft.22
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
 servers:
@@ -115,7 +115,8 @@ operations:
   listAssignmentOffers: {path: /reader/assignment-offers/list, tag: offers, body: [CallerRequest, {caller: caller-request.json}],
     responses: {200: {one: assignment-offers.json}}}
   acceptAssignmentOffer: {path: /reader/assignment-offers/accept, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
-    responses: {200: {accepted: assignment-offer-accepted.json}, 409: [OfferAcceptRefused, {authorityLost: refusal-offer-authority-lost.json}]}}
+    responses: {200: {accepted: assignment-offer-accepted.json}, 409: [OfferAcceptRefused, {authorityLost: refusal-offer-authority-lost.json,
+      notInFleet: refusal-user-not-in-fleet.json, limit: refusal-assignment-limit.json, busy: refusal-device-busy.json}]}}
   declineAssignmentOffer: {path: /reader/assignment-offers/decline, tag: offers, body: [AnswerOfferRequest, {answer: offer-answer-request.json}],
     responses: {409: [OfferDeclineRefused, {expired: refusal-offer-expired.json}]}}
   listPushSubscriptions: {path: /reader/push/subscriptions/list, tag: push, body: CallerRequest}
@@ -233,7 +234,7 @@ schemas:
           identity_device_absent, scope_not_available, path_conflict, invalid_link, already_held, not_held, already_member,
           not_member, revision_conflict, public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected,
           not_approved, unknown_issuer, foreign_deployment, bad_signature, wrong_audience, grant_expired, grant_replayed,
-          authorization_stale, user_not_authorized, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]
+          authorization_stale, user_not_authorized, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, user_not_in_fleet, assignment_limit, device_busy]
       retryable: {type: boolean}
       retry_after_s?: {type: integer, minimum: 1}
       budget?: {$ref: SendBudget}
@@ -267,7 +268,7 @@ schemas:
       - {$ref: Refusal}
       -
         properties:
-          code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned]}
+          code: {enum: [conflict, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, user_not_in_fleet, assignment_limit, device_busy]}
           retryable: {const: false}
   OfferDeclineRefused:
     allOf:

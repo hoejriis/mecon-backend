@@ -279,7 +279,8 @@ export interface ApiClient {
    * Accept or decline one offer. State-changing: carries the CSRF token and the caller's
    * `idempotencyKey`, minted once per answer (the same key with the same request replays the first
    * answer). A refusal is an ApiError whose `code` names why (`offer_expired`, `offer_answered`,
-   * `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, `conflict`, `not_found`).
+   * `offer_withdrawn`, `offer_authority_lost`, `device_assigned`, `user_not_in_fleet`,
+   * `assignment_limit`, `device_busy`, `conflict`, `not_found`).
    */
   acceptAssignmentOffer(offerId: string, idempotencyKey: string): Promise<AssignmentOffer>;
   declineAssignmentOffer(offerId: string, idempotencyKey: string): Promise<AssignmentOffer>;

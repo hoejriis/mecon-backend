@@ -87,6 +87,10 @@ def spans(m):
     return [(mutation_select.repo_path(SRC / (e[2] if len(e) > 2 else m[2])), e[0]) for e in m[3]]
 
 MUTANTS = [
+    # ---- a broker session that ends while its client is stopped is still lost and retried ----
+    ("bl1", "a broker link is not retried when paho's thread ends during the stop", "jobs/mqtt.py",
+     [("            except AttributeError:  # paho's thread ended", "            except KeyError:  # paho's thread ended")],
+     ["tests/test_jobs_broker.py"]),
     # ---- send safety: an attempt is delivered at most once (one run per job number, identical bytes) ----
     ("d1", "re-delivery is allowed after an answer opened the job or may mean it ran", S,
      [('        if j.state == "dispatched" and not cur["read_only"] \\\n                and self.now',
@@ -509,8 +513,8 @@ MUTANTS = [
     ("hs8", "the token is not touched on accept", K,
      [('        if grant.stale:\n', '        if False:\n')]),
     ("hs9", "a frame that is not JSON closes the socket", K,
-     [('                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id)\n                continue',
-       '                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id)\n                return')]),
+     [('                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id,\n                         extra={"hold": hold_id, "device": device})\n                continue',
+       '                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id,\n                         extra={"hold": hold_id, "device": device})\n                return')]),
     ("hs10", "an upload's ack is not sent back", K,
      [('            if ack is not None:\n                adapter.send_text', '            if False:\n                adapter.send_text')]),
     ("hs11", "the hold is not released when the socket closes", K,

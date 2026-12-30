@@ -14,15 +14,16 @@ def parse(text, tmp_path):
 def test_a_minimal_config_takes_the_defaults(tmp_path):
     cfg = parse('config_version = 1\n[storage]\ndata_dir = "/srv/x"\n', tmp_path)
     assert cfg.data_dir == "/srv/x" and cfg.backup_dir == "/srv/x/backups"
-    assert (cfg.writer_queue, cfg.busy_timeout_ms, cfg.migrate_on_start, cfg.host, cfg.port) == \
-        (1000, 5000, True, "127.0.0.1", 8080)
+    assert (cfg.writer_queue, cfg.busy_timeout_ms, cfg.migrate_on_start, cfg.host, cfg.port, cfg.log_level) == \
+        (1000, 5000, True, "127.0.0.1", 8080, "info")
 
 
 def test_every_key_is_read(tmp_path):
     cfg = parse('config_version = 1\n[storage]\ndata_dir = "/d"\nbackup_dir = "/b"\nwriter_queue = 7\n'
-                'busy_timeout_ms = 10\nmigrate_on_start = false\n[http]\nhost = "0.0.0.0"\nport = 9000\n', tmp_path)
+                'busy_timeout_ms = 10\nmigrate_on_start = false\n[http]\nhost = "0.0.0.0"\nport = 9000\n[log]\nlevel = "debug"\n', tmp_path)
     assert (cfg.backup_dir, cfg.writer_queue, cfg.busy_timeout_ms, cfg.migrate_on_start, cfg.host, cfg.port) == \
         ("/b", 7, 10, False, "0.0.0.0", 9000)
+    assert cfg.log_level == "debug"
 
 
 @pytest.mark.parametrize("text, reason", [
@@ -38,6 +39,8 @@ def test_every_key_is_read(tmp_path):
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = true\n', "storage.writer_queue is not an integer"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = 0\n', "storage.writer_queue is outside"),
     ('config_version = 1\n[storage]\ndata_dir = ""\n', "storage.data_dir is empty"),
+    ('config_version = 1\n[storage]\ndata_dir = "/d"\n[log]\nlevel = "warning"\n', "log.level must be debug, info, warn or error"),
+    ('config_version = 1\n[storage]\ndata_dir = "/d"\n[log]\nlevel = 1\n', "log.level is not a str"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nmigrate_on_start = 1\n', "not a bool"),
     ('config_version = 1\nstorage = 3\n', "[storage] is not a table"),
     ('config_version = 1\n[storage\n', "not valid TOML"),

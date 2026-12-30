@@ -289,7 +289,9 @@ class Workflows(unittest.TestCase):
             n += 1
             self.assertIn("\n  mutation-report:\n", text, fname)
             job = text.split("\n  mutation-report:\n", 1)[1]
-            self.assertIn("if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}", job, fname)
+            scope = " && needs.%s.outputs.run != 'false'" % ("test" if fname in ("core.yml", "reader-backend.yml") else "scope")  # Issue #401
+            self.assertIn("if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
+                          + scope + " }}", job, fname)
             self.assertIn("scripts/ci_nightly_report.py", job, fname)
             self.assertIn("name: mutation-outcomes", job, fname)
             self.assertIn("issues: write", job, fname)

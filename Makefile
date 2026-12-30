@@ -18,6 +18,8 @@ PYTEST_ARGS ?=
 RUFF := $(CURDIR)/.venv-ruff/bin/ruff
 
 PY_COMPONENTS := core capture coverage processing connector reader-backend
+# The connector's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #392).
+CONNECTOR_TEST_WORKERS ?= 2
 COMPONENTS := $(PY_COMPONENTS) reader contracts
 
 .PHONY: help check format-check $(addprefix check-,$(COMPONENTS)) ruff-setup
@@ -59,7 +61,7 @@ $(1)/.venv/.ok: $(1)/requirements-dev.lock
 endef
 $(foreach c,$(PY_COMPONENTS),$(eval $(call py_venv,$(c))))
 
-# core: pytest, then the checks core.yml's select job runs on the mutation lists and helpers.
+# core: pytest, then the checks on the mutation lists and helpers.
 check-core: ruff-setup core/.venv/.ok
 	$(call ruff_check,core)
 	cd core && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
@@ -92,7 +94,7 @@ check-reader-backend: ruff-setup reader-backend/.venv/.ok
 
 check-connector: ruff-setup connector/.venv/.ok
 	$(call ruff_check,connector)
-	cd connector && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	cd connector && .venv/bin/python -m pytest -q -ra -n $(CONNECTOR_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS)
 	cd connector && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest scripts/test_mutation_narrow.py
 	python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
 	cd connector && .venv/bin/python scripts/gen_fixtures.py

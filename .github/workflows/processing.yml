@@ -2,7 +2,7 @@ name: processing
 on:
   pull_request:
     paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'deploy/first-block/processing.toml', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', 'deploy/first-block/processing.toml', '.github/workflows/processing.yml', '!**/*.md', '!docs/**']

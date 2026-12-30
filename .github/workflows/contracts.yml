@@ -2,7 +2,7 @@ name: contracts
 on:
   pull_request:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths: ['contracts/**', '.github/workflows/contracts.yml']

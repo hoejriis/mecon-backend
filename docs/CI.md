@@ -45,8 +45,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   run on every push as before. The label (like `full-ci`, which counts as having it) is read by each workflow's
   `scope` job (in core a step of the `test` job), which writes the output `mutation`; each test job's verdict then carries `mutation=on|off|na`, and the
   gate fails a verdict that says `off`, since a skipped job reports success. Pushes to `main`, nightly runs and manual
-  runs do not read the label. Adding or removing any label starts the workflows again on the same head (they
-  replace the run in progress).
+  runs do not read the label. Adding any label starts the workflows again on the same head (they replace
+  the run in progress); removing one starts nothing, and the results at the head stay (Issue #472). A run for an added
+  label is never skipped as a whole: a skipped job reports success on the same context, and would cover a failed or
+  waiting `mutation-all`.
 - Mutation testing runs only the mutants whose edit overlaps a line the pull request changed. A change to a mutation
   script's fixtures, `conftest.py` or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
   script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or

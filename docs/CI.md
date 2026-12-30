@@ -64,8 +64,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - The gate counts a mutation aggregate only when it was posted after the component's test verdict. An older one belongs
   to an earlier run, whose mutation jobs may have been skipped.
 - Mutation testing runs only the mutants whose edit overlaps a line the pull request changed. A change to a mutation
-  script's fixtures, `conftest.py` or configuration, or to `scripts/mutation_select.py`, selects every mutant of the
-  script it affects. In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or
+  script's fixtures, `conftest.py` or configuration selects every mutant of the script it affects. A change to only
+  `scripts/mutation_select.py` runs the selector's own tests in `scaffolding` and a sample (below) of capture's mutants,
+  and starts no other component's mutants.
+  In core, a changed test helper module (a `.py` file under `core/tests/` that is not a test file or
   `conftest.py`) selects only the mutants that run a test file importing it, directly or through another helper, in the
   same way a changed test file selects the mutants that name it. A pull request with the `full-ci` label runs every mutant (add the label, then re-run the jobs).
   The change is read from the merge base with the base branch's tip, so what the base branch gained since the pull

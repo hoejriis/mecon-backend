@@ -13,6 +13,9 @@ nothing of one fleet's record (its name, when it was heard, that it exists) is i
 of a fleet in its scope subquery that a device now in that fleet holds or that the fleet's observers heard in the last
 ``HEARD_S``; and, whoever holds them, the peers of its own conversations (``history``'s rule of whose those are).
 
+**Labels.** A caller's label, favourite and revision of a contact are the account's own row: no other account's read
+joins it, and nothing of it goes to a device.
+
 **Channels.** A channel is what a device reports of it: its name, its visibility and the one-byte hash of its key. The
 key is never given to this module and has no column. Devices of one fleet that report the same three carry one channel,
 with one id; devices of two fleets carry two. A caller sees the channels carried by the devices in its scope subquery,
@@ -23,7 +26,7 @@ from __future__ import annotations
 import secrets
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 PREFIX_LENGTH = 8  # hex digits of the public key an answer shows
 HEARD_S = 7 * 86_400  # how long a contact only the fleet's observers heard stays listed: the contract's "recently"
@@ -74,6 +77,13 @@ class Contact:
     public_key: str
     kind: str
     heard_at: int | None
+    label: str | None = None  # this and the next two are the caller's own
+    favourite: bool = False
+    revision: int = 0
+
+
+class RevisionConflict(Exception):
+    """``expected_revision`` is not the account's revision of the contact now."""
 
 
 def _contact(conn: sqlite3.Connection, fleet_id: str, public_key: str, display_name: str, kind: str) -> str:
@@ -114,18 +124,36 @@ def record_heard_contact(conn: sqlite3.Connection, *, fleet_id: str, public_key:
 
 
 def contacts_page(conn: sqlite3.Connection, account_id: str, fleets: tuple[str, tuple], devices: tuple[str, tuple],
-                  now: int, after: int, n: int) -> list[Contact]:
-    """Up to ``n`` contacts the account may see, in the order they were recorded, above ``after``. ``fleets`` and
-    ``devices`` are the caller's scope subqueries, each with its parameters."""
+                  now: int, after: int, n: int, contact_id: str | None = None) -> list[Contact]:
+    """Up to ``n`` contacts the account may see, in the order they were recorded, above ``after``; only ``contact_id``
+    when it is given. ``fleets`` and ``devices`` are the caller's scope subqueries, each with its parameters."""
     rows = conn.execute(
-        "SELECT c.seq, c.contact_id, c.display_name, c.public_key, c.kind, c.heard_at FROM messaging_contacts c "
-        f"WHERE c.seq > ? AND ((c.fleet_id IN ({fleets[0]}) AND (c.heard_at > ? OR EXISTS ("
+        "SELECT c.seq, c.contact_id, c.display_name, c.public_key, c.kind, c.heard_at, l.label, "
+        "coalesce(l.favourite, 0), coalesce(l.revision, 0) FROM messaging_contacts c "
+        "LEFT JOIN messaging_contact_labels l ON l.contact_id = c.contact_id AND l.account_id = ? "
+        f"WHERE c.seq > ? AND (? IS NULL OR c.contact_id = ?) AND ((c.fleet_id IN ({fleets[0]}) AND (c.heard_at > ? OR EXISTS ("
         "SELECT 1 FROM messaging_contact_holders h JOIN devices_v_principals d ON d.device_id = h.device_id "
         "WHERE h.contact_id = c.contact_id AND d.fleet_id = c.fleet_id))) "
         "OR c.contact_id IN (SELECT v.target_id FROM messaging_conversations v WHERE v.target_kind = 'contact' "
         f"AND v.holder_id = ? AND v.device_id IN ({devices[0]}))) ORDER BY c.seq LIMIT ?",
-        (after, *fleets[1], now - HEARD_S, account_id, *devices[1], n)).fetchall()
-    return [Contact(*r) for r in rows]
+        (account_id, after, contact_id, contact_id, *fleets[1], now - HEARD_S, account_id, *devices[1], n)).fetchall()
+    return [Contact(*r[:7], bool(r[7]), r[8]) for r in rows]
+
+
+def annotate(conn: sqlite3.Connection, account_id: str, c: Contact, change: dict) -> Contact:
+    """The account's ``label`` and ``favourite`` of a contact it was found to see, as ``change`` sets them, in the
+    caller's write transaction. A change raises the revision by one; setting what is there already does not. With an
+    ``expected_revision`` that is not the revision now, ``RevisionConflict`` and nothing changes."""
+    if change.get("expected_revision", c.revision) != c.revision:
+        raise RevisionConflict()
+    label, favourite = change.get("label", c.label), change.get("favourite", c.favourite)
+    if (label, favourite) == (c.label, c.favourite):
+        return c
+    conn.execute("INSERT INTO messaging_contact_labels (contact_id, account_id, label, favourite, revision) "
+                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT (contact_id, account_id) DO UPDATE SET label = excluded.label, "
+                 "favourite = excluded.favourite, revision = excluded.revision",
+                 (c.contact_id, account_id, label, int(favourite), c.revision + 1))
+    return replace(c, label=label, favourite=favourite, revision=c.revision + 1)
 
 
 @dataclass(frozen=True)

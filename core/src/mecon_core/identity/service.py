@@ -99,6 +99,9 @@ class Identity:
         # The native push token capability (Reader API draft 28): served while [identity] is, with no configuration. A
         # test or an operator hook may flip it while the core runs; off, every operation is 404 and the lookup says so.
         self.push_native = True
+        # The contact and channel writes (reader-core ``updateContact`` and the seven others): None is not reported in
+        # the session lookup, and not served. They are one capability, so it stays None until the core serves them all.
+        self.contact_channel_writes: bool | None = None
         # Endpoint discovery (``ses-stale``): ``stale_check(now)`` is set by the app when the core has discovery. A write
         # on an exchanged session is denied ``authorization_stale`` while it is True; a core without it is never stale.
         self.stale_check: Callable[[int], bool] | None = None
@@ -164,6 +167,9 @@ class Identity:
             capabilities = {**capabilities, "coverage_sources": "available" if self.coverage_sources else "unavailable"}
         if capabilities is not None:
             capabilities = {**capabilities, "push_native": "available" if self.push_native else "unavailable"}
+        if capabilities is not None and self.contact_channel_writes is not None:
+            capabilities = {**capabilities, "contact_channel_writes": (
+                "available" if self.contact_channel_writes else "unavailable")}
         now = self.now()
         if view is None:
             return 403, {"reason": "unknown", "retryable": False}
@@ -214,6 +220,10 @@ class Identity:
         if self.coverage_sources is not None:  # the area the reads need is `observations`; outside it, forbidden
             capabilities = {**capabilities, "coverage_sources": (
                 "forbidden" if "observations" not in grant.areas else "available" if self.coverage_sources
+                else "unavailable")}
+        if self.contact_channel_writes is not None:
+            capabilities = {**capabilities, "contact_channel_writes": (
+                "forbidden" if "messaging" not in grant.areas else "available" if self.contact_channel_writes
                 else "unavailable")}
         capabilities = {**capabilities, "push_native": "forbidden"}  # a token has no session to bind a push token to
         if body["purpose"] == "write" and grant.access != "write":

@@ -8,7 +8,7 @@
   ``listMessages``, scoped to the devices the caller holds now.
 - ``record_message``: one message into the history, in the caller's write transaction (the way messages get in).
 - ``directory_routes``: reader-core ``listIdentities``, the caller's own identities, and ``listContacts``, the contacts
-  of the caller's fleets, and ``listChannels``, the channels the caller's devices carry.
+  of the caller's fleets, ``updateContact``, the caller's own label and favourite of one, and ``listChannels``, the channels the caller's devices carry.
 - ``record_identity``: one identity of an account, in the caller's write transaction (the way identities get in).
 - ``record_held_contacts`` and ``record_heard_contact``: the contacts a device holds, and one node a fleet's observers
   heard, in the caller's write transaction (the ways contacts get in).

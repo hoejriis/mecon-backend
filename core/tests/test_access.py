@@ -105,7 +105,7 @@ def test_no_content_row_allows_an_owner_a_member_or_an_instance_admin():
         if row.content:
             assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, row.name
         # a relation, not a permission, but for the contacts, which the Reader API shares within a fleet
-        assert ("fleet_member" in row.allow) == (row.name == "contacts.read"), row.name
+        assert ("fleet_member" in row.allow) == (row.name in ("contacts.read", "contacts.annotate")), row.name
 
 
 def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
@@ -116,7 +116,7 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
 
 
 READER_ROWS = {"devices.list", "events.read", "events.device_status", "messaging.read", "messaging.mark_read",
-               "contacts.read"}
+               "contacts.read", "contacts.annotate"}
 
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.

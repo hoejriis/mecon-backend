@@ -26,6 +26,9 @@ it.
 
 Step 6: ``messaging_channels``, the channels of each fleet as its devices report them (``directory``): name, visibility
 and the one-byte hash of the key, never the key; and ``messaging_channel_carriers``, which devices carry it.
+
+Step 7: ``messaging_contact_labels``, an account's own label, favourite and revision of a contact (``directory``). A row
+is made by the first change.
 """
 from __future__ import annotations
 
@@ -180,5 +183,19 @@ DROP INDEX messaging_channel_carriers_device;
 DROP TABLE messaging_channel_carriers;
 DROP TABLE messaging_channels;
 """,
+    ),
+    Step(
+        7,
+        up="""
+CREATE TABLE messaging_contact_labels (
+    contact_id TEXT    NOT NULL REFERENCES messaging_contacts (contact_id) ON DELETE CASCADE,
+    account_id TEXT    NOT NULL,
+    label      TEXT    CHECK (label <> ''),
+    favourite  INTEGER NOT NULL CHECK (favourite IN (0, 1)),
+    revision   INTEGER NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (contact_id, account_id)
+) WITHOUT ROWID;
+""",
+        down="DROP TABLE messaging_contact_labels;",
     ),
 )

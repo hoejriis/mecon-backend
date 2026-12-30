@@ -117,6 +117,8 @@ class CoreDriver:
             self._open_coverage(tmp, world)
             if "push_native" in world.get("switches", {}):
                 self.identity.push_native = world["switches"]["push_native"] == "on"
+            if "contact_channel_writes" in world.get("switches", {}):
+                self.identity.contact_channel_writes = world["switches"]["contact_channel_writes"] == "on"
             await self._seed(world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
@@ -181,6 +183,9 @@ class CoreDriver:
             return
         if switch == "push_native":
             self.identity.push_native = value == "on"
+            return
+        if switch == "contact_channel_writes":
+            self.identity.contact_channel_writes = value == "on"
             return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")

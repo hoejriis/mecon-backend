@@ -12,7 +12,7 @@ contract with the broker transport of its `direct` route (see [Jobs](#jobs)), wi
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead`, `listMessages`, `listIdentities`, `listContacts` and `listChannels`; of the access-tokens contract it serves
+`markConversationRead`, `listMessages`, `listIdentities`, `listContacts`, `updateContact` and `listChannels`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
 operations as internal routes the facade calls; no route serves sends, observations or
 federation yet, and nothing in the core receives messages yet.
@@ -740,7 +740,7 @@ through `messaging.api.record_held_contacts` (all that a device holds, as its in
 records contacts yet**, so a running core's list is empty.
 
 - **Scope.** The Reader API shares contacts within a fleet and never across (owner decision, 2026-11-18), with no
-  administrator exception, so `contacts.read` is the one capability a `fleet_member` has. A contact is a record of one
+  administrator exception, so `contacts.read` and `contacts.annotate` are the only capabilities a `fleet_member` has. A contact is a record of one
   fleet: a node two fleets know is two records with two ids, and neither shows anything of the other. An account in both
   fleets sees both.
 - **What is listed.** The contacts a device of the fleet holds, at any age; those the fleet's observers heard in the
@@ -750,7 +750,15 @@ records contacts yet**, so a running core's list is empty.
 - **Names.** The name a node advertised wins over the one an inventory gives, and an older advertisement changes nothing.
 - **Order.** The order the contacts were recorded in, paged with signed cursors that never expire (`limit` 1 to 200,
   default 50); a cursor of another list or account is 422 `invalid`.
-- `label` and `revision` are absent until the core serves the contact writes.
+- **Labels.** `updateContact` (`POST /reader/contacts/update`, capability `contacts.annotate`; an agent token needs
+  `write` access) sets the caller's own label and favourite of a contact the caller sees (schema step 7). No other
+  account sees them and nothing goes to a device. A change raises the caller's `revision` by one; an `expected_revision`
+  that is not the current one is 409 `revision_conflict`. The label is the title of the caller's own conversation with
+  that contact; without one the title is the contact's name.
+- **Off for now.** The Reader API has one capability for all contact and channel writes, so a running core does not
+  report `contact_channel_writes`, answers `updateContact` 404 and omits `label`, `favourite` and `revision` until it
+  serves them all. No event tells a Reader of a changed title yet, and an account's labels are to go with the account
+  when deleting one is built.
 
 ### Channels
 

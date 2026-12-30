@@ -37,7 +37,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
-              "listMessages": "history", "listIdentities": "directory", "listContacts": "directory",
+              "listMessages": "history", "listIdentities": "directory", "listContacts": "directory", "updateContact": "directory",
               "listChannels": "directory",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
@@ -51,6 +51,7 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
                          "getConversation", "markConversationRead", "listMessages",
+                         "updateContact",
                          "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
@@ -169,6 +170,10 @@ class Walker:
             if route.operation == "markConversationRead":
                 return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
             return [{"caller": ref, "conversation_id": c} for c, _ in ids]
+        if route.operation == "updateContact":
+            # Every planted contact, of the caller's fleet or not, with a label that only this caller may ever read.
+            return [{"caller": ref, "contact_id": k["contact_id"], "request": {"label": w.contact_label[who]}}
+                    for k in w.contacts]
         if route.cls == "directory":
             return [{"caller": ref, **({"limit": 1} if route.operation == "listContacts" else {})}]
         if route.cls == "tokens":
@@ -336,6 +341,8 @@ def prepare(w: World) -> None:
         tx(w.c, nstore.register, w.id[who], w.ref[who]["session_ref"], {
             "platform": "apns", "token": w.native[who], "app_id": "com.example.walk", "environment": "sandbox"},
            int(w.rig.clock()))
+
+    w.rig.identity.contact_channel_writes = True  # off, the contact write answers every caller the same 404
 
     def bridge(key: str) -> None:
         who = w.holder(key)

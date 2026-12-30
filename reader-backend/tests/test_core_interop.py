@@ -35,7 +35,8 @@ EXPECTED: dict[str, str] = {}
 # identity that can send, which the core does not serve.
 HISTORY_CASE_IDS = ["messaging-02", *(f"messaging-{n:02d}" for n in range(11, 15)),
                     *(f"messaging-{n:02d}" for n in range(3, 11)), "unread-01", "unread-02",
-                    "packethash-01", "packethash-02", "packethash-03"]
+                    "packethash-01", "packethash-02", "packethash-03",
+                    *(f"contacts-{n:02d}" for n in (1, 2, 22, 23, 24, 25, 26, 27, 35, 36, 37))]
 HISTORY_CASES = [c for _, c in load_cases() if c["id"] in HISTORY_CASE_IDS]
 
 
@@ -86,11 +87,12 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-# The reader-core cases the core serves today (listDevices, readEvents, listIdentities, listContacts, listChannels and the
+# The reader-core cases the core serves today (listDevices, readEvents, listIdentities, listContacts, listChannels, updateContact and the
 # conversation reads).
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
 CORE_CASES = ["reads-01", "reads-02", "reads-03", "reads-04", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-10", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
+              *(f"writes-{n}" for n in range(16, 21)),  # updateContact
               *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 

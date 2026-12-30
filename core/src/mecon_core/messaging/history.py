@@ -5,6 +5,10 @@ messages were recorded. Every read names both in its query (``_VISIBLE``): the c
 the caller's scope subquery now. So a user the device was taken from reads nothing, and a new holder gets nothing of the
 former holder's history. Conversation ids are therefore per caller.
 
+**Titles.** A contact conversation is titled with its holder's own label of that contact, else with the contact's name as
+the holder's list shows it, else, for a contact the core has no record of, with the title its last message was recorded
+with. A channel conversation has that last one.
+
 **Order.** Messages are ordered by ``seq``, the order this core recorded them in: a list is newest first by it, a read
 mark is a position in it, and ``unread_count`` counts the rows above the mark. Conversations are ordered by their newest
 ``observed_at``, then by the ``seq`` of their last message.
@@ -20,7 +24,10 @@ _NEWEST = 2 ** 63 - 1
 
 # The one rule of who reads a conversation; its parameters are the caller's account id, then the device scope's.
 _VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"
-_COLUMNS = ("c.conversation_id, c.identity_id, c.target_kind, c.target_id, c.title, c.last_activity_at, c.last_seq "
+_TITLE = ("CASE c.target_kind WHEN 'contact' THEN coalesce("
+          "(SELECT l.label FROM messaging_contact_labels l WHERE l.contact_id = c.target_id AND l.account_id = c.holder_id), "
+          "(SELECT k.display_name FROM messaging_contacts k WHERE k.contact_id = c.target_id), c.title) ELSE c.title END")
+_COLUMNS = (f"c.conversation_id, c.identity_id, c.target_kind, c.target_id, {_TITLE}, c.last_activity_at, c.last_seq "
             "FROM messaging_conversations c")
 
 

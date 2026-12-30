@@ -33,6 +33,7 @@ ROUTES = {
     ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
     ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
     ("/reader/identities/list", "POST", "directory"), ("/reader/contacts/list", "POST", "directory"),
+    ("/reader/contacts/update", "POST", "directory"),
     ("/reader/channels/list", "POST", "directory"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
@@ -211,9 +212,9 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
     # a source's id, credential id, value; a push token; a planted conversation's id, title and text; an identity's id,
-    # name and key prefix; a channel's id and name
+    # name and key prefix; a channel's id and name; a contact label
     assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
-                             + 3 * len(w.history) + 3 * len(w.identities) + 2 * len(w.channels))
+                             + 3 * len(w.history) + 3 * len(w.identities) + 2 * len(w.channels) + len(w.contact_label))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -238,6 +239,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory", "messaging.read", "messaging.mark_read", "contacts.read",
+    "contacts.annotate",
                     "sources.read", "sources.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
@@ -249,7 +251,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name
             continue
-        if name == "contacts.read":  # the contacts of the caller's fleets: every owner and member, no administrator
+        if name in ("contacts.read", "contacts.annotate"):  # the contacts of the caller's fleets: every owner and member, no administrator
             assert not row.content and row.allow == {"fleet_owner", "fleet_member"}
             continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name

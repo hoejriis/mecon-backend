@@ -92,6 +92,9 @@ scripts:
       - group: contact-scope
         ids: [mk1-mk11]
         reason: "authority: a contact is shared within its fleet and never across, with no administrator exception; a conversation's peer is listed to that conversation's account alone"
+      - group: contact-label
+        ids: [ml1-ml8]
+        reason: "authority: a label is its account's alone, on a contact that account sees, and is not served while the writes are off"
       - group: channel-scope
         ids: [mx1-mx5]
         reason: "authority: an account lists only the channels its own devices carry, and the hash shown is one byte"

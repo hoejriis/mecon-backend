@@ -44,6 +44,7 @@ class World:
         self.history: list[dict] = []  # the planted conversations (``history_of``)
         self.identities: list[dict] = []  # the planted messaging identities (``identity_of``)
         self.contacts: list[dict] = []  # the planted contacts (``contact_of``), each shared within its fleet
+        self.contact_label = {n: _canary("label") for n in CALLERS}  # what each caller's walk calls every contact
         self.channels: list[dict] = []  # the planted channels (``channel_of``), each its device's holder's
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
@@ -158,6 +159,8 @@ class World:
             out[h["conversation_id"]] = out[h["title"]] = out[h["text"]] = owner
         for i in self.identities:  # its account's, with or without the device
             out[i["identity_id"]] = out[i["name"]] = out[i["prefix"]] = i["who"]
+        for n, label in self.contact_label.items():
+            out[label] = n
         for x in self.channels:  # whoever holds the device that carries it now
             out[x["channel_id"]] = out[x["name"]] = self.holder(x["key"])
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued

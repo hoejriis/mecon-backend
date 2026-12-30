@@ -153,6 +153,7 @@ HISTORY_TESTS = ("tests/test_history.py",)
 DIRECTORY_TESTS = ("tests/test_directory.py",)
 CONTACT_TESTS = ("tests/test_contacts.py",)
 CHANNEL_TESTS = ("tests/test_channels.py",)
+LABEL_TESTS = ("tests/test_contact_labels.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -2291,6 +2292,23 @@ MUTANTS = [
      [('cursors.decode(allowed, CONTACTS, body["cursor"])', 'cursors.decode(allowed, "listDevices", body["cursor"])')], CONTACT_TESTS),
     ("mk11", "an Instance Admin reads every fleet's contacts", "access.py",
      [('Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member"})', 'Capability("contacts.read", "fleet", frozenset({"fleet_owner", "fleet_member", "instance_admin"})')], CONTACT_TESTS),
+    # the caller's own label and favourite of a contact
+    ("ml1", "another account's label is shown", "messaging/directory.py",
+     [('AND l.account_id = ? "', 'AND (1 OR l.account_id = ?) "')], LABEL_TESTS),
+    ("ml2", "the title of a conversation is any account's label", "messaging/history.py",
+     [('AND l.account_id = c.holder_id)', 'AND 1)')], LABEL_TESTS),
+    ("ml3", 'a contact the caller does not see is labelled', "messaging/directory_http.py",
+     [('            if not found:\n                return 404, access.NOT_FOUND\n            try:', '            if not found:\n                found = [directory.Contact(0, body["contact_id"], "", "", "unknown", None)]\n            try:')], LABEL_TESTS),
+    ("ml4", 'a stale expected revision is applied', "messaging/directory.py",
+     [('if change.get("expected_revision", c.revision) != c.revision:', 'if False:')], LABEL_TESTS),
+    ("ml5", 'a request that changes nothing raises the revision', "messaging/directory.py",
+     [('if (label, favourite) == (c.label, c.favourite):', 'if False:')], LABEL_TESTS),
+    ("ml6", 'the write is served while the writes are off', "messaging/directory_http.py",
+     [('if not identity.contact_channel_writes:\n            return 404', 'if False:\n            return 404')], LABEL_TESTS),
+    ("ml7", 'a label counts characters, not bytes', "messaging/directory_http.py",
+     [('len(label.encode()) <= LABEL_MAX', 'len(label) <= LABEL_MAX')], LABEL_TESTS),
+    ("ml8", 'an agent token that may only read writes a label', "access.py",
+     [('source="core", area="messaging", write=True),\n    # access-tokens: mint', 'source="core", area="messaging"),\n    # access-tokens: mint')], LABEL_TESTS),
     # the channels: the caller's own devices', without a key
     ("mx1", 'the channels of every device are listed', "messaging/directory.py",
      [('WHERE device_id IN ({scope_sql})) ORDER', 'WHERE 1 OR device_id IN ({scope_sql})) ORDER')], CHANNEL_TESTS),

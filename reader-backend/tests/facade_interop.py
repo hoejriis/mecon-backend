@@ -452,6 +452,19 @@ class Result:
         return failure_signature(self.detail) if self.outcome == "fail" else None
 
 
+def expected_outcome(case: dict, r: Result) -> str | None:
+    """A result as a list of expected outcomes holds it, None for a pass: the first unmet expectation with the operation
+    its step calls, or what the driver cannot express."""
+    if r.outcome == "pass":
+        return None
+    if r.outcome == "not_applicable":
+        return "not applicable: " + r.detail
+    m = re.fullmatch(r"CaseFailed: [\w-]+ step (\d+): (.*)", r.first_failure or "")
+    if m is None:  # a fault of the harness or an action, not an unmet expectation of a step
+        return r.first_failure
+    return f"step {m[1]} {case['steps'][int(m[1]) - 1].get('request', {}).get('operation')}: {m[2]}"
+
+
 @dataclass
 class Report:
     results: list[Result] = field(default_factory=list)
@@ -504,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--driver", required=True, help="module:factory returning a Driver; 'stub' for the stub cores")
     p.add_argument("--report", type=pathlib.Path, required=True, help="where to write the JSON lines report")
+    p.add_argument("--expected", type=pathlib.Path, help="also write every case that did not pass, with its outcome, here")
     p.add_argument("--case", action="append", default=[], help="replay only this case id (repeatable)")
     p.add_argument("--stream-bound-s", type=float, default=3.0, help="the longest one event stream read waits")
     p.add_argument("--revocation-settle-s", type=float, default=0.3,
@@ -519,6 +533,10 @@ def main(argv: list[str] | None = None) -> int:
         report = asyncio.run(replay_all(driver, set(args.case) or None, stream_bound_s=args.stream_bound_s,
                                         revocation_settle_s=args.revocation_settle_s))
     args.report.write_text("\n".join(report.lines()) + "\n", encoding="utf-8")
+    if args.expected:
+        cases = {c["id"]: c for _, c in READER.load_cases()}
+        rows = [f"{json.dumps(r.id)}: {json.dumps(o)}" for r in report.results if (o := expected_outcome(cases[r.id], r))]
+        args.expected.write_text("{\n" + ",\n".join(rows) + "\n}\n", encoding="utf-8")
     print(json.dumps(report.summary()))
     return 1 if report.summary()["fail"] else 0  # a difference is worth a non-zero exit
 

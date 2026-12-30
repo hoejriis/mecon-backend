@@ -1,14 +1,15 @@
 """The public core (core/ in this repository) over HTTP, through its driver `core/tests/interop_driver.py`:
 
-- the Reader API session cases through the facade (`facade_interop.py`). The core serves sign-in, sessions, the
-  session lookup and its revocation feed, `listDevices` and `readEvents`, and nothing else yet, so the session cases
-  that read conversations are expected to fail, each at the step that needs what the core does not serve;
+- every Reader API case through the facade (`facade_interop.py`): it passes, or its outcome is the one listed in
+  `core_interop_expected.json`, for a reason `WHY` gives;
 - the reader-core cases the core serves, replayed raw against it (`core_replay.DriverReplay`): every one must pass.
 
-Any other outcome, a new failure or an expected failure passing, fails this test, so the lists are kept true.
+Any other outcome, a new failure or an expected failure passing, fails this test, so the list is kept true.
 """
 import asyncio
+import json
 import pathlib
+import re
 import sys
 
 import pytest
@@ -19,71 +20,73 @@ for p in (CORE / "src", CORE / "tests"):
         sys.path.append(str(p))
 
 from core_replay import DriverReplay  # noqa: E402
-from facade_interop import replay_one  # noqa: E402
+from facade_interop import expected_outcome, replay_one  # noqa: E402
 from replay import load_cases  # noqa: E402
 from stub_reader_core import CORE as READER_CORE  # noqa: E402
 
 interop_driver = pytest.importorskip("interop_driver")
 
-NO_REQUEST_ID = {"diagnostics-09", "diagnostics-10", "diagnostics-11"}  # the X-Request-Id header is Issue #440
-SESSION_CASES = [c for f, c in load_cases() if f == "session"]
+# ---- every Reader API case ----
+#
+# core_interop_expected.json holds every case that does not pass yet, with its first unmet expectation or the hook the
+# driver lacks. A pull request that serves more writes it anew and its diff shows what moved (reader-backend/README.md):
+#
+#   PYTHONPATH=../core/src:../core/tests python tests/facade_interop.py --driver interop_driver:make_driver \\
+#       --revocation-settle-s 2 --report report.jsonl --expected tests/core_interop_expected.json
 
-# The first unmet expectation of each case the core cannot pass yet, and why.
-EXPECTED = {
-    # These read conversations, which the core does not serve yet (the facade answers 503).
-    "session-17": "CaseFailed: session-17 step 2: status 503, expected 200",
-    "session-18": "CaseFailed: session-18 step 2: status 503, expected 200",
+CASES = [c for _, c in load_cases()]
+EXPECTED = json.loads((pathlib.Path(__file__).parent / "core_interop_expected.json").read_text(encoding="utf-8"))
+
+IDENTITIES = "the core serves no identities, contacts or channels to the Reader: no Issue yet"
+HISTORY = "the core stores no message history and serves no conversation reads: Issue #137"
+SENDS = "the core serves no sends, so no send extension, held transmission or relay: Issues #140, #141 and #503"
+WRITES = "the core serves no contact or channel writes: no Issue yet"
+WEB_PUSH = "the core serves no Web Push: no Issue yet"
+OFFERS = "neither the facade nor the core serves device assignment offers: Issues #489 to #493"
+REPORTS = "the core stores no reports, which need its history first: Issues #137 and #199"
+LEASES = "the core signs no offline leases: no Issue yet"
+REQUEST_ID = "neither the facade nor the core sends X-Request-Id: Issue #440"
+# What the first unmet expectation names -> why it is unmet: an operation, a capability of the session, a header, or
+# the switch or action the driver has no hook for.
+WHY = {
+    **dict.fromkeys(("listIdentities", "listContacts", "listChannels"), IDENTITIES),
+    **dict.fromkeys(("listConversations", "getConversation"), HISTORY),
+    **dict.fromkeys(("/capabilities/send_extensions", "switch transmission", "action set-reachability"), SENDS),
+    **dict.fromkeys(("listChannelCatalogue", "/capabilities/contact_channel_writes", "switch invite_max_uses",
+                     "action read-inventory"), WRITES),
+    **dict.fromkeys(("getPushKey", "createPushSubscription", "listPushSubscriptions", "getPushPreferences",
+                     "updatePushPreferences", "/capabilities/web_push"), WEB_PUSH),
+    **dict.fromkeys(("listAssignmentOffers", "/capabilities/assignment_offers"), OFFERS),
+    "/capabilities/reports": REPORTS,
+    **dict.fromkeys(("createLease", "listLeaseKeys", "switch lease_signing"), LEASES),
+    "header X-Request-Id": REQUEST_ID,
 }
 
 
+def reasons(outcome: str) -> set[str]:
+    """Why a listed outcome is what it is. A capability or a header says more than the operation that carries it."""
+    named = [k for k in WHY if re.search(rf"(?<![\w/-]){re.escape(k)}(?![\w-])", outcome)]
+    special = [k for k in named if not k.isalpha()]
+    return {WHY[k] for k in special or named}
+
+
+def test_every_listed_case_exists_and_has_one_reason():
+    assert set(EXPECTED) <= {c["id"] for c in CASES}
+    assert {i: o for i, o in EXPECTED.items() if len(reasons(o)) != 1} == {}
+    assert {k for k in WHY if not any(reasons(o) == {WHY[k]} and k in o for o in EXPECTED.values())} == set()
+
+
 @pytest.mark.interop
-@pytest.mark.parametrize("case", SESSION_CASES, ids=[c["id"] for c in SESSION_CASES])
-def test_the_session_cases_against_the_core(case):
-    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
-    if case["id"] in EXPECTED:
-        assert r.outcome == "fail" and r.first_failure == EXPECTED[case["id"]], r.detail
-    else:
-        assert r.outcome == "pass", r.detail
-
-
-NATIVE_CASES = [c for f, c in load_cases() if f == "native"]
-
-
-@pytest.mark.interop
-@pytest.mark.parametrize("case", NATIVE_CASES, ids=[c["id"] for c in NATIVE_CASES])
-def test_the_native_coverage_credential_cases_against_the_core(case):
-    """Draft 22: the seven operations through the facade against the core, and the uploads against the coverage
-    service reading the core's own database. Every case passes. The facade learns of an ended session over the core's
-    revocation feed, which the first lookup starts: native-24 reads the session at once after ending it, so the
-    wait after `end-session` is longer than the harness's default 0.3 s (it failed at 0.3 s and passed at 2 s)."""
+@pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
+def test_the_case_against_the_core(case):
+    """Through the facade against the core: a listed case has exactly its listed outcome, every other case passes. The
+    facade learns of an ended session over the core's revocation feed, which the first lookup starts, and some cases
+    read the session at once after ending it, so the wait after `end-session` is longer than the harness's default
+    (0.3 s: native-24 failed at it and passed at 2 s)."""
     r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
-    assert r.outcome == "pass", r.detail
-
-
-NATIVE_PUSH_CASES = [c for f, c in load_cases() if f == "nativepush"]
-
-
-@pytest.mark.interop
-@pytest.mark.parametrize("case", NATIVE_PUSH_CASES, ids=[c["id"] for c in NATIVE_PUSH_CASES])
-def test_the_native_push_token_cases_against_the_core(case):
-    """Draft 28: registerNativePush and deregisterNativePush through the facade against the core; the tokens the core
-    holds are read from its own database. The wait after `end-session` is the same as for the native cases."""
-    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
-    assert r.outcome == "pass", r.detail
-
-
-DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics" and c["id"] not in NO_REQUEST_ID]
-
-
-@pytest.mark.interop
-@pytest.mark.parametrize("case", DIAGNOSTICS_CASES, ids=[c["id"] for c in DIAGNOSTICS_CASES])
-def test_the_diagnostics_cases_against_the_core(case):
-    """Draft 29: submitDiagnostics through the facade against the core, every refusal included."""
-    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
-    if case["id"] == "diagnostics-01":  # accepted, but for the header it also reads (Issue #440)
-        assert r.first_failure == "CaseFailed: diagnostics-01 step 2: header X-Request-Id absent, expected present", r.detail
-    else:
-        assert r.outcome == "pass", r.detail
+    listed = EXPECTED.get(case["id"])
+    got = expected_outcome(case, r)
+    assert got == listed, f"listed: {listed}; got: {got or 'pass'}\n{r.detail}"
 
 
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs

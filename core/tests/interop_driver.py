@@ -10,8 +10,8 @@ A device no user holds, or of another kind, is not registered.
 
 The actions it maps: for the Reader API cases ``sign-in``, ``approve-login`` (which answers the confirmation code the
 link's page would show), ``invite-link`` (a mailed invitation's token), ``login-link``, ``sign-in-link``,
-``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
-``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
+``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``events-checkpoint``,
+``age-out-events`` and ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
 ``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
@@ -53,6 +53,7 @@ from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
+from mecon_core.messaging import store as mstore
 from mecon_core.service import Core
 
 # The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
@@ -63,6 +64,12 @@ try:  # the harness's own class, so a hook that cannot express an action is repo
 except ImportError:  # the driver used without the harness
     class NotApplicable(Exception):
         pass
+
+# The switch value that is this core's only state, because it does not serve what the switch turns on: such a step changes
+# nothing, and the case then says whether the facade shows the capability as absent. The core that comes to serve one
+# takes the entry out and gives the switch its hook.
+NOT_SERVED = {"sending": "off", "contact_channel_writes": "off", "web_push": "off", "assignment_offers": "off",
+              "reports": "off", "lease_signing": "absent"}
 
 READER_ORIGIN = "https://reader.example.test"  # the harness's browser origin
 PUBLIC_BASE_URL = READER_ORIGIN + "/api/reader/v1"
@@ -171,6 +178,8 @@ class CoreDriver:
         if switch == "push_native":
             self.identity.push_native = value == "on"
             return
+        if NOT_SERVED.get(switch) == value:
+            return  # this core serves none of it, which is the state the case asks for
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")
         self.identity.coverage_sources = value == "on"
@@ -347,6 +356,10 @@ class CoreDriver:
         await self.identity.write(lambda c: c.execute(
             "UPDATE identity_sessions SET expires_at = ? WHERE session_id = ?",
             (now - 1, self._session_id(c, session_ref))))
+
+    async def events_checkpoint(self) -> str:
+        """The cursor of the newest event, as a stream caught up now would carry it."""
+        return await self.identity.read(lambda c: mstore.cursor_of(mstore.newest(c)))
 
     async def age_out_events(self) -> None:
         """Every event cursor issued so far falls outside retention: two newer rows that no one is the audience of,

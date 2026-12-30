@@ -100,6 +100,7 @@ CONTRACT_READS = {
     "contracts/job-lifecycle/v1/": ["tests/test_jobs_lifecycle_cases.py"],
     "contracts/identity-custody/v1/": ["tests/schema_check.py", "tests/test_custody.py", "tests/test_custody_cases.py",
                                        "tests/test_custody_export.py", "tests/test_custody_info_interop.py"],
+    "contracts/reader-core/v1/": ["tests/test_reader_offer_cases.py"],
 }
 
 

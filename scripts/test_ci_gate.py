@@ -1316,47 +1316,6 @@ class MainSkip(unittest.TestCase):
                     self.assertIn(name, SHARDS[fname], f"{fname}: {name} is a shard set without a go job")
 
 
-class ShortRunners(unittest.TestCase):
-    """Issue #479: the `short` runners are few and keep the queue of the deciding jobs short. A job moves there only by
-    name, and only one that checks out, runs a few lines of shell and this repository's gate scripts."""
-    JOBS = {
-        "auto-tag.yml": {"tag"},
-        "capture.yml": {"scope"},
-        "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
-        "connector.yml": {"scope", "mutation-go"},
-        "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
-        "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-all"},
-        "coverage.yml": {"scope"},
-        "gate.yml": {"gate"},
-        "images.yml": {"scope"},
-        "processing.yml": {"scope"},
-        "scaffolding.yml": {"scope"},
-    }
-
-    def _short(self):
-        for fname in sorted(os.listdir(WF)):
-            if fname.endswith((".yml", ".yaml")):
-                with open(os.path.join(WF, fname), encoding="utf-8") as f:
-                    for job, block in Scope._jobs(f.read()).items():
-                        runs_on = re.search(r"(?m)^    runs-on: *(.*)$", block)
-                        if runs_on and re.search(r"\bshort\b", runs_on.group(1)):
-                            yield fname, job, block
-
-    def test_exactly_these_jobs_run_on_the_short_runners(self):
-        found = {}
-        for fname, job, _block in self._short():
-            found.setdefault(fname, set()).add(job)
-        self.assertEqual(found, self.JOBS)
-
-    def test_they_do_no_real_work(self):
-        for fname, job, block in self._short():
-            self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", block).group(1)), 10, f"{fname}: {job}")
-            self.assertEqual(set(re.findall(r"uses: ([\w./-]+)@", block)) - {"actions/checkout"}, set(), f"{fname}: {job}")
-            self.assertNotRegex(block, r"\b(npm|pip|make|docker|apt-get|mutation\.py|mutation\.mjs)\b", f"{fname}: {job}")
-            if job.endswith("-go"):
-                self.assertEqual(re.findall(r"(?m)^      - .*$", block), ['      - run: echo "the shards run"'], f"{fname}: {job}")
-
-
 class CommitForge(FakeForge):
     """A forge that keeps each commit's statuses apart, as the real one does."""
     def __init__(self):
@@ -1556,6 +1515,47 @@ class Inherit(unittest.TestCase):
             # Trying mutants needs the environment `make check-` would have made; counting them or checking patterns does not.
             if any(re.search(r"scripts/mutation\.py(?! --(?:count|check-patterns)\b)", s) for s in steps):
                 self.assertIn(f"          make {comp}/.venv/.ok\n", jobs[job], fname)
+
+
+class ShortRunners(unittest.TestCase):
+    """Issue #479: the `short` runners are few and keep the queue of the deciding jobs short. A job moves there only by
+    name, and only one that checks out, runs a few lines of shell and this repository's gate scripts."""
+    JOBS = {
+        "auto-tag.yml": {"tag"},
+        "capture.yml": {"scope"},
+        "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
+        "connector.yml": {"scope", "mutation-go"},
+        "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
+        "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-all"},
+        "coverage.yml": {"scope"},
+        "gate.yml": {"gate"},
+        "images.yml": {"scope"},
+        "processing.yml": {"scope"},
+        "scaffolding.yml": {"scope"},
+    }
+
+    def _short(self):
+        for fname in sorted(os.listdir(WF)):
+            if fname.endswith((".yml", ".yaml")):
+                with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                    for job, block in Scope._jobs(f.read()).items():
+                        runs_on = re.search(r"(?m)^    runs-on: *(.*)$", block)
+                        if runs_on and re.search(r"\bshort\b", runs_on.group(1)):
+                            yield fname, job, block
+
+    def test_exactly_these_jobs_run_on_the_short_runners(self):
+        found = {}
+        for fname, job, _block in self._short():
+            found.setdefault(fname, set()).add(job)
+        self.assertEqual(found, self.JOBS)
+
+    def test_they_do_no_real_work(self):
+        for fname, job, block in self._short():
+            self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", block).group(1)), 10, f"{fname}: {job}")
+            self.assertEqual(set(re.findall(r"uses: ([\w./-]+)@", block)) - {"actions/checkout"}, set(), f"{fname}: {job}")
+            self.assertNotRegex(block, r"\b(npm|pip|make|docker|apt-get|mutation\.py|mutation\.mjs)\b", f"{fname}: {job}")
+            if job.endswith("-go"):
+                self.assertEqual(re.findall(r"(?m)^      - .*$", block), ['      - run: echo "the shards run"'], f"{fname}: {job}")
 
 
 class Retarget(unittest.TestCase):

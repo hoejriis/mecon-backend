@@ -124,27 +124,31 @@ def route(core: Core, transport: HoldTransport, *, recheck_s: float = HOLD_RECHE
         finally:
             adapter.mark_closed()
 
-    async def reader(ws: WebSocket, hold_id: str, adapter: SocketAdapter) -> None:
+    async def reader(ws: WebSocket, hold_id: str, device: str, adapter: SocketAdapter) -> None:
         while True:
             msg = await ws.receive()
             if msg["type"] == "websocket.disconnect":
                 return
             text = msg.get("text")
             if text is None:
-                LOG.info("hold %s: a frame that is not text was skipped", hold_id)
+                LOG.info("hold %s: a frame that is not text was skipped", hold_id,
+                         extra={"hold": hold_id, "device": device})
                 continue
             try:
                 frame = json.loads(text)
             except ValueError:
-                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id)
+                LOG.info("hold %s: a frame that is not JSON was skipped", hold_id,
+                         extra={"hold": hold_id, "device": device})
                 continue
             if not isinstance(frame, dict) or not isinstance(frame.get("type"), str):
-                LOG.info("hold %s: a frame without a string type was skipped", hold_id)
+                LOG.info("hold %s: a frame without a string type was skipped", hold_id,
+                         extra={"hold": hold_id, "device": device})
                 continue
             try:
                 ack = await run_in_threadpool(transport.upload, hold_id, frame)
             except Exception:  # noqa: BLE001 - a handler error stays on this frame
-                LOG.exception("hold %s: an upload of type %s failed", hold_id, str(frame["type"])[:40])
+                LOG.exception("hold %s: an upload of type %s failed", hold_id, str(frame["type"])[:40],
+                              extra={"hold": hold_id, "device": device, "frame_type": frame["type"][:40]})
                 continue
             if ack is not None:
                 adapter.send_text(json.dumps(ack))
@@ -155,7 +159,7 @@ def route(core: Core, transport: HoldTransport, *, recheck_s: float = HOLD_RECHE
             try:
                 ok = await run_in_threadpool(live, token_id, device)
             except Exception:  # noqa: BLE001 - not answered now: the socket stays, and is asked again
-                LOG.exception("hold %s: the token check failed", hold_id)
+                LOG.exception("hold %s: the token check failed", hold_id, extra={"hold": hold_id, "device": device})
                 continue
             if not ok:
                 await run_in_threadpool(transport.revoke, hold_id)
@@ -177,7 +181,7 @@ def route(core: Core, transport: HoldTransport, *, recheck_s: float = HOLD_RECHE
             try:
                 await core.writers[file].run(lambda c: tokens_api.touch(c, grant.token_id, now))
             except Exception:  # noqa: BLE001 - last_used_at is a courtesy; the hold goes on
-                LOG.warning("hold handshake: last_used_at was not recorded")
+                LOG.warning("hold handshake: last_used_at was not recorded", extra={"device": grant.device_id})
         offered = ws.scope.get("subprotocols") or []
         await ws.accept(subprotocol=SUBPROTOCOL if SUBPROTOCOL in offered else None)
         adapter = SocketAdapter(asyncio.get_running_loop())
@@ -186,7 +190,7 @@ def route(core: Core, transport: HoldTransport, *, recheck_s: float = HOLD_RECHE
         if hold_id is None:  # refused and closed by the transport
             await sender
             return
-        tasks = [sender, asyncio.create_task(reader(ws, hold_id, adapter)),
+        tasks = [sender, asyncio.create_task(reader(ws, hold_id, grant.device_id, adapter)),
                  asyncio.create_task(rechecker(hold_id, grant.device_id, grant.token_id))]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

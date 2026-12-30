@@ -5,9 +5,9 @@
  * { status, signal, named, out }, `named` being the names of the tests that failed. It also has `runner.mutant(cwd)`, used for a
  * mutant, which answers the same but stops sooner and never answers "killed" without naming a failing test:
  *   - the run is stopped as soon as one test has failed (a kill needs one failing test, not all of them);
- *   - tests that killed earlier mutants run first, alone, in tiers: the cheap ones, then those with the most kills per second
- *     within a share of the file's cost, then the rest of the killers; only when a tier passes does the next run.
- *     (All the runs together run every test once, so a mutant that survives has been run against every test.)
+ *   - its tests run in several short runs, the next only when the last passed: the cheap ones together, then the others by
+ *     kills per second so far (see `plan`). All the runs together run every test once, so a mutant that survives has been run
+ *     against every test.
  * The run is a process group, so stopping it or the timeout stops the test processes it started as well.
  */
 import { spawn } from 'node:child_process';
@@ -135,9 +135,13 @@ export const makeTestRunner = (file, { reach } = {}) => {
   const reachFiles = reach?.files ?? [];
   const reachWorkers = reach?.workers ?? (Number(process.env.MUTATION_WORKERS) || 4);
   const kills = new Map(); // test name -> how many mutants it killed
+  const groupKills = new Map(); // group -> (test name -> how many mutants of the group it killed)
   const cost = new Map(); // test name -> ms it took in the control run
+  const aloneOk = new Map(); // test name -> a promise: does it pass alone on the unmutated code?
+  let controlDir = null;
   const runTests = async (cwd) => {
     const r = await classifyCrash(cwd, file, await run(cwd, file));
+    if (r.status === 0) controlDir ??= cwd;
     if (r.status === 0) for (const m of r.out.matchAll(PASSED)) cost.set(m[1], Number(m[2]));
     if (r.status === 0 && reachFiles.length && !reachResults) {
       const t0 = Date.now();
@@ -158,57 +162,67 @@ export const makeTestRunner = (file, { reach } = {}) => {
     }
     return out;
   };
-  const hot = () => [...kills].filter(([n]) => (cost.get(n) ?? Infinity) <= 1500).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n]) => n);
-  // After the cheap hot set, the tests that killed before, best kills per second first, in tiers of a bounded share of the cost of the
-  // whole file, each tier a run of its own. A mutant that only a costly test kills is then reached after a few such tiers, not
-  // after every test that comes before it in the file. Both bounds are shares of the control run, so they scale with the file.
-  const TIER_SHARES = [0.1, 0.25];
-  const tiers = () => {
-    const first = hot();
-    const taken = new Set(first);
-    const rest = [...cost].filter(([n]) => !taken.has(n));
-    const total = rest.reduce((a, [, c]) => a + c, 0);
-    const learned = rest.filter(([n]) => kills.has(n));
-    const ranked = (learned.length ? learned : rest)
-      .map(([n, c]) => [n, ((kills.get(n) ?? 0) + 0.2) / (c + 300), c])
-      .sort((a, b) => b[1] - a[1]);
-    const out = first.length ? [first] : [];
-    for (const share of TIER_SHARES) {
-      const tier = [];
-      let spent = 0;
-      for (const [n, , c] of ranked) {
-        if (taken.has(n) || (tier.length && spent + c > share * total)) continue;
-        tier.push(n);
-        taken.add(n);
-        spent += c;
-        if (spent >= share * total) break;
-      }
-      if (tier.length) out.push(tier);
+  // The order of a mutant's tests, as runs of a bounded cost, each a process of its own (starting one costs a fraction of a
+  // second). First every test that costs next to nothing, together. Then the others, those that killed the most per
+  // second first: the kills of mutants of the same `group` (neighbours in the list, which break the same rule) count
+  // most, then those of any mutant. A test dearer than the bound is a run by itself, so a mutant never pays for a dear
+  // test that comes before the one that kills it for no other reason than that they share a run. The bound is a share of the
+  // control run, so it scales with the file. Every candidate is in exactly one run: a survivor has met them all.
+  const RUN_SHARE = 0.02;
+  const START_MS = 300;
+  const plan = (candidates, group) => {
+    const ms = (n) => cost.get(n) ?? 0;
+    const bound = RUN_SHARE * [...cost.values()].reduce((a, c) => a + c, 0);
+    const cheap = [];
+    let spent = 0;
+    const byCost = [...candidates].sort((a, b) => ms(a) - ms(b));
+    while (byCost.length && spent + ms(byCost[0]) <= bound) { spent += ms(byCost[0]); cheap.push(byCost.shift()); }
+    const near = groupKills.get(group);
+    const score = (n) => (10 * (near?.get(n) ?? 0) + (kills.get(n) ?? 0) + 0.2) / (ms(n) + START_MS);
+    const out = cheap.length ? [cheap] : [];
+    let current = null;
+    spent = 0;
+    for (const n of byCost.sort((a, b) => score(b) - score(a))) {
+      if (!current || spent + ms(n) > bound) { current = []; out.push(current); spent = 0; }
+      current.push(n);
+      spent += ms(n);
     }
     return out;
   };
-  let planned = false;
-  runTests.mutant = async (cwd, { only: restrict } = {}) => {
+  const learn = (name, group) => {
+    kills.set(name, (kills.get(name) ?? 0) + 1);
+    if (group === undefined) return;
+    if (!groupKills.has(group)) groupKills.set(group, new Map());
+    groupKills.get(group).set(name, (groupKills.get(group).get(name) ?? 0) + 1);
+  };
+  // A test that needs an earlier one of the file fails in a run without it, mutant or not, and that is no kill. So the first
+  // time a test fails for a mutant it must also pass alone on the unmutated code; else the whole file decides.
+  const passesAlone = (name) => {
+    if (reachResults?.has(name)) return reachResults.get(name).ok;
+    if (!aloneOk.has(name)) aloneOk.set(name, run(controlDir, file, { only: [name] }).then((r) => r.status === 0 && !r.named.length));
+    return aloneOk.get(name);
+  };
+  runTests.whole = async (cwd) => classifyCrash(cwd, file, await run(cwd, file));
+  /**
+   * Runs a mutant's tests and stops at the first failure. `only`: the tests that reach it (default every test of the
+   * control run). `group`: any key shared by mutants likely to be killed by the same test.
+   */
+  runTests.mutant = async (cwd, { only: restrict, group } = {}) => {
     // No test reaches the mutated line: not killed and not survived, a distinct outcome.
     if (restrict && restrict.length === 0) return { status: null, signal: null, named: [], out: '', uncovered: true };
-    const keep = restrict ? new Set(restrict) : null;
-    const plan = tiers().map((t) => (keep ? t.filter((n) => keep.has(n)) : t)).filter((t) => t.length);
-    if (!planned && kills.size) {
-      planned = true;
-      console.error(`test tiers: ${plan.map((t) => `${t.length} tests, ${t.reduce((a, n) => a + (cost.get(n) ?? 0), 0).toFixed(0)} ms of ${[...cost.values()].reduce((a, c) => a + c, 0).toFixed(0)} ms`).join('; ')}`);
-    }
+    const candidates = restrict ?? [...cost.keys()];
     let r;
-    for (const only of plan) {
+    for (const only of plan(candidates, group)) {
       r = await classifyCrash(cwd, file, await run(cwd, file, { only, stopAtFirstFailure: true }));
-      if (r.status !== 0 || r.named.length) { if (r.named.length) kills.set(r.named[0], (kills.get(r.named[0]) ?? 0) + 1); return r; }
+      if (r.named.length && !(await passesAlone(r.named[0]))) return runTests.whole(cwd);
+      if (r.named.length) learn(r.named[0], group);
+      if (r.status !== 0 || r.named.length) return r;
     }
-    if (keep) {
-      const taken = new Set(plan.flat());
-      const rest = restrict.filter((n) => !taken.has(n));
-      if (!rest.length) return r ?? { status: 0, signal: null, named: [], out: '' };
-      r = await classifyCrash(cwd, file, await run(cwd, file, { only: rest, stopAtFirstFailure: true }));
-    } else r = await classifyCrash(cwd, file, await run(cwd, file, { skip: plan.flat(), stopAtFirstFailure: true }));
-    if (r.named.length) kills.set(r.named[0], (kills.get(r.named[0]) ?? 0) + 1);
+    // Without a list of reaching tests, whatever the control run did not name (nothing, as a rule) runs last.
+    if (!restrict) {
+      r = await classifyCrash(cwd, file, await run(cwd, file, { skip: candidates, stopAtFirstFailure: true }));
+      if (r.named.length) learn(r.named[0], group);
+    }
     return r;
   };
   return runTests;

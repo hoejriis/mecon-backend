@@ -87,7 +87,7 @@ class BrokerWorker:
             if broker is None:
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
-                    self.log.info("job %s not delivered now: %s", job_id, why)
+                    self.log.info("job %s not delivered now: %s", job_id, why, extra={"job": job_id, "device": device})
                 continue
             if self._store(lambda s: s.claim(self.name, job_id)).response["outcome"] != "claimed":
                 continue
@@ -99,7 +99,8 @@ class BrokerWorker:
                 why = f"not signed: {e.reason}"
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
-                    self.log.warning("job %s not delivered: %s", job_id, e)
+                    self.log.warning("job %s not delivered: %s", job_id, e,
+                                     extra={"job": job_id, "device": device, "reason": e.reason})
                 continue
             self.held.pop(job_id, None)
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
@@ -111,13 +112,17 @@ class BrokerWorker:
         route = h.get("route") or {}
         if route.get("kind") != "direct":
             self.log.warning("job %s: request %s went out on route %s, which this transport does not carry",
-                             h["job"], h["request_id"], route.get("kind"))
+                             h["job"], h["request_id"], route.get("kind"),
+                             extra={"job": h["job"], "request": h["request_id"], "device": device,
+                                    "route": route.get("kind")})
             r = {"outcome": "refused", "reason": "route_not_carried"}
         else:
             r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]),
                                     retry=retry)
             if r["outcome"] != "published":
-                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"])
+                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"],
+                                 extra={"job": h["job"], "request": h["request_id"], "device": device,
+                                        "reason": r["reason"]})
         if r["outcome"] == "refused" and r["reason"] in NEVER_SENT and h["kind"] == "attempt":
             self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
         return r

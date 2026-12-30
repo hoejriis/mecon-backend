@@ -108,7 +108,7 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
                 raise Refusal(429, "throttled", "too many requests", retryable=True, headers=headers) from None
             raise Refusal(503, "unavailable", "observations are unavailable", retryable=True) from None
         except Exception as exc:  # noqa: BLE001 - a lookup or store failure never becomes an answer
-            log.warning("observation lookup failed: %s", type(exc).__name__)
+            log.warning("observation lookup failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
             raise Refusal(503, "unavailable", "observations are unavailable", retryable=True) from None
 
     def endpoint(op: str, fn: Callable[[Request], Awaitable[Response]]):
@@ -125,7 +125,7 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
                 # API's validation code rather than guessed at.
                 return error_response(rid, Refusal(422, "invalid", f"request failed validation at {e.where}"))
             except Exception:  # noqa: BLE001
-                log.exception("unhandled error in %s", op)
+                log.exception("unhandled error in %s", op, extra={"operation": op, "request_id": rid})
                 return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
         handler.__name__ = op
         return handler

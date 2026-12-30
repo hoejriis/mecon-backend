@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import ci_gate as g  # noqa: E402
@@ -13,6 +14,17 @@ WF = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
 
 def ok(name, n=5):
     return {f"verdict/{name}": ("success", f"tests={n}")}
+
+
+
+# Issue #443: each set of mutation shards and the go job that decides for it. Reader-backend has no set: its two mutation
+# jobs carry their own `if`, as a go job would save one runner turn and cost one in every run with mutants.
+SHARDS = {
+    "core.yml": {"mutation": "mutation-go", "jobs-mutation": "jobs-mutation-go"},
+    "connector.yml": {"mutation": "mutation-go"},
+    "contracts.yml": {"mutation": "mutation-go", "mutation-changed": "mutation-changed-go"},
+    "ci.yml": {"reader-mutation-shard": "reader-mutation-go"},
+}
 
 
 class Decide(unittest.TestCase):
@@ -143,6 +155,7 @@ class Plan(unittest.TestCase):
         nightly = ("${{ github.event_name }}-"
                    "${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}")
         pr_or_nightly = "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}"
+        # A workflow that label events start: such a run queues behind the head's run in progress (Issue #400).
         checked = 0
         for fname in sorted(os.listdir(WF)):
             if not fname.endswith((".yml", ".yaml")) or fname == "auto-tag.yml":
@@ -158,6 +171,8 @@ class Plan(unittest.TestCase):
             scheduled = re.search(r"^  schedule:", text, re.M) is not None
             self.assertTrue(group.group(1).endswith("-" + (nightly if scheduled else per_commit)), (fname, group.group(1)))
             self.assertIsNotNone(cancel, fname)
+            if "labeled" in text:  # Inherit.test_which_label_events_cancel_the_run_in_progress reads these
+                continue
             self.assertEqual(cancel.group(1), pr_or_nightly if scheduled else pr_only, fname)
         self.assertGreaterEqual(checked, len(g.COMPONENTS))
 
@@ -322,8 +337,9 @@ class FakeForge:
     def gate(self):
         return [r for r in self.rows if r["context"] == "gate"][-1]["status"]
 
-    def put(self, ctx, state, desc=""):
-        self.rows.append({"id": len(self.rows) + 1, "context": ctx, "status": state, "description": desc})
+    def put(self, ctx, state, desc="", url=""):
+        self.rows.append({"id": len(self.rows) + 1, "context": ctx, "status": state, "description": desc,
+                          "target_url": url})
 
 
 def forge_with_plan(plan="core"):
@@ -355,11 +371,13 @@ class Evaluate(unittest.TestCase):
         self.assertEqual(f.gate(), "success")
 
     def test_two_finishers_either_order_same_final_state(self):
+        # two components: within one, the aggregate needs the test job, so it always ends after the verdict
         finals = []
         for order in ("test-first", "agg-first"):
-            f = forge_with_plan("core")
+            f = forge_with_plan("capture,core")
+            f.put("verdict/core", "success", "tests=9")
             g.evaluate_and_post(f, "o/r", "s")
-            steps = [lambda: (f.put("verdict/core", "success", "tests=9"), g.evaluate_and_post(f, "o/r", "s")),
+            steps = [lambda: (f.put("verdict/capture", "success", "tests=9"), g.evaluate_and_post(f, "o/r", "s")),
                      lambda: (g.evaluate_and_post(f, "o/r", "s", ("core", "mutation-all", "success")),
                               f.put("core / mutation-all (pull_request)", "success"))]  # native row lands after the step
             for step in (steps if order == "test-first" else reversed(steps)):
@@ -441,7 +459,8 @@ class Evaluate(unittest.TestCase):
 
     def test_read_again_corrects_a_race(self):
         # Another finisher's verdict lands after this evaluation read but before it posts.
-        f = forge_with_plan("core")
+        f = forge_with_plan("capture,core")
+        f.put("verdict/core", "success", "tests=9")
         f.put("core / mutation-all (pull_request)", "success")
         reads = []
         inner = f.__call__
@@ -450,7 +469,7 @@ class Evaluate(unittest.TestCase):
             out = inner(method, path, body)
             if method == "GET" and not reads:
                 reads.append(1)
-                f.put("verdict/core", "success", "tests=9")
+                f.put("verdict/capture", "success", "tests=9")
             return out
         g.evaluate_and_post(racy, "o/r", "s")
         self.assertEqual(f.gate(), "success")
@@ -618,7 +637,8 @@ class Scope(unittest.TestCase):
 
     def test_every_job_waits_for_scope(self):
         for comp, (_wf, fname, _job, _also) in g.COMPONENTS.items():
-            self._check_workflow(fname)
+            if comp not in ("core", "reader-backend"):  # one job per component: the scope is a step of the test job
+                self._check_workflow(fname)
         self._check_workflow("images.yml")
 
     def _check_workflow(self, fname):
@@ -630,15 +650,21 @@ class Scope(unittest.TestCase):
         self.assertIn("steps.scope.outputs.run", jobs["scope"], fname)
         self.assertIn("ci_gate.py scope", jobs["scope"], fname)
         # the scope job never fails: a failed checkout or script leaves `run` unset and every job runs as before
-        self.assertEqual(jobs["scope"].count("continue-on-error: true"), 2, f"{fname}: scope steps must not fail the job")
+        steps = len(re.findall(r"(?m)^      - ", jobs["scope"]))
+        self.assertGreaterEqual(steps, 2, fname)
+        self.assertEqual(jobs["scope"].count("continue-on-error: true"), steps, f"{fname}: scope steps must not fail the job")
         self.assertIn('--base "${PR_BASE:-NOBASE}"', jobs["scope"], f"{fname}: an empty base must not diff as HEAD...head")
         for name, blk in jobs.items():
             if name == "scope":
                 continue
             needs = re.search(r"(?m)^    needs:(.*)$", blk)
             self.assertIsNotNone(needs, f"{fname}: {name} has no needs")
+            if name in SHARDS.get(fname, {}):
+                continue  # needs its go job instead, which needs scope (Issue #443, pinned in MainSkip)
             self.assertIn("scope", re.findall(r"[A-Za-z0-9_-]+", needs.group(1)), f"{fname}: {name} needs")
             cond = re.search(r"(?m)^    if:(.*)$", blk)
+            if cond is None and name in SHARDS.get(fname, {}):
+                continue  # a shard job: its go job carries the scope check (Issue #443, pinned in MainSkip)
             self.assertIsNotNone(cond, f"{fname}: {name} has no if")
             self.assertIn("needs.scope.outputs.run != 'false'", cond.group(1), f"{fname}: {name} if")
 
@@ -693,6 +719,281 @@ class Scope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneJobCore(unittest.TestCase):
+    """Issue #401: core's test job also scopes, counts the mutants and says which mutation jobs follow it."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "core.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+
+    def _shell(self, step):
+        """The `run: |` text of a step of the test job."""
+        block = self.jobs["test"].split(f"      - name: {step}", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        return "".join(line[10:] if line.strip() else "\n" for line in body.splitlines(True))
+
+    def _plan(self, counts=(5, 5), labels="[]", base="HEAD", **env):
+        """Runs the planning step in a scratch repository with a stub `python` (the counts) and `curl` (the labels)."""
+        with tempfile.TemporaryDirectory() as d:
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", d]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            os.makedirs(os.path.join(d, "core"))
+            os.makedirs(os.path.join(d, "bin"))
+            stub = ('#!/bin/sh\n[ -n "$FAIL" ] && exit 3\n[ -z "$MUTATION_BASE" ] && echo "every mutant"\n'
+                    f'case "$1" in scripts/mutation.py) echo {counts[0]} ;; *) echo {counts[1]} ;; esac\n')
+            curl = "#!/bin/sh\nexit 7\n" if labels is None else f"#!/bin/sh\necho '{labels}'\n"
+            for name, text in (("python", stub), ("curl", curl)):
+                path = os.path.join(d, "bin", name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(path, 0o755)
+            out = os.path.join(d, "out")
+            open(out, "w").close()
+            if base == "HEAD":
+                base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            full = {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_OUTPUT": out,
+                    "RUNNER_TEMP": d, "EVENT": "pull_request", "GITHUB_REF": "refs/pull/1/head", "PR": "1", "BASE": base,
+                    "FULL": "", "MUTATION": "true", "GH_TOKEN": "x", "GITHUB_API_URL": "u", "GITHUB_REPOSITORY": "o/r", **env}
+            p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self._shell("How the mutants run")], cwd=d, env=full,
+                               capture_output=True, text=True)
+            with open(out, encoding="utf-8") as f:
+                got = dict(line.split("=", 1) for line in f.read().splitlines())
+            return p.returncode, got, base
+
+    def test_a_pull_request_runs_each_set_in_one_job(self):
+        rc, got, base = self._plan((300, 200))
+        self.assertEqual((rc, got), (0, {"base": base, "core": "one", "jobs": "one"}))
+
+    def test_nothing_selected_starts_no_job_and_a_large_selection_keeps_the_shards(self):
+        self.assertEqual({k: v for k, v in self._plan((0, 201))[1].items() if k != "base"}, {"core": "none", "jobs": "shards"})
+        self.assertEqual(self._plan((301, 0))[1]["core"], "shards")
+
+    def test_full_ci_unknown_labels_and_an_unknown_base_select_every_mutant(self):
+        for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"base": "f" * 40}, {"base": ""}):
+            rc, got, _ = self._plan((810, 196), **kw)
+            self.assertEqual((rc, got), (0, {"base": "", "core": "shards", "jobs": "one"}), kw)
+
+    def test_runs_without_mutants(self):
+        none = {"core": "none", "jobs": "none"}
+        for env in ({"MUTATION": "false"}, {"FULL": "false"}, {"EVENT": "push", "GITHUB_REF": "refs/heads/main", "MUTATION": ""}):
+            self.assertEqual(self._plan(**env)[:2], (0, none), env)
+
+    def test_nightly_and_manual_runs_keep_the_shards(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(self._plan(EVENT=event, MUTATION="")[1], {"core": "shards", "jobs": "shards"})
+
+    def test_a_failed_count_fails_the_job(self):
+        self.assertNotEqual(self._plan(FAIL="1")[0], 0)
+
+    def test_the_verdict_awaits_exactly_the_jobs_that_follow(self):
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        for event, core, jobs, want in (
+                ("pull_request", "one", "one", "mutation-changed,jobs-mutation-changed"), ("pull_request", "one", "none", "mutation-changed"),
+                ("push", "none", "none", ""), ("pull_request", "shards", "one", "jobs-mutation-changed,mutation-all"),
+                ("pull_request", "none", "shards", "mutation-all"), ("pull_request", "", "", ""),
+                # a nightly is advisory: nothing re-evaluates main's gate after its shards, so it must not wait for them
+                ("schedule", "shards", "shards", ""), ("workflow_dispatch", "shards", "shards", "mutation-all")):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "CORE": core, "JOBS": jobs, "PATH": os.environ["PATH"]},
+                                 check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, core, jobs))
+
+    def test_jobs_start_only_after_a_green_test_job(self):
+        for job, out, how in (("mutation-changed", "core", "one"), ("jobs-mutation-changed", "jobs", "one"),
+                              ("mutation-go", "core", "shards"), ("jobs-mutation-go", "jobs", "shards")):
+            cond = re.search(r"(?m)^    if:(.*)$", self.jobs[job]).group(1)
+            self.assertIn("!failure() && !cancelled()", cond, job)
+            self.assertIn(f"needs.test.outputs.{out} == '{how}'", cond, job)
+            self.assertRegex(self.jobs[job], r"(?m)^    needs: test$", job)
+        for shard in ("mutation", "jobs-mutation"):  # no `if`: each follows its go job (Issue #443)
+            self.assertNotRegex(self.jobs[shard], r"(?m)^    if:", shard)
+            self.assertRegex(self.jobs[shard], rf"(?m)^    needs: \[{shard}-go, test\]$", shard)
+        for job in ("mutation-changed", "jobs-mutation-changed", "mutation-all"):  # each gating job ends with an evaluation
+            self.assertIn(f"evaluate --component core --job {job} ", self.jobs[job])
+        self.assertEqual(sorted(self.jobs), sorted(["test", "mutation-changed", "jobs-mutation-changed", "mutation",
+                                                    "jobs-mutation", "mutation-go", "jobs-mutation-go", "mutation-all",
+                                                    "mutation-report"]))
+
+    def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
+        steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
+        self.assertIn("continue-on-error: true", steps[1])  # no answer: everything runs
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', steps[1])
+        for s in steps[2:]:
+            self.assertRegex(s, r"(?m)^        if: .*steps\.scope\.outputs\.run != 'false'", s[:80])
+
+    def test_the_gate_waits_for_the_awaited_jobs_only(self):
+        def st(await_, **native):
+            rows = {"verdict/core": ("success", f"tests=5 mutation=on await={await_}"), "core / test (pull_request)": ("success", "")}
+            rows.update({f"core / {j.replace('_', '-')} (pull_request)": (s, "") for j, s in native.items()})
+            return g.decide({"core"}, rows)[0]
+        self.assertEqual(st("none"), "pass")
+        self.assertEqual(st("none", mutation_all="pending"), "pass")  # it will be skipped: not waited for
+        self.assertEqual(st("mutation-changed", mutation_all="success"), "wait")  # not reported yet
+        self.assertEqual(st("mutation-changed", mutation_changed="pending"), "wait")
+        self.assertEqual(st("mutation-changed", mutation_changed="failure"), "fail")
+        both = "mutation-changed,jobs-mutation-changed"
+        self.assertEqual(st(both, mutation_changed="success"), "wait")
+        self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="failure"), "fail")
+        self.assertEqual(st(both, mutation_changed="success", jobs_mutation_changed="success"), "pass")
+
+    def test_a_manual_run_on_a_pull_requests_head_does_not_turn_its_gate_green(self):
+        # Its verdict replaces the pull request's own, so it must name the job that judges the full set, and that job must run.
+        cond = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-all"]).group(1)
+        self.assertNotIn("workflow_dispatch", cond)
+        self.assertIn("github.event_name != 'schedule'", cond)
+        for before in ({"core / mutation-changed (pull_request)": ("failure", "")},  # a mutant survived
+                       {"core / mutation-changed (pull_request)": ("pending", "")}, {}):  # still running; no label
+            rows = {"verdict/core": ("success", "tests=5 mutation=na await=mutation-all"),
+                    "core / test (workflow_dispatch)": ("success", ""), **before}
+            self.assertEqual(g.decide({"core"}, rows)[0], "wait")
+            for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+                # newest first, as the API lists them: the pull request's own mutation-all was skipped, which reads success
+                rows2 = {"core / mutation-all (workflow_dispatch)": (state, ""), **rows, "core / mutation-all (pull_request)": ("success", "")}
+                self.assertEqual(g.decide({"core"}, rows2)[0], want, (before, state))
+
+    def test_the_longest_verdict_fits_a_status_description(self):
+        text = "tests=99999 mutation=early await=mutation-changed,jobs-mutation-changed,mutation-all"
+        self.assertLessEqual(len(text), g.DESCRIPTION_CAP)
+
+
+class OneJobReaderBackend(unittest.TestCase):
+    """Issue #401: reader-backend's test job also scopes, decides whether mutants run and names the two jobs that follow."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "reader-backend.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+
+    def _shell(self, step):
+        """The `run: |` text of a step of the test job."""
+        block = self.jobs["test"].split(f"      - name: {step}", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        return "".join(line[10:] if line.strip() else "\n" for line in body.splitlines(True))
+
+    def _plan(self, count=5, labels="[]", base="HEAD", **env):
+        """Runs the planning step in a scratch repository with stub `python`, `python3` and `curl`. -> (exit code, outputs,
+        the base commit, the MUTATION_BASE the count ran with)"""
+        with tempfile.TemporaryDirectory() as d:
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", d]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            os.makedirs(os.path.join(d, "reader-backend"))
+            os.makedirs(os.path.join(d, "bin"))
+            stubs = {
+                "python": '#!/bin/sh\ncase "$2" in\n--check-patterns) [ "$FAIL" = patterns ] && exit 3; echo ok ;;\n'
+                          '--count) [ "$FAIL" = count ] && exit 3; echo "$MUTATION_BASE" > "$RUNNER_TEMP/base"; echo "mutation selection"; '
+                          f'echo {count} ;;\n*) exit 9 ;;\nesac\n',
+                "python3": f'#!/bin/sh\n[ "$1" = -m ] && exit 0\nexec {sys.executable} "$@"\n',
+                "curl": "#!/bin/sh\nexit 7\n" if labels is None else f"#!/bin/sh\necho '{labels}'\n"}
+            for name, text in stubs.items():
+                path = os.path.join(d, "bin", name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(path, 0o755)
+            out = os.path.join(d, "out")
+            open(out, "w").close()
+            if base == "HEAD":
+                base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            full = {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_OUTPUT": out,
+                    "RUNNER_TEMP": d, "EVENT": "pull_request", "GITHUB_REF": "refs/pull/1/head", "PR": "1", "BASE": base,
+                    "FULL": "", "MUTATION": "true", "GH_TOKEN": "x", "GITHUB_API_URL": "u", "GITHUB_REPOSITORY": "o/r", **env}
+            p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self._shell("Whether any mutant runs")], cwd=d, env=full,
+                               capture_output=True, text=True)
+            with open(out, encoding="utf-8") as f:
+                got = dict(line.split("=", 1) for line in f.read().splitlines())
+            used = None
+            if os.path.exists(os.path.join(d, "base")):
+                with open(os.path.join(d, "base"), encoding="utf-8") as f:
+                    used = f.read().strip()
+            return p.returncode, got, base, used
+
+    def test_a_selection_starts_the_mutation_jobs_and_none_starts_nothing(self):
+        for count, want in ((1, "on"), (505, "on"), (0, "none")):
+            rc, got, base, used = self._plan(count)
+            self.assertEqual((rc, got, used), (0, {"base": base, "mutation": want}, base), count)
+
+    def test_full_ci_unknown_labels_and_an_unknown_base_select_every_mutant(self):
+        for kw in ({"labels": '[{"name": "full-ci"}]'}, {"labels": None}, {"base": "f" * 40}, {"base": ""}):
+            rc, got, _, used = self._plan(505, **kw)
+            self.assertEqual((rc, got, used), (0, {"base": "", "mutation": "on"}, ""), kw)
+
+    def test_runs_without_mutants(self):
+        for env in ({"MUTATION": "false"}, {"FULL": "false"}, {"EVENT": "push", "GITHUB_REF": "refs/heads/main", "MUTATION": ""}):
+            self.assertEqual(self._plan(**env)[:2], (0, {"mutation": "none"}), env)
+
+    def test_nightly_and_manual_runs_run_them(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(self._plan(EVENT=event, MUTATION="")[:2], (0, {"mutation": "on"}))
+
+    def test_a_failed_count_or_pattern_check_fails_the_job(self):
+        for what in ("count", "patterns"):
+            self.assertNotEqual(self._plan(FAIL=what)[0], 0, what)
+        self.assertNotEqual(self._plan(FAIL="patterns", MUTATION="false")[0], 0)  # checked without the label too
+
+    def test_the_verdict_awaits_exactly_the_jobs_that_follow(self):
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", self._shell("Post the test verdict")).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        parts = re.search(r"(?m)^        part: \[(.*)\]$", self.jobs["mutation"]).group(1).split(", ")
+        both = ",".join(f"mutation-{n}" for n in parts)
+        for event, mutants, want in (("pull_request", "on", both), ("pull_request", "none", ""), ("pull_request", "", ""),
+                                     ("push", "none", ""), ("schedule", "on", ""), ("workflow_dispatch", "on", both)):
+            out = subprocess.run(["bash", "-e", "-c", shell], env={"EVENT": event, "MUTANTS": mutants, "PATH": os.environ["PATH"]},
+                                 check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, mutants))
+        self.assertEqual(g.COMPONENTS["reader-backend"][3], both.split(","))  # a verdict that names none waits for them all
+
+    def test_the_parts_cover_the_whole_selection(self):
+        job = self.jobs["mutation"]
+        parts = [int(n) for n in re.search(r"(?m)^        part: \[(.*)\]$", job).group(1).split(",")]
+        self.assertEqual(parts, list(range(1, len(parts) + 1)))
+        self.assertIn(f"MUTATION_SHARD: ${{{{ matrix.part }}}}/{len(parts)}\n", job)
+        self.assertRegex(job, r"(?m)^    name: mutation-\$\{\{ matrix\.part \}\}$")
+
+    def test_the_mutation_jobs_start_only_after_a_green_test_job_and_end_with_an_evaluation(self):
+        job = self.jobs["mutation"]
+        cond = re.search(r"(?m)^    if:(.*)$", job).group(1)
+        self.assertIn("!failure() && !cancelled() && needs.test.outputs.mutation == 'on'", cond)
+        self.assertRegex(job, r"(?m)^    needs: test$")
+        self.assertIn("fail-fast: false", job)
+        last = re.split(r"(?m)^(?=      - )", job)[-1]
+        self.assertIn('evaluate --component reader-backend --job "mutation-${{ matrix.part }}" ', last)
+        self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
+        self.assertEqual(sorted(self.jobs), ["mutation", "mutation-report", "test"])
+
+    def test_every_step_after_the_scope_step_is_skipped_outside_the_filter(self):
+        steps = re.split(r"(?m)^(?=      - )", self.jobs["test"])[1:]
+        self.assertIn("continue-on-error: true", steps[1])  # no answer: everything runs
+        self.assertIn('--base "${PR_BASE:-NOBASE}"', steps[1])
+        self.assertIn("--workflow-file .github/workflows/reader-backend.yml ", steps[1])
+        for s in steps[2:]:
+            self.assertRegex(s, r"(?m)^        if: .*steps\.scope\.outputs\.run != 'false'", s[:80])
+
+    def test_the_gate_waits_for_the_awaited_jobs_only(self):
+        def st(await_, one=None, two=None):
+            rows = {"verdict/reader-backend": ("success", f"tests=5 mutation=on await={await_}"),
+                    "reader-backend / test (pull_request)": ("success", "")}
+            rows.update({f"reader-backend / mutation-{n} (pull_request)": (s, "") for n, s in ((1, one), (2, two)) if s})
+            return g.decide({"reader-backend"}, rows)[0]
+        both = "mutation-1,mutation-2"
+        self.assertEqual(st("none"), "pass")
+        self.assertEqual(st(both), "wait")
+        self.assertEqual(st(both, "success"), "wait")
+        self.assertEqual(st(both, "success", "pending"), "wait")
+        self.assertEqual(st(both, "failure", "success"), "fail")
+        self.assertEqual(st(both, "success", "failure"), "fail")
+        self.assertEqual(st(both, "success", "success"), "pass")
+
+    def test_a_manual_run_on_a_pull_requests_head_does_not_turn_its_gate_green(self):
+        # Its verdict replaces the pull request's own; newest rows first, as the API lists them
+        for before in ("failure", "pending", "success"):  # a mutant survived; still running; skipped for want of the label
+            old = {f"reader-backend / mutation-{n} (pull_request)": (before, "") for n in (1, 2)}
+            rows = {"verdict/reader-backend": ("success", "tests=5 mutation=na await=mutation-1,mutation-2"),
+                    "reader-backend / test (workflow_dispatch)": ("success", "")}
+            for state, want in (("pending", "wait"), ("failure", "fail"), ("success", "pass")):
+                new = {f"reader-backend / mutation-{n} (workflow_dispatch)": (state, "") for n in (1, 2)}
+                self.assertEqual(g.decide({"reader-backend"}, {**rows, **new, **old})[0], want, (before, state))
 
 
 class MutationLabel(unittest.TestCase):
@@ -778,17 +1079,110 @@ class MutationLabel(unittest.TestCase):
             for k in ("GITHUB_OUTPUT", "PR_LABELS"):
                 os.environ.pop(k, None)
 
+    @staticmethod
+    def forge(labels, reviews):
+        """A read-only forge: the labels and the reviews (one page); an exception instance is raised."""
+        def api(m, p, b=None):
+            rows = reviews if "/pulls/7/reviews?" in p else labels
+            if "/pulls/7/reviews?" in p and "page=1&" not in p and isinstance(rows, list):
+                return []
+            if isinstance(rows, Exception):
+                raise rows
+            return rows
+        return api
+
+    APPROVED = [{"id": 1, "state": "APPROVED", "commit_id": "h", "user": {"login": "peer"}}]
+
     def test_scope_writes_the_mutation_output(self):
-        self.assertEqual(self._scope(lambda m, p, b=None: []), (0, "run=true\nmutation=false\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "mutation"}]), (0, "run=true\nmutation=true\n"))
-        self.assertEqual(self._scope(lambda m, p, b=None: [{"name": "full-ci"}]), (0, "run=true\nmutation=true\n"))
+        self.assertEqual(self._scope(self.forge([], self.APPROVED)),
+                         (0, "run=true\nmutation=false\nmutation_marker=off\n"))
+        for label in ("mutation", "full-ci"):
+            self.assertEqual(self._scope(self.forge([{"name": label}], self.APPROVED)),
+                             (0, "run=true\nmutation=true\nmutation_marker=on\n"), label)
+            # Issue #400: a label on a head no review approved gains nothing
+            self.assertEqual(self._scope(self.forge([{"name": label}], [])),
+                             (0, "run=true\nmutation=false\nmutation_marker=early\n"), label)
+
+    def test_scope_runs_when_the_reviews_cannot_be_read(self):
+        for bad in (OSError("down"), {"message": "no"}):
+            self.assertEqual(self._scope(self.forge([{"name": "mutation"}], bad))[1],
+                             "run=true\nmutation=true\nmutation_marker=on\n")
+
+    def test_head_approved(self):
+        def rows(*specs):
+            return [{"id": i, "state": s, "commit_id": c, "user": {"login": u}, "dismissed": d}
+                    for i, (s, c, u, d) in enumerate(specs)]
+
+        def ask(rs):
+            return g.head_approved(self.forge([], rs), "o/r", 7, "h")
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "old", "a", False))))  # stale: another head
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", True))))  # dismissed
+        self.assertFalse(ask(rows(("COMMENT", "h", "a", False))))
+        self.assertFalse(ask(rows(("APPROVED", "h", "a", False), ("REQUEST_CHANGES", "h", "a", False))))
+        self.assertTrue(ask(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))
+        self.assertTrue(ask(rows(("APPROVED", "h", "a", False), ("COMMENT", "h", "a", False))))  # a later comment keeps it
+        self.assertTrue(ask(list(reversed(rows(("REQUEST_CHANGES", "h", "a", False), ("APPROVED", "h", "a", False))))))
+        self.assertFalse(ask([]))
+
+    def test_head_approved_reads_every_page(self):
+        full = [{"id": i, "state": "COMMENT", "commit_id": "h", "user": {"login": "a"}} for i in range(50)]
+
+        def api(m, p, b=None):
+            return full if "page=1&" in p else [{"id": 99, "state": "APPROVED", "commit_id": "h", "user": {"login": "b"}}] if "page=2&" in p else []
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        full = full[:3]  # a page shorter than asked is not the last one
+        self.assertTrue(g.head_approved(api, "o/r", 7, "h"))
+        self.assertIsNone(g.head_approved(lambda m, p, b=None: full, "o/r", 7, "h"))  # pages without end: not all read
+
+    def test_early_label_is_red_with_its_own_reason(self):
+        v, why = g.decide({"core"}, self.verdict("early"))
+        self.assertEqual(v, "fail")
+        self.assertIn("label before approval", why[0])
+        self.assertLessEqual(len(f"reader-backend: {g.EARLY_LABEL_REASON}"), g.DESCRIPTION_CAP)
+
+    def _unlabel(self, labels, reviews, fail_delete=False):
+        calls = []
+
+        def api(m, p, b=None):
+            if m == "GET":
+                return self.forge(labels, reviews)(m, p, b)
+            calls.append((m, p))
+            if fail_delete and m == "DELETE":
+                raise OSError("403")
+        old = g.make_api
+        g.make_api = lambda base, tok: api
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            self.assertEqual(g.main(["unlabel", "--pr", "7", "--head", "h", "--api", "u", "--repo", "o/r"]), 0)
+        finally:
+            g.make_api = old
+        return calls
+
+    def test_push_takes_the_label_off_with_one_comment(self):
+        labels = [{"id": 4, "name": "P1"}, {"id": 5, "name": "mutation"}, {"id": 6, "name": "full-ci"}]
+        stale = [{**self.APPROVED[0], "commit_id": "old"}]
+        self.assertEqual(self._unlabel(labels, stale), [("DELETE", "/repos/o/r/issues/7/labels/5"),
+                                                        ("POST", "/repos/o/r/issues/7/comments")])
+        self.assertEqual(self._unlabel(labels, self.APPROVED), [])  # this head is approved: the label is in order
+        self.assertEqual(self._unlabel(labels, OSError("down")), [])
+        self.assertEqual(self._unlabel([{"id": 4, "name": "P1"}], stale), [])
+        self.assertEqual(self._unlabel(labels, stale, fail_delete=True), [("DELETE", "/repos/o/r/issues/7/labels/5")])
+
+    def test_gate_workflow_takes_the_label_off_only_after_a_push(self):
+        with open(os.path.join(WF, "gate.yml"), encoding="utf-8") as f:
+            text = f.read()
+        step = text.split("- name: A push takes the mutation label off", 1)[1]
+        self.assertIn("startsWith(github.event.action, 'synchroni')", step)
+        self.assertIn("ci_gate.py unlabel", step)
+        self.assertRegex(text, r"(?m)^  issues: write")
 
     def test_scope_falls_back_to_the_payload_then_to_running(self):
         def boom(m, p, b=None):
             raise OSError("down")
-        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\n")
-        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\n")
-        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\n")
+        self.assertEqual(self._scope(boom, '["mutation"]')[1], "run=true\nmutation=true\nmutation_marker=on\n")
+        self.assertEqual(self._scope(boom, "[]")[1], "run=true\nmutation=false\nmutation_marker=off\n")
+        self.assertEqual(self._scope(boom)[1], "run=true\nmutation=true\nmutation_marker=on\n")
 
     def test_scope_without_a_pull_request_writes_no_mutation_output(self):
         # the main-push path never passes --pr: the output stays unset and every mutation job's `!= 'false'` holds
@@ -808,6 +1202,10 @@ class MutationLabel(unittest.TestCase):
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
                 self.assertIn(self.REASON, [r for r in f.rows if r["context"] == "gate"][-1]["description"])
+                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "early", "--api", "u",
+                        "--repo", "o/r", "--sha", "s", "--junit", xml])
+                self.assertEqual(f.gate(), "failure")
+                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/connector"][-1]["description"])
                 f.put("connector / test (pull_request)", "pending")
                 g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "on", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
@@ -825,20 +1223,405 @@ class MutationLabel(unittest.TestCase):
                 self.assertNotIn("labeled", text, fname)
                 self.assertNotIn("--mutation", text, fname)
                 continue
-            self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", text, fname)
-            self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+            self.assertIn("types: [opened, synchronize, reopened, labeled]", text, fname)
+            one_job = comp in ("core", "reader-backend")
+            if not one_job:
+                self.assertIn("mutation: ${{ steps.scope.outputs.mutation }}", text, fname)
+                self.assertIn("mutation_marker: ${{ steps.scope.outputs.mutation_marker }}", text, fname)
+            self.assertIn(f"({'steps' if one_job else 'needs'}.scope.outputs.mutation_marker || 'on')", text, fname)
             self.assertIn("--pr \"$PR\"", text, fname)
             self.assertRegex(text, rf"verdict --component {comp} --state [^\n]*\n\s+--mutation ", fname)
             # parse_paths must still read the filter with `types:` beside it
             self.assertTrue(g.parse_paths(text), fname)
-        for fname, jobs in {"core.yml": ["select", "mutation"], "reader-backend.yml": ["select", "mutation"],
-                            "ci.yml": ["reader-mutation-select", "reader-mutation-shard"],
-                            "contracts.yml": ["mutation", "mutation-changed"], "connector.yml": ["mutation"]}.items():
+        for fname, shards in SHARDS.items():
+            if fname == "core.yml":
+                continue  # its test job plans the sets (OneJobCore)
+            jobs = (["reader-mutation-select"] if fname == "ci.yml" else []) + list(shards.values())
             with open(os.path.join(WF, fname), encoding="utf-8") as f:
                 blocks = Scope._jobs(f.read())
             for j in jobs:
                 cond = re.search(r"(?m)^    if:(.*)$", blocks[j]).group(1)
                 self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {j}")
+
+    def test_a_removed_label_starts_no_workflow_and_an_added_one_is_never_filtered_by_name(self):
+        """Issue #472. A run started by removing a label could never make the head ready, and threw its results away.
+        A run for an added label must not be skipped by the label's name: its skipped jobs report success on the same
+        contexts and would cover a red or waiting `mutation-all`, as the second half shows."""
+        for fname in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            self.assertNotRegex(text, r"\bunlabeled\b", fname)
+            # the concurrency rule may name a label (Issue #455): it decides which run is cancelled, not which jobs run
+            self.assertNotIn("github.event.label.", re.sub(r"(?m)^  cancel-in-progress:.*$", "", text), fname)
+        rows = {"contracts / validate (pull_request)": ("success", ""), "verdict/contracts": ("success", "tests=953 mutation=on")}
+        aggregate = "contracts / mutation-all (pull_request)"
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("failure", "Failing after 3m")}))[0], "fail")
+        self.assertEqual(g.decide(["contracts"], dict(rows, **{aggregate: ("success", "Has been skipped")}))[0], "pass")
+
+
+
+class MainSkip(unittest.TestCase):
+    """Issue #443: this forge hands every job that has an `if` to a runner to evaluate, even one that is going to be
+    skipped, but skips a job with no `if` on the server once a job it needs is skipped. So each set of mutation shards
+    has no `if` and needs one go job that decides for it; a push to main or an unlabelled pull request then skips the
+    go job once and the shards with it, without queueing them for runners."""
+
+    def _blocks(self, fname):
+        with open(os.path.join(WF, fname), encoding="utf-8") as f:
+            return Scope._jobs(f.read())
+
+    @staticmethod
+    def _needs(blk):
+        return re.findall(r"[A-Za-z0-9_-]+", re.search(r"(?m)^    needs:(.*)$", blk).group(1))
+
+    def test_shards_have_no_if_and_need_their_go_job(self):
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard, go in shards.items():
+                self.assertIsNone(re.search(r"(?m)^    if:", blocks[shard]), f"{fname}: {shard} must have no if")
+                self.assertIn(go, self._needs(blocks[shard]), f"{fname}: {shard} needs {go}")
+
+    def test_shards_need_nothing_a_manual_run_skips(self):
+        # a manual run skips `scope`, so a shard needing it would be skipped in every manual run
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard in shards:
+                for need in self._needs(blocks[shard]):
+                    self.assertNotEqual(need, "scope", f"{fname}: {shard}")
+                    cond = re.search(r"(?m)^    if:(.*)$", blocks[need])
+                    if cond:
+                        self.assertNotIn("github.event_name == 'pull_request' ||", cond.group(1), f"{fname}: {need}")
+
+    def test_go_jobs_skip_on_main_and_without_the_label(self):
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            if fname == "core.yml":
+                continue  # the test job's plan says no shards there (OneJobCore)
+            for go in shards.values():
+                cond = re.search(r"(?m)^    if:(.*)$", blocks[go]).group(1)
+                self.assertIn("!(github.event_name == 'push' && github.ref == 'refs/heads/main')", cond, f"{fname}: {go}")
+                self.assertIn("needs.scope.outputs.mutation != 'false'", cond, f"{fname}: {go}")
+                self.assertIn("needs.scope.outputs.run != 'false'", cond, f"{fname}: {go}")
+                self.assertIn("scope", self._needs(blocks[go]), f"{fname}: {go}")
+
+    def test_no_shard_step_reads_scope(self):
+        # scope is not among the shards' needs, so a step reading it would read nothing; the go job forwards outputs
+        for fname, shards in SHARDS.items():
+            blocks = self._blocks(fname)
+            for shard in shards:
+                self.assertNotIn("needs.scope.", blocks[shard], f"{fname}: {shard}")
+
+    def test_every_matrix_mutation_job_is_listed(self):
+        for fname in SHARDS:  # reader-backend: see SHARDS
+            for name, blk in self._blocks(fname).items():
+                if "mutation" in name and "matrix:" in blk and not name.endswith("-go"):
+                    self.assertIn(name, SHARDS[fname], f"{fname}: {name} is a shard set without a go job")
+
+
+class ManualRun(unittest.TestCase):
+    """Issue #419: a manual run on a pull request's branch posts on the same head. It is advisory and must not move the gate."""
+    AGG = "contracts / mutation-all (pull_request)"
+
+    def _run(self, forge, event, *argv):
+        with mock.patch.object(g, "make_api", lambda base, tok: forge), \
+                mock.patch.dict(os.environ, {"GH_TOKEN": "x", "GITHUB_EVENT_NAME": event}):
+            self.assertEqual(g.main([argv[0], "--component", "contracts", "--api", "u", "--repo", "o/r", "--sha", "s", *argv[1:]]), 0)
+
+    def _verdict(self, forge, event, marker, state="success"):
+        with tempfile.TemporaryDirectory() as d:
+            junit = os.path.join(d, "r.xml")
+            with open(junit, "w", encoding="utf-8") as f:
+                f.write('<testsuites><testsuite tests="1"><testcase name="a"/></testsuite></testsuites>')
+            self._run(forge, event, "verdict", "--state", state, "--mutation", marker, "--junit", junit)
+
+    def _pull_request(self, marker):
+        """A pull request's run of the head has ended, its mutation jobs skipped or green."""
+        f = forge_with_plan("contracts")
+        f.put("contracts / validate (pull_request)", "success")
+        self._verdict(f, "pull_request", marker)
+        f.put(self.AGG, "success", "Has been skipped" if marker != "on" else "Successful in 9m")
+        g.evaluate_and_post(f, "o/r", "s")
+        return f
+
+    def test_the_gate_of_an_untested_head_stays_red_through_a_manual_run(self):
+        for marker, reason in (("off", g.NO_MUTATION_REASON), ("early", "label before approval")):
+            f = self._pull_request(marker)
+            for step in (("evaluate", "--job", "validate", "--state", "pending"), None,
+                         ("evaluate", "--job", "mutation-all", "--state", "success")):
+                if step:
+                    self._run(f, "workflow_dispatch", *step)
+                else:
+                    self._verdict(f, "workflow_dispatch", "na")
+                g.evaluate_and_post(f, "o/r", "s")  # any other job that ends now
+                last = [r for r in f.rows if r["context"] == "gate"][-1]
+                self.assertEqual(last["status"], "failure", (marker, step))
+                self.assertIn(reason, last["description"])
+
+    def test_a_red_manual_run_leaves_a_green_gate_alone(self):
+        f = self._pull_request("on")
+        self.assertEqual(f.gate(), "success")
+        before = list(f.rows)
+        self._verdict(f, "workflow_dispatch", "na", "failure")
+        self._run(f, "workflow_dispatch", "evaluate", "--job", "mutation-all", "--state", "failure")
+        self.assertEqual(f.rows, before)
+
+    def test_a_manual_run_does_not_end_the_wait_for_the_pull_requests_own_mutants(self):
+        f = self._pull_request("on")
+        f.put(self.AGG, "pending")
+        g.evaluate_and_post(f, "o/r", "s")
+        self._verdict(f, "workflow_dispatch", "na")
+        self._run(f, "workflow_dispatch", "evaluate", "--job", "mutation-all", "--state", "success")
+        self.assertEqual(f.gate(), "pending")
+
+    def test_every_other_event_still_posts(self):
+        for event in ("pull_request", "push", "schedule"):
+            f = forge_with_plan("contracts")
+            self._verdict(f, event, "na")
+            self.assertEqual([c for c, _s in f.posts], ["verdict/contracts", "gate"], event)
+            self._run(f, event, "evaluate", "--job", "mutation-all", "--state", "success")
+            self.assertEqual(f.gate(), "success", event)
+
+
+class CommitForge(FakeForge):
+    """A forge that keeps each commit's statuses apart, as the real one does."""
+    def __init__(self):
+        super().__init__()
+        self.commits = {}
+
+    def on(self, sha):
+        return self.commits.setdefault(sha, forge_with_plan("core"))
+
+    def __call__(self, method, path, body=None):
+        m = re.match(r"/repos/o/r/(?:commits/(\w+)/statuses|statuses/(\w+)$)", path)
+        return self.on(m.group(1) or m.group(2))(method, path, body)
+
+
+class Inherit(unittest.TestCase):
+    """Issue #455: a label event starts a component's workflow again on the same head. It takes over the head's green test
+    verdict and runs only the mutation jobs; in doubt it runs the tests."""
+    TEST, AGG = "core / test (pull_request)", "core / mutation-all (pull_request)"
+
+    def _main(self, forge, *argv):
+        old = g.make_api
+        g.make_api = lambda base, tok: forge
+        os.environ["GH_TOKEN"] = "x"
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.environ["GITHUB_OUTPUT"] = os.path.join(d, "out")
+                self.assertEqual(g.main([argv[0], "--api", "u", "--repo", "o/r", *argv[1:]]), 0)
+                if not os.path.exists(out):
+                    return ""
+                with open(out, encoding="utf-8") as f:
+                    return f.read()
+        finally:
+            g.make_api = old
+            del os.environ["GITHUB_OUTPUT"]
+
+    def _pushed(self, sha="aaaa"):
+        """A head whose push run ended with green tests and, without the label, no mutant tried."""
+        forge = CommitForge()
+        f = forge.on(sha)
+        f.put(self.TEST, "pending")
+        f.put("verdict/core", "success", "tests=2020 mutation=off")
+        f.put(self.TEST, "success")
+        f.put(self.AGG, "success")
+        return forge, f
+
+    def test_the_green_verdict_of_the_same_head_is_taken_over(self):
+        forge, f = self._pushed()
+        f.put(self.TEST, "pending", "Blocked by required conditions")  # the label run's own job, not started
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "inherited_tests=2020\n")
+
+    def test_a_verdict_of_another_head_or_component_is_not(self):
+        forge, _f = self._pushed("aaaa")
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "bbbb"), "")
+        self.assertEqual(self._main(forge, "inherit", "--component", "capture", "--sha", "aaaa"), "")
+
+    def test_in_doubt_the_tests_run(self):
+        def st(verdict, native=("success", "")):
+            return {self.TEST: native, **({} if verdict is None else {"verdict/core": verdict})}
+        self.assertEqual(g.inheritable(st(("success", "tests=7 mutation=off")), "core"), 7)
+        self.assertEqual(g.inheritable(st(("success", "tests=7 mutation=on inherited")), "core"), 7)
+        for verdict in (None, ("failure", "tests=7"), ("pending", "tests=7"), ("error", "tests=7"), ("success", "tests=0"),
+                        ("success", ""), ("success", "tests=x")):
+            self.assertIsNone(g.inheritable(st(verdict), "core"), verdict)
+        for native in (("failure", "Failing after 3m"), ("failure", "Has been cancelled")):
+            self.assertIsNone(g.inheritable(st(("success", "tests=7"), native), "core"), native)
+
+        def down(method, path, body=None):
+            raise OSError("down")
+        self.assertEqual(self._main(down, "inherit", "--component", "core", "--sha", "aaaa"), "")
+
+    def test_the_gate_waits_for_the_label_runs_mutants(self):
+        """The push run's aggregate is green with every mutant skipped, and is still the newest row of that job while the
+        label's run tries its mutants. Neither the inherited verdict nor any other evaluation may turn the gate green on it."""
+        forge, f = self._pushed()
+        verdict = ("verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests", "2020",
+                   "--sha", "aaaa")
+        self._main(forge, *verdict)
+        self.assertEqual([r for r in f.rows if r["context"] == "verdict/core"][-1]["description"],
+                         "tests=2020 mutation=on inherited")
+        self.assertEqual(f.gate(), "pending")
+        f.put(self.TEST, "success")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "pending")
+        self._main(forge, "evaluate", "--component", "core", "--job", "mutation-all", "--state", "failure", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")
+        self._main(forge, "evaluate", "--component", "core", "--job", "mutation-all", "--state", "success", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "success")
+        f.put(self.AGG, "success")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_a_nightlys_new_verdict_does_not_reopen_mains_gate(self):
+        """The forge posts no job status for a scheduled run, only this script's own rows: the aggregate row on main stays the
+        push run's, older than the nightly's verdict. The next component's evaluation must still read the gate green."""
+        f = forge_with_plan("contracts,coverage")
+        for ctx, desc in (("contracts / validate (push)", ""), ("verdict/contracts", "tests=9 mutation=na"),
+                          ("contracts / mutation-all (push)", "Has been skipped"), ("coverage / test (push)", ""),
+                          ("verdict/coverage", "tests=9 mutation=na")):
+            f.put(ctx, "success", desc)
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+        f.put("verdict/contracts", "success", "tests=9 mutation=na")
+        f.put("verdict/coverage", "success", "tests=9 mutation=na")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
+    def test_an_inherited_verdict_still_names_the_jobs_that_follow(self):
+        """Core's label run counts its mutants and names the jobs that try them; the gate waits for exactly those."""
+        forge, f = self._pushed()
+        for await_, want, gate in (("mutation-changed", "await=mutation-changed", "pending"), ("", "await=none", "success")):
+            self._main(forge, "verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests",
+                       "2020", "--await", await_, "--sha", "aaaa")
+            self.assertEqual([r for r in f.rows if r["context"] == "verdict/core"][-1]["description"],
+                             f"tests=2020 mutation=on {want} inherited")
+            self.assertEqual(f.gate(), gate)
+            self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "inherited_tests=2020\n")
+
+    def test_an_inherited_count_does_not_hide_a_failed_job(self):
+        """Three components run their mutants in the test job: a surviving mutant fails it, and the next run tests again."""
+        forge, f = self._pushed()
+        self._main(forge, "verdict", "--component", "core", "--state", "failure", "--mutation", "on", "--inherited-tests",
+                   "2020", "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")
+        self.assertEqual(self._main(forge, "inherit", "--component", "core", "--sha", "aaaa"), "")
+
+    def test_without_an_inherited_count_the_reports_are_counted(self):
+        forge, f = self._pushed()
+        self._main(forge, "verdict", "--component", "core", "--state", "success", "--mutation", "on", "--inherited-tests", "",
+                   "--sha", "aaaa")
+        self.assertEqual(f.gate(), "failure")  # no report, so no tests
+
+    def test_an_aggregate_always_ends_after_its_test_job(self):
+        """`decide` reads an aggregate older than the verdict as another run's."""
+        for comp, (_wf, fname, job, also) in g.COMPONENTS.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                jobs = Scope._jobs(f.read())
+            for a in also:
+                key = a if a in jobs else re.sub(r"-\d+$", "", a)  # a matrix job's parts: `mutation-1` is a part of `mutation`
+                needs = re.search(r"(?m)^    needs:(.*)$", jobs[key]).group(1)
+                self.assertIn(job, re.findall(r"[A-Za-z0-9_-]+", needs), f"{fname}: {a}")
+
+    def test_which_label_events_cancel_the_run_in_progress(self):
+        """`mutation` and `full-ci` do: a label's run that waits behind a queued run waited 15 hours. No other label event
+        does: a priority label, or the removal of a label, would throw away running tests for nothing."""
+        # `labeled`, `unlabeled` and `synchronize` are the trigger types; the forge's payload says `label_updated`,
+        # `label_cleared` and `synchronized`.
+        cases = [("pull_request", a, "", True) for a in ("opened", "synchronize", "synchronized", "reopened")]
+        cases += [("pull_request", a, n, n in ("mutation", "full-ci")) for a in ("labeled", "label_updated")
+                  for n in ("mutation", "full-ci", "P2", "area:core")]
+        cases += [("pull_request", a, n, False) for a in ("unlabeled", "label_cleared") for n in ("mutation", "full-ci", "P2")]
+        cases += [("schedule", "", "", True), ("push", "", "", False), ("workflow_dispatch", "", "", False)]
+        seen = 0
+        for _wf, fname, _job, _also in g.COMPONENTS.values():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            if "labeled" not in text:
+                continue
+            seen += 1
+            expr = re.search(r"(?m)^  cancel-in-progress: \$\{\{ (.*) \}\}$", text).group(1)
+            py = re.sub(r"!(?!=)", " not ", expr).replace("&&", " and ").replace("||", " or ")
+            for name in ("github.event_name", "github.event.action", "github.event.label.name"):
+                py = re.sub(re.escape(name) + r"\b", name.replace(".", "_"), py)
+            for event, action, label, want in cases:
+                got = eval(py, {"contains": lambda a, b: b in a, "github_event_name": event, "github_event_action": action,
+                                "github_event_label_name": label})
+                self.assertIs(got, want, (fname, event, action, label))
+        self.assertEqual(seen, 8)
+
+    def test_every_labelled_workflow_is_wired(self):
+        for comp, (_wf, fname, job, _also) in g.COMPONENTS.items():
+            with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                text = f.read()
+            if "labeled" not in text:
+                self.assertNotIn("inherited_tests", text, fname)
+                continue
+            jobs = Scope._jobs(text)
+            if "scope" in jobs:
+                where, run_tests = "scope", "!needs.scope.outputs.inherited_tests"
+                self.assertIn("inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}", jobs["scope"], fname)
+            else:  # one job per component (Issue #401): the step stands in the test job itself
+                where, run_tests = job, "!steps.inherit.outputs.inherited_tests"
+            step = jobs[where].split("      - id: inherit\n", 1)[1].split("\n      - ", 1)[0]
+            self.assertIn("continue-on-error: true", step, fname)
+            # only a label event: a push and a reopened pull request always test
+            self.assertRegex(step, r"(?m)^        if: .*github\.event_name == 'pull_request' && contains\(github\.event\.action, 'label'\)$", fname)
+            self.assertIn(f"ci_gate.py inherit --component {comp}\n", step, fname)
+            self.assertIn('--sha "${{ github.event.pull_request.head.sha }}"', step, fname)
+            self.assertIn(f'--inherited-tests "${{{{ {run_tests[1:]} }}}}"', jobs[job], fname)
+            steps = re.split(r"(?m)^(?=      - )", jobs[job])[1:]
+            suites = [s for s in steps if re.search(r"make check-|npm run e2e|_process_check\.sh|app_test_replay\.py|compose_check\.py", s)]
+            self.assertTrue(any("make check-" in s for s in suites), fname)
+            for s in suites:
+                self.assertIn(run_tests, re.search(r"(?m)^        if: (.*)$", s).group(1), f"{fname}: {s[:80]}")
+            for s in steps:  # the mutants, the checkout and the verdict never depend on it
+                if re.search(r"scripts/mutation\.py|actions/checkout|ci_gate\.py", s):
+                    self.assertNotIn(run_tests, s, f"{fname}: {s[:80]}")
+            # Trying mutants needs the environment `make check-` would have made; counting them or checking patterns does not.
+            if any(re.search(r"scripts/mutation\.py(?! --(?:count|check-patterns)\b)", s) for s in steps):
+                self.assertIn(f"          make {comp}/.venv/.ok\n", jobs[job], fname)
+
+
+class ShortRunners(unittest.TestCase):
+    """Issue #479: the `short` runners are few and keep the queue of the deciding jobs short. A job moves there only by
+    name, and only one that checks out, runs a few lines of shell and this repository's gate scripts."""
+    JOBS = {
+        "auto-tag.yml": {"tag"},
+        "capture.yml": {"scope"},
+        "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
+        "connector.yml": {"scope", "mutation-go"},
+        "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
+        "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-all"},
+        "coverage.yml": {"scope"},
+        "gate.yml": {"gate"},
+        "images.yml": {"scope"},
+        "processing.yml": {"scope"},
+        "scaffolding.yml": {"scope"},
+    }
+
+    def _short(self):
+        for fname in sorted(os.listdir(WF)):
+            if fname.endswith((".yml", ".yaml")):
+                with open(os.path.join(WF, fname), encoding="utf-8") as f:
+                    for job, block in Scope._jobs(f.read()).items():
+                        runs_on = re.search(r"(?m)^    runs-on: *(.*)$", block)
+                        if runs_on and re.search(r"\bshort\b", runs_on.group(1)):
+                            yield fname, job, block
+
+    def test_exactly_these_jobs_run_on_the_short_runners(self):
+        found = {}
+        for fname, job, _block in self._short():
+            found.setdefault(fname, set()).add(job)
+        self.assertEqual(found, self.JOBS)
+
+    def test_they_do_no_real_work(self):
+        for fname, job, block in self._short():
+            self.assertLessEqual(int(re.search(r"(?m)^    timeout-minutes: (\d+)", block).group(1)), 10, f"{fname}: {job}")
+            self.assertEqual(set(re.findall(r"uses: ([\w./-]+)@", block)) - {"actions/checkout"}, set(), f"{fname}: {job}")
+            self.assertNotRegex(block, r"\b(npm|pip|make|docker|apt-get|mutation\.py|mutation\.mjs)\b", f"{fname}: {job}")
+            if job.endswith("-go"):
+                self.assertEqual(re.findall(r"(?m)^      - .*$", block), ['      - run: echo "the shards run"'], f"{fname}: {job}")
 
 
 class Retarget(unittest.TestCase):
@@ -942,3 +1725,167 @@ class PrForge(FakeForge):
                 raise OSError("404")
             return {"commit": {"id": self.tips[ref]}}
         return super().__call__(method, path, body)
+
+
+def run_url(run, job):
+    return f"/o/r/actions/runs/{run}/jobs/{job}"
+
+
+class NewerRunQueued(unittest.TestCase):
+    """Issue #454: a verdict without the mutation set waits, not red, while a newer run of its workflow on the same head
+    has not ended (the label event's run). The rows follow PR 408's head on 2026-12-29."""
+
+    REASON = "mutation not run (no `mutation` label)"
+    T, S, R = "capture / test (pull_request)", "capture / scope (pull_request)", "capture / mutation-report (pull_request)"
+
+    def first_run(self, f, run=3994):
+        f.put(self.S, "pending", "Waiting to run", run_url(run, 0))
+        f.put(self.T, "pending", "Blocked by required conditions", run_url(run, 1))
+        f.put(self.R, "pending", "Blocked by required conditions", run_url(run, 2))
+        f.put(self.S, "success", "Successful in 7s", run_url(run, 0))
+        f.put(self.T, "pending", "Waiting to run", run_url(run, 1))
+
+    def second_run_queued(self, f, run=4005):
+        f.put(self.S, "pending", "Waiting to run", run_url(run, 0))
+        f.put(self.T, "pending", "Blocked by required conditions", run_url(run, 1))
+
+    def verdict_of_first(self, f, state="success", desc="tests=140 mutation=off"):
+        f.put(self.T, "pending", "Has started running", run_url(3994, 1))
+        f.put("verdict/capture", state, desc)
+
+    def forge(self, second=True):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        if second:
+            self.second_run_queued(f)
+        self.verdict_of_first(f)
+        return f
+
+    def test_the_three_steps_wait_for_the_newer_run(self):
+        f = self.forge()
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual(v, "wait")
+        self.assertEqual(why, ["capture: a newer run is queued (run 4005)"])
+        self.assertEqual(f.gate(), "pending")
+
+    def test_without_the_second_run_it_is_red_as_today(self):
+        v, why = g.evaluate_and_post(self.forge(second=False), "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("fail", [f"capture: {self.REASON}"]))
+
+    def test_a_label_before_approval_waits_too_and_is_red_without_the_newer_run(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, desc="tests=140 mutation=early")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("wait", ["capture: a newer run is queued (run 4005)"]))
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.verdict_of_first(f, desc="tests=140 mutation=early")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "success"))
+        self.assertEqual((v, why), ("fail", [f"capture: {g.EARLY_LABEL_REASON}"]))
+
+    def test_after_the_second_run_ended_without_a_verdict_it_is_red(self):
+        f = self.forge()
+        f.put(self.T, "success", "Successful in 1m3s", run_url(3994, 1))
+        f.put(self.R, "success", "Has been skipped", run_url(3994, 2))
+        f.put(self.S, "success", "Successful in 5s", run_url(4005, 0))
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        f.put(self.R, "success", "Has been skipped", run_url(4005, 2))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s")), ("fail", [f"capture: {self.REASON}"]))
+
+    def test_a_cancelled_second_run_has_ended(self):
+        f = self.forge()
+        f.put(self.T, "success", "Successful in 1m3s", run_url(3994, 1))
+        f.put(self.S, "failure", g.CANCELLED, run_url(4005, 0))
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_a_failed_test_in_the_first_run_stays_red(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        f.put(self.T, "failure", "Failure", run_url(3994, 1))
+        v, why = g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))
+        self.assertEqual(v, "fail")
+        self.assertNotIn("newer run", why[0])
+
+    def test_a_failed_verdict_stays_red_while_its_job_is_finishing(self):
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        v, why = g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "failure"))
+        self.assertEqual(v, "fail")
+        self.assertNotIn("newer run", why[0])
+
+    def test_a_failed_verdict_with_a_green_job_stays_red(self):
+        # the job itself reads green and older than the verdict, so only the verdict's own state decides
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        self.verdict_of_first(f, "failure", "tests=0 mutation=off")
+        v, why = g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))
+        self.assertEqual(v, "fail")
+        self.assertIn("verdict failure", why[0])
+
+    def test_the_verdict_s_run_is_read_from_its_own_job_only(self):
+        # the newer run's scope starts between the first run's test start and its verdict: the verdict is still 3994's
+        f = forge_with_plan("capture")
+        self.first_run(f)
+        self.second_run_queued(f)
+        f.put(self.T, "pending", "Has started running", run_url(3994, 1))
+        f.put(self.S, "pending", "Has started running", run_url(4005, 0))
+        f.put("verdict/capture", "success", "tests=140 mutation=off")
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "wait")
+
+    def test_the_verdict_s_run_is_read_from_rows_before_it_only(self):
+        # a row of the newer run's test job after the verdict does not make the verdict that run's
+        f = self.forge()
+        f.put(self.T, "success", "Has been skipped", run_url(4005, 1))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s")),
+                         ("wait", ["capture: a newer run is queued (run 4005)"]))
+
+    def test_no_verdict_row_answers_none(self):
+        st = g.Statuses({}, rows=[(1, self.T, "pending", "", run_url(4005, 1))])
+        self.assertIsNone(g.newer_run_open(st, "capture", "test", "verdict/capture"))
+
+    def test_a_queued_run_of_another_workflow_does_not_count(self):
+        f = self.forge(second=False)
+        f.put("images / smoke (capture, mecon-capture)", "pending", "Waiting to run", run_url(4006, 6))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_an_older_run_still_open_does_not_count(self):
+        # the verdict came from the newer run; the older run's rows still read pending
+        f = forge_with_plan("capture")
+        self.first_run(f, 3994)
+        self.first_run(f, 4005)
+        f.put(self.T, "pending", "Has started running", run_url(4005, 1))
+        f.put("verdict/capture", "success", "tests=140 mutation=off")
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_the_newer_run_s_own_verdict_decides(self):
+        f = self.forge()
+        f.put(self.T, "pending", "Has started running", run_url(4005, 1))
+        f.put("verdict/capture", "success", "tests=140 mutation=on")
+        f.put(self.T, "success", "Successful in 2m3s", run_url(4005, 1))
+        f.put(self.S, "success", "Successful in 5s", run_url(4005, 0))
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "pass")
+
+    def test_rows_without_run_numbers_keep_today_s_red(self):
+        # plain dicts and rows with no target_url (older forge rows, other tests) cannot tell: red as before
+        st = {"verdict/capture": ("success", "tests=4 mutation=off"), self.T: ("success", "")}
+        self.assertEqual(g.decide({"capture"}, st)[0], "fail")
+        f = forge_with_plan("capture")
+        f.put(self.T, "pending", "Has started running")
+        f.put("verdict/capture", "success", "tests=4 mutation=off")
+        f.put(self.S, "pending", "Waiting to run", run_url(4005, 0))  # not the test job: that would read as running
+        self.assertEqual(g.decide({"capture"}, g.latest_statuses(f, "o/r", "s"))[0], "fail")
+
+    def test_run_of(self):
+        self.assertEqual(g.run_of("/o/r/actions/runs/4005/jobs/1"), 4005)
+        self.assertEqual(g.run_of("https://h/o/r/actions/runs/12"), 12)
+        self.assertIsNone(g.run_of("/o/r/actions/runs/12x/jobs/1"))
+        self.assertIsNone(g.run_of(""))
+        self.assertIsNone(g.run_of(None))

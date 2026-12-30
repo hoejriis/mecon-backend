@@ -280,7 +280,7 @@ class Identity:
         if not await self.write(lambda c: store.take_counter(c, "mail_global", limit, window, now)):
             self.mail_global_tripped += 1
             log.warning("identity: the instance-wide mail cap (%d per %d s) is reached; a sign-in mail was not sent",
-                        limit, window)
+                        limit, window, extra={"limit": limit, "window_s": window})
             return
         self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),  # type: ignore[union-attr]
                                 purpose="login", lifetime="15 minutes"))

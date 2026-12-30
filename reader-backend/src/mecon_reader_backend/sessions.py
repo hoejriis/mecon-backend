@@ -94,7 +94,7 @@ class SessionResolver:
                                     csrf_token=csrf_token if purpose == "write" and not bearer else None,
                                     origin=origin, sec_fetch_site=sec_fetch_site, **kind), self.timeout_s)
         except Exception as exc:  # noqa: BLE001 - timeouts and adapter errors fail closed
-            log.warning("session lookup failed: %s", type(exc).__name__)
+            log.warning("session lookup failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
             return Denied("core_unavailable")
         if isinstance(answer, Denied):
             return answer if answer.reason in DENIAL_REASONS else Denied("core_unavailable")
@@ -163,7 +163,7 @@ class SessionResolver:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
-                log.warning("revocation feed failed: %s", type(exc).__name__)
+                log.warning("revocation feed failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
             self.feed_up = False
             if self.feed_down_since is None:
                 self.feed_down_since = self._clock()

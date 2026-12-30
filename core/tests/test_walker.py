@@ -32,6 +32,7 @@ ROUTES = {
     ("/reader/logout", "POST", "logout"),
     ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
     ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
+    ("/reader/identities/list", "POST", "directory"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -126,12 +127,12 @@ def test_a_route_the_walker_cannot_classify_fails_the_walk(w):
     async def plain(request):
         return None
     app.router.routes.append(Route("/admin/accounts", plain, methods=["GET"]))
-    app.router.routes.append(access.core_operation(w.rig.identity, "/reader/identities/list", "listIdentities",
+    app.router.routes.append(access.core_operation(w.rig.identity, "/reader/leases/keys", "listLeaseKeys",
                                                    capability="devices.list", request=dict, answer=None))
     _, problems = classify(app)
     assert len(problems) == 2, problems
     assert "/admin/accounts: a route the walker cannot classify" in problems[0]
-    assert "operation listIdentities is not classified" in problems[1]
+    assert "operation listLeaseKeys is not classified" in problems[1]
     rep = Walker(w).walk(app)
     assert rep.problems[:2] == problems
 
@@ -208,9 +209,10 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    # a source's id, credential id, value; a push token; a planted conversation's id, title and text
+    # a source's id, credential id, value; a push token; a planted conversation's id, title and text; an identity's id,
+    # name and key prefix
     assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
-                             + 3 * len(w.history))
+                             + 3 * len(w.history) + 3 * len(w.identities))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:

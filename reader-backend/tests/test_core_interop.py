@@ -1,7 +1,7 @@
 """The public core (core/ in this repository) over HTTP, through its driver `core/tests/interop_driver.py`:
 
 - the Reader API session cases through the facade (`facade_interop.py`). The core serves sign-in, sessions, the
-  session lookup and its revocation feed, `listDevices`, `readEvents`, the conversation reads and the read mark: the
+  session lookup and its revocation feed, `listDevices`, `readEvents`, `listIdentities`, the conversation reads and the read mark: the
   session cases and the history cases that need only these must pass;
 - the reader-core cases the core serves, replayed raw against it (`core_replay.DriverReplay`): every one must pass.
 
@@ -30,10 +30,10 @@ SESSION_CASES = [c for f, c in load_cases() if f == "session"]
 # The first unmet expectation of each case the core cannot pass yet, and why.
 EXPECTED: dict[str, str] = {}
 
-# The Reader API cases that need only the conversation and message reads and the read mark (with sign-in, the session
-# and the arrival of a channel message): every one passes. messaging-01, -02 and -11 to -14 also read identities or
-# contacts, which the core does not serve.
-HISTORY_CASE_IDS = [*(f"messaging-{n:02d}" for n in range(3, 11)), "unread-01", "unread-02",
+# The Reader API cases that need only the identities, the conversation and message reads and the read mark (with sign-in,
+# the session and the arrival of a channel message): every one passes. messaging-01 needs an identity that can send;
+# messaging-11 to -14 read contacts, channels or sends. The core does not serve those.
+HISTORY_CASE_IDS = ["messaging-02", *(f"messaging-{n:02d}" for n in range(3, 11)), "unread-01", "unread-02",
                     "packethash-01", "packethash-02", "packethash-03"]
 HISTORY_CASES = [c for _, c in load_cases() if c["id"] in HISTORY_CASE_IDS]
 
@@ -85,10 +85,10 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
-# The reader-core cases the core serves today (listDevices, readEvents and the conversation reads). reads-10 also needs
+# The reader-core cases the core serves today (listDevices, readEvents, listIdentities and the conversation reads). reads-10 also needs
 # listContacts, which the core does not serve; its other steps are in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["reads-01", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["reads-01", "reads-02", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}

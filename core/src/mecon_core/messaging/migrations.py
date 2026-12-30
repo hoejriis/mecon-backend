@@ -16,6 +16,9 @@ Step 3: the message history. A conversation belongs to the account that held the
 device gets nothing of the former holder's history, and a user the device was taken from reads none of it.
 ``messaging_messages.initial`` is 1 for a row recorded before its holder had ever signed in: it is read without a mark
 (Reader API draft 25, the initial read mark). ``messaging_read_marks`` holds each account's own mark.
+
+Step 4: ``messaging_identities``, the messaging identities of each account (``directory``): one row per account and public
+key. Its Companion is ``device_id``, and a partial unique index gives a Companion at most one identity that may send.
 """
 from __future__ import annotations
 
@@ -97,6 +100,27 @@ DROP INDEX messaging_messages_conversation;
 DROP TABLE messaging_messages;
 DROP INDEX messaging_conversations_holder;
 DROP TABLE messaging_conversations;
+""",
+    ),
+    Step(
+        4,
+        up="""
+CREATE TABLE messaging_identities (
+    seq          INTEGER PRIMARY KEY,
+    identity_id  TEXT    NOT NULL UNIQUE,
+    account_id   TEXT    NOT NULL,
+    public_key   TEXT    NOT NULL CHECK (length(public_key) = 64 AND public_key NOT GLOB '*[^0-9a-f]*'),
+    display_name TEXT    NOT NULL,
+    device_id    TEXT,
+    may_send     INTEGER NOT NULL CHECK (may_send IN (0, 1)),
+    UNIQUE (account_id, public_key)
+);
+CREATE UNIQUE INDEX messaging_identities_sender ON messaging_identities (device_id)
+    WHERE device_id IS NOT NULL AND may_send = 1;
+""",
+        down="""
+DROP INDEX messaging_identities_sender;
+DROP TABLE messaging_identities;
 """,
     ),
 )

@@ -106,7 +106,8 @@ CAPABILITIES: dict[str, Capability] = _rows(
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core", area="events"),
     # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
-    # and the caller's read mark (markConversationRead). Message text: the assignee only.
+    # and the caller's read mark (markConversationRead). Message text: the assignee only. ``messaging.read`` also reads
+    # the caller's own identities (listIdentities), with these devices as the Companions it names.
     Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
@@ -388,6 +389,11 @@ def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
         return out
     except sqlite3.Error as e:
         raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
+
+
+def area_available(conn: sqlite3.Connection, allowed: Allowed, area: str) -> bool:
+    """Whether ``/lookup`` answers ``available`` for this area to this caller now, an agent token's own areas included."""
+    return areas(conn, allowed.account_id)[area] == "available" and (allowed.token is None or area in allowed.token.areas)
 
 
 def agent_caller(conn: sqlite3.Connection, secret: str,

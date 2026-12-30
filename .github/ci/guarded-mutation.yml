@@ -86,6 +86,9 @@ scripts:
       - group: message-history-scope
         ids: [mh1-mh12]
         reason: "authority: message text is read only by the account that holds the device and held it then; read marks are per account and conversation; a capped unread count is signalled"
+      - group: messaging-identity-scope
+        ids: [mi1-mi10]
+        reason: "authority: an account lists only its own identities, a Companion is named only to its holder, and can_send is never true for an identity that may not send"
       - group: isolation-walk
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"

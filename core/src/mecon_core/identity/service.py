@@ -21,7 +21,7 @@ from ..errors import CoreUnavailable
 from ..migrations import current
 from . import store, tokens
 from .limits import MinuteLimit, RateLimit, client_key
-from .mailer import MailQueue, SmtpMailer, link_mail
+from .mailer import Mail, MailQueue, SmtpMailer, link_mail
 
 MODULE_NAME = "identity"
 SERVICE_TOKEN_MIN_BYTES = 32
@@ -49,11 +49,16 @@ def link_for(base_url: str, token: str) -> str:
     return f"{base_url}/login/link#token={quote(token, safe='')}"
 
 
+class MailCapped(store.IdentityRefused):
+    """A cap on the mails an offer may cause is reached: nothing was issued."""
+
+
 @dataclass(frozen=True)
 class Limits:
     """(count, window in seconds) of each limit. Per client address (an IPv6 one by its /64): login starts, polls,
     link confirmations, code confirmations and the mails its starts may cause. Per request id: polls. Per account:
-    mails. Instance-wide, persisted across restarts: mails (logged at warning when it trips)."""
+    mails. Instance-wide, persisted across restarts: mails (logged at warning when it trips). Per account that offers devices to addresses,
+    persisted: its offers to an address, each of which may cause a mail."""
     start: tuple[int, float] = (10, 600.0)
     poll: tuple[int, float] = (120, 60.0)
     poll_request: tuple[int, float] = (600, 900.0)
@@ -62,6 +67,7 @@ class Limits:
     mail_account: tuple[int, float] = (3, 900.0)
     mail_client: tuple[int, float] = (10, 3600.0)
     mail_global: tuple[int, int] = (200, 3600)
+    offer_account: tuple[int, int] = (50, 86400)
     max_keys: int = 10_000
 
 
@@ -292,6 +298,23 @@ class Identity:
             return
         self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),  # type: ignore[union-attr]
                                 purpose="login", lifetime="15 minutes"))
+
+    def invite_to_offer(self, c: sqlite3.Connection, address: str, actor: str, now: int) -> Mail | None:
+        """In the caller's write transaction: the invitation for a device offered to ``address`` by the account ``actor``,
+        as a mail for ``self.mail.put`` once the transaction has committed, or None when the address needs none.
+
+        The caps are counted for every address before it is looked up, so neither a refusal (``MailCapped``) nor what is
+        left of a cap says whether an address has an account."""
+        for name, (limit, window) in ((f"offer_to_address:{actor}", self.limits.offer_account),
+                                      ("mail_global", self.limits.mail_global)):
+            if not store.take_counter(c, name, limit, window, now):
+                log.warning("identity: a cap on offers to an address (%d per %d s) is reached; an offer was refused",
+                            limit, window)
+                raise MailCapped("too many offers to an address")
+        token = store.invite_to_offer(c, address, actor, now)
+        if token is None:
+            return None
+        return link_mail(address, link_for(self.cfg.public_base_url, token), purpose="invite", lifetime="7 days")
 
     async def poll_login(self, body: dict) -> tuple[int, dict]:
         await self.available()

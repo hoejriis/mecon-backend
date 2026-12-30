@@ -144,6 +144,7 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
+LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
@@ -931,11 +932,11 @@ MUTANTS = [
            "    platform",
            "account_id      TEXT    NOT NULL,\n    session_id      TEXT    NOT NULL,\n    platform")]),
         ("np6", "the token reaches the registration's log line", "identity/nativepush.py",
-         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"])',
-           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"])')]),
+         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"],',
+           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"],')]),
         ("np7", "the token reaches the deregistration's log line", "identity/nativepush.py",
-         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n)',
-           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n)')]),
+         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n,',
+           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n,')]),
         ("np8", "the answer to a registration echoes the token", "identity/nativepush.py",
          [('            "registered_at": iso(registered_at)}', '            "registered_at": iso(registered_at), "token": b["token"]}')]),
         ("np9", "an agent token with the devices area may call the registration", "access.py",
@@ -1754,6 +1755,8 @@ MUTANTS = [
         ("ba21", "the repair deletes an orphan role without reading the client back first", "devices/broker_admin.py",
          [('            held = self.admin.get_device(device_uid, login)\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"',
            '            held = None\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"')]),
+        ("ba24", "an answered command is an error when paho's thread ends during the stop", "devices/broker_admin.py",
+         [("                except AttributeError:  # paho's thread ended", "                except KeyError:  # paho's thread ended")]),
         ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
          [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
            ' \\\n                or answer.get("device_id") is None:')]),
@@ -1829,10 +1832,30 @@ MUTANTS = [
         ("bo27", "a failed attempt keeps its place, so a row that always fails holds the head of the retry queue", "devices/broker_ops.py",
          [('        write(lambda c: touch_broker_login(c, device_id, now))\n', '')]),
         ("bo28", "an unreachable broker does not stop the round: one timeout per pending row", "devices/broker_ops.py",
-         [('"broker login removal: the broker is unreachable, the round stops")\n            break\n',
-           '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
+         [('"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            break\n',
+           '"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            continue\n')]),
         ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
          [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
+    ]],
+    # ---- the log (jsonlog.py, the same file in the facade and the coverage service): what is kept out, who writes at
+    # ---- which level, and that the served process uses it ----
+    *[(mid, desc, f, edits, LOG_TESTS) for mid, desc, f, edits in [
+        ("lg1", "a field named like a credential is written with its value", "jsonlog.py",
+         [("    if any(word in name.lower() for word in FORBIDDEN):", "    if False:")]),
+        ("lg2", "the refused field names are matched with their case", "jsonlog.py",
+         [("word in name.lower() for", "word in name for")]),
+        ("lg3", "every library writes at the service's level, so the HTTP client logs whole URLs", "jsonlog.py",
+         [("    root.setLevel(max(LEVELS[level], logging.WARNING))", "    root.setLevel(LEVELS[level])")]),
+        ("lg4", "the server's own floor is ignored, so uvicorn's info lines hold a WebSocket's query string", "jsonlog.py",
+         [("max(LEVELS[level], LEVELS[server_level])", "LEVELS[level]")]),
+        ("lg5", "the service's own info lines are dropped", "jsonlog.py",
+         [("    logging.getLogger(package).setLevel(LEVELS[level])\n", "")]),
+        ("lg6", "bytes are written as they are", "jsonlog.py",
+         [("    if isinstance(value, (bytes, bytearray)):", "    if False:")]),
+        ("lg7", "the served process does not configure its log", "cli.py",
+         [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
+        ("lg8", "the configured level is not used", "cli.py",
+         [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
     ]],
     # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
     # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----
@@ -2240,7 +2263,7 @@ def mutant_tests(m, cmap, own):
         text = (SRC / f).read_text("utf-8")
         if text.count(e[0]) != 1:
             return None, f"fallback: the text to replace is not found once in {f}"
-        first, last = mutation_cov.locate(text, e[0])
+        first, last = mutation_cov.locate(text, e[0], e[1])
         locations.append((mutation_cov.rel_key(f), first, last, mutation_cov.statement_lines(text, first, last)))
     tests, note = mutation_cov.select_tests(cmap, locations)
     if tests is not None and own:  # a mutant with its own test files keeps to them: the mapped tests inside them
@@ -2293,8 +2316,9 @@ def main(argv):
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
             tests, note = (None, None) if all_tests else mutant_tests(m, cmap, own)  # read before any edit is made
+            near = [] if tests is not None or all_tests or base_targets(own) else mutation_cov.near_tests(files, ROOT)
             if note:
-                print(f"{mid}: {note}")
+                print(f"{mid}: {note}" + (f"; first {' '.join(near)}" if near else ""))
             try:
                 for f in files:
                     b = pathlib.Path(tmp) / f"{mid}-{f.replace('/', '_')}"  # a module's file: identity/store.py
@@ -2312,6 +2336,7 @@ def main(argv):
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
                 t0 = time.monotonic()
+                tests = near or tests  # no line of the map: the closest test files first, the whole selection for a survivor
                 rc, out = run_tests(own, tests)
                 killed, how, rc = mutation_cov.settle(tests is not None, rc, lambda: run_tests(own)[0])
                 took = time.monotonic() - t0
@@ -2324,7 +2349,7 @@ def main(argv):
                 survived.append(mid)
                 print(f"SURVIVED {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")
             elif how:
-                print(f"killed   {mid}: {desc} (on re-run: {len(tests)} tests did not reach it) [{took:.1f}s]")
+                print(f"killed   {mid}: {desc} (on re-run: {mutation_cov.count(tests)} did not kill it) [{took:.1f}s]")
                 print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
             else:
                 print(f"killed   {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")

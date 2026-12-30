@@ -10,15 +10,17 @@ link or any credential.
 """
 from __future__ import annotations
 
+import logging
 import queue
 import smtplib
 import ssl
-import sys
 import threading
 from dataclasses import dataclass
 from email.message import EmailMessage
 
 from ..config import read_secret_file
+
+LOG = logging.getLogger("mecon_core.identity")
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ class MailQueue:
             return True
         except queue.Full:
             self.dropped += 1
-            print("identity: the mail queue is full; a mail was dropped", file=sys.stderr, flush=True)
+            LOG.error("identity: the mail queue is full; a mail was dropped", extra={"queued": self._queue.qsize()})
             return False
 
     def join(self) -> None:
@@ -89,7 +91,7 @@ class MailQueue:
                 self.mailer.send(mail)
             except Exception as e:  # noqa: BLE001 - logged by type only: the message may name the address
                 self.failed += 1
-                print(f"identity: a mail could not be sent ({type(e).__name__})", file=sys.stderr, flush=True)
+                LOG.error("identity: a mail could not be sent (%s)", type(e).__name__, extra={"error": type(e).__name__})
             finally:
                 self._queue.task_done()
 

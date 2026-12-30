@@ -155,11 +155,19 @@ migrate_on_start = true
 host = "127.0.0.1"
 port = 8080
 health_probe_interval_s = 5   # /healthz commits its write probe at most once per interval
+
+[log]
+level = "info"                # debug, info, warn or error
 ```
 
 - `config_version` must be 1.
 - Unknown keys are refused, at the top level and in each table, and so are values of the wrong type or out of bounds.
 - `mecon-core --check-config` exits 0, or 1 with the reason.
+- **The log.** `serve` writes one JSON object per line on stderr: `ts`, `level`, `logger` and `msg`, then the fields of
+  the event, such as `broker`, `job`, `request`, `hold` or `device`
+  (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
+  `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
+  named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
 - A secret is named only by the path of a file holding it, in a key ending in `_file`, never by value. A test checks
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity
@@ -1681,7 +1689,7 @@ python -m pytest -q          # unit tests, migrations, backup, the module bounda
 python scripts/mutation.py   # every mutant must make a test fail
 MUTATION_TESTS="tests/test_tokens.py tests/test_access.py" python scripts/mutation.py at1 at2   # a targeted run
 python scripts/mutation-jobs.py   # the jobs module's mutants, against its own tests
-MUTATION_SHARD=2/4 python scripts/mutation-jobs.py   # one of CI's four jobs-mutation shards: every 4th selected mutant from the 2nd
+MUTATION_SHARD=2/4 python scripts/mutation-jobs.py   # one of the four jobs-mutation shards of a full run: every 4th selected mutant from the 2nd
 python scripts/mutation.py --all-tests c1   # every mutant runs the whole selection (default: only the tests that reach its lines; MUTATION_ALL_TESTS=1 too)
 MUTATION_TESTS=tests/test_coverage_sources.py python scripts/mutation.py cs1 cs2 cs3   # the coverage sources' mutants cs1 to cs16
 MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3   # the signer's mutants sg1 to sg25

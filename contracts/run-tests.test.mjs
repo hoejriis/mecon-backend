@@ -1,7 +1,7 @@
 // The reach map of scripts/lib/run-tests.mjs, on a tiny fixture (a module with two functions and a test file calling them).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lineOffsets, makeTestRunner } from './scripts/lib/run-tests.mjs';
@@ -43,6 +43,69 @@ test('a restricted mutant runs only the listed tests', () => fixture(async (runn
   assert.deepEqual(onlyF.named, []);
   const onlyG = await runner.mutant(dir, { only: ['uses g'] });
   assert.deepEqual(onlyG.named, ['uses g']);
+}));
+
+// A test file whose tests write their name to a log, so that the runs a mutant had can be read back.
+const logged = async (tests, fn, opts) => {
+  const dir = mkdtempSync(join(tmpdir(), 'order-fixture-'));
+  try {
+    const log = join(dir, 'log');
+    writeFileSync(join(dir, 'src.mjs'), 'export const broken = "";\n');
+    writeFileSync(join(dir, 'fixture.test.mjs'), `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { appendFileSync } from 'node:fs';\nimport { broken } from './src.mjs';\n` +
+      `const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });\nlet warm = false;\n` +
+      `appendFileSync(${JSON.stringify(log)}, '|');\n` +
+      tests.map(([name, ms, body = '']) => `test('${name}', async () => { appendFileSync(${JSON.stringify(log)}, '${name} '); await sleep(${ms}); ${body} assert.ok(!broken.split(',').includes('${name}')); });\n`).join(''));
+    const runner = makeTestRunner('fixture.test.mjs', opts);
+    const control = await runner(dir);
+    assert.equal(control.status, 0, control.out);
+    const mutant = async (broken, o) => {
+      const copy = mkdtempSync(join(tmpdir(), 'order-mutant-'));
+      try {
+        cpSync(dir, copy, { recursive: true });
+        writeFileSync(join(copy, 'src.mjs'), `export const broken = "${broken}";\n`);
+        writeFileSync(log, '');
+        const r = await runner.mutant(copy, o);
+        return { ...r, runs: readFileSync(log, 'utf8').split('|').map((x) => x.trim()).filter(Boolean) };
+      } finally { rmSync(copy, { recursive: true, force: true }); }
+    };
+    await fn(mutant);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+};
+const DEAR = [['dear one', 230], ['cheap one', 0], ['dear two', 160], ['cheap two', 0], ['dear three', 300]];
+
+test('the cheap tests run first and together, then each dear test by itself, the cheapest first while nothing is known', () => logged(DEAR, async (mutant) => {
+  const r = await mutant('none of them');
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.runs, ['cheap one cheap two', 'dear two', 'dear one', 'dear three']);
+}));
+
+test('a mutant stops at the first run that fails, and that test runs first among the dear ones for the next mutant', () => logged(DEAR, async (mutant) => {
+  const first = await mutant('dear three');
+  assert.deepEqual(first.named, ['dear three']);
+  assert.equal(first.runs.filter((x) => x === 'dear three').length, 2, 'once for the mutant and once to see it pass alone');
+  const next = await mutant('dear three');
+  assert.deepEqual(next.runs, ['cheap one cheap two', 'dear three']);
+}));
+
+test('what killed a neighbour comes before what killed more mutants elsewhere', () => logged(DEAR, async (mutant) => {
+  await mutant('dear one', { group: 'a' });
+  for (let k = 0; k < 3; k++) await mutant('dear two', { group: 'b' });
+  assert.deepEqual((await mutant('dear one', { group: 'a' })).runs, ['cheap one cheap two', 'dear one']);
+  assert.deepEqual((await mutant('dear two', { group: 'c' })).runs, ['cheap one cheap two', 'dear two']);
+}));
+
+test('kills count per second: a quick test with one kill comes before a slow one with two', () => logged([['cheap', 0], ['slow', 1000], ['quick', 100]], async (mutant) => {
+  await mutant('slow');
+  await mutant('slow');
+  await mutant('quick');
+  assert.deepEqual((await mutant('none of them')).runs, ['cheap', 'quick', 'slow']);
+}));
+
+test('a test that fails alone on the unmutated code kills nothing by failing alone', () => logged([['warms up', 230, 'warm = true;'], ['needs the warm-up', 0, 'assert.ok(warm);']], async (mutant) => {
+  const alive = await mutant('none of them');
+  assert.equal(alive.status, 0, 'survives: the whole file passes');
+  assert.deepEqual(alive.named, []);
+  assert.deepEqual((await mutant('warms up')).named, ['warms up'], 'and the whole file still kills');
 }));
 
 test('a file with no map answers null, meaning every test', () => fixture((runner) => {

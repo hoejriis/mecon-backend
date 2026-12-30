@@ -130,19 +130,22 @@ class EligibilityFile:
             except EligibilityRefused as e:
                 self._cached = None
                 if self._last_state != e.reason:
-                    log.error("public map eligibility file refused, publishing nothing: %s (%s)", e.reason, e.cause)
+                    log.error("public map eligibility file refused, publishing nothing: %s (%s)", e.reason, e.cause,
+                              extra={"reason": e.reason, "cause": e.cause})
                     self._last_state = e.reason
                 return Eligibility()
             except Exception as e:  # anything unforeseen fails closed too
                 self._cached = None
                 if self._last_state != "error":
-                    log.error("public map eligibility file refused, publishing nothing: error (%s)", type(e).__name__)
+                    log.error("public map eligibility file refused, publishing nothing: error (%s)", type(e).__name__,
+                              extra={"reason": "error", "cause": type(e).__name__})
                     self._last_state = "error"
                 return Eligibility()
             # One line when the file becomes valid, and one each time its valid content changes (counts only).
             if self._last_state != "ok" or elig != self._last_logged:
                 log.info("public map eligibility read: %d sources, %d other-fleet receivers",
-                         len(elig.sources), len(elig.other_fleet_receivers))
+                         len(elig.sources), len(elig.other_fleet_receivers),
+                         extra={"sources": len(elig.sources), "receivers": len(elig.other_fleet_receivers)})
             self._last_logged = elig
             self._last_state = "ok"
             return elig

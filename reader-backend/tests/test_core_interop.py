@@ -104,10 +104,7 @@ DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics" and c["id"
 def test_the_diagnostics_cases_against_the_core(case):
     """Draft 29: submitDiagnostics through the facade against the core, every refusal included."""
     r = asyncio.run(replay_one(case, interop_driver.make_driver()))
-    if case["id"] == "diagnostics-01":  # accepted, but for the header it also reads (Issue #440)
-        assert r.first_failure == "CaseFailed: diagnostics-01 step 2: header X-Request-Id absent, expected present", r.detail
-    else:
-        assert r.outcome == "pass", r.detail
+    assert r.outcome == "pass", r.detail
 
 
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs

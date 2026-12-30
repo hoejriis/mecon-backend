@@ -75,7 +75,7 @@ scripts:
         ids: [v4-v6, v11-v13, v16, v17, v19, v22, v24-v27]
         reason: "authority and destructive: who may hold a device, assignment history never deleted or changed, authorization_changed on loss of access, last owner, fleet members"
       - group: capability-resolver
-        ids: [z1-z27]
+        ids: [z1-z32]
         reason: "authority: deny by default, session re-check, same 404 for forbidden, admin and owner scopes, the role facts fleet and admin read live and an agent token's areas"
       - group: cursor-binding
         ids: [w1-w4]

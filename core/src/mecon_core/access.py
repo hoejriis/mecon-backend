@@ -136,6 +136,12 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
     Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,
                source="core", area="admin"),
+    # admin-api: the public observation sources, the Instance Admin's alone (listSources, createSource and the
+    # source.pause and source.resume actions). The resource is the instance: only the Instance Admin flag, read on
+    # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
+    Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),

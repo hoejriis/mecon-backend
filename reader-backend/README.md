@@ -355,7 +355,7 @@ The `reader-backend` workflow replays every published case from `contracts/reade
 - a cross-check of the hand-written validators against the OpenAPI schemas;
 - a self-test showing that the runner fails a case whose expectation is not met;
 - the facade interop harness against the stub cores, as its own step (above), and the observation interop harness against the facade;
-- the app test endpoint's image, run read-only with no capabilities, and the replay of its guarantees over HTTP (`app-test-endpoint`);
+- the app test endpoint's image, run read-only with no capabilities, and the replay of its guarantees over HTTP (in the `test` job);
 - the mutation check.
 
 It also replays every session lookup case from `contracts/session-lookup/v1/cases`, read in place, on two targets. One pytest item runs per case and target. A case that does not apply is skipped with its reason, never counted as passed, and a guard fails if a case is skipped without being listed or listed and then run.

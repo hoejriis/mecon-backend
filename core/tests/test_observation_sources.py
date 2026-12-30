@@ -163,4 +163,26 @@ def test_the_step_goes_down_and_up_again(conn):
     migrations.down(conn, observations.MODULE, 0)
     assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name LIKE 'observations_%'").fetchone() == (0,)
     migrations.up(conn, observations.MODULE)
-    assert migrations.current(conn, "observations") == 1
+    assert migrations.current(conn, "observations") == observations.MODULE.head == 2
+
+
+def test_a_new_registration_writes_one_audit_entry_and_a_replay_or_refusal_writes_none(conn):
+    new = ids()
+    s.create(conn, "u-admin", "k-1", {"name": "A"}, NOW, new)
+    s.create(conn, "u-admin", "k-1", {"name": "A"}, NOW + 1, new)  # a replay
+    for key, body in (("k-2", {"name": "A"}), ("k-3", {"name": ""})):  # taken, invalid
+        with pytest.raises(s.Refusal):
+            s.create(conn, "u-admin", key, body, NOW, new)
+    assert s.audit_entries(conn) == [{"at": NOW, "actor_id": "u-admin", "action": "source_created", "scope": "source",
+                                      "subject_id": "src-1"}]
+
+
+def test_an_audit_entry_is_never_changed_or_removed(conn):
+    s.create(conn, "u", "k-1", {"name": "A"}, NOW, ids())
+    with pytest.raises(sqlite3.DatabaseError, match="never changed"):
+        conn.execute("UPDATE observations_audit SET actor_id = 'x'")
+    with pytest.raises(sqlite3.DatabaseError, match="never removed"):
+        conn.execute("DELETE FROM observations_audit")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO observations_audit (at, actor_id, action, scope, subject_id) "
+                     "VALUES (0, 'u', 'source_deleted', 'source', 'src-1')")

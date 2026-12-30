@@ -84,7 +84,7 @@ const MUTANTS = [
   // the validator
   m('w1', 'the validator ignores the replay errors', V, ['    for (const e of errors) fail(e);\n', '']),
   m('w2', 'the validator does not require each offer refusal', V, ["for (const code of [...Object.keys(OFFER_REFUSALS), 'conflict',", "for (const code of ['conflict',"]),
-  m('w3', 'the validator does not require each action', V, ["for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch'])", "for (const a of ['advance-clock', 'expire-offers', 'lose-assign-right', 'set-switch'])"]),
+  m('w3', 'the validator does not require each action', V, ["for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'leave-fleet', 'set-update', 'set-switch'])", "for (const a of ['advance-clock', 'expire-offers', 'lose-assign-right', 'leave-fleet', 'set-update', 'set-switch'])"]),
   m('w10', 'the validator does not require the clock action', V, ["for (const a of ['advance-clock', 'expire-offers',", "for (const a of ['expire-offers',"]),
   m('w11', 'the validator accepts a world with two pending offers for one device', V, ["if (new Set(offered).size !== offered.length) fail(", 'if (false) fail(']),
   m('w4', 'the validator does not require the write refusals', V, ["for (const mode of ['csrf:wrong', 'origin:foreign'])", 'for (const mode of [])']),
@@ -94,11 +94,11 @@ const MUTANTS = [
   m('w8', 'the validator ignores the version of the case file', V, ['if (data.contract !== CONTRACT_VERSION) fail(', 'if (false) fail(']),
   m('w9', 'the validator accepts a world offer to nobody', V, ['if (!world.users[o.to] || !world.users[o.by] || !world.devices[o.device]) fail(', 'if (false) fail(']),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.28', 'version: 1.0.0-draft.29']),
+  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.30', 'version: 1.0.0-draft.31']),
   m('d2', 'the offerer may carry more than a display name', API, ['        offered_by:\n          type: object\n          required: [display_name]\n          additionalProperties: false\n', '        offered_by:\n          type: object\n          required: [display_name]\n']),
   m('d3', 'an offer may carry any member', API, ['      required: [id, device, offered_by, created_at, expires_at, state]\n      additionalProperties: false\n', '      required: [id, device, offered_by, created_at, expires_at, state]\n']),
   m('d4', 'an offer may be in an unknown state', API, ['      enum: [pending, accepted, declined, withdrawn, expired]', '      enum: [pending, accepted, declined, withdrawn, expired, unknown]']),
-  m('d5', 'an accept takes no CSRF token', API, ["           reassignment.\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n", '           reassignment.\n      parameters:\n']),
+  m('d5', 'an accept takes no CSRF token', API, ["           on the device.\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n", '           on the device.\n      parameters:\n']),
   m('d6', 'the capability is required of every session', API, ['          required: [devices, messaging, send, events, observations]', '          required: [devices, messaging, send, events, observations, assignment_offers]']),
   m('d7', 'an offer need not say when it expires', API, ['      required: [id, device, offered_by, created_at, expires_at, state]', '      required: [id, device, offered_by, created_at, state]']),
   // the world and the cases
@@ -113,6 +113,20 @@ const MUTANTS = [
   m('h2', 'a held device is answered offer_withdrawn', R, ["return err(409, 'device_assigned');", "return err(409, 'offer_withdrawn');"]),
   m('h3', 'a held device ends the offer', R, ["      if (holder !== null && holder !== user) return err(409, 'device_assigned');", "      if (holder !== null && holder !== user) { this.record(o, 'withdrawn'); return err(409, 'device_assigned'); }"]),
   m('h4', 'the invariant lets an accept take a held device', R, ["      if (holder !== null && holder !== this.offers.get(name).to) out.push(", '      if (false) out.push(']),
+  // offer-recheck
+  m('q1', 'an account outside the fleet can accept', R, ["      if (!this.inFleet(user, o.device)) return err(409, 'user_not_in_fleet');\n", '']),
+  m('q2', 'a sixth device can be accepted', R, ["      if (holder === null && this.held(user) >= DEVICE_LIMIT) return err(409, 'assignment_limit');\n", '']),
+  m('q3', 'a device with an open update can be accepted', R, ["      if (this.updating.has(o.device)) return err(409, 'device_busy');\n", '']),
+  m('q4', 'the limit is one device lower', R, ['this.held(user) >= DEVICE_LIMIT)', 'this.held(user) >= DEVICE_LIMIT - 1)']),
+  m('q5', 'the limit counts a device the caller already holds again', R, ['if (holder === null && this.held(user) >= DEVICE_LIMIT)', 'if (this.held(user) + (holder === null ? 0 : 1) >= DEVICE_LIMIT)']),
+  m('q6', 'the limit is checked before the fleet', R, ["      if (!this.inFleet(user, o.device)) return err(409, 'user_not_in_fleet');\n", "      if (holder === null && this.held(user) >= DEVICE_LIMIT) return err(409, 'assignment_limit');\n      if (!this.inFleet(user, o.device)) return err(409, 'user_not_in_fleet');\n"]),
+  m('q7', 'the update is checked before the limit', R, ["      if (holder === null && this.held(user) >= DEVICE_LIMIT) return", "      if (this.updating.has(o.device)) return err(409, 'device_busy');\n      if (holder === null && this.held(user) >= DEVICE_LIMIT) return"]),
+  m('q8', 'the fleet is checked before the holder', R, ["      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n", "      if (!this.inFleet(user, o.device)) return err(409, 'user_not_in_fleet');\n      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n"]),
+  m('q9', 'leaving any fleet leaves every one', R, ["this.members.get(args.user)?.delete(args.fleet); return; }", 'this.members.get(args.user)?.clear(); return; }']),
+  m('q10', 'an ended update keeps the device busy', R, ['else this.updating.delete(args.device);', '']),
+  m('q11', 'the invariant lets an accept outside the fleet pass', R, ["if (!member) out.push(", 'if (false) out.push(']),
+  m('q12', 'the invariant lets an accept during an update pass', R, ["if (updating) out.push(", 'if (false) out.push(']),
+  m('q13', 'the invariant lets a sixth device pass', R, ["if (this.held(u) > DEVICE_LIMIT) out.push(", 'if (false) out.push(']),
   // offer-order
   m('r1', 'the authority is checked before the expiry', R, ["    if (o.state === 'expired') return err(409, 'offer_expired');", "    if (outcome === 'accepted' && o.state !== 'accepted' && o.state !== 'declined' && !this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');\n    if (o.state === 'expired') return err(409, 'offer_expired');"]),
   m('r2', 'a held device is checked before the authority', R, ["      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');\n      const holder = this.assignee.get(o.device);", "      const holder = this.assignee.get(o.device);\n      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');"]),

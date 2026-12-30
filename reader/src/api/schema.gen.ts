@@ -1064,7 +1064,14 @@ export interface paths {
          *     7. 409 `device_assigned` when the device is assigned to another
          *        account; the offer stays `pending` (`offer-held`). The offering
          *        half of device management may relax this when it defines a
-         *        reassignment.
+         *        reassignment;
+         *     8. (draft 30) the rules of an assignment, checked again on the
+         *        caller's account and on the device, the offer staying `pending`
+         *        (`offer-recheck`): 409 `user_not_in_fleet` when the offer was
+         *        made to an account of the device's fleet and the caller is no
+         *        longer in it, then `assignment_limit` when the caller already
+         *        holds five devices, then `device_busy` while an update is open
+         *        on the device.
          */
         post: operations["acceptAssignmentOffer"];
         delete?: never;
@@ -1090,9 +1097,10 @@ export interface paths {
          *     Declining ends the offer and assigns nothing. The answer is the
          *     offer, now `declined`. It needs no authority of the offerer and does
          *     not look at who holds the device, so an offer refused on an accept
-         *     with `offer_authority_lost` or `device_assigned` may still be
-         *     declined. Its refusals are those of the accept, in the same order,
-         *     up to and including `offer_withdrawn`.
+         *     with `offer_authority_lost`, `device_assigned`, `user_not_in_fleet`,
+         *     `assignment_limit` or `device_busy` may still be declined. Its
+         *     refusals are those of the accept, in the same order, up to and
+         *     including `offer_withdrawn`.
          */
         post: operations["declineAssignmentOffer"];
         delete?: never;
@@ -1774,6 +1782,9 @@ export interface components {
              * @example offer_withdrawn
              * @example offer_authority_lost
              * @example device_assigned
+             * @example user_not_in_fleet
+             * @example assignment_limit
+             * @example device_busy
              * @example rate_limited
              * @example source_retired
              * @example consent_not_recorded
@@ -3181,9 +3192,13 @@ export interface components {
          *     declined), `offer_withdrawn` (the offerer withdrew or replaced it),
          *     `offer_authority_lost` (on an accept: the offerer no longer holds
          *     `device.assign` on the device), `device_assigned` (on an accept: the
-         *     device is assigned to another account), or `conflict` (the
-         *     `Idempotency-Key` was used for another request). Always
-         *     `retryable: false`.
+         *     device is assigned to another account), `user_not_in_fleet` (on an
+         *     accept: the caller is no longer in the device's fleet),
+         *     `assignment_limit` (on an accept: the caller already holds five
+         *     devices), `device_busy` (on an accept: an update is open on the
+         *     device), or `conflict` (the `Idempotency-Key` was used for another
+         *     request). Always `retryable: false`: a client does not repeat the
+         *     answer by itself.
          */
         OfferConflict: {
             headers: {

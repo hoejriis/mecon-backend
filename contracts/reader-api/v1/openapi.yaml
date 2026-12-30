@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.28
+  version: 1.0.0-draft.30
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -1637,7 +1637,14 @@ paths:
         7. 409 `device_assigned` when the device is assigned to another
            account; the offer stays `pending` (`offer-held`). The offering
            half of device management may relax this when it defines a
-           reassignment.
+           reassignment;
+        8. (draft 30) the rules of an assignment, checked again on the
+           caller's account and on the device, the offer staying `pending`
+           (`offer-recheck`): 409 `user_not_in_fleet` when the offer was
+           made to an account of the device's fleet and the caller is no
+           longer in it, then `assignment_limit` when the caller already
+           holds five devices, then `device_busy` while an update is open
+           on the device.
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - name: offer_id
@@ -1675,9 +1682,10 @@ paths:
         Declining ends the offer and assigns nothing. The answer is the
         offer, now `declined`. It needs no authority of the offerer and does
         not look at who holds the device, so an offer refused on an accept
-        with `offer_authority_lost` or `device_assigned` may still be
-        declined. Its refusals are those of the accept, in the same order,
-        up to and including `offer_withdrawn`.
+        with `offer_authority_lost`, `device_assigned`, `user_not_in_fleet`,
+        `assignment_limit` or `device_busy` may still be declined. Its
+        refusals are those of the accept, in the same order, up to and
+        including `offer_withdrawn`.
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - name: offer_id
@@ -2569,10 +2577,14 @@ components:
         declined), `offer_withdrawn` (the offerer withdrew or replaced it),
         `offer_authority_lost` (on an accept: the offerer no longer holds
         `device.assign` on the device), `device_assigned` (on an accept: the
-        device is assigned to another account), or `conflict` (the
-        `Idempotency-Key` was used for another request). Always
-        `retryable: false`.
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        device is assigned to another account), `user_not_in_fleet` (on an
+        accept: the caller is no longer in the device's fleet),
+        `assignment_limit` (on an accept: the caller already holds five
+        devices), `device_busy` (on an accept: an update is open on the
+        device), or `conflict` (the `Idempotency-Key` was used for another
+        request). Always `retryable: false`: a client does not repeat the
+        answer by itself.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { notInFleet: { externalValue: fixtures/error-409-user-not-in-fleet.json }, limit: { externalValue: fixtures/error-409-assignment-limit.json }, busy: { externalValue: fixtures/error-409-device-busy.json } } } }
     CoverageConflict:
       description: |
         The request conflicts with the source's state, and nothing changed:
@@ -2655,7 +2667,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, rate_limited, source_retired, consent_not_recorded, invalid_token_shape, unsupported_platform] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, authorization_stale, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected, offer_expired, offer_answered, offer_withdrawn, offer_authority_lost, device_assigned, user_not_in_fleet, assignment_limit, device_busy, rate_limited, source_retired, consent_not_recorded, invalid_token_shape, unsupported_platform] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }

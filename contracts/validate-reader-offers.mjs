@@ -14,7 +14,7 @@ import addFormats from 'ajv-formats';
 import { replayCase } from './validate-reader-chat-send.mjs';
 import { OffersBackend, CONTRACT_VERSION, OFFER_OPERATIONS, OFFER_WRITE_OPERATIONS, OFFER_REFUSALS } from './reader-offers-reference.mjs';
 
-export const MIN_CASES = 15;
+export const MIN_CASES = 19;
 export const WORLD = 'assignment-offers';
 
 export function validateReaderOffers(dir = 'reader-api/v1') {
@@ -84,7 +84,7 @@ export function validateReaderOffers(dir = 'reader-api/v1') {
   for (const op of [...OFFER_OPERATIONS, 'getSession', 'listDevices', 'listIdentities']) if (!ops.has(op)) fail(`no case exercises ${op}`);
   for (const op of OFFER_WRITE_OPERATIONS) for (const mode of ['csrf:wrong', 'origin:foreign']) if (!modes.has(`${op}:${mode}`)) fail(`no case refuses ${op} for ${mode}`);
   for (const code of [...Object.keys(OFFER_REFUSALS), 'conflict', 'not_found', 'unauthenticated', 'csrf_failed', 'origin_rejected']) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
-  for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
+  for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'leave-fleet', 'set-update', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   if (!switchesUsed.has('assignment_offers')) fail('no case uses the switch assignment_offers');
   for (const st of ['pending', 'accepted', 'declined']) if (!states.has(st)) fail(`no case asserts the state ${st}`);
   return { checked, failures };

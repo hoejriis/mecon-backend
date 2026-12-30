@@ -24,7 +24,7 @@ NO_OFFERS_CAPABILITY = "the session does not advertise capabilities.assignment_o
 EXPECTED_FAILURES = {
     "relay-01": NO_RELAY,
     "offers-01": NO_OFFERS_CAPABILITY,
-    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
+    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19)},
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {

@@ -48,7 +48,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     It keeps the label if a review already approves the new head.
   - An approval counts when it names the head commit, is not dismissed, and is that reviewer's newest approval or change
     request on that commit. `full-ci` needs the same approval, but a push does not remove it.
-  - Each workflow's `scope` job (in core and reader-backend a step of the `test` job) reads the label and the reviews and writes the outputs `mutation` and
+  - Each workflow's `scope` job (in core and reader-backend a step of the `test` job, in `CI` of the `reader` job) reads the label and the reviews and writes the outputs `mutation` and
     `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
     `early`, since a skipped job reports success. When the labels or the reviews cannot be read, the jobs run. Pushes to
     `main`, nightly runs and manual runs read neither.
@@ -57,7 +57,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
     same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
-  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core and reader-backend have it in their one test job) writes the output `inherited_tests`, the test
+  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core, reader-backend and `CI` have it in their one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
   verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
   Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.
@@ -90,8 +90,13 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   scope, runs lint, the tests, the interop harness and the app test endpoint, checks whether any mutant is selected and
   posts the verdict. Then `mutation-1` and `mutation-2` each run half of the selected mutants, with one install and one control run; with
   nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
-  use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The
-  other components still have separate `scope` and selection jobs.
+  use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those.
+- In `CI` (the Reader), a pull request runs one `reader` job, the image build and at most one set of mutation jobs
+  (Issue #401). The `reader` job decides the scope, runs lint, the tests, the build and the end-to-end tests, counts the
+  selected mutants and posts the verdict. Up to 60 mutants run in `reader-mutation-changed`, with one install and one
+  control run; more, which would not fit in 45 minutes, run in twelve shards that `reader-mutation` judges. A changed Reader test
+  selects every mutant, so it means the shards. Nightly and manual runs always use the shards. The gate waits for the one
+  job the verdict names. The other components still have separate `scope` jobs, and contracts a `plan` job.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -125,7 +130,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - Component workflows start from the forge's own reading of their `paths:` filter, which after a rebase uses a stale
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
-  (`scripts/ci_gate.py scope`; in core and reader-backend it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
+  (`scripts/ci_gate.py scope`; in core, reader-backend and `CI` it is a step of their one test job). Every other job waits for it and is skipped when the diff is outside the filter; when
   the check cannot decide, or on any event but a pull request, everything runs as before.
 
 ## Pushes to main
@@ -151,7 +156,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `mutation-changed-go`, `reader-mutation-go`) that carries the condition. The forge hands every job with an `if` to a
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
   push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
-  for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
+  for runners. In core and `CI` the go jobs ask the test job's plan instead. Reader-backend has none: its two mutation jobs
   keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
 - The go jobs and the mutation aggregates (`mutation-all` in core and contracts, `reader-mutation`) run on the `short`
@@ -176,7 +181,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   so advisory work holds at most two slots. A newer scheduled run of a workflow cancels an older one that is still
   waiting or running.
 - A nightly on the commit that the same workflow's last finished nightly (green or red) already tested skips every
-  job and ends within minutes: its `scope` job runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
+  job and ends within minutes: its `scope` job or step runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
   runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
   different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant.

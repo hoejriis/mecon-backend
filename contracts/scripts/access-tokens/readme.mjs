@@ -45,7 +45,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/shared.json\` | ${counts['shared.json']} cases: the list and the revoke by id, the minter's only, and the one refusal at every way in. |
 | \`cases/lookup.json\` | ${counts['lookup.json']} cases: an agent token through the session lookup. |
 
-${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`access-tokens-reference.mjs\`. \`node scripts/gen-access-tokens.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-access-tokens.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`access-tokens-reference.mjs\`. \`node scripts/gen-access-tokens.mjs --check\` fails when the generated files differ from what the sources produce, and \`python3 ../scripts/mutation_run.py contracts\` breaks the guarded rules of the reference one at a time and requires a test to fail for each.
 
 ## The three classes
 

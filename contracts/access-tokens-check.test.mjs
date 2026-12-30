@@ -4,8 +4,8 @@
 // but the answer of the mint, that the refusals cannot be told apart, that the changes of the world end exactly the
 // tokens they must, and that the validator refuses what it must (a vacuous case, an unexercised rule, a document or a
 // profile that drifts from the reference, a fixture that is not what a case produces, a private name, a secret that is
-// not a placeholder). The mutation script (scripts/mutation-access-tokens.mjs) breaks the reference and the checks one
-// rule at a time and requires a test here to fail for each.
+// not a placeholder). The mutants in contracts/mutation.json (groups token-*) break the guarded rules of the
+// reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

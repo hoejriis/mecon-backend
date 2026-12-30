@@ -330,6 +330,14 @@ class Node(Case):
         self.write("gate/b.test.mjs", CHECK)
         self.assertEqual(self.changed(), ["b-1"])
 
+    def test_a_changed_file_that_a_groups_tests_read_selects_that_group(self):
+        d = json.loads((self.repo / "gate/mutation.json").read_text())
+        d["groups"][0]["reads"] = ["world.json"]
+        self.data(d)
+        self.base = self.commit()
+        self.write("gate/world.json", "{}")
+        self.assertEqual(self.changed(), ["a-1"])
+
     def test_a_group_names_its_tests(self):
         d = json.loads((self.repo / "gate/mutation.json").read_text())
         del d["groups"][0]["tests"]

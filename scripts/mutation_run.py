@@ -33,7 +33,7 @@ and `groups` of {group, reason, mutants}, optionally with `tests`, the pytest ar
 suite (their own control run comes first), and `nights`, over how many nights the generated ones are spread (7).
 `kind: vitest` is a TypeScript component: its scripts/mutants_ts.mjs generates its mutants, and `narrow` runs the test files
 that import the changed file. `kind: node` is the contracts' JavaScript, run with node's own test runner: every group names its
-`tests`, files that run one after another, and nothing is generated. A mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
+`tests`, files that run one after another, and may name what those tests `reads`; nothing is generated. A mutant is {id, breaks, file, edits: [[old, new] or [old, new, other file]]}.
 """
 import argparse
 import ast
@@ -258,8 +258,9 @@ class Component:
             return p.read_text("utf-8") if p.is_file() else None
 
         hand, why = mutation_select.select_from(self.hand, lines, self.spans, content, always)
-        own = {m["id"] for m in self.hand if any(f"{self.name}/{t}" in lines for t in m.get("tests", []))}
-        if own:  # a group's own test file changed: its mutants, and no other group's
+        own = {m["id"] for g in self.data["groups"] for m in g["mutants"]
+               if any(f"{self.name}/{f}" in lines for f in [*g.get("tests", []), *g.get("reads", [])])}
+        if own:  # a group's own test file, or a file those tests read, changed: its mutants, and no other group's
             keep = own | {m["id"] for m in hand}
             hand = [m for m in self.hand if m["id"] in keep]
         entry = self.data_path.relative_to(self.repo).as_posix()

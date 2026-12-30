@@ -83,8 +83,8 @@ test('the planner itself, workflows and docs select no whole set', () => {
 });
 
 test('a script whose list is not all M( or { id: entries is a hit for any change in it', () => {
-  const p = 'contracts/scripts/mutation-identity-custody.mjs';
-  assert.deepEqual(hitScripts([p], DIR, new Map([[p, [[91, 91]]]])), ['mutation-identity-custody.mjs']);
+  const p = 'contracts/scripts/mutation-join-recovery.mjs';
+  assert.deepEqual(hitScripts([p], DIR, new Map([[p, [[34, 34]]]])), ['mutation-join-recovery.mjs']);
 });
 
 test('every mutation script\'s list either reads cleanly, with unique ids, or is a hit wherever it changes', () => {
@@ -96,5 +96,5 @@ test('every mutation script\'s list either reads cleanly, with unique ids, or is
     if (span && entrySpans(c, span)) spared.push(f);
   }
   for (const f of ['mutation-device-management.mjs', 'mutation-broker-proxy.mjs', 'mutation-settings-scopes.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
-  for (const f of ['mutation-identity-custody.mjs', 'mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
+  for (const f of ['mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
 });

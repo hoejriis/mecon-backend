@@ -1,7 +1,7 @@
 """The device-management contract's cases (contracts/device-management/v1/cases), read in place and replayed against this
 core's routes: the enrolment cases (``enrol.json``) against its enrolment routes, and every other case file against
 the routes that make and manage jobs (``previewOperation``, ``applyPreview``, ``getJob``, ``listJobs`` and
-``cancelJob``) and the list of a device's offers (``listDeviceAssignmentOffers``). A case of the second kind is **replayed** only when every one of its steps is one this core serves
+``cancelJob``), the list of a device's offers (``listDeviceAssignmentOffers``) and of a fleet's accounts (``listFleetAccounts``). A case of the second kind is **replayed** only when every one of its steps is one this core serves
 (or one of the four reads it leaves unchecked, below) and every answer is the case's; any other case is **unmet**,
 and ``test_every_other_case_is_unmet_for_a_named_reason`` names why: a step this core does not serve (delivery and
 device events, the reads, the console, the live log, the configuration, the answer to an offer, the contests ...), a change of
@@ -31,10 +31,14 @@ The adapter maps each step onto the core:
   ``confirm``); the core's job ids (``job-<n>`` above ``JOB_BASE``) are mapped to the case's ``job-<n>`` in the order
   the core made them, as the reference's one counter numbers its jobs.
 - ``offers``: ``/device-management/offers/list``. An offer's id is ``aoff-<n>`` in both, counted alike.
+- ``accounts``: ``/device-management/fleets/accounts``.
+- ``peek`` at the ``invitations``: the core's own (the ``invited`` accounts' links and what became of them), with no route.
+  Every other ``peek`` is skipped (below). ``same_shape_as``: the answer is an earlier step's but for the ids, the
+  confirmation token and the address, as the reference's checker compares them.
 - ``device_rev``: the reference counts a device's revision from 0 and this core from 1, with every seeded assignment
   counted; the adapter shows a case the core's number less the one the device had when the case began.
 - Not served by this core, so not replayed (``SKIPPED_STEPS``): ``device`` (getDevice), ``audit`` (readAudit),
-  ``capabilities`` and ``peek`` (the reference's own jobs, audit and federation events). ``SKIPPED_CASES`` names a
+  ``capabilities`` and every other ``peek`` (the reference's own jobs, audit and federation events). ``SKIPPED_CASES`` names a
   case that cannot run at all and why.
 """
 from __future__ import annotations
@@ -71,7 +75,8 @@ ALL = json.loads((CASES / "enrol.json").read_text("utf-8"))["cases"]
 PEER = "peer-a"
 JOB_ID = re.compile(r"job-[0-9]+")
 SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
-JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel", "offers"}
+JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel", "offers", "accounts"}
+MASKED = re.compile(r"(?:.*_)?id|confirm_token|offered_to|offer_address")  # the reference's checker's ``MASKED``
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
 SKIPPED_CASES = {
@@ -167,14 +172,14 @@ class Adapter:
         for uid, u in w["users"].items():
             self.c.execute("INSERT INTO identity_accounts (account_id, address, display_name, instance_admin, state, "
                            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                           (uid, f"{uid}@example.org", uid, int(u.get("admin") is True),
+                           (uid, u.get("email", f"{uid}@example.org"), u.get("name", uid), int(u.get("admin") is True),
                             "disabled" if u.get("disabled") is True else "active", now, now))
         for fid, f in w["fleets"].items():
             self.c.execute("INSERT INTO devices_fleets (fleet_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
                            (fid, fid, now, now))
             for role in ("owner", "member"):
                 for a in f.get(f"{role}s", []):
-                    self.c.execute("INSERT INTO devices_fleet_roles (fleet_id, account_id, role, granted_at) "
+                    self.c.execute("INSERT OR IGNORE INTO devices_fleet_roles (fleet_id, account_id, role, granted_at) "
                                    "VALUES (?, ?, ?, ?)", (fid, a, role, now))
         # the account every seeded enrolment names, so that no case's account is the opener of a job the case never made
         self.c.execute("INSERT INTO identity_accounts (account_id, address, display_name, instance_admin, state, "
@@ -301,6 +306,9 @@ class Adapter:
         elif do == "offers":
             body["device_id"] = self.core_id(st["device"])
             path = "offers/list"
+        elif do == "accounts":
+            body["fleet_id"] = st["fleet"]
+            path = "fleets/accounts"
         elif do == "jobs":
             if "device" in st:
                 body["device_id"] = self.core_id(st["device"])
@@ -316,6 +324,20 @@ class Adapter:
             device = self.core_id(st["device"]) if do == "preview" else self.device_of(out["preview_id"])
             out = {**out, "device_rev": out["device_rev"] - self.first_rev.get(device, 1)}
         return r.status_code, out
+
+    def invitations(self, expect: dict) -> list[str]:
+        """The invitations the core holds, oldest first, against a ``peek`` at them: the mailed links of accounts, each with
+        the address of its account. The mismatches."""
+        now = self.now()
+        items = [{"address": a, "issued_at": at, "expires_at": exp,
+                  "state": "accepted" if state != "invited" else "pending" if now < exp else "expired"}
+                 for a, at, exp, state in self.c.execute(
+                     "SELECT a.address, r.created_at, r.expires_at, a.state FROM identity_login_requests r "
+                     "JOIN identity_accounts a USING (account_id) WHERE r.kind = 'invite' ORDER BY r.rowid")]
+        bad = [] if len(items) == expect.get("count", len(items)) else [f"{len(items)} invitations, not {expect['count']}"]
+        if "items" in expect and not subset(expect["items"], items):
+            bad.append(f"expected {json.dumps(expect['items'])}, got {json.dumps(items)}")
+        return bad
 
     def device_of(self, preview_id: str) -> str:
         return self.c.execute("SELECT device_id FROM jobs_dm_previews WHERE seq = ?",
@@ -433,6 +455,14 @@ class Adapter:
                 if k in expect and ended[k] != expect[k]]
 
 
+def mask(v):
+    if isinstance(v, list):
+        return [mask(x) for x in v]
+    if isinstance(v, dict):
+        return {k: "#" if MASKED.fullmatch(k) else mask(x) for k, x in v.items()}
+    return v
+
+
 def check(where: str, e: dict, status: int, body: dict) -> list[str]:
     bad = []
     if status != e["status"]:
@@ -484,6 +514,8 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 bodies[i] = view
                 if "same_body_as" in e and json.dumps(view) != json.dumps(bodies.get(e["same_body_as"])):
                     bad.append(f"{where}: the answer is not byte for byte the answer of step {e['same_body_as']}")
+                if "same_shape_as" in e and json.dumps(mask(view)) != json.dumps(mask(bodies[e["same_shape_as"]])):
+                    bad.append(f"{where}: the answer is not the answer of step {e['same_shape_as']} but for its ids")
                 ran += 1
                 if st["do"] == "enrolment" and status == 200:
                     bad += [f"{where}: {m}" for m in a.read_problems(st.get("actor"), out)]
@@ -493,6 +525,9 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 a.world_step(st)
             elif st["do"] == "sweep":
                 bad += [f"{where}: {m}" for m in a.sweep(st.get("expect", {}))]
+                ran += 1
+            elif st["do"] == "peek" and st["what"] == "invitations":
+                bad += [f"{where}: {m}" for m in a.invitations(st["expect"])]
                 ran += 1
             else:
                 a.name_device(st.get("device"))  # a read of a device this core does not serve names the new one
@@ -544,7 +579,8 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-05", "off-17"}
+REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-05", "off-17",
+            "off-22", "off-27", "fac-01", "fac-02", "fac-03", "fac-04", "fac-05"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"
@@ -599,6 +635,17 @@ def test_the_adapter_fails_a_job_case_whose_expectation_is_not_met(rig):
         "status": 202, "body": {"job": {"id": "job-1", "state": "running"}}}}]}
     bad, ran, _ = replay(rig, case)
     assert ran == 2 and len(bad) == 1 and "step 2 (apply)" in bad[0]
+
+
+def test_the_adapter_fails_an_offer_case_whose_answers_differ_or_whose_invitations_are_not_the_cores(rig):
+    case = next(c for c in OTHER if c["id"] == "off-22")
+    steps = copy.deepcopy(case["steps"])
+    steps[1]["body"]["expires_in_s"] = 300  # the second preview now says another time than the first
+    steps[1]["expect"].pop("body")
+    steps[6]["expect"] = {"count": 0, "items": []}
+    bad, _, _ = replay(rig, {**case, "steps": steps[:2] + steps[2:7]})
+    assert any("step 2 (preview): the answer is not the answer of step 1" in b for b in bad)
+    assert any("step 7 (peek): 1 invitations, not 0" in b for b in bad)
 
 
 # -- the contract's job cases (``jobs.json``), one by one ------------------------------------------------------------------

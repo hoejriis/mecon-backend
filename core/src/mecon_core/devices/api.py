@@ -48,8 +48,8 @@
   and ``bump_revision`` (the device's revision, which every assignment and every Backend change to it raises), and
   ``record_audit`` (one audit entry, ids only, in the caller's transaction): for the jobs module's
   device-management operations.
-- ``check_offer``, ``make_offer``, ``pending_offer``, ``open_offer``, ``withdraw_offer`` and ``OFFER_TTL_*`` (``offers``): an offer of a device to an account,
-  for the jobs module's preview and apply of ``device.offer`` and
+- ``check_offer``, ``make_offer``, ``pending_offer``, ``open_offer``, ``withdraw_offer`` and ``OFFER_TTL_*`` (``offers``): an offer of a device to an
+  account or an email address, for the jobs module's preview and apply of ``device.offer`` and
   ``device.offer_withdraw``; ``read_routes`` serves a device's offers
   (``listDeviceAssignmentOffers``).
 - ``Enrolments.job`` and ``Enrolments.jobs``: an enrolment's job, as ``getJob`` and ``listJobs`` read it.

@@ -59,6 +59,11 @@ Step 6: device assignment offers (contracts/device-management/v1, ``dm-offer``).
 Step 7: a move of a device to another fleet (contracts/device-management/v1, ``dm-move``).
 - ``devices_audit.from_fleet_id``: the fleet a moved device left, on the entry of a move and on no other (a trigger
   refuses any other); ``fleet_id`` is the one it joined.
+
+Step 8: an offer to an email address (contracts/device-management/v1, ``dm-offer-address``).
+- ``devices_offers`` is rebuilt: an offer names exactly one of ``account_id`` and ``address`` (the normalised address), and
+  the address never changes either. The step down keeps the offers made to an account; it cannot keep one made to an
+  address, which the older schema has no place for.
 """
 from __future__ import annotations
 
@@ -68,6 +73,54 @@ from ..migrations import Step
 def _hex(column: str, n: int) -> str:
     """A CHECK that ``column`` is exactly ``n`` lowercase hex digits."""
     return f"(length({column}) = {n} AND NOT {column} GLOB '*[^0-9a-f]*')"
+
+
+# The parts of ``devices_offers`` that step 6 makes and step 8's rebuild of the table makes again, word for word.
+_OFFERS_INDEXES = """CREATE INDEX devices_offers_device ON devices_offers (device_id, seq);
+CREATE UNIQUE INDEX devices_offers_one_pending ON devices_offers (device_id) WHERE state = 'pending';
+"""
+_OFFERS_FIXED = """CREATE TRIGGER devices_offers_fixed BEFORE UPDATE OF seq, device_id, account_id, offered_by, created_at, expires_at
+    ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_fixed');
+END;
+"""
+_OFFERS_FINAL = """CREATE TRIGGER devices_offers_closed BEFORE UPDATE ON devices_offers WHEN OLD.state != 'pending'
+BEGIN
+    SELECT RAISE(ABORT, 'offer_closed');
+END;
+CREATE TRIGGER devices_offers_no_delete BEFORE DELETE ON devices_offers
+BEGIN
+    SELECT RAISE(ABORT, 'offer_history');
+END;
+"""
+
+
+def _offers_table(name: str, target: str, one: str = "") -> str:
+    """``devices_offers`` as a table called ``name``, with the columns that say whom an offer is made to."""
+    return f"""CREATE TABLE {name} (
+    seq          INTEGER PRIMARY KEY,
+    device_id    TEXT    NOT NULL REFERENCES devices_devices (device_id),
+{target}
+    offered_by   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
+    state        TEXT    NOT NULL DEFAULT 'pending'
+                 CHECK (state IN ('pending', 'accepted', 'declined', 'withdrawn', 'expired')),
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL CHECK (expires_at - created_at BETWEEN 300 AND 604800),
+    answered_at  INTEGER,
+    withdrawn_at INTEGER,
+{one}    CHECK ((state IN ('accepted', 'declined')) = (answered_at IS NOT NULL)),
+    CHECK ((state = 'withdrawn') = (withdrawn_at IS NOT NULL))
+);
+"""
+
+
+_OFFERS_BY_ACCOUNT = "    account_id   TEXT    NOT NULL REFERENCES identity_accounts (account_id),"
+_OFFERS_BY_EITHER = """    account_id   TEXT    REFERENCES identity_accounts (account_id),
+    address      TEXT    CHECK (length(address) BETWEEN 3 AND 254),"""
+_OFFERS_ONE_TARGET = "    CHECK ((account_id IS NULL) != (address IS NULL)),\n"
+_OFFERS_COPIED = "seq, device_id, account_id, offered_by, state, created_at, expires_at, answered_at, withdrawn_at"
+
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -439,36 +492,7 @@ ALTER TABLE devices_devices DROP COLUMN removed_at;
     Step(
         6,
         up="""
-CREATE TABLE devices_offers (
-    seq          INTEGER PRIMARY KEY,
-    device_id    TEXT    NOT NULL REFERENCES devices_devices (device_id),
-    account_id   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
-    offered_by   TEXT    NOT NULL REFERENCES identity_accounts (account_id),
-    state        TEXT    NOT NULL DEFAULT 'pending'
-                 CHECK (state IN ('pending', 'accepted', 'declined', 'withdrawn', 'expired')),
-    created_at   INTEGER NOT NULL,
-    expires_at   INTEGER NOT NULL CHECK (expires_at - created_at BETWEEN 300 AND 604800),
-    answered_at  INTEGER,
-    withdrawn_at INTEGER,
-    CHECK ((state IN ('accepted', 'declined')) = (answered_at IS NOT NULL)),
-    CHECK ((state = 'withdrawn') = (withdrawn_at IS NOT NULL))
-);
-CREATE INDEX devices_offers_device ON devices_offers (device_id, seq);
-CREATE UNIQUE INDEX devices_offers_one_pending ON devices_offers (device_id) WHERE state = 'pending';
-CREATE TRIGGER devices_offers_fixed BEFORE UPDATE OF seq, device_id, account_id, offered_by, created_at, expires_at
-    ON devices_offers
-BEGIN
-    SELECT RAISE(ABORT, 'offer_fixed');
-END;
-CREATE TRIGGER devices_offers_closed BEFORE UPDATE ON devices_offers WHEN OLD.state != 'pending'
-BEGIN
-    SELECT RAISE(ABORT, 'offer_closed');
-END;
-CREATE TRIGGER devices_offers_no_delete BEFORE DELETE ON devices_offers
-BEGIN
-    SELECT RAISE(ABORT, 'offer_history');
-END;
-ALTER TABLE devices_audit ADD COLUMN offer_id TEXT;
+""" + _offers_table("devices_offers", _OFFERS_BY_ACCOUNT) + _OFFERS_INDEXES + _OFFERS_FIXED + _OFFERS_FINAL + """ALTER TABLE devices_audit ADD COLUMN offer_id TEXT;
 ALTER TABLE devices_audit ADD COLUMN replaced_by_offer_id TEXT;
 """,
         down="""
@@ -496,5 +520,19 @@ END;
 DROP TRIGGER devices_audit_move_names_both;
 ALTER TABLE devices_audit DROP COLUMN from_fleet_id;
 """,
+    ),
+    Step(
+        8,
+        up=_offers_table("devices_offers_new", _OFFERS_BY_EITHER, _OFFERS_ONE_TARGET) + f"""
+INSERT INTO devices_offers_new ({_OFFERS_COPIED}) SELECT {_OFFERS_COPIED} FROM devices_offers;
+DROP TABLE devices_offers;
+ALTER TABLE devices_offers_new RENAME TO devices_offers;
+""" + _OFFERS_INDEXES + _OFFERS_FIXED.replace("account_id,", "account_id, address,") + _OFFERS_FINAL,
+        down=_offers_table("devices_offers_old", _OFFERS_BY_ACCOUNT) + f"""
+INSERT INTO devices_offers_old ({_OFFERS_COPIED}) SELECT {_OFFERS_COPIED} FROM devices_offers
+    WHERE account_id IS NOT NULL;
+DROP TABLE devices_offers;
+ALTER TABLE devices_offers_old RENAME TO devices_offers;
+""" + _OFFERS_INDEXES + _OFFERS_FIXED + _OFFERS_FINAL,
     ),
 )

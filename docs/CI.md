@@ -50,8 +50,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     request on that commit. `full-ci` needs the same approval, but a push does not remove it.
   - Each workflow's `scope` job (in core and reader-backend a step of the `test` job) reads the label and the reviews and writes the outputs `mutation` and
     `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
-    `early`, since a skipped job reports success. When the labels or the reviews cannot be read, the jobs run. Pushes to
-    `main`, nightly runs and manual runs read neither.
+    `early`, since a skipped job reports success. While a newer run of the same workflow on the same head has not
+    ended (the label event's run), the gate waits for it instead ("a newer run is queued"); a failed test or a
+    failed verdict stays red. When the labels or the reviews cannot be read, the jobs run. Pushes to `main`, nightly
+    runs and manual runs read neither.
   - Adding any label starts the workflows again on the same head; removing one starts nothing, and the results at the
     head stay (Issue #472). Adding `mutation` or `full-ci` cancels the run in progress; any other label's run waits for
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the

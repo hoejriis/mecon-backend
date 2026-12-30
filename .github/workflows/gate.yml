@@ -28,7 +28,8 @@
 # Mutation label (Issue #338). On a pull request the mutation jobs run only while it carries the `mutation` (or
 # `full-ci`) label, and a skipped job reports success. Each test job's verdict therefore ends `mutation=on|off|na`
 # (`off`: a pull request without the label); a verdict that says `off` fails the gate with "mutation not run (no
-# `mutation` label)", and only a labelled run of the same head posts a newer verdict that clears it.
+# `mutation` label)", and only a labelled run of the same head posts a newer verdict that clears it. While a newer run of
+# that workflow on the same head has not ended, the gate waits for it instead of turning red (Issue #454).
 #
 # Label after approval (Issue #400). The label counts only when a review approves the current head: without one the
 # mutation jobs are skipped, the verdict says `mutation=early` and the gate fails with "label before approval". A push

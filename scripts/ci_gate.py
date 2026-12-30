@@ -154,10 +154,12 @@ def verify_plan(files, plan, paths):
 
 class Statuses(dict):
     """context -> (state, description), the newest row per context; `ids` holds that row's status id per context, so
-    two contexts can be ordered in time (a plain dict orders nothing: every id reads as 0)."""
-    def __init__(self, *args, ids=None, **kwargs):
+    two contexts can be ordered in time (a plain dict orders nothing: every id reads as 0). `rows` holds every row read,
+    oldest first, as (id, context, state, description, target_url), so the runs of one workflow can be told apart."""
+    def __init__(self, *args, ids=None, rows=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.ids = dict(ids or {})
+        self.rows = list(rows or [])
 
 
 def newer(statuses, ctx_a, ctx_b):
@@ -170,7 +172,41 @@ def cancelled_as_pending(statuses):
     """The statuses with each cancelled job read as pending: a cancelled run is no verdict (Issue #404), so the gate waits
     for the next run instead of turning red. The forge shows a job stopped at its time limit the same way; that waits too."""
     return Statuses({c: ("pending", d) if s in BAD and d == CANCELLED else (s, d) for c, (s, d) in statuses.items()},
-                    ids=getattr(statuses, "ids", {}))
+                    ids=getattr(statuses, "ids", {}), rows=getattr(statuses, "rows", []))
+
+
+RUN_OF_URL = re.compile(r"/actions/runs/(\d+)(?:/|$)")
+
+
+def run_of(url):
+    """The run number in a job status's `target_url` (`/<owner>/<repo>/actions/runs/<n>/jobs/<i>`); None without one."""
+    m = RUN_OF_URL.search(url or "")
+    return int(m.group(1)) if m else None
+
+
+def newer_run_open(statuses, workflow, job, vctx):
+    """The number of a run of `workflow` on this head that is newer than the run that posted `vctx` and has not ended;
+    None when there is none, or when the rows cannot tell (Issue #454).
+
+    A verdict row carries no run number, so its run is the one of the newest row of the verdict job's own status posted
+    before it: the job that posts a verdict has started by then. A run has not ended while the newest row of any of its
+    jobs is pending (waiting, blocked or running). Each doubt answers None, which keeps today's red."""
+    rows = getattr(statuses, "rows", [])
+    vid = getattr(statuses, "ids", {}).get(vctx)
+    if not rows or not vid:
+        return None
+    own = f"{workflow} / {job}"
+    before = [r for r in rows if r[0] < vid and (r[1] == own or r[1].startswith(own + " (")) and run_of(r[4])]
+    if not before:
+        return None
+    vrun = run_of(max(before)[4])
+    newest = {}
+    for r in rows:
+        n = run_of(r[4])
+        if n is not None and n > vrun and r[1].startswith(f"{workflow} / ") and r[0] > newest.get((n, r[1]), (0,))[0]:
+            newest[(n, r[1])] = r
+    open_runs = sorted({n for (n, _c), r in newest.items() if r[2] == "pending"})
+    return open_runs[0] if open_runs else None
 
 
 def find_native_ctx(statuses, workflow, job):
@@ -317,7 +353,13 @@ def decide(changed, statuses):
             if mutation_of(desc) in NOT_RUN:
                 # The mutation jobs were skipped (a skipped job reports success), so green here would be a claim
                 # about a set that did not run. Only a run of the labelled, approved pull request on this head clears it.
-                fails.append(f"{name}: {NOT_RUN[mutation_of(desc)]}")
+                # While a newer run of the workflow on this head has not ended, its verdict will replace this one: wait
+                # for it (Issue #454). That only turns this red into a wait; every red above stays red.
+                queued = newer_run_open(statuses, wf, job, vctx)
+                if queued is not None:
+                    waits.append(f"{name}: a newer run is queued (run {queued})")
+                else:
+                    fails.append(f"{name}: {NOT_RUN[mutation_of(desc)]}")
                 continue
             # An aggregate needs the test job, so its result is always posted after that run's verdict. An older one is
             # another run's: the push run's aggregate is green because its mutation jobs were skipped, and it stays the
@@ -377,7 +419,7 @@ STATUS_PAGES_MAX = 400
 
 
 def latest_statuses(api, repo, sha, pages=STATUS_PAGES_MAX, per=50):
-    latest = {}
+    latest, every = {}, {}
     for page in range(1, pages + 2):
         if page > pages:
             raise PlanError(f"more than {pages * per} statuses on {sha}: not all read")
@@ -391,9 +433,11 @@ def latest_statuses(api, repo, sha, pages=STATUS_PAGES_MAX, per=50):
             rid = r.get("id") or 0
             if ctx not in latest or rid > latest[ctx][0]:
                 latest[ctx] = (rid, st, r.get("description") or "")
+            every[rid] = (rid, ctx, st, r.get("description") or "", r.get("target_url") or "")
         if len(rows) < per:
             break
-    return Statuses({c: (s, d) for c, (_i, s, d) in latest.items()}, ids={c: i for c, (i, _s, _d) in latest.items()})
+    return Statuses({c: (s, d) for c, (_i, s, d) in latest.items()}, ids={c: i for c, (i, _s, _d) in latest.items()},
+                    rows=[every[i] for i in sorted(every)])
 
 
 def make_api(base, token):
@@ -523,7 +567,8 @@ def override_native(statuses, component, job, state):
     prefix = f"{wf} / {job}"
     ids = getattr(statuses, "ids", {})
     out = Statuses({c: v for c, v in statuses.items() if not (c == prefix or c.startswith(prefix + " ("))},
-                   ids={c: i for c, i in ids.items() if not (c == prefix or c.startswith(prefix + " ("))})
+                   ids={c: i for c, i in ids.items() if not (c == prefix or c.startswith(prefix + " ("))},
+                   rows=getattr(statuses, "rows", []))
     out[f"{prefix} (self)"] = (state, "")
     out.ids[f"{prefix} (self)"] = max(ids.values(), default=0) + 1  # this job's state is the newest fact
     return out

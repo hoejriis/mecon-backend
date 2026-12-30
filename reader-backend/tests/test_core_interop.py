@@ -37,14 +37,14 @@ interop_driver = pytest.importorskip("interop_driver")
 CASES = [c for _, c in load_cases()]
 EXPECTED = json.loads((pathlib.Path(__file__).parent / "core_interop_expected.json").read_text(encoding="utf-8"))
 
-IDENTITIES = "the core serves no identities, contacts or channels to the Reader: no Issue yet"
+IDENTITIES = "the core serves no identities, contacts or channels to the Reader: Issue #541"
 HISTORY = "the core stores no message history and serves no conversation reads: Issue #137"
 SENDS = "the core serves no sends, so no send extension, held transmission or relay: Issues #140, #141 and #503"
-WRITES = "the core serves no contact or channel writes: no Issue yet"
-WEB_PUSH = "the core serves no Web Push: no Issue yet"
+WRITES = "the core serves no contact or channel writes: Issue #542"
+WEB_PUSH = "the core serves no Web Push: Issue #543"
 OFFERS = "neither the facade nor the core serves device assignment offers: Issues #489 to #493"
 REPORTS = "the core stores no reports, which need its history first: Issues #137 and #199"
-LEASES = "the core signs no offline leases: no Issue yet"
+LEASES = "the core signs no offline leases: Issue #544"
 REQUEST_ID = "neither the facade nor the core sends X-Request-Id: Issue #440"
 # What the first unmet expectation names -> why it is unmet: an operation, a capability of the session, a header, or
 # the switch or action the driver has no hook for.

@@ -321,7 +321,10 @@ def decide(changed, statuses):
             # An aggregate needs the test job, so its result is always posted after that run's verdict. An older one is
             # another run's: the push run's aggregate is green because its mutation jobs were skipped, and it stays the
             # newest row while the label's run has posted its verdict and still tries its mutants (Issue #455).
-            open_ = [j for j, (c, s) in found.items() if s in (None, "pending") or newer(statuses, vctx, c)]
+            # Only a verdict that says `on` starts such a wait: the forge posts no job status for a scheduled or manual run,
+            # so on main the aggregate of a nightly's new verdict never comes, and the gate would stay pending for good.
+            own = mutation_of(v[1]) == "on"
+            open_ = [j for j, (c, s) in found.items() if s in (None, "pending") or own and newer(statuses, vctx, c)]
             if open_:
                 waits.append(f"{name}: {', '.join(open_)} not finished")
                 continue

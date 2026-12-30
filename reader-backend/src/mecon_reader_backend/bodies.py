@@ -1,8 +1,30 @@
-"""What every body parser of the facade checks after json.loads (Issue #262)."""
+"""How the facade reads a request body: never more than a bound (Issue #486), and only valid Unicode (Issue #262)."""
 from __future__ import annotations
 
 import json
 from typing import Any
+
+from starlette.requests import Request
+
+MAX_BODY_BYTES = 1024 * 1024  # the default bound of every body, the same as the proxy's in front
+
+
+class BodyTooLarge(Exception):
+    """The request's body is over the bound."""
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    """The whole body, at most `limit` bytes; otherwise BodyTooLarge. A declared length over the bound is refused before
+    anything is read, and the bytes are counted as they arrive, so a wrong or missing Content-Length changes nothing."""
+    declared = request.headers.get("content-length", "")
+    if declared.isascii() and declared.isdigit() and (len(declared) > 18 or int(declared) > limit):
+        raise BodyTooLarge
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > limit:
+            raise BodyTooLarge
+        raw += chunk
+    return bytes(raw)
 
 
 def scalar_values_only(parsed: Any) -> Any:

@@ -18,7 +18,7 @@ from devices_helpers import T0, assign, device, tx, unassign
 from mecon_core.devices import api as devices_api
 from mecon_core.devices import store as dstore
 from mecon_core.identity import store as istore
-from test_device_lifecycle import bw, change, login_state  # noqa: F401 (bw: a fixture)
+from test_device_lifecycle import ACTIONS, OPS, bw, change, login_state  # noqa: F401 (bw: a fixture)
 from test_jobs_dm_routes import World, rig, w  # noqa: F401 (rig and w: fixtures)
 
 WEEK = 604800
@@ -265,6 +265,57 @@ def test_a_withdrawal_needs_its_confirmation_and_an_audit(w):
     assert stored(w)[0][2] == "pending"
     w.c.execute("DROP TRIGGER test_down")
     assert w.apply(w.owner, p, key="k-2")[0] == 202
+
+
+# -- the end of a device's credentials --------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", list(OPS))
+def test_a_removal_a_revocation_and_a_report_of_loss_withdraw_the_pending_offer_audited_after_the_change(w, kind):
+    offered(w)
+    w.rig.clock.advance(5)
+    _, a = change(w, w.d2, kind, w.owner2, key="k-2")
+    assert w.rows("SELECT state, withdrawn_at FROM devices_offers") == [("withdrawn", T0 + 5)]
+    assert entries(w)[1:] == [
+        (w.owner2, ACTIONS[kind], w.north, w.d2, None, "prv-2", None, None, None),
+        (w.owner2, "offer_withdrawn", w.north, w.d2, w.member, "prv-2", "aoff-1", None, None)]
+    assert a["audit_id"] == "aud-2" and "offer" not in a  # the answer names the change's own entry
+
+
+@pytest.mark.parametrize("kind", ["revoke", "lost"])
+def test_a_revoked_or_lost_device_is_offered_nothing_and_its_offers_stay_readable(w, kind):
+    offered(w)
+    change(w, w.d2, kind, key="k-2")
+    assert offer(w)[1]["code"] == "device_revoked" and withdrawal(w)[1]["code"] == "device_revoked"
+    status, a = offers(w)
+    assert status == 200 and [(i["id"], i["state"], i["withdrawn_at"]) for i in a["items"]] == [("aoff-1", "withdrawn", T0)]
+
+
+def test_the_offer_of_another_device_stays_and_an_offer_whose_time_is_up_is_not_withdrawn(w):
+    d = device(w.c, w.north, label="four")
+    offered(w, device_id=d)
+    offered(w, key="k-2", expires_in_s=300)
+    w.rig.clock.advance(300)
+    change(w, w.d2, "revoke", key="k-3")
+    assert offers(w)[1]["items"][0]["state"] == "expired" and offers(w, device_id=d)[1]["items"][0]["state"] == "pending"
+    assert [e[1] for e in entries(w)] == ["device_registered", "offer_made", "offer_made", "credentials_revoked"]
+
+
+@pytest.mark.parametrize("fails", [
+    "BEFORE INSERT ON devices_audit WHEN NEW.action != 'offer_withdrawn'",  # the change's own entry
+    "BEFORE UPDATE OF state ON devices_offers",
+    "BEFORE INSERT ON devices_audit WHEN NEW.action = 'offer_withdrawn'",
+    "BEFORE UPDATE OF consumed ON jobs_dm_previews"])  # the very last step
+@pytest.mark.parametrize("kind", list(OPS))
+def test_a_failure_at_any_step_keeps_the_device_and_its_offer_as_they_were(w, kind, fails):
+    offered(w)
+    before = w.rows("SELECT lifecycle, removed_at, revision FROM devices_devices WHERE device_id = ?", w.d2)
+    _, p = w.preview(w.owner, w.d2, OPS[kind])
+    w.c.execute(f"CREATE TRIGGER test_fails {fails} BEGIN SELECT RAISE(ABORT, 'down'); END")
+    assert w.apply(w.owner, p, key="k-2") == (503, {"code": "unavailable", "retryable": True})
+    assert w.rows("SELECT lifecycle, removed_at, revision FROM devices_devices WHERE device_id = ?", w.d2) == before
+    assert stored(w) == [(1, w.member, "pending")] and len(entries(w)) == 1
+    w.c.execute("DROP TRIGGER test_fails")
+    assert w.apply(w.owner, p, key="k-2")[0] == 202 and stored(w) == [(1, w.member, "withdrawn")]
 
 
 # -- the clock ----------------------------------------------------------------------------------------------------------------

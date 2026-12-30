@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from . import store
 from .store import SLOTS, DevicesRefused, audit, live_holder
 
 # The refusal for an offer that is no longer pending, by its state (``dm-offer-withdraw``).
@@ -113,6 +114,20 @@ def withdraw(conn: sqlite3.Connection, device_id: str, fleet_id: str, wanted: st
     entry = audit(conn, now, actor, "offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=account_id,
                   preview_id=preview_id, offer_id=offer_id(seq))
     return _read(conn, seq, now), entry
+
+
+def end_credentials(conn: sqlite3.Connection, device_id: str, change: str, now: int, actor: str,
+                    preview_id: str | None = None) -> dict:
+    """``store.end_credentials``, and the withdrawal of the device's pending offer with it: nobody is offered a device
+    that was removed, revoked or reported lost. The withdrawal's entry follows the change's own and names the fleet the
+    device was in."""
+    done = store.end_credentials(conn, device_id, change, now, actor, preview_id)
+    offered = _pending(conn, device_id, now)
+    if offered is not None:
+        _withdraw(conn, offered[0], now)
+        audit(conn, now, actor, "offer_withdrawn", fleet_id=done["fleet"], device_id=device_id, account_id=offered[1],
+              preview_id=preview_id, offer_id=offer_id(offered[0]))
+    return done
 
 
 def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: str, ttl_s: int, now: int, actor: str,

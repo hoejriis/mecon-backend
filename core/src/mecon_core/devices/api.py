@@ -37,8 +37,8 @@
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
 - ``end_credentials`` and ``lifecycle_after``: a Fleet Owner's removal, revocation or report of loss of a device (its
-  assignment ends, its lifecycle changes, its broker login is marked for removal, a removal takes it out of its fleet;
-  one audit entry), in the caller's write transaction, for the jobs module's device-management operations. A removed
+  assignment ends, its lifecycle changes, its broker login is marked for removal, its pending offer is withdrawn, a removal takes it out of its fleet;
+  one audit entry, and one for the offer), in the caller's write transaction, for the jobs module's device-management operations. A removed
   device is in no read of this module: ``device_record``, ``device_facts``, ``fleet_devices``, the reads and the
   principals views leave it out.
 - ``device_capabilities`` (what the device advertised in the hello it enrolled with, or nothing), ``device_revision``
@@ -76,7 +76,7 @@ from .offers import TTL_MAX_S as OFFER_TTL_MAX_S
 from .offers import TTL_MIN_S as OFFER_TTL_MIN_S
 from .offers import check as check_offer
 from .offers import make as make_offer
-from .offers import open_offer
+from .offers import end_credentials, open_offer
 from .offers import pending as pending_offer
 from .offers import withdraw as withdraw_offer
 from .proofs import open_signed_result
@@ -89,7 +89,7 @@ from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
                     assignment_skip, audit as record_audit, broker_login_of, bump_revision,
                     capabilities as device_capabilities, clean_name, device_exists, device_facts,
-                    devices_without_broker_login, end_credentials, fleets_without_owner, import_assignment, import_device, import_fleet,
+                    devices_without_broker_login, fleets_without_owner, import_assignment, import_device, import_fleet,
                     import_revoke, import_role, lifecycle_after, live_assignment, live_holder, presence,
                     record_broker_login,
                     record_presence, revision as device_revision)

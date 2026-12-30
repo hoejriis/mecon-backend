@@ -547,7 +547,8 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
   with the first answer before the device or the caller's right is looked at.
 - **Known gap.** The custody of the device's identity key (`contracts/identity-custody/v1`, "How custody ends") does
   not end with these changes, nor with an unassignment, yet: Issue #135.
-- **Known gap.** A pending [offer](#device-offers) of the device is not withdrawn by these changes yet: Issue #498.
+- **Offers.** A pending [offer](#device-offers) of the device is withdrawn in the same transaction, with its own
+  `offer_withdrawn` entry after the change's. The offers of a revoked or lost device stay readable.
 - **Not held.** This core holds no contests, so there is none to end; the audit has no contest member.
 - **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
   step and the answers for a removed device; `tests/test_device_lifecycle_cases.py` replays the contract's lifecycle
@@ -578,7 +579,7 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
   pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
 - **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
 - **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05` and `off-17`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` and `ow-*` ones in `scripts/mutation-jobs.py`.
+  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*`, `ow-*` and `oe-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 

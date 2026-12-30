@@ -313,6 +313,9 @@ scripts:
       - group: ow-offer-withdrawal
         ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
         reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
+      - group: oe-offer-ends-with-device
+        ids: [oe-w1, oe-w2, oe-w3]
+        reason: "authority: the end of a device's credentials withdraws its pending offer, audited, so that nobody can take the device by it"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3]

@@ -7,6 +7,7 @@ from typing import Any
 from starlette.requests import Request
 
 MAX_BODY_BYTES = 1024 * 1024  # the default bound of every body, the same as the proxy's in front
+MAX_DIAGNOSTICS_BYTES = 64 * 1024  # the contract's own bound of a `POST /diagnostics` body (Reader API draft 29)
 
 
 class BodyTooLarge(Exception):

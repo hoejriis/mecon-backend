@@ -394,6 +394,7 @@ class StubReaderCore:
         self.requests: list[dict[str, Any]] = []  # every routed request: operation, parsed body, token accepted
         self.coverage = None  # a FakeCoverageCore, to serve the native coverage credential operations
         self.native_push = None  # a FakeNativePushCore, to serve the native push token operations
+        self.diagnostics = None  # a FakeDiagnosticsCore, to serve submitDiagnostics
 
     def _send_envelope_ok(self, body: Any, member: str = "request") -> bool:
         """createSendAttempt's body is `{caller, request}` and reportLocalSend's `{caller, report}`, each with a valid
@@ -413,6 +414,8 @@ class StubReaderCore:
             return await self._coverage(scope, raw, send)
         if self.native_push is not None and scope["path"].startswith("/push-native/"):
             return await self._native_push(scope, raw, send)
+        if self.diagnostics is not None and (scope["method"], scope["path"]) == ("POST", "/diagnostics/submit"):
+            return await self._diagnostics(scope, raw, send)
         op = self.routes.get((scope["method"], scope["path"]))
         if op is None:
             return await respond(send, 404, json.dumps({"code": "not_found", "retryable": False}).encode())
@@ -478,6 +481,23 @@ class StubReaderCore:
             return await respond(send, status, json.dumps({"code": e.code, "retryable": e.retryable}).encode())
         await respond(send, res.status, json.dumps(res.body).encode())
 
+
+    async def _diagnostics(self, scope, raw: bytes, send) -> None:
+        """The core's store of diagnostics, over the fake (the facade's `HttpDiagnosticsCore`)."""
+        if not self._authorized(dict(scope["headers"])):
+            return await respond(send, 401, json.dumps(SERVICE_UNAUTHORIZED).encode())
+        try:
+            b = json.loads(raw)
+            c, body = caller_from(b["caller"]), b["body"]
+        except (ValueError, KeyError, TypeError):
+            return await respond(send, 422, json.dumps(MALFORMED).encode())
+        try:
+            status, out = 200, {"accepted": await self.diagnostics.submit(c, body)}
+        except CoreError as e:
+            status = {"forbidden": 403, "throttled": 429}.get(e.kind, 503)
+            out = {"code": e.code, "retryable": e.retryable,
+                   **({} if e.retry_after_s is None else {"retry_after_s": e.retry_after_s})}
+        await respond(send, status, json.dumps(out).encode())
 
     async def _native_push(self, scope, raw: bytes, send) -> None:
         """The core's two native push token operations, over the fake (the facade's `HttpNativePushCore`)."""

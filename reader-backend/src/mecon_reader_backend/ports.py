@@ -498,6 +498,18 @@ class NativePushResult:
 
 
 @runtime_checkable
+class DiagnosticsCore(Protocol):
+    """The core's store of the app's own diagnostic records (Reader API draft 29, `POST /diagnostics`). The facade has
+    checked the batch's size and schema; the core stores all of it for the caller's account or nothing, and answers how
+    many records it took. A refusal raises CoreError with the contract's code: `throttled` (429, the session has sent
+    its hour's batches; `retry_after_s` says how long to wait), `invalid` (422), `not_found` (404, a core that does not
+    store diagnostics), `session_ended` or `core_unavailable`. No message or log line of either side carries a record.
+    """
+
+    async def submit(self, caller: Caller, body: dict[str, Any]) -> int: ...
+
+
+@runtime_checkable
 class NativePushCore(Protocol):
     """The core's two native push token operations (Reader API draft 28), which the facade calls for the caller's
     session. The facade passes the body as it arrived once its shape has been checked: the core judges the rest (the

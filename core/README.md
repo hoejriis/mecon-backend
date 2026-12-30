@@ -20,9 +20,9 @@ yet.
 
 ## Modules
 
-The core is one process with ten modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources`, `jobs` and
-`custody`.
+The core is one process with eleven modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources`, `jobs`,
+`custody` and `diagnostics`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -55,6 +55,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   opaque ids to it, and the facts a route needs come through a port.
 - `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
   and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
+- `diagnostics` holds the batches of content-free records an app sends about itself, for 14 days (see
+  [App diagnostics](#app-diagnostics)). Its step depends on identity: the batches go with their account.
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
   generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
   other module's tables: the devices facts it needs come through `devices.api`.
@@ -936,6 +938,27 @@ for one); the `Idempotency-Key` of a rotation is scoped to the caller and names 
 source is 409 `conflict`; a creation's body accepts only `label` (1 to 64 characters); a credential never expires
 (`expires_at: null`) though the schema and the authority honour an expiry; a source retired by a withdrawal keeps its
 records for the account's own list (the coverage service deletes the uploaded observations, not the core).
+
+## App diagnostics
+
+The core stores the content-free records an app sends about its own requests, phases, stalls and errors (Reader API
+draft 29, `POST /diagnostics`). One operation of the facade's calls for a signed-in caller, behind the service token and
+declared through `access.core_operation` with the capability `diagnostics.submit` (an account's own, no area: an agent
+token has no session and is refused):
+
+    POST /diagnostics/submit   submitDiagnostics   {caller, body}
+
+- **Answers.** 200 `{accepted}` with the batch's size, and all of it stored or nothing: 422 `invalid`, 429 `throttled`
+  with `retry_after_s`, 403 `session_ended` when the session ended before the write.
+- **What is stored.** Exactly the contract's nine members, checked against its schema, with the account, the session
+  reference and the time the batch arrived. An unknown member refuses the batch; no log line holds a record.
+- **Bounds.** 1 to 200 records a batch; the facade bounds the bytes (64 KiB). A session has 30 accepted batches in any
+  60 minutes, counted from the stored batches in the transaction that adds the next, so a restart forgets nothing.
+- **Retention.** 14 days from the time the core received the batch, never by the app's own clock: the pruning of the
+  running core deletes older ones, and an account's removal takes its own with it.
+- **Size.** About 125 bytes a typical record with its indexes. The contract limits a session, not an account, so the
+  limits alone allow 144,000 records a day from one session.
+- **Reading.** No operation reads the records back yet (Issue #442).
 
 ## Native push tokens
 

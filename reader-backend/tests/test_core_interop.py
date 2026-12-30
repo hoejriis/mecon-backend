@@ -25,6 +25,7 @@ from stub_reader_core import CORE as READER_CORE  # noqa: E402
 
 interop_driver = pytest.importorskip("interop_driver")
 
+NO_REQUEST_ID = {"diagnostics-09", "diagnostics-10", "diagnostics-11"}  # the X-Request-Id header is Issue #440
 SESSION_CASES = [c for f, c in load_cases() if f == "session"]
 
 # The first unmet expectation of each case the core cannot pass yet, and why.
@@ -69,6 +70,20 @@ def test_the_native_push_token_cases_against_the_core(case):
     holds are read from its own database. The wait after `end-session` is the same as for the native cases."""
     r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
     assert r.outcome == "pass", r.detail
+
+
+DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics" and c["id"] not in NO_REQUEST_ID]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", DIAGNOSTICS_CASES, ids=[c["id"] for c in DIAGNOSTICS_CASES])
+def test_the_diagnostics_cases_against_the_core(case):
+    """Draft 29: submitDiagnostics through the facade against the core, every refusal included."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
+    if case["id"] == "diagnostics-01":  # accepted, but for the header it also reads (Issue #440)
+        assert r.first_failure == "CaseFailed: diagnostics-01 step 2: header X-Request-Id absent, expected present", r.detail
+    else:
+        assert r.outcome == "pass", r.detail
 
 
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs

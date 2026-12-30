@@ -117,6 +117,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # native push tokens (Reader API draft 28): the caller's own registrations, bound to the session. No area: an agent
     # token has no session, so no token reaches it.
     Capability("push_native.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # app diagnostics (Reader API draft 29): the caller's own session sends records about the app. No area: an agent token
+    # has no session, so no token reaches it.
+    Capability("diagnostics.submit", "account", frozenset({"self"}), content=False, served=True, source="core",
+               write=True),
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),

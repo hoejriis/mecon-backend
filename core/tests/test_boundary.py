@@ -128,6 +128,7 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/observations/sources/create": ("createSource", "sources.write"),
                       "/push-native/put": ("registerNativePush", "push_native.manage"),
                       "/push-native/delete": ("deregisterNativePush", "push_native.manage"),
+                      "/diagnostics/submit": ("submitDiagnostics", "diagnostics.submit"),
                       "/device-management/devices/read": ("getDevice", "device.read"),
                       "/device-management/fleets/devices": ("listFleetDevices", "fleet.inventory"),
                       "/reader/endpoint-discovery/grant": ("issueEndpointGrant", "endpoints.grant"),

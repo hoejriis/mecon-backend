@@ -35,7 +35,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "getCoverageSource": "coverage", "recordCoverageConsent": "coverage",
               "withdrawCoverageConsent": "coverage", "rotateCoverageCredential": "coverage",
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
-              "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
+              "deregisterNativePush": "native_push", "submitDiagnostics": "diagnostics", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "listSources": "sources", "createSource": "sources"}
@@ -55,9 +55,11 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "diagnostics", "grant",
+         "fleet_reads",
          "sources", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "diagnostics", "grant",
+         "fleet_reads",
                            "sources", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
@@ -201,6 +203,13 @@ class Walker:
             tokens = [mine, *others] if route.operation == "registerNativePush" else others
             return [{"caller": ref, "body": {"platform": "apns", "token": t, "app_id": "com.example.walk",
                                              "environment": "sandbox"}} for t in tokens]
+        if route.cls == "diagnostics":
+            # One record that holds a canary of every other caller's in the one place the schema lets free text in: the
+            # answer is a count, and must not show it.
+            return [{"caller": ref, "body": {"records": [{
+                "at": "2030-01-01T00:00:00Z", "kind": "phase", "path": "/walk", "status": None, "duration_ms": 0,
+                "error_class": None, "request_id": None, "app_version": t[:32], "app_build": "1"}]}}
+                for t in self.w.native.values()]
         if route.cls == "grant":
             return [{"caller": ref, "audience_instance_id": "walk-instance"}]
         if route.cls == "fleet_reads":

@@ -248,6 +248,43 @@ def push_subscription_create(body: Any) -> dict:
     return out
 
 
+_DIAG_KINDS = ("phase", "request", "stall", "error")
+_DIAG_PATH = re.compile(r"(/(\{[a-z][a-z0-9_]*\}|v[0-9]{1,2}|(?![a-f]{8}-[a-f]{4}-)[a-z][a-z._-]{0,39}))+\Z")
+_DIAG_ERROR_CLASS = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,63}\Z")
+_DIAG_REQUEST_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
+_DIAG_MEMBERS = ("at", "kind", "path", "status", "duration_ms", "error_class", "request_id", "app_version", "app_build")
+
+
+def diagnostics_batch(body: Any) -> dict:
+    """POST /diagnostics: DiagnosticsBatch, 1 to 200 records with exactly the schema's members. One bad record refuses
+    the batch. Every `where` names a field, never its value or an unknown member's name: neither reaches a message or a
+    log."""
+    if not isinstance(body, dict) or set(body) != {"records"}:
+        raise Invalid("body")
+    records = body["records"]
+    if not isinstance(records, list) or not 1 <= len(records) <= 200:
+        raise Invalid("body.records")
+    out = []
+    for i, r in enumerate(records):
+        where = f"body.records[{i}]"
+        if not isinstance(r, dict) or set(r) != set(_DIAG_MEMBERS):
+            raise Invalid(where)
+        if parse_date_time(r["at"]) is None:
+            raise Invalid(f"{where}.at")
+        if not _is_str(r["kind"]) or r["kind"] not in _DIAG_KINDS:
+            raise Invalid(f"{where}.kind")
+        if not _is_str(r["path"]) or len(r["path"]) > 256 or not _DIAG_PATH.match(r["path"]):
+            raise Invalid(f"{where}.path")
+        for name, shape in (("error_class", _DIAG_ERROR_CLASS), ("request_id", _DIAG_REQUEST_ID)):
+            if r[name] is not None and not (_is_str(r[name]) and shape.match(r[name])):
+                raise Invalid(f"{where}.{name}")
+        for name in ("app_version", "app_build"):
+            _text(r[name], f"{where}.{name}", 1, 32)
+        out.append({**r, "duration_ms": _integer(r["duration_ms"], f"{where}.duration_ms", 0, 600000),
+                    "status": None if r["status"] is None else _integer(r["status"], f"{where}.status", 100, 599)})
+    return {"records": out}
+
+
 _NATIVE_APP_ID = re.compile(r"[A-Za-z0-9.-]{1,155}\Z")
 NATIVE_PUSH_ENVIRONMENTS = ("production", "sandbox")
 

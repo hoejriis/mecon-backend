@@ -13,8 +13,9 @@ session lookup and its revocation feed, and the reader-core session operations, 
 the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
 access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), and, with
 ``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), and the two
-native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
-revocation feed, once per sweep interval.
+native push token operations (``identity.nativepush``) and ``submitDiagnostics`` (``diagnostics``), each declared through
+``access.core_operation``. The event log and the diagnostics are pruned to their retention, and expired agent tokens are
+put on the revocation feed, once per sweep interval.
 
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
 stopped before the files close. It needs the device-request ``Envelopes``, built from ``[signer]`` (the manager key that
@@ -70,6 +71,7 @@ from .coverage_sources import api as coverage_sources_api
 from .observations import api as observations_api
 from .custody import api as custody_api
 from .devices import api as devices_api
+from .diagnostics import api as diagnostics_api
 from .fleets import reads as fleet_reads
 from .federation import api as federation_api
 from . import endpoint_exchange
@@ -310,7 +312,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         return unavailable()
 
     async def prune_events() -> None:
-        """Drop event-log rows past their retention, and put agent tokens whose time has passed on the revocation
+        """Drop event-log rows and diagnostics past their retention, and put agent tokens whose time has passed on the revocation
         feed, once per sweep interval (the identity sweeper's)."""
         while True:
             await asyncio.sleep(identity.sweep_s)
@@ -320,6 +322,9 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             with contextlib.suppress(Exception):
                 now = int(core.clock())
                 await identity.write(lambda c: tokens_api.sweep(c, now))
+            with contextlib.suppress(Exception):
+                now = int(core.clock())
+                await identity.write(lambda c: diagnostics_api.prune(c, now))
 
     stop_removals = threading.Event()  # set at shutdown: a running retry round ends after its current row
 
@@ -389,6 +394,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += coverage_sources_api.routes(identity)
         routes += observations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
+        routes += diagnostics_api.routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)

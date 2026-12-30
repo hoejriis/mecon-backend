@@ -28,7 +28,7 @@ from referencing.jsonschema import DRAFT202012
 
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.app import COOKIE, PREFIX
-from mecon_reader_backend.fakes import FakeCoverageCore, FakeNativePushCore, build, build_observations
+from mecon_reader_backend.fakes import FakeCoverageCore, FakeDiagnosticsCore, FakeNativePushCore, build, build_observations
 from mecon_reader_backend.fakes.push import receive_message, renew_session, rotate_push_key
 from mecon_reader_backend.observations import PREFIX as OBS_PREFIX
 
@@ -109,7 +109,8 @@ def _reader_world(desc: dict):
     """The Reader API world: the fake adapters, plus the coverage core where the world serves native coverage
     credentials (its description lists the `coverage_sources` switch)."""
     world, lookup, core = build(desc)
-    return world, lookup, core, {**({"coverage_core": FakeCoverageCore(world)} if world.coverage else {}),
+    return world, lookup, core, {"diagnostics_core": FakeDiagnosticsCore(world),
+                                 **({"coverage_core": FakeCoverageCore(world)} if world.coverage else {}),
                                  **({"native_push_core": FakeNativePushCore(world)} if world.native_push else {})}
 
 

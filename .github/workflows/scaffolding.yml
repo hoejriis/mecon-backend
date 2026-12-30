@@ -9,10 +9,10 @@ name: scaffolding
 # facade's mutation scripts, so their narrowing tests (standard library only) run here too. scripts/test_trigger_paths.py pins these lists.
 on:
   pull_request:
-    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
+    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/schedule_moved.py', 'scripts/test_schedule_moved.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
   push:
     branches: [main]
-    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
+    paths: ['Makefile', 'ruff.toml', 'requirements-ruff.lock', 'scripts/mutation_select.py', 'scripts/test_mutation_select.py', 'scripts/guarded_mutation.py', 'scripts/test_guarded_mutation.py', '.github/ci/guarded-mutation.yml', '.github/ci/guarded-mutation-baseline.txt', 'scripts/ci_main_scope.py', 'scripts/test_ci_main_scope.py', 'scripts/schedule_moved.py', 'scripts/test_schedule_moved.py', 'scripts/release_next.py', 'scripts/test_release_next.py', 'core/scripts/mutation_cov.py', 'core/scripts/test_mutation_cov.py', '.github/workflows/scaffolding.yml', '!**/*.md', '!docs/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -84,7 +84,7 @@ jobs:
         run: |
           set -o pipefail
           python3 -m unittest scripts/test_mutation_select.py scripts/test_guarded_mutation.py scripts/test_ci_main_scope.py \
-            scripts/test_release_next.py core/scripts/test_mutation_cov.py \
+            scripts/test_schedule_moved.py scripts/test_release_next.py core/scripts/test_mutation_cov.py \
             connector/scripts/test_mutation_narrow.py reader-backend/scripts/test_mutation_narrow.py 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Post the test verdict (the gate check reads it; a skipped job posts none)
         if: always()

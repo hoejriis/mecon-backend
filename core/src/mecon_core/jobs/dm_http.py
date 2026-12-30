@@ -21,6 +21,7 @@ from collections.abc import Callable
 from starlette.routing import Route
 
 from .. import access
+from ..identity import api as identity_api
 from .dm import STATUS, DeviceJobs, Refused, error, known_operation
 
 DM = "/device-management"
@@ -71,6 +72,7 @@ def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], Non
     (never for a replay, a refusal or a change that ends no credentials): the app then retires the device's broker login. It must not block or raise."""
     if jobs.clock is None:
         jobs.clock = identity.now
+    jobs.mails = identity.mail is not None
 
     async def run(fn) -> tuple[int, dict]:
         try:
@@ -85,16 +87,28 @@ def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], Non
     async def apply(allowed, body):
         ref = access.CallerRef(body["caller"]["user_id"], body["caller"]["session_ref"])
         ended: list[str] = []
+        invitations: list = []
+
+        def invite(c, address, actor, now):
+            try:
+                mail = identity.invite_to_offer(c, address, actor, now)
+            except identity_api.MailCapped:
+                raise Refused("unavailable") from None
+            if mail is not None:
+                invitations.append(mail)
 
         def fn(c):
             status, answer = jobs.apply(c, ref, allowed.account_id, body["preview_id"], body["idempotency_key"],
-                                        body.get("confirm_token"))
+                                        body.get("confirm_token"), invite)
             device_id = jobs.ended_device(c, body["preview_id"]) if status == 202 else None
             if device_id is not None:
                 ended.append(device_id)
             return status, answer
 
         out = await run(fn)
+        if out[0] == 202:  # the write has committed; a mail that is not sent changes no answer
+            for mail in invitations:
+                identity.mail.put(mail)
         if ended and out[0] == 202 and device_ended is not None:  # the write has committed
             device_ended(ended[0], allowed.account_id)
         return out

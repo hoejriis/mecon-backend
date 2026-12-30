@@ -86,7 +86,7 @@ _DM_WRITES = frozenset({
 # The device-management operations this core serves: enrolment (``devices.enrolment``), the two reads of a device and
 # of a fleet's devices and the list of a device's offers (``devices.reads``), the fleet reads (``fleets.reads``; ``device.read`` is also the row
 # ``getCapabilities`` is decided on) and the changes that make no job: a device's removal, revocation and report of
-# loss, its move to another fleet, an offer of it to an account and the withdrawal of one (``jobs.dm``). The others are not yet.
+# loss, its move to another fleet, an offer of it to an account or an address and the withdrawal of one (``jobs.dm``). The others are not yet.
 _DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory",
                         "fleets.list", "fleet.accounts", "device.remove", "device.revoke", "device.report_lost",
                         "device.offer", "device.offer_withdraw", "offers.list", "device.move"})

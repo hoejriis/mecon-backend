@@ -101,6 +101,11 @@
     mecon-core [--config PATH] custody import-key-destroy  destroy the active import key without importing
     mecon-core [--config PATH] custody status DEVICE       the status view of DEVICE's newest custody (JSON)
     mecon-core [--config PATH] custody audit               the custody audit log (JSON lines; ids and codes only)
+    mecon-core [--config PATH] leases keygen FILE          a new lease signing key file (mode 600); prints only public
+                                                           values. The next start signs with the configured file's key
+    mecon-core [--config PATH] leases keys                 the keys on record: id, state and times (JSON lines)
+    mecon-core [--config PATH] leases revoke-key KEY_ID    void every lease this key signed, for good; no lease is
+                                                           issued until a new key file and a restart
 
 A passphrase is read only at the terminal (``getpass``), never from an argument or the environment.
 
@@ -127,6 +132,7 @@ from . import jsonlog
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
 from .custody import api as custody_api
+from .leases import api as leases_api
 from .devices import api as devices_api
 from .errors import StartRefused
 from .federation import api as federation_api
@@ -246,6 +252,12 @@ def _parser() -> argparse.ArgumentParser:
     kg.add_argument("file", help="the key file to create; an existing file is never replaced")
     kg.add_argument("--avoid", action="append", default=[], metavar="INSTANCE_ID",
                     help="another member's instance id whose first 6 bytes the new one must not share")
+    ls = sub.add_parser("leases", help="the keys that sign offline leases").add_subparsers(dest="action", required=True)
+    lk = ls.add_parser("keygen", help="a new signing key file (mode 600); prints only public values")
+    lk.add_argument("file", help="the key file to create; an existing file is never replaced")
+    ls.add_parser("keys", help="the signing keys on record")
+    lr = ls.add_parser("revoke-key", help="revoke a signing key for good, which voids every lease it signed")
+    lr.add_argument("key_id")
     en = sub.add_parser("enrolment", help="device enrolment").add_subparsers(dest="action", required=True)
     en.add_parser("status", help="whether the config turns device enrolment on (exit 0 on, 1 off)")
     dp = sub.add_parser("deployment", help="this peer as its Deployment's authority").add_subparsers(
@@ -351,7 +363,44 @@ def main(argv: list[str] | None = None) -> int:
         return _broker(core, args)
     if args.command == "custody":
         return _custody(core, args)
+    if args.command == "leases":
+        return _leases(core, args)
     return 2
+
+
+def _leases(core: Core, args: argparse.Namespace) -> int:
+    """``leases keygen|keys|revoke-key``, beside a serving process or without one. Nothing printed is secret."""
+    name = f"leases {args.action}"
+    if args.action == "keygen":
+        try:
+            key = leases_api.generate_key_file(args.file)
+        except FileExistsError:
+            _say(f"{name} refused: the key file exists; it is never replaced")
+            return 1
+        except OSError as e:
+            _say(f"{name} failed: the key file cannot be created ({type(e).__name__})")
+            return 1
+        print(json.dumps({"key_id": key.key_id, "public_key": key.public_key}, sort_keys=True))
+        return 0
+    status = _prepare(core, name)
+    if status is not None:
+        return status
+    conn = connect(core.path(leases_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        if args.action == "keys":
+            for key_id, public_key, state, not_before, not_after in leases_api.keys(conn):
+                print(json.dumps({"key_id": key_id, "public_key": public_key, "state": state,
+                                  "not_before": not_before, "not_after": not_after}, sort_keys=True))
+            return 0
+        with transaction(conn):
+            known = leases_api.revoke(conn, args.key_id, int(core.clock()))
+        if not known:
+            _say(f"{name} refused: no such key on record")
+            return 1
+        print(json.dumps({"revoked": args.key_id}))
+        return 0
+    finally:
+        conn.close()
 
 
 def _signer(cfg, args: argparse.Namespace) -> int:

@@ -2,8 +2,8 @@
 // and each conflict rule, what a peer accepts and refuses, the log and its cursors, the authentication of a request, the
 // authorization age and its bound, the retirement and the wipe, the decision about an attempt), and that the validator
 // refuses what it must (a vacuous case, an unexercised rule, kind or refusal, a document the schema must refuse, a private
-// name). The mutation script (scripts/mutation-federation.mjs) breaks the reference and the checks one rule at a time and
-// requires a test here to fail for each.
+// name). The mutants in contracts/mutation.json
+// (groups fed-*) break the guarded rules of the reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -332,6 +332,11 @@ test('a reader with no cursor takes a snapshot, then reads from where it ends; a
   assert.deepEqual([dead.snapshots, dead.codes, dead.converged, dead.applied], [1, ['cursor_expired'], true, 1]);
   const cut = b.pull('peer-a', { limit: 1, max_pages: 1 });
   assert.equal(cut.converged, true, 'the log is read to its end in one page');
+  a.emit({ kind: 'setting', entity: 's5', data: setting(5) });
+  a.emit({ kind: 'setting', entity: 's6', data: setting(6) });
+  w.advance(10);
+  assert.equal(b.pull('peer-a', { limit: 1, max_pages: 1 }).converged, false);
+  assert.equal(b.lastConverged, 50, 'a read that stops before the end of the log converges nothing');
   assert.equal(b.pull('peer-z').code, 'unreachable');
   w.cut('peer-a', 'peer-b');
   assert.equal(b.pull('peer-a').code, 'unreachable');

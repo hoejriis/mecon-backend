@@ -40,11 +40,11 @@ changed-lines job as before; a manual run and a pull request labelled `full-ci` 
 `nightly: true` in the matrix of `.github/workflows/contracts.yml`, and on a schedule the other entries skip their steps:
 
 - Guarded (nightly): admin-api (authority), settings-scopes (authority),
-  federation (authority and signatures), device-management (authorization rules, ten shards), join-recovery (recovery and
-  authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch (irreversible
+  device-management (authorization rules, ten shards), endpoint-discovery (signature and trust), device-dispatch (irreversible
   device operations).
 - On the shared runner, from `contracts/mutation.json`, nightly too: reader-native (coverage credentials), reader-offers
-  (device assignment authority), public-map (irreversible publication of positions), access-tokens (auth).
+  (device assignment authority), public-map (irreversible publication of positions), access-tokens (auth),
+  federation (authority and signatures), join-recovery (recovery and authority), cross-peer-sends (irreversible sends).
 - Not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
   reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
 

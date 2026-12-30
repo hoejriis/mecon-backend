@@ -37,8 +37,8 @@ test('a script file itself selects only that script', () => {
 });
 
 test('always files of two scripts select both, sorted', () => {
-  const hit = hitScripts(['contracts/scripts/mutation-reader-push.mjs', 'contracts/scripts/mutation-federation.mjs'], DIR);
-  assert.deepEqual(hit, ['mutation-federation.mjs', 'mutation-reader-push.mjs']);
+  const hit = hitScripts(['contracts/scripts/mutation-reader-push.mjs', 'contracts/scripts/mutation-endpoint-discovery.mjs'], DIR);
+  assert.deepEqual(hit, ['mutation-endpoint-discovery.mjs', 'mutation-reader-push.mjs']);
 });
 
 test('shared code in scripts/lib runs the selector\'s own set whole, not every set', () => {
@@ -83,8 +83,8 @@ test('the planner itself, workflows and docs select no whole set', () => {
 });
 
 test('a script whose list is not all M( or { id: entries is a hit for any change in it', () => {
-  const p = 'contracts/scripts/mutation-join-recovery.mjs';
-  assert.deepEqual(hitScripts([p], DIR, new Map([[p, [[34, 34]]]])), ['mutation-join-recovery.mjs']);
+  const p = 'contracts/scripts/mutation-reader-writes.mjs';
+  assert.deepEqual(hitScripts([p], DIR, new Map([[p, [[40, 40]]]])), ['mutation-reader-writes.mjs']);
 });
 
 test('every mutation script\'s list either reads cleanly, with unique ids, or is a hit wherever it changes', () => {
@@ -96,5 +96,5 @@ test('every mutation script\'s list either reads cleanly, with unique ids, or is
     if (span && entrySpans(c, span)) spared.push(f);
   }
   for (const f of ['mutation-device-management.mjs', 'mutation-broker-proxy.mjs', 'mutation-settings-scopes.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
-  for (const f of ['mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
+  assert.ok(!spared.includes('mutation-reader-writes.mjs'));
 });

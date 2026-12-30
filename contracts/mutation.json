@@ -506,6 +506,564 @@
       [" || rate > RATE_CAP_PER_MIN)", ")"]]},
     {"id": "token-q11", "file": "access-tokens-reference.mjs", "breaks": "the limit is shared by every token", "edits": [
       ["const r = this.rates.get(row.id);", "const r = this.rates.get('all');"]]}
+   ]},
+  {"group": "send-attempt",
+   "reason": "irreversible: one attempt is one record at every peer, and another body under its key is refused",
+   "tests": ["cross-peer-sends-check.test.mjs"],
+   "mutants": [
+    {"id": "send-k1", "file": "cross-peer-sends-reference.mjs", "breaks": "the attempt key leaves out the sending identity", "edits": [
+      ["export const keyOf = (r) => `${r.deployment_id}/${r.identity_id}/${r.client_attempt_id}`;", "export const keyOf = (r) => `${r.deployment_id}/${r.client_attempt_id}`;"]]},
+    {"id": "send-k2", "file": "cross-peer-sends-reference.mjs", "breaks": "the attempt key leaves out the Deployment", "edits": [
+      ["export const keyOf = (r) => `${r.deployment_id}/${r.identity_id}/${r.client_attempt_id}`;", "export const keyOf = (r) => `x/${r.identity_id}/${r.client_attempt_id}`;"]]},
+    {"id": "send-k3", "file": "cross-peer-sends-reference.mjs", "breaks": "the attempt key includes the peer-local attempt id", "edits": [
+      ["export const keyOf = (r) => `${r.deployment_id}/${r.identity_id}/${r.client_attempt_id}`;", "export const keyOf = (r) => `${r.deployment_id}/${r.identity_id}/${r.client_attempt_id}${r.id ?? ''}`;"]]},
+    {"id": "send-d3", "file": "cross-peer-sends-reference.mjs", "breaks": "the body digest ignores the body", "edits": [
+      ["createHash('sha256').update(canon(body)).digest('hex')", "createHash('sha256').update(canon({})).digest('hex')"]]},
+    {"id": "send-d4", "file": "cross-peer-sends-reference.mjs", "breaks": "a different body under the key is accepted again at the peer that holds the attempt", "edits": [
+      ["if (mine) return mine.body_digest === digest ? { status: 200, attempt: this.view(key) } : { status: CONFLICT_STATUS, error: 'idempotency_conflict' };", "if (mine) return { status: 200, attempt: this.view(key) };"]]},
+    {"id": "send-d5", "file": "cross-peer-sends-reference.mjs", "breaks": "a different body under the key is accepted at a peer that holds a copy", "edits": [
+      ["    if (known.some((r) => r.body_digest !== digest)) return { status: CONFLICT_STATUS, error: 'idempotency_conflict' };\n", ""]]},
+    {"id": "send-d7", "file": "cross-peer-sends-reference.mjs", "breaks": "a conflict among records does not stop the transmission", "edits": [
+      ["    if (others.some((r) => r.body_digest !== rec.body_digest)) {\n      rec.state = 'conflicted';\n      this.touch(rec);\n      return { transmitted: false, reason: 'conflicted' };\n    }\n", ""]]},
+    {"id": "send-a1", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer that holds a copy accepts the attempt again", "edits": [
+      ["    if (known.length) return { status: 200, attempt: this.view(key) };\n", ""]]},
+    {"id": "send-a5", "file": "cross-peer-sends-reference.mjs", "breaks": "a lost answer does not keep the attempt", "edits": [
+      ["    this.put(rec);\n    const out = opt.answer === 'lost' ? { status: 503, ambiguous: true } : { status: 201, attempt: this.view(key) };", "    if (opt.answer !== 'lost') this.put(rec);\n    const out = opt.answer === 'lost' ? { status: 503, ambiguous: true } : { status: 201, attempt: this.view(key) };"]]},
+    {"id": "send-fe1", "file": "cross-peer-sends-reference.mjs", "breaks": "a lower revision replaces a higher one", "edits": [
+      ["(r.rev ?? 0) > (held.rev ?? 0)", "(r.rev ?? 0) < (held.rev ?? 0)"]]},
+    {"id": "send-fe3", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer's own record is replaced by a copy of it", "edits": [
+      ["      if (r.peer_id === this.id) continue;\n", ""]]}
+   ]},
+  {"group": "send-one-transmitter",
+   "reason": "irreversible: one peer transmits an attempt, once, and says when two did",
+   "tests": ["cross-peer-sends-check.test.mjs"],
+   "mutants": [
+    {"id": "send-t5", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer that is not the winner but holds an origin transmits", "edits": [
+      ["    if (winner && winner.peer_id !== this.id) {", "    if (winner && winner.peer_id !== this.id && !this.originFor(rec)) {"]]},
+    {"id": "send-s5", "file": "cross-peer-sends-reference.mjs", "breaks": "a record that has transmitted does not outrank a better claim", "edits": [
+      ["  if (sent.length) return sent[0];\n", ""]]},
+    {"id": "send-s10", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer that is not chosen transmits anyway", "edits": [
+      ["    if (winner && winner.peer_id !== this.id) {", "    if (false) {"]]},
+    {"id": "send-s14", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer that yielded is decided again", "edits": [
+      ["    if (rec.state === 'superseded') return { transmitted: false, reason: rec.superseded_reason };\n", ""]]},
+    {"id": "send-s16", "file": "cross-peer-sends-reference.mjs", "breaks": "a peer that has transmitted transmits again", "edits": [
+      ["    if (rec.state === 'transmitted') return { transmitted: false, reason: 'already_transmitted' };\n", ""]]},
+    {"id": "send-s19", "file": "cross-peer-sends-reference.mjs", "breaks": "a transmission does not mark the record transmitted", "edits": [
+      ["    rec.state = 'transmitted';\n    rec.transmissions = 1;", "    rec.transmissions = 1;"]]},
+    {"id": "send-s24", "file": "cross-peer-sends-reference.mjs", "breaks": "any Companion held counts as the assigned one", "edits": [
+      ["if (companion !== undefined && this.companions.has(companion)) return TIERS.companion;", "if (this.companions.size > 0) return TIERS.companion;"]]},
+    {"id": "send-s31", "file": "cross-peer-sends-reference.mjs", "breaks": "federation does not make a peer decide again", "edits": [
+      ["    for (const i of ids) sent[i] = this.peers[i].reconcile();", "    for (const i of ids) sent[i] = [];"]]},
+    {"id": "send-fe12", "file": "cross-peer-sends-reference.mjs", "breaks": "an inert peer decides after federation", "edits": [
+      ["    if (this.inert) return sent;\n", ""]]},
+    {"id": "send-v2", "file": "cross-peer-sends-reference.mjs", "breaks": "the view never reports a duplicate", "edits": [
+      ["duplicate_transmission: all.filter((r) => r.transmissions > 0).length > 1,", "duplicate_transmission: false,"]]},
+    {"id": "send-c5", "file": "cross-peer-sends-reference.mjs", "breaks": "a version that does not parse is read", "edits": [
+      ["if (!a || !b || a.major !== b.major) return false;", "if (!a || !b) return true;"]]},
+    {"id": "send-c6", "file": "cross-peer-sends-reference.mjs", "breaks": "a record of an incompatible peer is ignored", "edits": [
+      ["    if (others.some((r) => !compatible(this.version, versionOf(r.contract)))) return { transmitted: false, reason: 'incompatible_peer' };\n", ""]]},
+    {"id": "send-c7", "file": "cross-peer-sends-reference.mjs", "breaks": "a record in an unknown state is ignored", "edits": [
+      ["    if (others.some((r) => !KNOWN_STATES.includes(r.state))) return { transmitted: false, reason: 'unknown_remote_state' };\n", ""]]}
+   ]},
+  {"group": "fed-secret",
+   "reason": "security: a secret never leaves its instance",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-a11", "file": "federation-reference.mjs", "breaks": "a kind that never leaves its instance is taken", "edits": [
+      ["if (NOT_FEDERATED.includes(ev.kind)) return 'not_federated';", ""]]},
+    {"id": "fed-a12", "file": "federation-reference.mjs", "breaks": "a secret is taken", "edits": [
+      ["if (hasSecret(ev.data)) return 'secret_field';", ""]]},
+    {"id": "fed-a13", "file": "federation-reference.mjs", "breaks": "a secret is looked for only at the top level", "edits": [
+      ["Object.entries(v).some(([k, c]) => isSecretName(k) || hasSecret(c))", "Object.entries(v).some(([k, c]) => isSecretName(k))"]]},
+    {"id": "fed-k12", "file": "federation-reference.mjs", "breaks": "seed is not a secret name", "edits": [
+      ["['secret', 'password', 'passphrase', 'passwd', 'seed']", "['secret', 'password', 'passphrase', 'passwd']"]]},
+    {"id": "fed-k14", "file": "federation-reference.mjs", "breaks": "an api key is not a secret name", "edits": [
+      ["['private', 'api', 'signing', 'access', 'auth', 'session'].includes(s[i - 1])", "['private', 'signing', 'access', 'auth', 'session'].includes(s[i - 1])"]]},
+    {"id": "fed-k21", "file": "federation-reference.mjs", "breaks": "key material is not a secret name", "edits": [
+      ["|| (x === 'key' && s[i + 1] === 'material'));", ");"]]}
+   ]},
+  {"group": "fed-request",
+   "reason": "auth: a peer serves and believes only a signed, fresh request or answer of an instance the catalogue lists",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-k18", "file": "federation-reference.mjs", "breaks": "the signature does not cover the payload", "edits": [
+      ["export const sign = (label, payload) => `sig:${sha(pub(label) + canon(payload)).slice(0, 32)}`;", "export const sign = (label, payload) => `sig:${sha(pub(label)).slice(0, 32)}`;"]]},
+    {"id": "fed-k19", "file": "federation-reference.mjs", "breaks": "a verifier accepts any string", "edits": [
+      ["export const verify = (publicKey, payload, sig) => typeof sig === 'string' && sig ===", "export const verify = (publicKey, payload, sig) => typeof sig === 'string' ||"]]},
+    {"id": "fed-u7", "file": "federation-reference.mjs", "breaks": "a peer of another Deployment is served", "edits": [
+      ["if (a.deployment_id !== this.deployment_id) return refuse(403, 'foreign_deployment');", ""]]},
+    {"id": "fed-u9", "file": "federation-reference.mjs", "breaks": "an instance the catalogue does not list is served", "edits": [
+      ["if (key === undefined) return refuse(403, 'unknown_instance');", ""]]},
+    {"id": "fed-u10", "file": "federation-reference.mjs", "breaks": "a revoked instance is served", "edits": [
+      ["if (this.catalogue.revoked.has(a.instance_id)) return refuse(403, 'instance_revoked');", ""]]},
+    {"id": "fed-u11", "file": "federation-reference.mjs", "breaks": "a signature is not checked", "edits": [
+      ["if (!verify(pub(key), signed, signature) ||", "if (false ||"]]},
+    {"id": "fed-u12", "file": "federation-reference.mjs", "breaks": "the path is not checked against the one signed", "edits": [
+      ["|| a.path !== req.path ||", "||"]]},
+    {"id": "fed-u13", "file": "federation-reference.mjs", "breaks": "the method is not checked", "edits": [
+      ["|| a.method !== 'GET') return refuse(401, 'bad_signature');", ") return refuse(401, 'bad_signature');"]]},
+    {"id": "fed-u14", "file": "federation-reference.mjs", "breaks": "a request for another peer is served", "edits": [
+      ["if (a.audience !== this.id) return refuse(403, 'wrong_audience');", ""]]},
+    {"id": "fed-u15", "file": "federation-reference.mjs", "breaks": "a timestamp is not checked", "edits": [
+      ["if (!Number.isInteger(a.timestamp) || Math.abs(a.timestamp - this.world.now) > SKEW_S) return refuse(401, 'stale_timestamp');", ""]]},
+    {"id": "fed-u17", "file": "federation-reference.mjs", "breaks": "a timestamp in the future is taken", "edits": [
+      ["Math.abs(a.timestamp - this.world.now) > SKEW_S", "(this.world.now - a.timestamp) > SKEW_S"]]},
+    {"id": "fed-u21", "file": "federation-reference.mjs", "breaks": "a nonce may be used again", "edits": [
+      ["    if (this.nonces.has(`${a.instance_id}/${a.nonce}`)) return refuse(401, 'replayed_nonce');\n", ""]]},
+    {"id": "fed-u22", "file": "federation-reference.mjs", "breaks": "a nonce is not remembered", "edits": [
+      ["this.nonces.set(`${a.instance_id}/${a.nonce}`, this.world.now);", ""]]},
+    {"id": "fed-u26", "file": "federation-reference.mjs", "breaks": "an answer is not bound to the request", "edits": [
+      ["audience: a?.instance_id, nonce: a?.nonce, status,", "audience: a?.instance_id, nonce: 1, status,"]]},
+    {"id": "fed-u27", "file": "federation-reference.mjs", "breaks": "an answer is not bound to its body", "edits": [
+      ["body_digest: digestOf(body ?? null) });\n      return out;", "body_digest: digestOf(null) });\n      return out;"]]},
+    {"id": "fed-u30", "file": "federation-reference.mjs", "breaks": "an answer is not verified", "edits": [
+      ["if (key === undefined || !verify(pub(key), expect, r.proof)) return { status: 0, code: 'bad_response_signature' };", ""]]},
+    {"id": "fed-u38", "file": "federation-reference.mjs", "breaks": "a catalogue of a lower version is taken", "edits": [
+      ["if (version < this.catalogue.version) return { status: 409, code: 'catalogue_rollback' };", ""]]},
+    {"id": "fed-u41", "file": "federation-reference.mjs", "breaks": "a catalogue forgets nothing", "edits": [
+      ["for (const r of remove) delete this.catalogue.keys[r];", ""]]},
+    {"id": "fed-a2", "file": "federation-reference.mjs", "breaks": "an event of another Deployment is taken", "edits": [
+      ["if (ev.deployment_id !== this.deployment_id) return 'foreign_deployment';", ""]]},
+    {"id": "fed-a10", "file": "federation-reference.mjs", "breaks": "an origin nobody knows is taken", "edits": [
+      ["if (!this.knownInstance(ev.origin)) return 'unknown_origin';", ""]]}
+   ]},
+  {"group": "fed-revocation",
+   "reason": "authority: a revocation holds everywhere until it is lifted by its own name",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-k6", "file": "federation-reference.mjs", "breaks": "a revocation may be tombstoned", "edits": [
+      ["revocation: { merge: 'grow_only', tombstone: false }", "revocation: { merge: 'grow_only', tombstone: true }"]]},
+    {"id": "fed-s8", "file": "federation-reference.mjs", "breaks": "a revocation keeps the higher stamp", "edits": [
+      ["case 'grow_only': return lo(a, b);", "case 'grow_only': return hi(a, b);"]]},
+    {"id": "fed-s9", "file": "federation-reference.mjs", "breaks": "a revoked record loses to a later one", "edits": [
+      ["if (ta !== tb) return ta ? a : b;", "if (ta !== tb) return ta ? b : a;"]]},
+    {"id": "fed-u40", "file": "federation-reference.mjs", "breaks": "a catalogue revokes nothing", "edits": [
+      ["for (const r of revoke) this.catalogue.revoked.add(r);", ""]]},
+    {"id": "fed-z9", "file": "federation-reference.mjs", "breaks": "a user with no record is authorized", "edits": [
+      ["return this.value('user', user) !== undefined && this.activeRevocations", "return this.activeRevocations"]]},
+    {"id": "fed-z10", "file": "federation-reference.mjs", "breaks": "a revocation is not read", "edits": [
+      ["this.activeRevocations('user', user).length === 0;", "true;"]]},
+    {"id": "fed-z11", "file": "federation-reference.mjs", "breaks": "a write to the user record lifts a revocation", "edits": [
+      ["&& this.activeRevocations('user', user).length === 0;", "&& this.activeRevocations('user', user).filter((r) => cmpStamp(r.event, this.entry('user', user).event) > 0).length === 0;"]]},
+    {"id": "fed-z17", "file": "federation-reference.mjs", "breaks": "an unauthorized user is allowed", "edits": [
+      ["if (!this.userAuthorized(user)) return { status: 403, code: 'user_not_authorized' };", ""]]},
+    {"id": "fed-z18", "file": "federation-reference.mjs", "breaks": "a credential is honoured whatever its state", "edits": [
+      ["if (!c || c.state === 'revoked' || revoked) return", "if (!c || revoked) return"]]},
+    {"id": "fed-z19", "file": "federation-reference.mjs", "breaks": "a revoked credential is honoured when its revocation is a record", "edits": [
+      ["if (!c || c.state === 'revoked' || revoked) return", "if (!c || c.state === 'revoked') return"]]},
+    {"id": "fed-z20", "file": "federation-reference.mjs", "breaks": "a credential is checked against the revocations of users", "edits": [
+      ["this.activeRevocations('credential', id).length > 0;", "this.activeRevocations('user', id).length > 0;"]]},
+    {"id": "fed-z21", "file": "federation-reference.mjs", "breaks": "a credential is honoured at a peer that does not hold it", "edits": [
+      ["if (!c || c.state === 'revoked' || revoked) return", "if (c && (c.state === 'revoked' || revoked)) return"]]},
+    {"id": "fed-z23", "file": "federation-reference.mjs", "breaks": "one lift lifts every revocation", "edits": [
+      ["targetKind === 'user' && lifted.has(v.event.entity_id)", "targetKind === 'user' && lifted.size"]]},
+    {"id": "fed-z24", "file": "federation-reference.mjs", "breaks": "a lift lifts by its own id", "edits": [
+      ["new Set(live.filter((v) => v.event.kind === 'lift').map((v) => v.event.data.revocation_id))", "new Set(live.filter((v) => v.event.kind === 'lift').map((v) => v.event.entity_id))"]]},
+    {"id": "fed-z26", "file": "federation-reference.mjs", "breaks": "a lift that names no revocation applies", "edits": [
+      ["if (ev.kind === 'lift' && !(typeof ev.data?.revocation_id === 'string' && ev.data.revocation_id.length > 0)) return 'bad_event';", ""]]},
+    {"id": "fed-z36", "file": "federation-reference.mjs", "breaks": "a put to a deleted entity is accepted at the origin", "edits": [
+      ["if (op === 'put' && this.entry(kind, entity)?.deleted) return { status: 409, code: 'deleted' };", ""]]},
+    {"id": "fed-z40", "file": "federation-reference.mjs", "breaks": "a lift of a credential revocation is applied", "edits": [
+      ["&& !(targetKind === 'user' && lifted.has(v.event.entity_id)));", "&& !lifted.has(v.event.entity_id));"]]},
+    {"id": "fed-z41", "file": "federation-reference.mjs", "breaks": "a lift of a credential revocation is made", "edits": [
+      ["if (kind === 'lift') { const rv = this.entry('revocation', data?.revocation_id); if (rv && !rv.deleted && rv.event.data?.target_kind !== 'user') return { status: 400, code: 'bad_event' }; }", ""]]}
+   ]},
+  {"group": "fed-isolation",
+   "reason": "authority: a peer that no longer hears the others grants nothing new",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-k1", "file": "federation-reference.mjs", "breaks": "the isolation bound is 3601 seconds", "edits": [
+      ["export const STALE_AUTHZ_S = 3600;", "export const STALE_AUTHZ_S = 3601;"]]},
+    {"id": "fed-z8", "file": "federation-reference.mjs", "breaks": "a peer is isolated only far past the bound", "edits": [
+      ["return this.authzAge() > STALE_AUTHZ_S;", "return this.authzAge() > STALE_AUTHZ_S * 2;"]]},
+    {"id": "fed-z14", "file": "federation-reference.mjs", "breaks": "a grant is allowed at an isolated peer", "edits": [
+      ["if (GRANT_OPS.includes(op) && this.isolated()) return", "if (false) return"]]},
+    {"id": "fed-p4", "file": "federation-reference.mjs", "breaks": "a failed read is a success", "edits": [
+      ["if (r.status !== 200) return { status: r.status, code: r.code, applied: applied + (r.retirement === 'applied' ? 1 : 0), pages, snapshots, outcomes, codes };", ""]]},
+    {"id": "fed-p6", "file": "federation-reference.mjs", "breaks": "a read that stops short is a convergence", "edits": [
+      ["if (opt.max_pages && pages >= opt.max_pages) return", "if (opt.max_pages && pages >= opt.max_pages) this.lastConverged = this.world.now;\n      if (opt.max_pages && pages >= opt.max_pages) return"]]}
+   ]},
+  {"group": "fed-retirement",
+   "reason": "irreversible: a peer retires on an administrator's word and wipes once its events are held",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-k8", "file": "federation-reference.mjs", "breaks": "the registry states run the other way", "edits": [
+      ["order: ['active', 'retiring', 'retired']", "order: ['retired', 'retiring', 'active']"]]},
+    {"id": "fed-s18", "file": "federation-reference.mjs", "breaks": "the registry moves backwards", "edits": [
+      ["return ra !== rb ? (ra > rb ? a : b) : hi(a, b);", "return ra !== rb ? (ra > rb ? b : a) : hi(a, b);"]]},
+    {"id": "fed-fo4", "file": "federation-reference.mjs", "breaks": "events past the final sequence are applied", "edits": [
+      ["if (finals.has(e.origin) && e.origin_seq > finals.get(e.origin)) { excluded++; continue; }", ""]]},
+    {"id": "fed-g2", "file": "federation-reference.mjs", "breaks": "a retiring record needs no confirmation", "edits": [
+      ["if (!c || typeof c.by !== 'string' || !c.by || !Number.isInteger(c.at) || c.action !== CONFIRMATION_ACTION) return 'confirmation_required';", ""]]},
+    {"id": "fed-g3", "file": "federation-reference.mjs", "breaks": "a confirmation needs no administrator", "edits": [
+      ["|| !c.by ||", "||"]]},
+    {"id": "fed-g6", "file": "federation-reference.mjs", "breaks": "a retiring record needs no final sequence", "edits": [
+      ["if (!Number.isInteger(d.final_seq) || d.final_seq < 0) return 'bad_event';", ""]]},
+    {"id": "fed-g9", "file": "federation-reference.mjs", "breaks": "a peer may acknowledge its own retirement", "edits": [
+      ["&& ev.origin !== ev.entity_id", ""]]},
+    {"id": "fed-g11", "file": "federation-reference.mjs", "breaks": "an acknowledgement may fall short of the final sequence", "edits": [
+      ["d.acked_seq >= d.final_seq", "d.acked_seq >= 0"]]},
+    {"id": "fed-a21", "file": "federation-reference.mjs", "breaks": "a registry event is not checked", "edits": [
+      ["if (ev.kind === 'peer') { const r = this.checkRegistryEvent(ev); if (r) return r; }", ""]]},
+    {"id": "fed-e1", "file": "federation-reference.mjs", "breaks": "a retiring peer may make events", "edits": [
+      ["if (['retiring', 'retired'].includes(this.registryState(this.id))) return { status: 409, code: 'peer_retiring' };", ""]]},
+    {"id": "fed-t1", "file": "federation-reference.mjs", "breaks": "a retirement needs no confirmation", "edits": [
+      ["if (!confirmation) return { status: 400, code: 'confirmation_required' };", ""]]},
+    {"id": "fed-t8", "file": "federation-reference.mjs", "breaks": "a peer is retired by itself", "edits": [
+      ["if (target === this.id) return { status: 400, code: 'bad_ack' };", ""]]},
+    {"id": "fed-t9", "file": "federation-reference.mjs", "breaks": "a peer that is not retiring is retired", "edits": [
+      ["if (!rec || rec.data.state !== 'retiring') return { status: 409, code: 'bad_request' };", ""]]},
+    {"id": "fed-t10", "file": "federation-reference.mjs", "breaks": "a peer is retired before its events are held", "edits": [
+      ["if (have < rec.data.final_seq) return { status: 409, code: 'not_converged', have, final_seq: rec.data.final_seq };", ""]]},
+    {"id": "fed-t11", "file": "federation-reference.mjs", "breaks": "a peer is retired when it holds all but one", "edits": [
+      ["if (have < rec.data.final_seq) return", "if (have < rec.data.final_seq - 1) return"]]},
+    {"id": "fed-t15", "file": "federation-reference.mjs", "breaks": "a peer wipes without being retired", "edits": [
+      ["if (!me || me.data.state !== 'retired') return { wiped: false, code: 'not_converged' };", ""]]},
+    {"id": "fed-t16", "file": "federation-reference.mjs", "breaks": "a peer wipes when only retiring", "edits": [
+      ["me.data.state !== 'retired') return", "me.data.state === 'active') return"]]},
+    {"id": "fed-t17", "file": "federation-reference.mjs", "breaks": "a peer wipes with events nobody has", "edits": [
+      ["if (this.seq > me.data.final_seq) return { wiped: false, code: 'unreplicated_events', own_seq: this.seq, final_seq: me.data.final_seq };", ""]]},
+    {"id": "fed-t18", "file": "federation-reference.mjs", "breaks": "a peer wipes with one event nobody has", "edits": [
+      ["if (this.seq > me.data.final_seq) return", "if (this.seq > me.data.final_seq + 1) return"]]}
+   ]},
+  {"group": "fed-send",
+   "reason": "irreversible: a federated attempt is written by its own peer and transmitted once",
+   "tests": ["federation-check.test.mjs"],
+   "mutants": [
+    {"id": "fed-k7", "file": "federation-reference.mjs", "breaks": "an attempt record may be tombstoned", "edits": [
+      ["attempt: { merge: 'single_writer_rev', tombstone: false }", "attempt: { merge: 'single_writer_rev', tombstone: true }"]]},
+    {"id": "fed-s16", "file": "federation-reference.mjs", "breaks": "an attempt keeps the lower revision", "edits": [
+      ["a.data.rev !== b.data.rev ? (a.data.rev > b.data.rev ? a : b)", "a.data.rev !== b.data.rev ? (a.data.rev < b.data.rev ? a : b)"]]},
+    {"id": "fed-a19", "file": "federation-reference.mjs", "breaks": "an attempt may be written by another origin", "edits": [
+      ["ev.data?.peer_id === ev.origin && ev.entity_id", "true && ev.entity_id"]]},
+    {"id": "fed-a20", "file": "federation-reference.mjs", "breaks": "an attempt may sit under another entity id", "edits": [
+      ["&& ev.entity_id === `${attemptKey(ev.data)}/${ev.origin}`))", "))"]]},
+    {"id": "fed-d7", "file": "federation-reference.mjs", "breaks": "a peer with no record of an attempt may transmit", "edits": [
+      ["if (!own) return out({ transmit: false, reason: recs.size ? 'remote_copy' : 'unknown_attempt' });", "if (!own) return out({ transmit: this.hasOrigin && unseen.includes(this.id), reason: recs.size ? 'remote_copy' : 'unknown_attempt' });"]]},
+    {"id": "fed-d13", "file": "federation-reference.mjs", "breaks": "a peer transmits without an origin", "edits": [
+      ["if (!this.hasOrigin) return out({ transmit: false, reason: 'no_origin' });", ""]]},
+    {"id": "fed-d15", "file": "federation-reference.mjs", "breaks": "a record of another major version is read", "edits": [
+      ["if (others.some((r) => !compatible(CPS_VERSION, String(r.contract).replace('mecon-cross-peer-sends/', '')))) return out({ transmit: false, reason: 'incompatible_peer' });", ""]]},
+    {"id": "fed-d16", "file": "federation-reference.mjs", "breaks": "a state the peer does not know is read", "edits": [
+      ["if (others.some((r) => !KNOWN_STATES.includes(r.state))) return out({ transmit: false, reason: 'unknown_remote_state' });", ""]]},
+    {"id": "fed-d17", "file": "federation-reference.mjs", "breaks": "a peer that transmitted transmits again", "edits": [
+      ["if (own.state === 'transmitted') return out({ transmit: false, reason: 'already_transmitted' });", ""]]},
+    {"id": "fed-d18", "file": "federation-reference.mjs", "breaks": "a peer that yielded is not final", "edits": [
+      ["if (own.state === 'superseded') return out({ transmit: false, reason: own.superseded_reason });", ""]]}
+   ]},
+  {"group": "join-invitation",
+   "reason": "auth: an invitation is made by an administrator, limited in time and attempts, and used once",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-k2", "file": "join-recovery-reference.mjs", "breaks": "a code allows six attempts", "edits": [
+      ["code_attempts: 5,", "code_attempts: 6,"]]},
+    {"id": "join-j1", "file": "join-recovery-reference.mjs", "breaks": "a peer signs with any root it holds", "edits": [
+      ["canSign() { return this.rootLabel !== null && this.doc !== null && pub(this.rootLabel) === this.doc.root_key; }", "canSign() { return this.rootLabel !== null && this.doc !== null; }"]]},
+    {"id": "join-j2", "file": "join-recovery-reference.mjs", "breaks": "any authorized user is an administrator", "edits": [
+      ["&& (this.fed.value('user', user)?.roles ?? []).includes('instance_admin'); }", "; }"]]},
+    {"id": "join-j3", "file": "join-recovery-reference.mjs", "breaks": "a disabled administrator is an administrator", "edits": [
+      ["isAdmin(user) { return this.fed !== null && this.fed.userAuthorized(user) &&", "isAdmin(user) { return this.fed !== null &&"]]},
+    {"id": "join-j4", "file": "join-recovery-reference.mjs", "breaks": "a peer that is isolated still decides", "edits": [
+      ["    if (!this.serving) return { status: 503, code: 'not_converged' };\n    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    if (!this.isAdmin(admin))", "    if (!this.serving) return { status: 503, code: 'not_converged' };\n    if (false) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    if (!this.isAdmin(admin))"]]},
+    {"id": "join-j5", "file": "join-recovery-reference.mjs", "breaks": "a peer that has not converged still decides", "edits": [
+      ["    if (!this.serving) return { status: 503, code: 'not_converged' };\n    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    if (!this.isAdmin(admin))", "    if (false) return { status: 503, code: 'not_converged' };\n    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    if (!this.isAdmin(admin))"]]},
+    {"id": "join-j6", "file": "join-recovery-reference.mjs", "breaks": "anyone may act as an administrator", "edits": [
+      ["    if (!this.isAdmin(admin)) return { status: 403, code: 'not_admin' };\n    return null;", "    return null;"]]},
+    {"id": "join-j7", "file": "join-recovery-reference.mjs", "breaks": "an invitation of any kind is made", "edits": [
+      ["    if (!FULL_KINDS.includes(kind)) return { status: 400, code: 'bad_kind' };\n    const life", "    const life"]]},
+    {"id": "join-j12", "file": "join-recovery-reference.mjs", "breaks": "the invitation keeps the code", "edits": [
+      ["used: false, attempts: 0, cancelled: false, created_by: admin,", "code, used: false, attempts: 0, cancelled: false, created_by: admin,"]]},
+    {"id": "join-j17", "file": "join-recovery-reference.mjs", "breaks": "a cancelled invitation stays good", "edits": [
+      ["    rec.cancelled = true;\n    return", "    return"]]},
+    {"id": "join-j20", "file": "join-recovery-reference.mjs", "breaks": "a challenge may be used twice", "edits": [
+      ["    ch.used = true;\n    if (!FULL_KINDS", "    if (!FULL_KINDS"]]},
+    {"id": "join-j22", "file": "join-recovery-reference.mjs", "breaks": "a challenge never goes stale", "edits": [
+      [" || this.now() - ch.at > PARAMS.challenge_ttl_s) return", ") return"]]},
+    {"id": "join-j23", "file": "join-recovery-reference.mjs", "breaks": "a presentation for another Deployment is read", "edits": [
+      ["    if (req.deployment_id !== this.world.depId) return { status: 403, code: 'foreign_deployment' };\n    if (!this.serving)", "    if (!this.serving)"]]},
+    {"id": "join-j24", "file": "join-recovery-reference.mjs", "breaks": "a peer that has not converged takes a presentation", "edits": [
+      ["    if (!this.serving) return { status: 503, code: 'not_converged' };\n    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    const ch", "    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    const ch"]]},
+    {"id": "join-j25", "file": "join-recovery-reference.mjs", "breaks": "an isolated peer takes a presentation", "edits": [
+      ["    if (this.fed && this.fed.isolated()) return { status: 403, code: 'authorization_stale', authz_age_s: this.fed.authzAge() };\n    const ch", "    const ch"]]},
+    {"id": "join-j29", "file": "join-recovery-reference.mjs", "breaks": "another inviting instance takes the presentation", "edits": [
+      ["      if (req.inviting_instance !== this.id) return { status: 403, code: 'wrong_inviting_instance' };\n", ""]]},
+    {"id": "join-j31", "file": "join-recovery-reference.mjs", "breaks": "a cancelled invitation is accepted", "edits": [
+      ["      if (inv.cancelled) return { status: 410, code: 'code_revoked' };\n", ""]]},
+    {"id": "join-j32", "file": "join-recovery-reference.mjs", "breaks": "a spent invitation is accepted", "edits": [
+      ["      if (inv.used) return { status: 410, code: 'code_used' };\n", ""]]},
+    {"id": "join-j33", "file": "join-recovery-reference.mjs", "breaks": "a locked invitation locks one attempt late", "edits": [
+      ["if (inv.attempts >= PARAMS.code_attempts) return", "if (inv.attempts > PARAMS.code_attempts) return"]]},
+    {"id": "join-j38", "file": "join-recovery-reference.mjs", "breaks": "a wrong code is not counted", "edits": [
+      ["        inv.attempts += 1;\n", ""]]},
+    {"id": "join-j40", "file": "join-recovery-reference.mjs", "breaks": "a code of another kind is accepted", "edits": [
+      ["      if (inv.kind !== req.kind) return { status: 409, code: 'kind_mismatch' };\n", ""]]},
+    {"id": "join-l3", "file": "join-recovery-reference.mjs", "breaks": "a hello is not counted", "edits": [
+      ["    this.helloLog.set(req.source ?? req.audience, [...seen, this.now()]);\n", ""]]},
+    {"id": "join-l4", "file": "join-recovery-reference.mjs", "breaks": "hellos are not limited", "edits": [
+      ["if (seen.length >= PARAMS.hello_per_min) {", "if (false) {"]]}
+   ]},
+  {"group": "join-identity",
+   "reason": "authority: an instance id and a key are bound to one instance and never used again",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-j42", "file": "join-recovery-reference.mjs", "breaks": "an id the catalogue revoked may be used again", "edits": [
+      ["...this.doc.endpoints.map((e) => e.instance_id), ...this.doc.revoked_instances, ...", "...this.doc.endpoints.map((e) => e.instance_id), ..."]]},
+    {"id": "join-j43", "file": "join-recovery-reference.mjs", "breaks": "an id a pending join names may be used again", "edits": [
+      [", ...[...this.pending.values()].filter((p) => p.state === 'pending').map((p) => p.instance_id)]);", "]);"]]},
+    {"id": "join-j45", "file": "join-recovery-reference.mjs", "breaks": "a key that is listed may be listed again", "edits": [
+      ["    if (this.doc.endpoints.some((e) => e.instance_key === req.instance_key)) return { status: 409, code: 'key_in_use' };\n", ""]]},
+    {"id": "join-j46", "file": "join-recovery-reference.mjs", "breaks": "a proof of possession is not checked", "edits": [
+      ["    if (!verifySig(req.instance_key, signed, proof)) return { status: 401, code: 'bad_possession_proof' };\n", ""]]},
+    {"id": "join-c12", "file": "join-recovery-reference.mjs", "breaks": "a used instance id is used again", "edits": [
+      ["    if (oldIds.includes(host) || !INSTANCE_ID_PATTERN.test(host))", "    if (!INSTANCE_ID_PATTERN.test(host))"]]},
+    {"id": "join-k22", "file": "join-recovery-reference.mjs", "breaks": "a seal opens with any key", "edits": [
+      ["export const unseal = (ownLabel, env) => (env && pub(ownLabel) === env.sealed_to && env.check", "export const unseal = (ownLabel, env) => (env && env.check"]]},
+    {"id": "join-k23", "file": "join-recovery-reference.mjs", "breaks": "a seal opens when it was changed", "edits": [
+      ["&& env.check === sha(`${env.sealed_to}:${env.secret_label}`).slice(0, 16) ? env.secret_label : null);", "? env.secret_label : null);"]]}
+   ]},
+  {"group": "join-approval",
+   "reason": "authority: a join gets the catalogue only after an administrator compared its fingerprint",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-a1", "file": "join-recovery-reference.mjs", "breaks": "approval lasts through its last second and one more", "edits": [
+      ["if (this.now() - rec.presented_at > PARAMS.approval_window_s) { rec.state", "if (this.now() - rec.presented_at >= PARAMS.approval_window_s) { rec.state"]]},
+    {"id": "join-a4", "file": "join-recovery-reference.mjs", "breaks": "a peer that does not hold the root approves", "edits": [
+      ["    if (!this.canSign()) return { status: 403, code: 'root_not_held' };\n    if (this.doc.endpoints.length >= PARAMS.max_endpoints) return { status: 409, code: 'too_many_endpoints' };\n    const managerId", "    if (this.doc.endpoints.length >= PARAMS.max_endpoints) return { status: 409, code: 'too_many_endpoints' };\n    const managerId"]]},
+    {"id": "join-a12", "file": "join-recovery-reference.mjs", "breaks": "a join that is not pending is approved", "edits": [
+      ["    if (!rec || rec.state !== 'pending') return { status: 409, code: 'join_not_pending' };\n    if (this.now() - rec.presented_at > PARAMS.approval_window_s) { rec.state", "    if (!rec) return { status: 409, code: 'join_not_pending' };\n    if (this.now() - rec.presented_at > PARAMS.approval_window_s) { rec.state"]]},
+    {"id": "join-a13", "file": "join-recovery-reference.mjs", "breaks": "a join that is not pending is rejected", "edits": [
+      ["    if (!rec || rec.state !== 'pending') return { status: 409, code: 'join_not_pending' };\n    rec.state = 'rejected';", "    if (!rec) return { status: 409, code: 'join_not_pending' };\n    rec.state = 'rejected';"]]},
+    {"id": "join-a15", "file": "join-recovery-reference.mjs", "breaks": "a rejected join is given the catalogue", "edits": [
+      ["    if (rec.state === 'rejected') return { status: 403, code: 'join_rejected' };\n", ""]]},
+    {"id": "join-a16", "file": "join-recovery-reference.mjs", "breaks": "a pending join is given the catalogue", "edits": [
+      ["    if (rec.state === 'pending') return this.now()", "    if (false) return this.now()"]]},
+    {"id": "join-a17", "file": "join-recovery-reference.mjs", "breaks": "an expired join is given the catalogue", "edits": [
+      ["    if (rec.state === 'expired') return { status: 410, code: 'approval_expired' };\n", ""]]},
+    {"id": "join-a18", "file": "join-recovery-reference.mjs", "breaks": "a join nobody presented is given the catalogue", "edits": [
+      ["    if (!rec) return { status: 404, code: 'join_not_pending' };\n    if (rec.state === 'pending')", "    if (rec.state === 'pending')"]]},
+    {"id": "join-fp1", "file": "join-recovery-reference.mjs", "breaks": "an approval needs no fingerprint", "edits": [
+      ["    if (typeof fingerprint !== 'string' || fingerprint === '') return { status: 400, code: 'fingerprint_required' };\n", ""]]},
+    {"id": "join-fp2", "file": "join-recovery-reference.mjs", "breaks": "a fingerprint that is not the presenter's approves", "edits": [
+      ["    if (normFingerprint(fingerprint) !== rec.fingerprint) { rec.state = 'rejected'; return { status: 403, code: 'fingerprint_mismatch' }; }\n", ""]]},
+    {"id": "join-fp3", "file": "join-recovery-reference.mjs", "breaks": "a mismatch leaves the join pending", "edits": [
+      ["{ rec.state = 'rejected'; return { status: 403, code: 'fingerprint_mismatch' }; }", "{ return { status: 403, code: 'fingerprint_mismatch' }; }"]]},
+    {"id": "join-fp5", "file": "join-recovery-reference.mjs", "breaks": "a fingerprint is 32 bits", "edits": [
+      [".digest('hex').slice(0, 16).toUpperCase()", ".digest('hex').slice(0, 8).toUpperCase()"]]},
+    {"id": "join-fp9", "file": "join-recovery-reference.mjs", "breaks": "a fingerprint is of the instance id, not the key", "edits": [
+      ["fingerprint: fingerprintOf(req.instance_key),", "fingerprint: fingerprintOf(pub(`ik:${req.instance_id}`) + \"x\"),"]]}
+   ]},
+  {"group": "join-newcomer",
+   "reason": "security: a newcomer sends its code only to the instance it was invited by, and checks what it gets",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-h2", "file": "join-recovery-reference.mjs", "breaks": "a catalogue that fails is accepted", "edits": [
+      ["    if (!ok.ok) return { status: 0, code: 'catalogue_rejected', reason: ok.reason };\n    if (!recoveryMarkerOk(r.doc)) return", "    if (!recoveryMarkerOk(r.doc)) return"]]},
+    {"id": "join-h3", "file": "join-recovery-reference.mjs", "breaks": "a catalogue of the lowest version is stale", "edits": [
+      ["if (r.doc.version < invitation.min_catalogue_version) return", "if (r.doc.version <= invitation.min_catalogue_version) return"]]},
+    {"id": "join-h5", "file": "join-recovery-reference.mjs", "breaks": "an inviting instance that is not listed is believed", "edits": [
+      ["      if (!ep) return { status: 0, code: 'identity_unproven', reason: 'not_listed' };\n", ""]]},
+    {"id": "join-h6", "file": "join-recovery-reference.mjs", "breaks": "any instance may answer for the inviting one", "edits": [
+      ["      if (peerId !== inviting) return { status: 0, code: 'wrong_inviting_instance' };\n", ""]]},
+    {"id": "join-h7", "file": "join-recovery-reference.mjs", "breaks": "an answer signed by another key is believed", "edits": [
+      ["      if (r.identity.instance_id !== inviting || !verifySig(ep.instance_key, { instance_id: inviting, audience: this.id, nonce, deployment_id: invitation.deployment_id }, r.identity.signature)) return { status: 0, code: 'identity_unproven', reason: 'bad_answer' };\n", ""]]},
+    {"id": "join-h8", "file": "join-recovery-reference.mjs", "breaks": "an inviting instance is never checked", "edits": [
+      ["if (!opt.unchecked) {", "if (false) {"]]},
+    {"id": "join-h10", "file": "join-recovery-reference.mjs", "breaks": "the code is sent before the other side is verified", "edits": [
+      ["    if (!this.verified && !opt.skip_verify) return { status: 0, code: 'verify_first' };\n", ""]]},
+    {"id": "join-h12", "file": "join-recovery-reference.mjs", "breaks": "a join is completed with a catalogue that fails", "edits": [
+      ["    if (!ok.ok) return { status: 0, code: 'catalogue_rejected', reason: ok.reason };\n    const ep = r.doc.endpoints.find((e) => e.instance_id === this.id);", "    const ep = r.doc.endpoints.find((e) => e.instance_id === this.id);"]]},
+    {"id": "join-h13", "file": "join-recovery-reference.mjs", "breaks": "a join is completed with a catalogue that does not list the peer", "edits": [
+      ["    if (!ep || ep.instance_key !== pub(this.keyLabel)) return { status: 0, code: 'not_listed' };\n", ""]]},
+    {"id": "join-h14", "file": "join-recovery-reference.mjs", "breaks": "a join is completed with another key listed", "edits": [
+      ["|| ep.instance_key !== pub(this.keyLabel)) return", ") return"]]}
+   ]},
+  {"group": "join-root",
+   "reason": "authority: the root key and the catalogue pass only between instances that prove themselves, and never go back",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-a20", "file": "join-recovery-reference.mjs", "breaks": "a new version forgets the revoked", "edits": [
+      ["revoked: [...doc.revoked_instances, ...revoke], recovery", "revoked: [...revoke], recovery"]]},
+    {"id": "join-a23", "file": "join-recovery-reference.mjs", "breaks": "a rotation is signed by the old root", "edits": [
+      ["chain = [...chain, link(this.rootLabel, rotate)]; rootLabel = rotate;", "chain = [...chain, link(this.rootLabel, rotate)];"]]},
+    {"id": "join-a24", "file": "join-recovery-reference.mjs", "breaks": "a rotation leaves the peer holding the old root", "edits": [
+      ["    if (rotate) this.rootLabel = rotate;\n", ""]]},
+    {"id": "join-a27", "file": "join-recovery-reference.mjs", "breaks": "a revoked instance is still known to federation", "edits": [
+      ["    this.fed.setCatalogue({ version: this.doc.version, add, revoke: this.doc.revoked_instances, remove: gone });", "    this.fed.setCatalogue({ version: this.doc.version, add, revoke: [], remove: gone });"]]},
+    {"id": "join-a30", "file": "join-recovery-reference.mjs", "breaks": "a refresh accepts any root", "edits": [
+      ["root_key: this.doc.root_key, version: this.doc.version", "root_key: doc.root_key, version: this.doc.version"]]},
+    {"id": "join-a31", "file": "join-recovery-reference.mjs", "breaks": "a refresh accepts a lower version", "edits": [
+      ["root_key: this.doc.root_key, version: this.doc.version,", "root_key: this.doc.root_key, version: 0,"]]},
+    {"id": "join-a32", "file": "join-recovery-reference.mjs", "breaks": "a refresh accepts another document of one version", "edits": [
+      ["digests: { [this.doc.form]: docDigest(this.doc) }", "digests: {}"]]},
+    {"id": "join-a37", "file": "join-recovery-reference.mjs", "breaks": "a peer that does not hold the root gives it", "edits": [
+      ["    if (!this.canSign()) return { status: 403, code: 'root_not_held' };\n    const ep = this.doc.endpoints.find((e) => e.instance_id === toId", "    const ep = this.doc.endpoints.find((e) => e.instance_id === toId"]]},
+    {"id": "join-a38", "file": "join-recovery-reference.mjs", "breaks": "a report that does not verify is read", "edits": [
+      ["!report || !verifySig(ep.instance_key, body, signature) ||", "!report ||"]]},
+    {"id": "join-a39", "file": "join-recovery-reference.mjs", "breaks": "a report of another instance is read", "edits": [
+      [" || report.instance_id !== toId) return", ") return"]]},
+    {"id": "join-a40", "file": "join-recovery-reference.mjs", "breaks": "a report fresh for its last second and one more is read", "edits": [
+      ["this.now() - report.at > PARAMS.report_ttl_s) return", "this.now() - report.at >= PARAMS.report_ttl_s) return"]]},
+    {"id": "join-a41", "file": "join-recovery-reference.mjs", "breaks": "a peer that is behind is given the root", "edits": [
+      ["(report.vector[o] ?? 0) < this.fed.have(o)", "false"]]},
+    {"id": "join-a44", "file": "join-recovery-reference.mjs", "breaks": "the root is sealed to another key", "edits": [
+      ["seal(ep.instance_key, this.rootLabel)", "seal(pub('ik:other'), this.rootLabel)"]]},
+    {"id": "join-a46", "file": "join-recovery-reference.mjs", "breaks": "a rotation changes nothing", "edits": [
+      ["this.publish({ rotate: next })", "this.publish({})"]]},
+    {"id": "join-d8", "file": "join-recovery-reference.mjs", "breaks": "a statement skips an epoch", "edits": [
+      ["to_epoch: fromEpoch + 1,", "to_epoch: fromEpoch + 2,"]]},
+    {"id": "join-d9", "file": "join-recovery-reference.mjs", "breaks": "a statement is signed by the new root", "edits": [
+      ["sig: signDomain(fromLabel, DOMAINS.dakrot, text), from_key", "sig: signDomain(toLabel, DOMAINS.dakrot, text), from_key"]]},
+    {"id": "join-d10", "file": "join-recovery-reference.mjs", "breaks": "a statement is signed under the set's domain", "edits": [
+      ["DOMAINS.dakrot, text), from_key", "DOMAINS.authset, text), from_key"]]},
+    {"id": "join-d15", "file": "join-recovery-reference.mjs", "breaks": "a set is signed under the statement's domain", "edits": [
+      ["authority_set_sig: signDomain(signer, DOMAINS.authset, text)", "authority_set_sig: signDomain(signer, DOMAINS.dakrot, text)"]]},
+    {"id": "join-d25", "file": "join-recovery-reference.mjs", "breaks": "the seal is not bound to the epoch", "edits": [
+      [", epochBytes(env.authority_epoch)]);", "]);"]]},
+    {"id": "join-d26", "file": "join-recovery-reference.mjs", "breaks": "the seal is not bound to the root", "edits": [
+      ["const sealAad = (env) => Buffer.concat([sealContext(env), Buffer.from(env.root_key, 'base64url')]);", "const sealAad = (env) => sealContext(env);"]]},
+    {"id": "join-d28", "file": "join-recovery-reference.mjs", "breaks": "the seal opens with any key", "edits": [
+      ["const own = x25519Private(recoveryLabel);", "const own = x25519Private('G');"]]},
+    {"id": "join-w5", "file": "join-recovery-reference.mjs", "breaks": "a peer holds the recovery key", "edits": [
+      ["const first = Object.values(this.peers)[0];", "const first = Object.values(this.peers)[0]; first.rootLabel = this.genesisLabel;"]]}
+   ]},
+  {"group": "join-removal",
+   "reason": "irreversible: an instance is retired, wiped and removed only when nothing is lost, and then for good",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-t1", "file": "join-recovery-reference.mjs", "breaks": "a retirement needs no confirmation", "edits": [
+      ["    if (!confirmation) return { status: 400, code: 'confirmation_required' };\n    const others", "    const others"]]},
+    {"id": "join-t5", "file": "join-recovery-reference.mjs", "breaks": "the last peer may be retired", "edits": [
+      ["    if (!remaining.length) return { status: 409, code: 'no_remaining_peer' };\n", ""]]},
+    {"id": "join-t6", "file": "join-recovery-reference.mjs", "breaks": "the last signer may be retired", "edits": [
+      ["if (this.wasSigner(target) && !remaining.some((p) => p.canSign())) return", "if (false) return"]]},
+    {"id": "join-t12", "file": "join-recovery-reference.mjs", "breaks": "a wipe leaves the root key", "edits": [
+      ["    this.rootLabel = null;\n    this.doc = null;", "    this.doc = null;"]]},
+    {"id": "join-t19", "file": "join-recovery-reference.mjs", "breaks": "a peer that does not hold the root removes", "edits": [
+      ["    if (!this.canSign()) return { status: 403, code: 'root_not_held' };\n    const ep = this.doc.endpoints.find((e) => e.instance_id === target && FULL_KINDS", "    const ep = this.doc.endpoints.find((e) => e.instance_id === target && FULL_KINDS"]]},
+    {"id": "join-t21", "file": "join-recovery-reference.mjs", "breaks": "a peer that is not retired is removed", "edits": [
+      ["    if (!rec || rec.data.state !== 'retired') return { status: 409, code: 'retire_not_complete' };", "    if (!rec) return { status: 409, code: 'retire_not_complete' };"]]},
+    {"id": "join-t22", "file": "join-recovery-reference.mjs", "breaks": "anyone may revoke a retired key", "edits": [
+      ["        if (!this.isAdmin(owner.by)) return { status: 403, code: 'not_admin' };\n        if (owner.action", "        if (owner.action"]]},
+    {"id": "join-t23", "file": "join-recovery-reference.mjs", "breaks": "any action revokes a retired key", "edits": [
+      ["        if (owner.action !== ACTIONS.revoke) return { status: 400, code: 'confirmation_required' };\n", ""]]},
+    {"id": "join-t24", "file": "join-recovery-reference.mjs", "breaks": "a report is not needed", "edits": [
+      ["        if (!report) return { status: 409, code: 'report_missing' };\n", ""]]},
+    {"id": "join-t25", "file": "join-recovery-reference.mjs", "breaks": "a report need not verify", "edits": [
+      ["!verifySig(ep.instance_key, body, signature) || report.instance_id !== target ||", "report.instance_id !== target ||"]]},
+    {"id": "join-t26", "file": "join-recovery-reference.mjs", "breaks": "a report of another instance is read for removal", "edits": [
+      ["|| report.instance_id !== target ||", "||"]]},
+    {"id": "join-t27", "file": "join-recovery-reference.mjs", "breaks": "a report of another final sequence is read", "edits": [
+      ["|| report.final_seq !== rec.data.final_seq) return", ") return"]]},
+    {"id": "join-t29", "file": "join-recovery-reference.mjs", "breaks": "a removal does not rotate the root", "edits": [
+      ["      rotate = `R${this.doc.root_chain.length + 1}`;\n    }", "      rotate = null;\n    }"]]},
+    {"id": "join-t30", "file": "join-recovery-reference.mjs", "breaks": "a removal does not revoke", "edits": [
+      ["this.publish({ remove: [target], revoke: [target], rotate })", "this.publish({ remove: [target], revoke: [], rotate })"]]},
+    {"id": "join-x1", "file": "join-recovery-reference.mjs", "breaks": "a peer that does not hold the root lists a Proxy", "edits": [
+      ["    if (!this.canSign()) return { status: 403, code: 'root_not_held' };\n    const own", "    const own"]]},
+    {"id": "join-x6", "file": "join-recovery-reference.mjs", "breaks": "a peer that does not hold the root removes a Proxy", "edits": [
+      ["    if (!this.canSign()) return { status: 403, code: 'root_not_held' };\n    const ep = this.doc.endpoints.find((e) => e.kind === 'proxy'", "    const ep = this.doc.endpoints.find((e) => e.kind === 'proxy'"]]},
+    {"id": "join-g1", "file": "join-recovery-reference.mjs", "breaks": "a grant of a revoked instance is accepted", "edits": [
+      ["    if (this.doc.revoked_instances.includes(grant.issuer)) return { status: 403, code: 'instance_revoked' };\n", ""]]},
+    {"id": "join-g2", "file": "join-recovery-reference.mjs", "breaks": "a grant of an instance that is not listed is accepted", "edits": [
+      ["    if (!ep) return { status: 403, code: 'unknown_instance' };\n    const { signature, ...body } = grant;", "    const { signature, ...body } = grant;"]]},
+    {"id": "join-g3", "file": "join-recovery-reference.mjs", "breaks": "a grant need not verify", "edits": [
+      ["    if (!verifySig(ep.instance_key, body, signature)) return { status: 401, code: 'bad_possession_proof' };\n", ""]]},
+    {"id": "join-g4", "file": "join-recovery-reference.mjs", "breaks": "every session is known", "edits": [
+      ["this.sessions.has(token) ? { status: 200,", "true ? { status: 200,"]]},
+    {"id": "join-g5", "file": "join-recovery-reference.mjs", "breaks": "a peer that has not converged signs a user in", "edits": [
+      ["    if (!this.serving) return { status: 503, code: 'not_converged' };\n    return this.fed.authz", "    return this.fed.authz"]]}
+   ]},
+  {"group": "join-recovery",
+   "reason": "irreversible: a recovery needs the key, runs with no peer left, and ends every old instance and credential",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-b2", "file": "join-recovery-reference.mjs", "breaks": "a backup holds a field of a secret's name", "edits": [
+      ["entries: clone(p.fed.compacted()), vector:", "entries: clone(p.fed.compacted()), signing_key: 1, vector:"]]},
+    {"id": "join-b5", "file": "join-recovery-reference.mjs", "breaks": "a backup is not sealed", "edits": [
+      ["sealed_with: 'passphrase' };\n    return { status: 200, entries", "sealed_with: 'none' };\n    return { status: 200, entries"]]},
+    {"id": "join-c1", "file": "join-recovery-reference.mjs", "breaks": "recovery runs without the key", "edits": [
+      ["    if (key === null || key === undefined) return { status: 403, code: 'recovery_key_required' };\n", ""]]},
+    {"id": "join-c2", "file": "join-recovery-reference.mjs", "breaks": "recovery runs with any key", "edits": [
+      ["    if (deploymentIdOf(pub(key)) !== depId) return { status: 403, code: 'recovery_key_wrong' };\n", ""]]},
+    {"id": "join-c4", "file": "join-recovery-reference.mjs", "breaks": "recovery runs with a backup of another Deployment", "edits": [
+      ["      if (backup.deployment_id !== depId) return { status: 403, code: 'recovery_backup_foreign' };\n", ""]]},
+    {"id": "join-c5", "file": "join-recovery-reference.mjs", "breaks": "recovery runs with a backup that was changed", "edits": [
+      ["      if (sha(canon(body)) !== digest) return { status: 409, code: 'backup_tampered' };\n", ""]]},
+    {"id": "join-c6", "file": "join-recovery-reference.mjs", "breaks": "recovery runs beside a peer that answers", "edits": [
+      ["    if (survivors.length) return { status: 409, code: 'recovery_not_needed', answering: survivors };\n", ""]]},
+    {"id": "join-c17", "file": "join-recovery-reference.mjs", "breaks": "a recovery revokes no old instance", "edits": [
+      ["revoked: [...new Set(oldIds)], recovery", "revoked: [], recovery"]]},
+    {"id": "join-c21", "file": "join-recovery-reference.mjs", "breaks": "a recovery leaves the old instances able to authenticate", "edits": [
+      ["    for (const o of new Set(oldIds)) fp.catalogue.revoked.add(o);\n", ""]]},
+    {"id": "join-c26", "file": "join-recovery-reference.mjs", "breaks": "a recovery retires no old instance", "edits": [
+      ["const r = fp.emit({ kind: 'peer', entity: o, data: { state: 'retired'", "const r = o ? { status: 400 } : fp.emit({ kind: 'peer', entity: o, data: { state: 'retired'"]]},
+    {"id": "join-c27", "file": "join-recovery-reference.mjs", "breaks": "a recovery keeps the credentials active", "edits": [
+      ["v.event.data?.state === 'active') {", "v.event.data?.state === 'never') {"]]},
+    {"id": "join-o1", "file": "join-recovery-reference.mjs", "breaks": "a recovery runs with any passphrase", "edits": [
+      ["    if (passphrase !== this.owner.passphrase) return { status: 403, code: 'recovery_passphrase_wrong' };\n", ""]]},
+    {"id": "join-o2", "file": "join-recovery-reference.mjs", "breaks": "a recovery runs with no passphrase", "edits": [
+      ["if (passphrase !== this.owner.passphrase) return", "if (passphrase !== undefined && passphrase !== this.owner.passphrase) return"]]},
+    {"id": "join-p1", "file": "join-recovery-reference.mjs", "breaks": "a package checks no passphrase", "edits": [
+      ["  if (sha(`${passphrase}:${pkg.body.package_id}`).slice(0, 16) !== pkg.check) return { status: 403, code: 'package_passphrase' };\n", ""]]},
+    {"id": "join-p2", "file": "join-recovery-reference.mjs", "breaks": "a package checks no integrity", "edits": [
+      ["  if (sha(canon(pkg.body)) !== pkg.digest) return { status: 409, code: 'package_tampered' };\n", ""]]},
+    {"id": "join-p4", "file": "join-recovery-reference.mjs", "breaks": "a package never expires", "edits": [
+      ["  if (now >= pkg.body.expires_at) return { status: 410, code: 'package_expired' };\n", ""]]},
+    {"id": "join-n4", "file": "join-recovery-reference.mjs", "breaks": "the recovery record is signed by another key", "edits": [
+      ["signature: sign(key, { deployment_id: depId, root_key: pub(rootLabel), version, at: this.now }) };", "signature: sign('G-other', { deployment_id: depId, root_key: pub(rootLabel), version, at: this.now }) };"]]},
+    {"id": "join-n7", "file": "join-recovery-reference.mjs", "breaks": "a marker that names another root is accepted", "edits": [
+      ["m.record.root_key === doc.root_chain[0]?.to &&", "true &&"]]},
+    {"id": "join-n9", "file": "join-recovery-reference.mjs", "breaks": "a marker is not checked against the genesis key", "edits": [
+      ["verifySig(doc.genesis_key, { deployment_id: doc.deployment_id, root_key: m.record.root_key", "verifySig(doc.root_key, { deployment_id: doc.deployment_id, root_key: m.record.root_key"]]},
+    {"id": "join-n10", "file": "join-recovery-reference.mjs", "breaks": "a newcomer enrols against a marker that does not verify", "edits": [
+      ["    if (!recoveryMarkerOk(r.doc)) return { status: 0, code: 'catalogue_rejected', reason: 'bad_recovery_marker' };\n", ""]]},
+    {"id": "join-n11", "file": "join-recovery-reference.mjs", "breaks": "a client drops no catalogue whose marker fails", "edits": [
+      ["    if (!recoveryMarkerOk(c.doc)) { dropped.push", "    if (false) { dropped.push"]]}
+   ]},
+  {"group": "join-managers",
+   "reason": "authority: a device takes its managers only from a set its own Deployment's root signed, and never an older one",
+   "tests": ["join-recovery-check.test.mjs"],
+   "mutants": [
+    {"id": "join-e4", "file": "join-recovery-reference.mjs", "breaks": "a statement is not verified", "edits": [
+      [" || !verifyDomain(b64Of(dak), DOMAINS.dakrot, st.rotation, st.sig)) return", ") return"]]},
+    {"id": "join-e5", "file": "join-recovery-reference.mjs", "breaks": "a statement of another Deployment is applied", "edits": [
+      ["      if (s.deployment_id !== rec.deployment_id) return { error: 'wrong_deployment' };\n      if (s.from_epoch", "      if (s.from_epoch"]]},
+    {"id": "join-e6", "file": "join-recovery-reference.mjs", "breaks": "a set is not verified", "edits": [
+      ["    if (!verifyDomain(b64Of(dak), DOMAINS.authset, text, sig)) return { error: 'bad_authority_signature' };\n", ""]]},
+    {"id": "join-e9", "file": "join-recovery-reference.mjs", "breaks": "a revoked id may be a member", "edits": [
+      [" || rv.includes(x.instance_id))", ")"]]},
+    {"id": "join-e13", "file": "join-recovery-reference.mjs", "breaks": "a set of another Deployment is taken", "edits": [
+      ["    if (s.deployment_id !== rec.deployment_id) return { error: 'wrong_deployment' };\n    if (s.authority_epoch", "    if (s.authority_epoch"]]},
+    {"id": "join-e14", "file": "join-recovery-reference.mjs", "breaks": "a set of another epoch is taken", "edits": [
+      ["    if (s.authority_epoch !== epoch) return { error: 'untrusted_authority_key' };\n", ""]]},
+    {"id": "join-e15", "file": "join-recovery-reference.mjs", "breaks": "an older set is taken", "edits": [
+      ["    if (s.authority_revision < rec.revision) return { error: 'stale_revision' };\n", ""]]},
+    {"id": "join-e21", "file": "join-recovery-reference.mjs", "breaks": "a first provisioning is taken over BLE", "edits": [
+      ["if (this.record || via !== 'cable')", "if (this.record)"]]},
+    {"id": "join-e22", "file": "join-recovery-reference.mjs", "breaks": "an enrolled device is provisioned again unsigned", "edits": [
+      ["if (this.record || via !== 'cable')", "if (via !== 'cable')"]]},
+    {"id": "join-f1", "file": "join-recovery-reference.mjs", "breaks": "a revoked key is admitted again", "edits": [
+      ["    if (this.auth.revocation_register.includes(this.world.managerIdOf(req.instance_key))) return { status: 409, code: 'key_in_use' };\n", ""]]},
+    {"id": "join-f4", "file": "join-recovery-reference.mjs", "breaks": "a refresh takes a set the root did not sign", "edits": [
+      ["if (src.auth && verifyDomain(doc.root_key, DOMAINS.authset, src.auth.authority_set, src.auth.authority_set_sig) &&", "if (src.auth &&"]]},
+    {"id": "join-f6", "file": "join-recovery-reference.mjs", "breaks": "a wipe keeps the set", "edits": [
+      ["    this.doc = null;\n    this.auth = null;\n", "    this.doc = null;\n"]]},
+    {"id": "join-f9", "file": "join-recovery-reference.mjs", "breaks": "an update at the same epoch does not check the root", "edits": [
+      ["behind === 0 ? held.dak === hexOf(this.doc.root_key) :", "behind === 0 ? true :"]]},
+    {"id": "join-f10", "file": "join-recovery-reference.mjs", "breaks": "an update does not check the root it continues", "edits": [
+      [" && this.auth.statements[from].from_key === held.dak", ""]]},
+    {"id": "join-f11", "file": "join-recovery-reference.mjs", "breaks": "an update goes to a device of another Deployment", "edits": [
+      ["    if (held.deployment_id !== fwDeploymentId(this.doc.deployment_id)) return { status: 403, code: 'foreign_deployment' };\n", ""]]},
+    {"id": "join-f12", "file": "join-recovery-reference.mjs", "breaks": "a backup is made without the root", "edits": [
+      ["    if (!p.canSign()) return { status: 403, code: 'root_not_held' };\n    const origins", "    const origins"]]},
+    {"id": "join-f13", "file": "join-recovery-reference.mjs", "breaks": "a recovery takes a sealed root that does not open", "edits": [
+      ["if (backup && (!oldRoot ||", "if (backup && (false ||"]]},
+    {"id": "join-f15", "file": "join-recovery-reference.mjs", "breaks": "a recovery takes a sealed root that is not the catalogue's", "edits": [
+      [" || backup.sealed_root.root_key !== backup.catalogue.root_key)", ")"]]},
+    {"id": "join-f18", "file": "join-recovery-reference.mjs", "breaks": "a recovery revokes no old manager", "edits": [
+      ["register: [...old.revocation_register, ...fresh]", "register: [...old.revocation_register]"]]},
+    {"id": "join-f20", "file": "join-recovery-reference.mjs", "breaks": "the recovery statement is signed by the new root", "edits": [
+      ["rotationOf(oldRoot, rootLabel,", "rotationOf(rootLabel, rootLabel,"]]}
    ]}
  ]
 }

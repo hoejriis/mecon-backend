@@ -2,8 +2,8 @@
 // bounds, the invitation and what it binds, what each side proves, the approval and the catalogue it makes, the first catch-up,
 // the root key and its delivery and rotation, the profile of a catalogue, the retirement and removal, backups and cold recovery),
 // and that the validator refuses what it must (a vacuous case, an unexercised rule or refusal, a document the schema must refuse,
-// an open choice that is not drafted conservatively, a private name). The mutation script (scripts/mutation-join-recovery.mjs)
-// breaks the reference and the checks one rule at a time and requires a test here to fail for each.
+// an open choice that is not drafted conservatively, a private name). The mutants in contracts/mutation.json
+// (groups join-*) break the guarded rules of the reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

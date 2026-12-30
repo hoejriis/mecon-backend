@@ -198,6 +198,10 @@ jobs:
           changed=$(git diff --name-only "$base" HEAD) || full "cannot diff against $base: every mutant runs"
           scripts=$(BASE="$base" CHANGED="$changed" node contracts/scripts/lib/always-hit.mjs --scripts) || full "cannot read the always lists: every mutant runs"
           [ "$scripts" = all ] && full "an unreadable always list: every mutant runs, sharded"
+          # The shared runner (contracts/mutation.json) goes to its shards when the change selects more than one job holds.
+          shared=$(MUTATION_BASE="$base" GITHUB_OUTPUT="" python3 scripts/mutation_run.py contracts --ci --count) || full "cannot count contracts/mutation.json: every mutant runs"
+          shared=${shared##*$'\n'}  # the last line; the others say why
+          if [ "$shared" -gt 40 ]; then scripts="${scripts:+$scripts }mutation_run.py"; fi
           if [ -n "$scripts" ]; then
             echo "always files changed: these scripts run whole, sharded: $scripts; the changed-lines job runs the rest"
             { echo "full=true"; echo "base=$base"; echo "scripts=$scripts"; } >> "$GITHUB_OUTPUT"
@@ -254,7 +258,10 @@ jobs:
           - { name: Device management 9/10, shard: 9/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           - { name: Device management 10/10, shard: 10/10, timeout_ms: '1800000', nightly: true, script: mutation-device-management.mjs }
           # the contracts in contracts/mutation.json, on the shared runner (Issue #402)
-          - { name: Shared runner, nightly: true, script: mutation_run.py }
+          - { name: Shared runner 1/4, shard: 1/4, nightly: true, script: mutation_run.py }
+          - { name: Shared runner 2/4, shard: 2/4, nightly: true, script: mutation_run.py }
+          - { name: Shared runner 3/4, shard: 3/4, nightly: true, script: mutation_run.py }
+          - { name: Shared runner 4/4, shard: 4/4, nightly: true, script: mutation_run.py }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
           - { name: Broker discovery, script: mutation-broker-discovery.mjs }
@@ -263,9 +270,6 @@ jobs:
           - { name: Endpoint discovery 2/4, shard: 2/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Endpoint discovery 3/4, shard: 3/4, nightly: true, script: mutation-endpoint-discovery.mjs }
           - { name: Endpoint discovery 4/4, shard: 4/4, nightly: true, script: mutation-endpoint-discovery.mjs }
-          - { name: Cross-peer sends, nightly: true, script: mutation-cross-peer-sends.mjs }
-          - { name: Federation, nightly: true, script: mutation-federation.mjs }
-          - { name: Join and recovery, nightly: true, script: mutation-join-recovery.mjs }
           - { name: Settings and fleet scopes, nightly: true, script: mutation-settings-scopes.mjs }
           - { name: Device dispatch routes, nightly: true, script: mutation-device-dispatch.mjs }
           - { name: Admin API 1/3, shard: 1/3, nightly: true, script: mutation-admin-api.mjs }
@@ -401,7 +405,11 @@ jobs:
             echo "::endgroup::"
           done
           echo "=== contracts/mutation.json ==="
-          if python3 ../scripts/mutation_run.py contracts --ci; then echo "PASS mutation_run.py"; else failed="$failed mutation_run.py"; fi
+          case " $WHOLE " in
+            *" mutation_run.py "*) run=(echo "SKIP: runs in the sharded mutation job") ;;
+            *) run=(python3 ../scripts/mutation_run.py contracts --ci) ;;
+          esac
+          if "${run[@]}"; then echo "PASS mutation_run.py"; else failed="$failed mutation_run.py"; fi
           if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
           echo "every script passed"
 

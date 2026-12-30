@@ -1,8 +1,8 @@
 // Tests of the cross-peer sends contract checks: that the shipped contract passes, that the helpers behave (the attempt
 // key, the body digest, version compatibility, the choice of the transmitter, a peer's decision), and that the validator
 // refuses what it must (a vacuous case, an unexercised rule, state or reason, a duplicate nobody named, a document the
-// schema must refuse, a private name). The mutation script (scripts/mutation-cross-peer-sends.mjs) breaks the reference
-// and the checks one rule at a time and requires a test here to fail for each.
+// schema must refuse, a private name). The mutants in contracts/mutation.json
+// (groups send-*) break the guarded rules of the reference one at a time, and each must fail a test here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

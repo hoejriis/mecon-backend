@@ -1211,6 +1211,21 @@ class Inherit(unittest.TestCase):
         g.evaluate_and_post(f, "o/r", "s")
         self.assertEqual(f.gate(), "success")
 
+    def test_a_nightlys_new_verdict_does_not_reopen_mains_gate(self):
+        """The forge posts no job status for a scheduled run, only this script's own rows: the aggregate row on main stays the
+        push run's, older than the nightly's verdict. The next component's evaluation must still read the gate green."""
+        f = forge_with_plan("contracts,coverage")
+        for ctx, desc in (("contracts / validate (push)", ""), ("verdict/contracts", "tests=9 mutation=na"),
+                          ("contracts / mutation-all (push)", "Has been skipped"), ("coverage / test (push)", ""),
+                          ("verdict/coverage", "tests=9 mutation=na")):
+            f.put(ctx, "success", desc)
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+        f.put("verdict/contracts", "success", "tests=9 mutation=na")
+        f.put("verdict/coverage", "success", "tests=9 mutation=na")
+        g.evaluate_and_post(f, "o/r", "s")
+        self.assertEqual(f.gate(), "success")
+
     def test_an_inherited_verdict_still_names_the_jobs_that_follow(self):
         """Core's label run counts its mutants and names the jobs that try them; the gate waits for exactly those."""
         forge, f = self._pushed()

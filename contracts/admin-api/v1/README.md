@@ -2,14 +2,14 @@
 
 What an Instance Admin does to the Deployment itself: the accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit of those changes, the backup and retention state, and the status of federation, brokers and the Proxy. It is operational authority and not access to anyone's private messages or keys.
 
-**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database. Version `1.0.0-draft.2`. The ids, addresses and texts in the cases are made up.
+**Draft; target, not built, with one exception:** the Reader facade serves `readEvents`, with the core behind it. No Backend implements the rest. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database. Version `1.0.0-draft.3`. The ids, addresses and texts in the cases are made up.
 
 It builds on the [settings and fleet scopes contract](../../settings-scopes/v1/README.md) and does not restate it: the one principal every route needs is its `instance_admin`, and the three keys of a fleet an Instance Admin reads without owning it are its three keys. It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERMISSIONS.md), [access model](../../../docs/ACCESS_MODEL.md), [security](../../../docs/SECURITY_AND_PRIVACY.md) and [administrator experience](../../../docs/ADMIN_EXPERIENCE.md) documents do not grant, and the cases assert each refusal they imply: a Fleet Owner who is not an Instance Admin reaches no route, an Instance Admin without a fleet grant touches no fleet, and no route, field or answer carries a private message.
 
 | File | What it is |
 | --- | --- |
 | `README.md` | This contract. |
-| `openapi.yaml` | The 19 operations, their requests and answers, and the error codes. |
+| `openapi.yaml` | The 20 operations, their requests and answers, and the error codes. |
 | `profile.json` | The contract as data: the actions, the routes, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established and the open choices. |
 | `profile.schema.json` | JSON Schema for `profile.json`. |
 | `schemas/audit-entry.schema.json` | An audit entry: ids, never a value, a message or a credential. |
@@ -21,6 +21,7 @@ It builds on the [settings and fleet scopes contract](../../settings-scopes/v1/R
 | `fixtures/capabilities.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `fixtures/error-forbidden.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `fixtures/error-stale-preview.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
+| `fixtures/events.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `fixtures/fleet-created.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `fixtures/nodes.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
 | `fixtures/preview-disable.json` | An answer the cases produce, validated against the schema of the operation that returns it. |
@@ -36,9 +37,10 @@ It builds on the [settings and fleet scopes contract](../../settings-scopes/v1/R
 | `cases/status.json` | 6 cases: federation status with isolation and retired peers, broker status, Proxy status. |
 | `cases/actions.json` | 17 cases: direct and previewed actions, the order of the checks, expiry, stale previews, the token, idempotency, fail-closed audit, capabilities. |
 | `cases/audit.json` | 6 cases: what is audited, paging, invalid cursors, reads that are not entries. |
+| `cases/events.json` | 8 cases: the last log events of the core and the facade, filters, reading on, a core that cannot answer, agent tokens. |
 | `cases/backup.json` | 5 cases: the backup state and a run, the retention in force, no route to the recovery key. |
 
-91 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `admin-api-reference.mjs`. `node scripts/gen-admin-api.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-admin-api.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+99 cases in all, in 10 files. `npm test` in `contracts/` replays every one against `admin-api-reference.mjs`. `node scripts/gen-admin-api.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-admin-api.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## Terms
 
@@ -78,6 +80,7 @@ Under `/api/admin/v1`. A path that is not one of these is `not_found` whoever as
 | GET | `/status/federation` |
 | GET | `/status/brokers` |
 | GET | `/status/proxy` |
+| GET | `/events` |
 
 ## Accounts and invitations
 
@@ -122,6 +125,10 @@ Every change writes one entry with it, naming the actor (`system` for the deleti
 `getBackup` is the schedule, the last run, whether one is running, the next due time and whether the off-host credential is set (`ad-backup`); the schedule is written by the settings contract and a run is the direct action `backup.run`. `getRetention` shows the configured and the effective retention (never above 365 days), 30 days for a disabled account's data and 30 days for a marker beyond the retention (`ad-retention`). There is no restore and no route to the recovery key: the owner alone holds it, wrapped, and exports by hand (`ad-recovery-key`).
 
 `getFederationStatus` lists each peer: its state, its authorization age and whether it is isolated (more than 3600 seconds; `ad-fed-status`), that an isolated peer still accepts ingestion credentials and consent and issues no grants (`ad-isolated-accepts`), and a retired peer's local data as `awaiting_wipe`, `wiped`, or `kept` and exported by hand when it returned holding events nobody else has (`ad-retired-data`). `getBrokerStatus` and `getProxyStatus` show the brokers' devices online, unknown and offline and the Proxy's tunnel and routes, with no credential, client address or payload (`ad-broker-status`, `ad-proxy-status`).
+
+## Log events
+
+`readEvents` shows an Instance Admin the last log events of the core and the Reader facade in one list, for one device, one request or since a time (`ad-events`). It is held in memory and bounded; each service says since when it runs and from when it holds every event. `next_since` is where to read on from (`ad-events-read-on`), at most 1000 events a page and 200 by default. While the core cannot answer, a browser session sees the facade's events alone (`ad-events-core-down`). It is the one operation an agent token may call, with the area `admin` and no fleet (`ad-agent-tokens`).
 
 ## Federation
 
@@ -192,6 +199,10 @@ The changes of accounts and fleets are events of the federation contract's kinds
 - `ad-retired-data`: A retired peer's local data is `wiped` once it has been wiped after convergence and `awaiting_wipe` before. A retired peer that returned holding events nobody else has keeps its data (`kept`), and the status says the owner exports it by hand.
 - `ad-broker-status`: The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. It carries no credential and no device identity.
 - `ad-proxy-status`: The Proxy status lists each Proxy with its connectivity, health, whether its tunnel is registered and how many routes it forwards. It carries no client address, payload, header or credential: the Proxy keeps none.
+- `ad-agent-tokens`: An agent token of the access-tokens contract may call `readEvents`, with the area `admin`, and no other operation of this contract, which take a browser session only. The token acts as its account, so every rule here holds for it, and a token without the area is 403 `forbidden`. A token that names a fleet is 403 `forbidden` too: the events are the whole instance's and cannot be narrowed to a fleet.
+- `ad-events`: `readEvents` answers the last log events of the core and of the Reader facade, oldest first, each with its time, service, level, logger, message and fields; optionally only those after a time, of one device, or of one request. Each service keeps a bounded number of its own events from info up, in memory only: `started_at` says since when it runs and `held_from` from when it still holds every event, so a gap is stated and never hidden. An event is a line the service wrote about its own work. It carries no message content, key or credential (a field with such a name is refused where the line is written), no traceback and no line of a library. A value that is not valid is 422 `invalid_value`.
+- `ad-events-read-on`: `next_since` is the time both services have answered for in full. Sent as `since`, it gives every later event once: an event of one service that is later than the time the other has answered for waits for the next read. A page is at most 1000 events (200 when `limit` is absent), and one more when the two services wrote at the same time, which are never split.
+- `ad-events-core-down`: While the core cannot answer, an Instance Admin with a browser session gets the events of the facade alone, with the core shown `unavailable` and `next_since` null. An agent token gets 503 `unavailable`, because only the core knows whether it names a fleet.
 - `ad-federate`: The changes of accounts and fleets are events of the federation contract and are checked against its schemas: a role change is a `user` put, a disable a `revocation`, an enable a `lift`, an unassignment an `assignment` put with no user, a fleet a `membership` put and a `setting` put, a deletion by time a `user` tombstone and membership removals. No event carries a message, an address or a credential.
 
 ## Decisions
@@ -218,6 +229,8 @@ The changes of accounts and fleets are events of the federation contract's kinds
 
 ## Residual risks
 
+- The log events are free text written by the services. That none of them carries message content, a key or a credential is a rule of the code that writes them, with fields refused by name; no schema can prove it of a message.
+- The log events are lost when a service restarts, and only one process of each service answers.
 - The Admin API state has one revision, so one administrator's change makes every other outstanding preview stale. That is a cost accepted for an apply that can never act on a state the administrator did not see.
 - A disabled account is revoked at the peer that applies the disable at once and at the others when they converge; a peer isolated for more than an hour still honours ingestion credentials and consent (the owner's answer) and an offline Reader holds a lease of up to 7 days. The status shows which peers are isolated, and nothing here shortens that.
 - A disabled co-owner of a fleet stays an owner on record until its data is deleted, so the fleet's owner list shows an account that cannot act. The fleet always keeps one enabled owner.
@@ -236,8 +249,8 @@ The changes of accounts and fleets are events of the federation contract's kinds
 - The shape of a source's ingestion credential and its minting, which the coverage ingestion contract leaves open; a source here is its name, state and health.
 - Two peers: the cases replay one reference. A change made at one peer reaching another is the federation contract's and is checked here only as the events it makes.
 - The numeric values: the preview lifetime, the stale thresholds of a node (900 seconds) and a source (3600 seconds) and the page sizes are draft values, not decisions.
-- Rate limits, and the retention of the audit itself.
-- The cases replay one reference; no second implementation has run them.
+- Rate limits, and the retention of the audit itself. An agent token over its own limit is answered as the Reader API answers it on any route: 429 `rate_limited`.
+- The cases replay one reference; no second implementation has run them, except the cases of `readEvents`, which the Reader facade's tests replay.
 
 ## Open choices for the owner
 

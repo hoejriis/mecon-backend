@@ -1,7 +1,7 @@
 {
  "contract": "mecon-admin-api",
- "version": "1.0.0-draft.2",
- "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
+ "version": "1.0.0-draft.3",
+ "status": "Draft; target, not built, except readEvents, which the Reader facade serves. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
  "builds_on": {
   "settings_scopes": "settings-scopes/v1",
   "federation": "federation/v1",
@@ -262,8 +262,15 @@
   [
    "GET",
    "/status/proxy"
+  ],
+  [
+   "GET",
+   "/events"
   ]
  ],
+ "agent_token_areas": {
+  "readEvents": "admin"
+ },
  "parameters": {
   "preview_ttl_s": 300,
   "retention_max_days": 365,
@@ -273,7 +280,10 @@
   "source_stale_after_s": 3600,
   "isolated_after_s": 3600,
   "page_default": 50,
-  "page_max": 100
+  "page_max": 100,
+  "events_default": 200,
+  "events_max": 1000,
+  "event_text_max": 128
  },
  "rules": [
   {
@@ -459,6 +469,22 @@
   {
    "id": "ad-proxy-status",
    "text": "The Proxy status lists each Proxy with its connectivity, health, whether its tunnel is registered and how many routes it forwards. It carries no client address, payload, header or credential: the Proxy keeps none."
+  },
+  {
+   "id": "ad-agent-tokens",
+   "text": "An agent token of the access-tokens contract may call `readEvents`, with the area `admin`, and no other operation of this contract, which take a browser session only. The token acts as its account, so every rule here holds for it, and a token without the area is 403 `forbidden`. A token that names a fleet is 403 `forbidden` too: the events are the whole instance's and cannot be narrowed to a fleet."
+  },
+  {
+   "id": "ad-events",
+   "text": "`readEvents` answers the last log events of the core and of the Reader facade, oldest first, each with its time, service, level, logger, message and fields; optionally only those after a time, of one device, or of one request. Each service keeps a bounded number of its own events from info up, in memory only: `started_at` says since when it runs and `held_from` from when it still holds every event, so a gap is stated and never hidden. An event is a line the service wrote about its own work. It carries no message content, key or credential (a field with such a name is refused where the line is written), no traceback and no line of a library. A value that is not valid is 422 `invalid_value`."
+  },
+  {
+   "id": "ad-events-read-on",
+   "text": "`next_since` is the time both services have answered for in full. Sent as `since`, it gives every later event once: an event of one service that is later than the time the other has answered for waits for the next read. A page is at most 1000 events (200 when `limit` is absent), and one more when the two services wrote at the same time, which are never split."
+  },
+  {
+   "id": "ad-events-core-down",
+   "text": "While the core cannot answer, an Instance Admin with a browser session gets the events of the facade alone, with the core shown `unavailable` and `next_since` null. An agent token gets 503 `unavailable`, because only the core knows whether it names a fleet."
   },
   {
    "id": "ad-federate",
@@ -663,6 +689,8 @@
   }
  ],
  "residual_risks": [
+  "The log events are free text written by the services. That none of them carries message content, a key or a credential is a rule of the code that writes them, with fields refused by name; no schema can prove it of a message.",
+  "The log events are lost when a service restarts, and only one process of each service answers.",
   "The Admin API state has one revision, so one administrator's change makes every other outstanding preview stale. That is a cost accepted for an apply that can never act on a state the administrator did not see.",
   "A disabled account is revoked at the peer that applies the disable at once and at the others when they converge; a peer isolated for more than an hour still honours ingestion credentials and consent (the owner's answer) and an offline Reader holds a lease of up to 7 days. The status shows which peers are isolated, and nothing here shortens that.",
   "A disabled co-owner of a fleet stays an owner on record until its data is deleted, so the fleet's owner list shows an account that cannot act. The fleet always keeps one enabled owner.",
@@ -680,8 +708,8 @@
   "The shape of a source's ingestion credential and its minting, which the coverage ingestion contract leaves open; a source here is its name, state and health.",
   "Two peers: the cases replay one reference. A change made at one peer reaching another is the federation contract's and is checked here only as the events it makes.",
   "The numeric values: the preview lifetime, the stale thresholds of a node (900 seconds) and a source (3600 seconds) and the page sizes are draft values, not decisions.",
-  "Rate limits, and the retention of the audit itself.",
-  "The cases replay one reference; no second implementation has run them."
+  "Rate limits, and the retention of the audit itself. An agent token over its own limit is answered as the Reader API answers it on any route: 429 `rate_limited`.",
+  "The cases replay one reference; no second implementation has run them, except the cases of `readEvents`, which the Reader facade's tests replay."
  ],
  "open_choices": [],
  "decided": [

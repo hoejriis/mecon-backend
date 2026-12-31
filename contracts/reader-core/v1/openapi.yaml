@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.20
+  version: 1.0.0-draft.21
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
   description: |
@@ -121,8 +121,23 @@ info:
     (nothing is sent again); the same id with a different request is **409
     `conflict`**; a new id answers **201** with the new attempt. Two users may
     use the same id without meeting. When the operator has switched Reader
-    sending off the answer is 403 `sending_disabled`, before anything is
-    recorded (the order of the checks is under "Order of the checks" below).
+    sending off a new attempt is answered 403 `sending_disabled`, before
+    anything is recorded (the order of the checks is under "Order of the
+    checks" below).
+
+    **An attempt the caller already holds is answered first (draft 20).** The
+    core looks up `client_attempt_id` among the caller's own attempts right
+    after the session, before every other check on the send. Held with the same
+    request it answers 200 with that attempt; held with a different request 409
+    `conflict`; holding a local send report 409 `path_conflict`. So a repeat of
+    an accepted send is never refused because something changed since: sending
+    was switched off, the device was given to another user or is no longer
+    active, the identity became receive-only, the target or the scope went away
+    or the budget shrank. A client reads a 4xx as "not accepted" and lets the
+    user send again under a new id, so such a refusal after a lost 201 would
+    send the message twice. Nothing is sent again by the repeat. The lookup sees
+    only the caller's own attempts: another account's id is not held, and the
+    checks below answer it as any new one.
     The facade checks `Idempotency-Key` against `client_attempt_id`
     before it calls (the Reader API answers a mismatch 422 `invalid`; the core
     never sees one).
@@ -151,10 +166,11 @@ info:
     a wider scope in its place. A repeat of the same request gets the same
     refusal.
 
-    **Order of the checks.** After the session, a send is checked in this
-    order, and the first that applies answers: (a) 404 `not_found` for an
+    **Order of the checks.** After the session and the lookup of a held
+    attempt above, a send is checked in this order, and the first that applies
+    answers: (a) 404 `not_found` for an
     identity that is not the caller's or does not exist and for a target the
-    caller cannot address; this comes first, so with sending switched off an
+    caller cannot address; this comes before the switch, so with sending off an
     identity that is not the caller's is still 404, never 403
     `sending_disabled`; (b) 403 `sending_disabled`; (c) 403
     `identity_receive_only` or `identity_device_absent`; (d) 422

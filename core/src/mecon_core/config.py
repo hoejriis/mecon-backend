@@ -16,6 +16,7 @@
 
     [log]
     level = "info"                # optional; debug, info, warn or error
+    ring_events = 2000            # optional; how many of the newest log events are kept in memory (readInstanceEvents)
 
     [identity]                    # optional; without it the identity routes are not served
     origins = ["https://reader.example.org"]           # the login and write Origin allow-list
@@ -89,7 +90,7 @@ import tomllib
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import jsonlog
+from . import jsonlog, logring
 
 CONFIG_VERSION = 1
 CONFIG_ENV = "MECON_CORE_CONFIG"
@@ -112,6 +113,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
     "log": {
         "level": (str, False, None),
+        "ring_events": (int, False, (1, logring.MAX_SIZE)),
     },
     "identity": {
         "origins": (list, True, (1, 50)),
@@ -314,6 +316,7 @@ class Config:
     health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
     log_level: str = "info"
+    ring_events: int = logring.DEFAULT_SIZE  # the newest log events kept in memory for readInstanceEvents
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
     broker_admin: BrokerAdminConfig | None = None

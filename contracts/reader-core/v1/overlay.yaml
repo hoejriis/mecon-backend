@@ -2,7 +2,7 @@
 # ../../scripts/gen_reader_core.py; the prose is in overlay.md. `Name` is a component; [Name, {example: file}] adds fixtures.
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.19
+  version: 1.0.0-draft.21
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   license: {name: Apache-2.0, identifier: Apache-2.0}
 servers:

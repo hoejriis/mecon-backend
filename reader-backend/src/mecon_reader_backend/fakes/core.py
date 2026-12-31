@@ -285,13 +285,16 @@ class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
             items.append(item)
         return Page(items, None, now())
 
+    def _device_gone(self, identity: str) -> bool:
+        """Whether the Companion that carries this identity is no longer its user's (it was given to somebody else)."""
+        device = self.world.identities[identity].get("device")
+        return bool(device) and not any(identity in u.identities and device in u.devices for u in self.world.users.values())
+
     def _authorization(self, identity: str) -> str:
         ident = self.world.identities[identity]
-        if ident.get("can_send"):
-            return "authorized"
-        if ident.get("send_authorization") == "device_absent" or not ident.get("device"):
+        if ident.get("send_authorization") == "device_absent" or not ident.get("device") or self._device_gone(identity):
             return "device_absent"
-        return "receive_only"
+        return "authorized" if ident.get("can_send") else "receive_only"
 
     def _primary(self, u) -> str | None:
         """The lowest-id sendable identity of the user: the first one listed that may send, never another."""
@@ -441,10 +444,10 @@ class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
     def _check_identity_may_send(self, identity: str) -> None:
         """The caller's own identity that may not send is refused, never replaced by another: a delegate a Companion
         only stores answers 403 identity_receive_only, one no Companion carries 403 identity_device_absent."""
-        ident = self.world.identities[identity]
-        if ident.get("can_send"):
+        auth = self._authorization(identity)
+        if auth == "authorized":
             return
-        if ident.get("send_authorization") == "device_absent" or not ident.get("device"):
+        if auth == "device_absent":
             raise CoreError("forbidden", "identity_device_absent", "no Companion carries this identity", retryable=False)
         raise CoreError("forbidden", "identity_receive_only", "this identity only receives", retryable=False)
 
@@ -489,6 +492,17 @@ class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
     async def create_send_attempt(self, caller: Caller, request: dict[str, Any]) -> SendResult:
         w = self.world
         u = self._user(caller)  # the session first (reader-core v1's order of checks)
+        # Then an attempt the caller already holds under this id, before anything that may have changed since it was
+        # accepted: a repeat after a lost 201 must never read as a refusal, or the message is sent twice (Issue #434).
+        key = (u.name, request["client_attempt_id"])
+        if key in w.reports:
+            # One key is one attempt on one path: a key a local send report holds is never sent by the core as well.
+            raise CoreError("conflict", "path_conflict", "this attempt id holds a local send report")
+        if key in w.attempt_index:
+            aid = w.attempt_index[key]
+            if canonical_json(w.attempt_requests[aid]) != canonical_json(request):
+                raise CoreError("conflict", "conflict", "this attempt id was used with a different request")
+            return SendResult(w.attempts[aid], created=False)
         # Then, in the contract's order: not_found for an identity that is not the caller's or does not exist and for
         # a target the caller cannot address (so with sending off a foreign identity is still 404), sending_disabled,
         # the identity refusals, scope_not_available, over_budget. Nothing is recorded before the last of them.
@@ -500,15 +514,6 @@ class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
         self._check_identity_may_send(ident)
         scope = self._scope_for(request.get("scope_id"), target["kind"], u.fleet)
         self._check_budget(request, ident, target["kind"], scope)  # before anything is recorded
-        key = (u.name, request["client_attempt_id"])
-        if key in w.reports:
-            # One key is one attempt on one path: a key a local send report holds is never sent by the core as well.
-            raise CoreError("conflict", "path_conflict", "this attempt id holds a local send report")
-        if key in w.attempt_index:
-            aid = w.attempt_index[key]
-            if canonical_json(w.attempt_requests[aid]) != canonical_json(request):
-                raise CoreError("conflict", "conflict", "this attempt id was used with a different request")
-            return SendResult(w.attempts[aid], created=False)
         conv_key = (target["kind"], ident, tname)
         t = iso(now())
         aid = "att_" + secrets.token_hex(8)

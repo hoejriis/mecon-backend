@@ -41,6 +41,7 @@ ROUTES = {
     ("/coverage-sources/revoke", "POST", "coverage"),
     ("/observations/sources/list", "POST", "sources"),
     ("/observations/sources/create", "POST", "sources"),
+    ("/reader/leases/create", "POST", "leases"), ("/reader/leases/keys", "POST", "leases"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
@@ -233,7 +234,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory", "messaging.read", "messaging.mark_read",
-                    "sources.read", "sources.write"}
+                    "sources.read", "sources.write", "leases.issue", "leases.keys"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

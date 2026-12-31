@@ -14,14 +14,17 @@
  * MUTATION_ONLY=lc,vl runs only the mutants whose id is one of those prefixes followed by digits, and an entry that ends in a
  * digit (lc12) only that mutant; every pattern is still checked to occur once. MUTATION_CHECK_ONLY=1 checks the patterns and
  * runs nothing. MUTATION_REACH_REPORT=1 prints the number of tests that reach each selected mutant after the control, and stops.
- * A reach map is built from the control run (each test alone, with V8 coverage, over the reference and the validator): a mutant
+ * The control run also gives the reach map (V8's counts, read after each test, over the reference and the validator; if that gives
+ * no sound map, each test is run alone with coverage). A mutant
  * runs only the tests that executed the line it changes, and a mutant on a line no test executes is "uncovered" (neither
  * killed nor survived; it makes the exit code non-zero like a survivor). Mutants on the OpenAPI file run every test.
  * With MUTATION_BASE set (a pull request), a change to the test file or a helper it runs against selects, besides the
- * mutants on changed lines, those whose tests executed a changed line; a test removed or renamed since the base selects
- * every mutant. Selection comes after the control run (it needs the reach map) and before sharding.
+ * mutants on changed lines, those whose tests executed a changed line; a test removed or renamed since the base counts
+ * as reaching every mutant. Selection comes after the control run (it needs the reach map) and before sharding. The mutants added
+ * through the reach map are capped at one twentieth of the set, chosen by a seed from the head commit (MUTATION_SEED, else
+ * HEAD); those on changed lines and changed list entries always run. MUTATION_ONLY or MUTATION_SAMPLE=off lifts the cap.
  * The whole set takes far longer than its shards fit in 45 minutes, so it never runs whole in CI. On a pull request a change
- * that selects every mutant (the script's own code outside its list, a removed or renamed test, a diff that cannot be read)
+ * that selects every mutant (the script's own code outside its list, a new test or helper file, a diff that cannot be read)
  * runs every 20th mutant instead, as a check of the harness. A full run (MUTATION_BASE unset) with MUTATION_ROTATE=i/n runs
  * only every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n nights. MUTATION_ONLY
  * overrides both.
@@ -31,8 +34,8 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO, repoPath, selectChanged } from './lib/select-changed.mjs';
-import { lineOffsets, makeTestRunner } from './lib/run-tests.mjs';
+import { REPO, SAMPLE_EVERY, capReach, repoPath, selectChanged } from './lib/select-changed.mjs';
+import { lineOffsets, makeTestRunner, treeDigest } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'device-management-reference.mjs';
@@ -1546,6 +1549,8 @@ if (picked.selected.length === 0 && picked.reach.size === 0) { console.log('no m
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
 if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
 
+// Taken before the control and compared at the end. The mutants run in copies, so equal files are the files the control passed on.
+const filesBefore = treeDigest(ROOT);
 console.log('control: unmutated tests');
 const control = await runTests(ROOT);
 if (control.status !== 0 || control.named.length) {
@@ -1553,7 +1558,7 @@ if (control.status !== 0 || control.named.length) {
   process.exit(2);
 }
 console.log('control passed');
-if (runTests.reachInfo) console.log(`reach map: built in ${(runTests.reachInfo.ms / 1000).toFixed(1)} s over ${runTests.reachInfo.tests} tests${runTests.reachInfo.failedAlone.length ? `; ${runTests.reachInfo.failedAlone.length} fail alone and always run: ${runTests.reachInfo.failedAlone.join('; ')}` : ''}`);
+if (runTests.reachInfo) console.log(`reach map: ${runTests.reachInfo.oneRun ? 'read in the control run' : 'each test run alone'}, ${(runTests.reachInfo.ms / 1000).toFixed(1)} s with the control, over ${runTests.reachInfo.tests} tests${runTests.reachInfo.failedAlone.length ? `; ${runTests.reachInfo.failedAlone.length} fail alone and always run: ${runTests.reachInfo.failedAlone.join('; ')}` : ''}`);
 // The unmutated files, to place each mutant's edits for the reach map (each pattern occurs once, checked above).
 const sources = new Map([R, V].map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
 // The tests that executed any line of any edit of the mutant; null = every test (no map for the file, or an edit that
@@ -1572,11 +1577,27 @@ const reachOf = (m) => {
 };
 
 // Test names declared in a version of the test file. A test that is gone or renamed since the base may have been the
-// one that killed some mutant, and no reach map of this commit shows which: then every mutant runs.
+// one that killed some mutant, and no reach map of this commit shows which: then every mutant counts as reached.
 const declaredTests = (text) => new Set([...text.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g)].map((x) => x[2]));
 // Why every mutant was selected on a pull request, if it was: such a selection runs as a sample (below).
-let wideBecause = picked.wide ? 'a change to the script or its tests selected every mutant' : null;
-const wholeBecause = (why) => { console.log(`mutation selection: ${why}; every mutant runs`); wideBecause = why; return SELECTED; };
+const wideBecause = picked.wide ? 'a change to the script or its tests selected every mutant' : null;
+// The mutants the change selects by itself (changed lines, changed list entries), plus those of `extra` under the cap.
+const withReached = (extra) => {
+  let kept = extra;
+  if (!ONLY.length && process.env.MUTATION_SAMPLE?.trim() !== 'off') {
+    const seed = process.env.MUTATION_SEED?.trim() || spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+    kept = capReach(extra, { total: SELECTED.length, seed });
+    if (kept.length < extra.length) console.log(`mutation selection: the reached mutants are capped at one in ${SAMPLE_EVERY} of the set: sampled ${kept.length} of ${extra.length} by seed ${seed.slice(0, 12)}, with all ${picked.selected.length} on changed lines or entries; the nightly rotation runs the rest`);
+  }
+  const chosen = new Set([...picked.selected, ...kept]);
+  return SELECTED.filter((m) => chosen.has(m));
+};
+// A test or helper change whose reach is not known counts as reaching every mutant.
+const wholeBecause = (why) => {
+  console.log(`mutation selection: ${why}; every mutant counts as reached`);
+  const own = new Set(picked.selected);
+  return withReached(SELECTED.filter((m) => !own.has(m)));
+};
 const reachSelection = () => {
   const base = process.env.MUTATION_BASE.trim();
   const changedTests = new Set();
@@ -1597,8 +1618,7 @@ const reachSelection = () => {
   const chosen = new Set(picked.selected);
   const extra = SELECTED.filter((m) => !chosen.has(m) && (reachOf(m) ?? [...changedTests]).some((n) => changedTests.has(n)));
   console.log(`mutation selection: ${changedTests.size} tests execute a changed line of the tests or helpers; they reach ${extra.length} more mutants (${picked.selected.length + extra.length} of ${SELECTED.length} in all)`);
-  for (const m of extra) chosen.add(m);
-  return SELECTED.filter((m) => chosen.has(m));
+  return withReached(extra);
 };
 const SAMPLE = 20;
 const ON_PR = Boolean(process.env.MUTATION_BASE?.trim());
@@ -1667,6 +1687,6 @@ try {
   for (const d of copies) rmSync(d, { recursive: true, force: true });
 }
 console.log(lines.join('\n'));
-const after = await runTests(ROOT);
-console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${process.env.MUTATION_BASE?.trim() ? `, ${CHANGED.length} selected by MUTATION_BASE` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; uncovered: ${uncovered.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
-process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);
+const unchanged = treeDigest(ROOT) === filesBefore;
+console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${process.env.MUTATION_BASE?.trim() ? `, ${CHANGED.length} selected by MUTATION_BASE` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; uncovered: ${uncovered.join(', ') || 'none'}; files after: ${unchanged ? 'unchanged' : 'CHANGED'}`);
+process.exit(killed === RUN.length && unchanged ? 0 : 1);

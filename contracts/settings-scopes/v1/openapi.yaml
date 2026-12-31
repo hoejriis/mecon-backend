@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Settings and Fleet Scopes
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   summary: Role-scoped reads and writes of the settings of each scope, a preview and an apply of changes, write-only secrets, scoped invitations, owner operations, audit and capability discovery.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it

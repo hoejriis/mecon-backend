@@ -2041,6 +2041,14 @@ paths:
         returns the existing attempt and never sends twice. A client never
         answers an ambiguous result by creating a new attempt.
 
+        **A held attempt is answered first.** The caller's own attempt under
+        this `client_attempt_id` is looked up right after the session, before
+        every refusal below that depends on state. A repeat of an accepted
+        send is therefore 200 with that attempt (or 409, when the body
+        differs or the key holds a local report), also after sending was
+        switched off or the identity, its device or the target went away: it
+        never reads as "not accepted". The refusals below answer new attempts.
+
         **Sending switched off.** A Backend operator can switch Reader sending
         off. Then this operation answers **403** with code `sending_disabled`
         and `retryable: false`, before anything is recorded (the identity and
@@ -2252,7 +2260,7 @@ paths:
         cross-peer-sends/v1: the attempt key and the no-duplicate-RF
         invariant).
 
-        The key of a report is the key of a send: the sending identity and
+        The key of a report is the key of a send: the caller and
         `client_attempt_id`, which `Idempotency-Key` must equal. One key is
         one attempt on one path. A report for a key that already holds a
         Backend attempt is 409 `path_conflict`, and `POST /send-attempts` for

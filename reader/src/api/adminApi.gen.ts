@@ -362,6 +362,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The last log events of the core and the Reader facade
+         * @description The events both services still hold in memory, oldest first: at most `limit`, and one more when the two services
+         *     wrote at the same time. Sending `next_since` as `since` reads on without missing or repeating an event. An event
+         *     carries no message content, key, credential or traceback. While the core cannot answer, a browser session gets
+         *     the facade's events alone and an agent token gets 503.
+         */
+        get: operations["readEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The diagnostics records of one account's app
+         * @description The content-free records the app of one account sent about itself (`submitDiagnostics` of the Reader API) in the
+         *     last 14 days, in the order they were stored. Each page is written to the audit before it is shown.
+         */
+        get: operations["readAccountDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The access lines of one account's requests
+         * @description The access lines of one account's requests that the core and the Reader facade still hold in memory, as a page of
+         *     `readEvents`: oldest first, read on from with `next_since`. Each page is written to the audit before it is shown.
+         */
+        get: operations["readAccountRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -543,7 +608,7 @@ export interface components {
             /** @description An account, or `system` for a purge by time. */
             actor_id: string;
             /** @enum {string} */
-            action: "fleet_created" | "source_created" | "account_purged" | "account_enabled" | "account_disabled" | "admin_granted" | "admin_revoked" | "source_paused" | "source_resumed" | "source_retired" | "node_drained" | "node_resumed" | "node_restart_requested" | "node_credential_rotated" | "node_removed" | "backup_requested";
+            action: "fleet_created" | "source_created" | "account_purged" | "diagnostics_read" | "requests_read" | "account_enabled" | "account_disabled" | "admin_granted" | "admin_revoked" | "source_paused" | "source_resumed" | "source_retired" | "node_drained" | "node_resumed" | "node_restart_requested" | "node_credential_rotated" | "node_removed" | "backup_requested";
             /** @enum {string} */
             scope: "account" | "source" | "node" | "fleet" | "deployment";
             subject_id: components["schemas"]["Id"];
@@ -555,6 +620,62 @@ export interface components {
             entries: components["schemas"]["AuditEntry"][];
             /** @description The cursor of the next page, or null when this is the last. */
             next_after: string | null;
+        };
+        DiagnosticsPage: {
+            records: components["schemas"]["DiagnosticsEntry"][];
+            /** @description The cursor of the next page, or null when this is the last. */
+            next_after: string | null;
+        };
+        /** @description One stored record: the `DiagnosticsRecord` the app sent (Reader API), with its id and when the core received it. */
+        DiagnosticsEntry: {
+            id: string;
+            /** @description By the core's clock, in seconds since 1970. */
+            received_at: number;
+            /** @description By the app's clock, in UTC, to the millisecond. */
+            at: string;
+            /** @enum {string} */
+            kind: "phase" | "request" | "stall" | "error";
+            /** @description A route template such as `/conversations/{id}`, never a filled path. */
+            path: string;
+            status: number | null;
+            duration_ms: number;
+            error_class: string | null;
+            /** @description The `X-Request-Id` of the request the record is about. */
+            request_id: string | null;
+            app_version: string;
+            app_build: string;
+        };
+        EventPage: {
+            events: components["schemas"]["LogEvent"][];
+            /** @description The time both services have answered for in full: the next `since`. Null while the core cannot answer. */
+            next_since: number | null;
+            /** @description The core, then the facade. */
+            sources: components["schemas"]["EventSource"][];
+        };
+        LogEvent: {
+            /** @description Seconds since 1970, to the microsecond. No two events of one service have the same. */
+            ts: number;
+            /** @enum {string} */
+            service: "core" | "facade";
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            logger: string;
+            /** @description Cut to 500 characters, with `...` after. */
+            msg: string;
+            /** @description What the line says apart from its text, such as `device`, `job`, `broker`, `state` or `request_id`. */
+            fields: {
+                [key: string]: string | number | boolean | null;
+            };
+        };
+        EventSource: {
+            /** @enum {string} */
+            service: "core" | "facade";
+            /** @enum {string} */
+            state: "ok" | "unavailable";
+            /** @description Since when the service runs and keeps events. Null when it cannot answer. */
+            started_at: number | null;
+            /** @description It still holds every event from this time on; older ones were dropped. Null when it cannot answer. */
+            held_from: number | null;
         };
         Backup: {
             enabled: boolean;
@@ -711,6 +832,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The core cannot answer or the read cannot be written to the audit, so nothing is shown (`unavailable`). Retryable. */
+        ReadUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The audit cannot be written, so nothing was changed (`unavailable`). Retryable. */
         Unavailable: {
             headers: {
@@ -725,6 +855,14 @@ export interface components {
         /** @description The Reader API's CSRF token, on every state-changing request. */
         Csrf: string;
         IdempotencyKey: string;
+        /** @description The account to read of. */
+        OfAccount: string;
+        /** @description Only what has a later time than this: seconds since 1970, in plain decimals, to the microsecond. */
+        Since: number;
+        /** @description Only what is about the request with this `X-Request-Id`. */
+        OfRequest: string;
+        /** @description At most this many. */
+        PageLimit: number;
         AccountId: components["schemas"]["Id"];
         FleetId: components["schemas"]["Id"];
         NodeId: components["schemas"]["Id"];
@@ -1229,6 +1367,117 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    readEvents: {
+        parameters: {
+            query?: {
+                /** @description Only events after this time: seconds since 1970, in plain decimals, to the microsecond. */
+                since?: number;
+                /** @description Only events whose field `device` is this. */
+                device?: string;
+                /** @description Only events whose field `request_id` is this. */
+                request_id?: string;
+                /** @description At most this many events. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+            /** @description The core cannot answer, so it is not known whether the agent token names a fleet (`unavailable`). Retryable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    readAccountDiagnostics: {
+        parameters: {
+            query: {
+                /** @description The account to read of. */
+                account_id: components["parameters"]["OfAccount"];
+                /** @description Only what has a later time than this: seconds since 1970, in plain decimals, to the microsecond. */
+                since?: components["parameters"]["Since"];
+                /** @description Only what is about the request with this `X-Request-Id`. */
+                request_id?: components["parameters"]["OfRequest"];
+                /** @description The `next_after` of the page before. */
+                after?: string;
+                /** @description At most this many. */
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["ReadUnavailable"];
+        };
+    };
+    readAccountRequests: {
+        parameters: {
+            query: {
+                /** @description The account to read of. */
+                account_id: components["parameters"]["OfAccount"];
+                /** @description Only what has a later time than this: seconds since 1970, in plain decimals, to the microsecond. */
+                since?: components["parameters"]["Since"];
+                /** @description Only what is about the request with this `X-Request-Id`. */
+                request_id?: components["parameters"]["OfRequest"];
+                /** @description At most this many. */
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of access lines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["ReadUnavailable"];
         };
     };
 }

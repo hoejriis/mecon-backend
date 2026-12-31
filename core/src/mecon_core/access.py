@@ -134,6 +134,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api readEvents: the core's own last log events, the Instance Admin's alone. The resource is the instance: only
+    # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
+    Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,
+               source="core", area="admin"),
     # admin-api: the public observation sources, the Instance Admin's alone (listSources, createSource and the
     # source.pause and source.resume actions). The resource is the instance: only the Instance Admin flag, read on
     # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
@@ -281,11 +285,13 @@ def write_allowed(grant: tokens_api.AgentGrant, row: Capability) -> bool:
 
 def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capability, resource_id: str | None) -> None:
     """An agent token reaches only its areas (``forbidden`` outside them), writes only with ``write`` access, and,
-    when it names a fleet, no resource outside that fleet (``not_found``)."""
+    when it names a fleet, no resource outside that fleet (``not_found``) and not the whole instance (``forbidden``)."""
     if row.area is None or row.area not in grant.areas:
         raise Refused("forbidden")
     if not write_allowed(grant, row):
         raise Refused("forbidden")
+    if grant.fleet_id is not None and row.resource == "instance":
+        raise Refused("forbidden")  # the whole instance is outside any one fleet
     if grant.fleet_id is None or resource_id is None:
         return
     if row.resource == "device" and not tokens_api.device_in_fleet(conn, resource_id, grant.fleet_id):

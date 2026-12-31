@@ -160,3 +160,25 @@ def test_subscribe_before_connect_is_refused():
     t = PahoTransport(client_factory=FakeClient, environ=ENV)
     with pytest.raises(TransportError):
         t.subscribe("a", 0)
+
+
+def test_a_paho_thread_that_ends_during_the_stop_does_not_lose_the_buffer(tmp_path):
+    """paho's loop_stop raises AttributeError when its thread ends between its check and its join. The stop must still
+    flush what is buffered."""
+    from helpers import make_ingester
+
+    class Racing(FakeClient):
+        def loop_stop(self):
+            self.calls.append(("loop_stop", (), {}))
+            raise AttributeError("'NoneType' object has no attribute 'join'")
+
+    ig, archive, _t, _l = make_ingester([sub_fixture("A")["cases"][2]["value"]], tmp_path, flush_interval_s=60)
+    s = ig.sessions[0]
+    s.transport = PahoTransport(client_factory=Racing, environ=dict(ENV))
+    s.transport.callbacks = s
+    ig.start()
+    s.on_message("t", b"x", False)
+    ig.stop()
+    assert "loop_stop" in names(FakeClient.instances[-1])
+    assert len(archive.read_committed()) == 1 and len(ig.buffer) == 0
+    assert s.status()["state"] == "disconnected"

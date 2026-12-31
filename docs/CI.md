@@ -147,16 +147,17 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   ran the mutants on its changed lines and the nightly runs the guarded sets, so the mutation aggregates pass with
   their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
   unchanged.
-- Each set of mutation shards has no `if` of its own and needs one small go job (`mutation-go`, `jobs-mutation-go`,
-  `mutation-changed-go`, `reader-mutation-go`) that carries the condition. The forge hands every job with an `if` to a
+- Each set of mutation shards, and each job that runs a whole set, has no `if` of its own and needs one small go job
+  (its name ends in `-go`) that carries the condition. The forge hands every job with an `if` to a
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
   push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
-  for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
-  keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
+  for runners. In core and reader-backend the go jobs ask the `test` job's plan instead. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
 - The go jobs and the mutation aggregates (`mutation-all` in core and contracts, `reader-mutation`) run on the `short`
   runners, as the `scope` jobs do, so they do not wait in the shards' queue (Issue #479). `short` has little room: a job
   there takes seconds, and `scripts/test_ci_gate.py` (`ShortRunners`) lists every one by name.
+  `mutation-report` works in nightly and manual runs only, on a long runner; in every other run it waits for a `short`
+  runner to be skipped. So does `reader-mutation-select` on a push to `main`, where it never works.
 
 ## The merge train
 

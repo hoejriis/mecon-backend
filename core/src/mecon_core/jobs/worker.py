@@ -38,6 +38,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import TypeVar
 
+from ..db import after_commit
 from ..devices import api as devices_api
 from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
@@ -131,10 +132,24 @@ class BrokerWorker:
 
     def presence(self, device: str, online: bool, source: str, broker: str) -> str:
         now = int(self.clock())
+
+        def job(c: sqlite3.Connection) -> str:
+            return self._record(c, device, online, source, broker, now)
         try:
-            return self.write(lambda c: devices_api.record_presence(c, device, online, source, broker, now))
+            return self.write(job)
         except devices_api.DevicesRefused:
             return "unknown_device"
+
+    def _record(self, c: sqlite3.Connection, device: str, online: bool, source: str, broker: str, now: int) -> str:
+        """Record a live status, and log it once committed when it changes whether the device is online. A repeat (every
+        300 s from a device) is not logged; nor is a device going silent, which no status tells."""
+        before = devices_api.presence(c, device, now)
+        outcome = devices_api.record_presence(c, device, online, source, broker, now)
+        if outcome == "recorded" and (before is None or before["online"] != online):
+            word = "online" if online else "offline"
+            after_commit(c, lambda: self.log.info("device %s is %s on broker %s", device, word, broker,
+                                                  extra={"device": device, "state": word, "broker": broker}))
+        return outcome
 
     def presence_of(self, device: str) -> dict | None:
         now = int(self.clock())
@@ -149,7 +164,7 @@ class BrokerWorker:
             for d in devices:
                 row = devices_api.presence(c, d, now)
                 if row is not None and row["said_online"] and row["broker"] == broker:
-                    devices_api.record_presence(c, d, False, row["source"], broker, now)
+                    self._record(c, d, False, row["source"], broker, now)
         self.write(job)
 
     def answer(self, result: dict) -> None:

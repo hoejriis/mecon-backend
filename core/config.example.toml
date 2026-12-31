@@ -19,6 +19,7 @@ port = 8080
 
 # [log]
 # level = "info"                 # debug, info, warn or error; one JSON line per event on stderr
+# ring_events = 2000             # how many of the newest events are kept in memory for the Instance Admin to read
 
 # Sign-in (core/README.md, "Identity"). Without this table the core serves no identity route.
 # [identity]

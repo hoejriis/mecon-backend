@@ -124,7 +124,7 @@ import sys
 
 from . import backend_import
 from . import backup as B
-from . import jsonlog
+from . import jsonlog, logring
 from .config import ConfigError, config_path, load
 from .db import connect, transaction
 from .custody import api as custody_api
@@ -964,6 +964,7 @@ def _migrate(core: Core, args: argparse.Namespace) -> int:
 def _serve(core: Core) -> int:
     # uvicorn from warn up: its info lines for a WebSocket hold the whole request line, query string included.
     jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")
+    ring = logring.attach("mecon_core", core.cfg.ring_events)
     try:
         core.open()
     except StartRefused as e:
@@ -974,7 +975,7 @@ def _serve(core: Core) -> int:
     from .app import create_app
 
     try:
-        app = create_app(core)
+        app = create_app(core, ring=ring)
     except StartRefused as e:
         core.close()
         _say(f"start refused: {e}")

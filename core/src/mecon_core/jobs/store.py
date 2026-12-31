@@ -32,6 +32,7 @@ counts nothing; every lifecycle rule above still applies on top. Without the por
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -39,7 +40,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from ..db import transaction
+from ..db import after_commit, transaction
 from . import dispatch
 from .ports import Authority, Clock, Reach, Signer
 from .routes import ROUTE_DEFAULTS, RouteSettings, RouteTx, relayable
@@ -76,6 +77,7 @@ ERRORS = {
     "conflict": "The request conflicts with an earlier request.",
     "not_found": "Not found.",
 }
+LOG = logging.getLogger("mecon_core.jobs.store")
 _NAME = re.compile(r"[a-z0-9_-]{1,64}")
 _OP = re.compile(r"[a-z]+\.[a-z]+")
 _JOB_ID = re.compile(r"job_([1-9][0-9]{0,17})")
@@ -433,10 +435,17 @@ class _Tx:
     def set_state(self, j: _Job, to: str, reason: str | None = None, device_status: str | None = None) -> None:
         if to not in TRANSITIONS.get(j.state, ()):
             raise RuntimeError(f"{j.id}: {j.state} to {to} is not a transition")
+        self.log_state(j, to, reason)
         j.state = to
         if to in TERMINAL:
             j.outcome_reason, j.outcome_status, j.outcome_at = reason, device_status, self.now
             j.claimed_by = j.lease_until = j.lease_boot = None
+
+    def log_state(self, j: _Job, to: str, reason: str | None = None) -> None:
+        """One line per state a job enters, once the change is committed: ids and the store's own words, never the
+        command (it may carry a write-only argument)."""
+        fields = {"job": j.id, "device": j.device, "state": to, "reason": reason}
+        after_commit(self.c, lambda: LOG.info("job %s is %s", fields["job"], to, extra=fields))
 
     def has_lease(self, j: _Job, worker: str) -> bool:
         return (j.claimed_by == worker and j.lease_boot == self.s.boot and j.lease_until is not None
@@ -598,7 +607,7 @@ class _Tx:
             (seq, caller, device, canon(command), key, normal, self.now, self.now, self.now + ttl))
         if via is not None:
             self.c.execute("INSERT INTO jobs_job_gateways (job_seq, via) VALUES (?, ?)", (seq, via))
-        self.load(seq)
+        self.log_state(self.load(seq), "accepted")
         return {"outcome": "created", "job_id": f"job_{seq}"}
 
     def read(self, caller: str, job_id: str) -> dict:

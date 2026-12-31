@@ -146,6 +146,9 @@ scripts:
       - group: log-keeps-credentials-out
         ids: [lg1-lg4, lg6]
         reason: "security: a field named like a credential, bytes, the HTTP client's URLs and headers and a WebSocket's query string stay out of the log lines (jsonlog.py, the same file in the core, the facade and the coverage service)"
+      - group: log-events-readers
+        ids: [er1-er6]
+        reason: "auth and security: only an Instance Admin, or its token with the admin area and no fleet, reads the instance's log events, and no credential, exception text or library line is kept in them"
     unsure:
       - group: data-dir-modes
         ids: [m1-m3]
@@ -211,6 +214,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: log-events-detail
+        ids: [er7-er13]
+        reason: "paging, bounds, gaps and repeats of the in-memory log events; availability and ordering, no authority"
       - group: log-configuration
         ids: [lg5, lg7-lg8]
         reason: "logging configuration: the service's own info lines, the JSON format of the served process, the configured level"
@@ -374,6 +380,9 @@ scripts:
       - group: bearer
         ids: [br1-br11, br13-br17, br22]
         reason: "auth: agent bearer tokens are looked up as tokens, never cookies, never cached, not with a cookie"
+      - group: log-events-route
+        ids: [ae1-ae4]
+        reason: "auth: the log events are refused without the admin area, on the core's refusal and to a token while the core cannot judge it; a bearer never clears a cookie"
       - group: token-routes
         ids: [tk1-tk4, tk10, tk12-tk17, ht1, ht4]
         reason: "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens"
@@ -466,6 +475,9 @@ scripts:
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
     not_guarded:
+      - group: log-events-merge
+        ids: [ae5-ae9]
+        reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"
       - group: native-push-relay-detail
         ids: [nf4, nf6, nf8, nf9]
         reason: "relay of a native push token's answer and capability (status of a repeat and of a removal, the conflict code, the capability name); the core enforces authority again"

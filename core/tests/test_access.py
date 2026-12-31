@@ -133,13 +133,15 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
+INSTANCE_ROWS = {"instance_events.read"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
 SOURCES_ROWS = {"sources.read", "sources.write"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | SOURCES_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | INSTANCE_ROWS | SOURCES_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

@@ -46,6 +46,7 @@ import uvicorn
 
 from helpers import make_cfg
 from identity_helpers import Recorder, key_file, token_file
+from mecon_core import logring
 from mecon_core.app import create_app
 from mecon_core.config import IdentityConfig
 from mecon_core.devices import api as devices_api
@@ -136,7 +137,8 @@ class CoreDriver:
             await self._open_leases(tmp, world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
-            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity),
+            ring = logring.attach("mecon_core")
+            self.app = _Switch(create_app(self.core, close_on_shutdown=False, identity=self.identity, ring=ring),
                                create_app(self.core, close_on_shutdown=False, identity=self.identity,
                                           discovery=self.discovery))
             self._stale_check, self.identity.stale_check = self.identity.stale_check, None  # off: no [endpoints]

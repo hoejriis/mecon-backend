@@ -170,6 +170,12 @@ level = "info"                # debug, info, warn or error
   (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
   `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
   named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
+- **The last log events.** `serve` also keeps its newest events from info up in memory (`[log] ring_events`, 2000 by
+  default, at most 20000), and `POST /admin/events` answers them to the facade for an Instance Admin, or its agent token
+  with the area `admin` and no fleet. They are the lines above without tracebacks (only the exception's class), with a
+  message cut to 500 characters, and without any library's lines. An event is kept only when `[log] level` lets it be
+  written. A device's presence is logged when it changes between online and offline, and a job at each state it enters,
+  once the change is committed. A device that goes silent writes no line: nothing arrives that says so.
 - A secret is named only by the path of a file holding it, in a key ending in `_file`, never by value. A test checks
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity

@@ -44,9 +44,10 @@ Files: [deploy/public-core-test/](../deploy/public-core-test/) (`compose.yml`, `
    ```sh
    docker exec mecon-public-core-test python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).read().decode())"
    docker exec mecon-public-core-test python -m mecon_core status
-   docker logs mecon-public-core-test 2>&1 | grep -E 'broker .* (attached|refused|lost|no connection)'
+   docker logs mecon-public-core-test 2>&1 | grep '"broker":'
    ```
-   `/healthz` answers `"status":"ok"`. The log shows `broker ... attached` and no `refused the session`.
+   `/healthz` answers `"status":"ok"`. The log holds one JSON object per line and has an
+   `info` line `broker ... attached` (`"logger":"mecon_core.jobs.broker"`) and none that says `refused the session`.
 6. **Scope check.** On the broker, a publish and a subscribe by `ext-public-core` to a topic of a device outside the
    test set are both refused. The core's own subscriptions cover the test devices' topics only. Over the same period, the existing Backend's health and message flow are unchanged.
 

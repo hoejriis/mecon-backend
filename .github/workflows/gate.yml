@@ -45,7 +45,7 @@ on:
     # against the old base would otherwise stand. A title or body edit also sends `edited`; it skips the job below.
     types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    branches: [main, 'train/**']
 permissions:
   contents: read
   statuses: write
@@ -68,7 +68,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: The gate's own tests
-        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
+        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_jsonlog_copies.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
       # Documentation links (docs-only changes start no component workflow, so the link check runs here): relative links,
       # forge links only under issues/pulls/actions/releases, GitHub mirror links naming a path in the tree (Issue #352).
       - name: Documentation links
@@ -87,6 +87,9 @@ jobs:
           base=""
           if [ "$EVENT" = pull_request ]; then
             base="$PR_BASE"
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate is planned against the main commit it was built on (scripts/ci_push_base.py).
+            base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$PUSH_BEFORE")
           elif [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$' \
                && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
             base="$PUSH_BEFORE"

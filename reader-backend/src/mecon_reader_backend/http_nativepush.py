@@ -87,7 +87,8 @@ class HttpNativePushCore:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a timeout, a refused connection, an unreadable token file
-            log.warning("core %s failed: %s", op, type(exc).__name__)
+            log.warning("core %s failed: %s", op, type(exc).__name__,
+                        extra={"operation": op, "error": type(exc).__name__})
             raise _unavailable() from None
         try:
             parsed = json.loads(raw)
@@ -98,21 +99,24 @@ class HttpNativePushCore:
             raise _unavailable()
         if status in SUCCESS[op]:
             if not valid_answer(op, parsed):
-                log.warning("core %s answered %s with a body that breaks the contract", op, status)
+                log.warning("core %s answered %s with a body that breaks the contract", op, status,
+                            extra={"operation": op, "status": status})
                 raise _unavailable()
             self._io._set_refused(False)
             return NativePushResult(status, parsed)
         codes = REFUSALS.get(status)
         if codes is None or not isinstance(parsed, dict) or parsed.get("code") not in codes \
                 or not isinstance(parsed.get("retryable"), bool) or not set(parsed) <= {"code", "retryable", "retry_after_s"}:
-            log.warning("core %s answered %s, which the contract does not declare there", op, status)
+            log.warning("core %s answered %s, which the contract does not declare there", op, status,
+                        extra={"operation": op, "status": status})
             raise _unavailable()
         self._io._set_refused(False)
         code = parsed["code"]
         if code == "malformed_request":
             if op not in self._malformed_logged:
                 self._malformed_logged.add(op)
-                log.error("core refused this adapter's %s request as malformed_request: an adapter bug", op)
+                log.error("core refused this adapter's %s request as malformed_request: an adapter bug", op,
+                          extra={"operation": op})
             raise _unavailable()
         if code == "core_unavailable":
             raise _unavailable()

@@ -24,7 +24,8 @@
  * list entries the change touches, and one in SAMPLE_EVERY of the others, chosen by a seed from the head commit
  * (MUTATION_SEED, else HEAD), so a re-run of the same commit runs the same sample. A changed test, helper, fixture
  * or contract file still selects every mutant, as do a full run (MUTATION_BASE unset) and MUTATION_SAMPLE=off. A
- * script that asks for `detail` (device management) samples by its own rule. The same rule is in
+ * script that asks for `detail` (device management) samples by its own rule, and caps the mutants it adds through its
+ * reach map with `capReach`. The same rule, without the reach part, is in
  * scripts/mutation_select.py for the Python scripts.
  */
 import { spawnSync } from 'node:child_process';
@@ -255,4 +256,18 @@ export const sample = (mutants, { changed, contentOf, fileOf, patternsOf, always
   for (const m of hashed) if (!chosen.has(m) && hash.get(m) % BigInt(every) === 0n) { chosen.add(m); parts[2]++; }
   if (!chosen.size) { chosen.add(hashed[0]); parts[2] = 1; }
   return { selected: mutants.filter((m) => chosen.has(m)), parts };
+};
+
+/**
+ * The cap on the mutants a script adds because their tests execute a changed line of a test or helper (`extra`, from its
+ * reach map): one twentieth of the set (`total` mutants), rounded up. At or below it all of them run; above it, the ones
+ * with the lowest seeded hash do, in list order, and the nightly rotation runs the rest. The mutants the change selects
+ * by itself (changed lines, changed list entries) are not passed here, so they are never dropped.
+ */
+export const capReach = (extra, { total, seed = '', every = SAMPLE_EVERY, idOf = (m) => m.id }) => {
+  const cap = Math.ceil(total / every);
+  if (extra.length <= cap) return extra;
+  const ranked = extra.map((m) => [seeded(seed, idOf(m)), m]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const kept = new Set(ranked.slice(0, cap).map(([, m]) => m));
+  return extra.filter((m) => kept.has(m));
 };

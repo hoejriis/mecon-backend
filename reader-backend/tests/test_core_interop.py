@@ -84,13 +84,25 @@ def test_the_web_push_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
+LEASE_CASES = [c for f, c in load_cases() if f == "leases"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", LEASE_CASES, ids=[c["id"] for c in LEASE_CASES])
+def test_the_offline_lease_cases_against_the_core(case):
+    """The core holds no identities or channels of its own yet (Issue #541): the driver's lease directory gives the
+    world's, so these cases show the lease, its signature, the switches and the keys, not where a name comes from."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
 CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"push-{n:02d}" for n in range(1, 25) if n != 21),  # push-21 needs a conversation to mute
-              *(f"discovery-{n:02d}" for n in range(1, 14))]
+              *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 
 

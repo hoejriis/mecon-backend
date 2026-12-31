@@ -13,7 +13,7 @@ link's page would show), ``invite-link`` (a mailed invitation's token), ``login-
 ``unissued-request-id`` (a well-formed request id this core never issued), ``end-session``, ``age-out-events`` and
 ``session-authority-down``/``-up``; for the reader-core cases ``issue-session``, ``user-id``, ``end-session`` and
 ``expire-session`` (by ``session_ref``), ``core-degraded``/``-recovered``, ``age-out-events``, ``reassign-device`` and
-``device-status`` (reader-core draft 14), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
+``device-status`` (reader-core draft 14), the switches ``sending`` and ``lease_signing`` (the lease cases), and the switch ``endpoint_discovery`` (the discovery cases: off, the world's
 start, is a core with no ``[endpoints]``). The facade isolation suite (reader-backend/tests/test_core_isolation.py)
 also uses ``disable_account``, which no published case names. Every other action is missing here on purpose, so the harness reports the
 cases that use it as not applicable. Messaging, sends, identities and the other capabilities are not served by this
@@ -54,6 +54,7 @@ from mecon_core.devices import store as dstore
 from mecon_core.errors import CoreUnavailable
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import store, tokens
+from mecon_core.leases import api as leases_api
 from mecon_core.service import Core
 
 # The coverage service (coverage/src) stands in for the Deployment's coverage ingestion route, reading this core's file.
@@ -84,6 +85,30 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+class _LeaseDirectory:
+    """The port of offline leases to identities, channels and the send switch, from the world: the core holds none of
+    them yet (Issue #541)."""
+
+    def __init__(self, driver: "CoreDriver", world: dict) -> None:
+        self.driver, self.world = driver, world
+        self.sending = world.get("switches", {}).get("sending") != "off"
+
+    def _user(self, account_id: str) -> dict:
+        return next(u for n, u in self.world["users"].items() if self.driver.accounts[n] == account_id)
+
+    def sending_enabled(self, conn) -> bool:
+        return self.sending
+
+    def identities(self, conn, account_id: str) -> list:
+        mine = {n: self.world["identities"][n] for n in self._user(account_id).get("identities", [])}
+        return [leases_api.LeaseIdentity(f"idn_{n}", self.driver.devices.get(i.get("device"), ""),
+                                         i.get("can_send", True)) for n, i in mine.items()]
+
+    def channels(self, conn, account_id: str) -> list[str]:
+        fleet = self._user(account_id).get("fleet")
+        return [f"channel_{n}" for n, c in self.world.get("channels", {}).items() if fleet in c.get("fleets", [])]
+
+
 class CoreDriver:
     def __init__(self) -> None:
         self.core = self.identity = self.mailer = self.app = self.discovery = self._stale_check = None
@@ -110,6 +135,7 @@ class CoreDriver:
                 self.identity.push_native = world["switches"]["push_native"] == "on"
             self._open_web_push(tmp, world)
             await self._seed(world)
+            await self._open_leases(tmp, world)
             port = _free_port()
             self.discovery = _Degradable(_discovery(tmp))
             ring = logring.attach("mecon_core")
@@ -171,6 +197,30 @@ class CoreDriver:
         push.key = self._vapid_key()
         await self.identity.write(lambda c: identity_api.forget_web_push_keys(c, push.key.key_id))
 
+    async def _open_leases(self, tmp: pathlib.Path, world: dict) -> None:
+        """Offline leases as ``[leases]`` configures them, with the world's ``lease_signing`` switch."""
+        self._lease_dir, self._leases = tmp, leases_api.Leases(None, _LeaseDirectory(self, world))
+        await self.rotate_lease_key()
+        self._lease_signing(world.get("switches", {}).get("lease_signing", "on"))
+
+    async def rotate_lease_key(self) -> None:
+        """What an operator does: a new key file, and a start with it."""
+        path = str(self._lease_dir / f"lease-key-{secrets.token_hex(4)}")
+        leases_api.generate_key_file(path)
+        loaded = await self.identity.write(lambda c: leases_api.load(c, path, self.identity.now()))
+        self._leases.key = self._lease_key = loaded.key
+
+    async def revoke_lease_keys(self) -> None:
+        """The operator revokes every key on record, then starts with a new one."""
+        await self.identity.write(lambda c: [leases_api.revoke(c, k[0], self.identity.now())
+                                             for k in leases_api.keys(c)])
+        await self.rotate_lease_key()
+
+    def _lease_signing(self, value: str) -> None:
+        """``on``; ``off``: the core offers leases and cannot sign (no usable key file); ``absent``: no ``[leases]``."""
+        self._leases.key = self._lease_key if value == "on" else None
+        self.identity.leases = None if value == "absent" else self._leases
+
     def _open_coverage(self, tmp: pathlib.Path, world: dict) -> None:
         """A world that lists the `coverage_sources` switch serves native coverage credentials: the core's capability
         follows the switch, and the coverage service runs in process over this core's own database file."""
@@ -212,6 +262,12 @@ class CoreDriver:
         if switch == "push_throttle" and self.identity.web_push is not None:
             limit = self.identity.web_push.test_limit
             limit.limit = 0 if value == "on" else limit.limit
+            return
+        if switch == "lease_signing":
+            self._lease_signing(value)
+            return
+        if switch == "sending":  # the core serves no sends yet; the switch reaches the leases
+            self._leases.directory.sending = value == "on"
             return
         if switch != "coverage_sources" or self.coverage is None:
             raise NotApplicable(f"switch {switch}: this core has no such hook")

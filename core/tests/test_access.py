@@ -139,11 +139,13 @@ PUSH_WEB_ROWS = {"push_web.manage"}
 INSTANCE_ROWS = {"instance_events.read"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
 SOURCES_ROWS = {"sources.read", "sources.write"}
+# Offline leases: the caller's own session. No area: no agent token reaches them.
+LEASE_ROWS = {"leases.issue", "leases.keys"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | PUSH_WEB_ROWS | INSTANCE_ROWS | SOURCES_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | PUSH_WEB_ROWS | INSTANCE_ROWS | SOURCES_ROWS | LEASE_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

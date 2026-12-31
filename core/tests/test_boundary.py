@@ -126,6 +126,8 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write"),
                       "/observations/sources/list": ("listSources", "sources.read"),
                       "/observations/sources/create": ("createSource", "sources.write"),
+                      "/reader/leases/create": ("createLease", "leases.issue"),
+                      "/reader/leases/keys": ("listLeaseKeys", "leases.keys"),
                       "/push-native/put": ("registerNativePush", "push_native.manage"),
                       "/push-native/delete": ("deregisterNativePush", "push_native.manage"),
                       "/reader/push/key/get": ("getPushKey", "push_web.manage"),

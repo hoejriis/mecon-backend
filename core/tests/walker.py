@@ -29,6 +29,7 @@ from mecon_core.coverage_sources import store as cstore
 from mecon_core.identity import api as identity_api
 from mecon_core.identity import nativepush as nstore
 from mecon_core.identity import webpush as wstore
+from mecon_core.leases import api as lapi
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
@@ -44,7 +45,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "getPushPreferences": "web_push", "updatePushPreferences": "web_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
-              "listSources": "sources", "createSource": "sources"}
+              "listSources": "sources", "createSource": "sources", "createLease": "leases",
+              "listLeaseKeys": "leases"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
@@ -63,9 +65,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "web_push", "grant",
-         "fleet_reads", "sources", "logout")
+         "fleet_reads", "sources", "leases", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "web_push", "grant",
-                           "fleet_reads", "sources", "logout"})
+                           "fleet_reads", "sources", "leases", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -238,7 +240,7 @@ class Walker:
             if route.operation == "createSource":
                 return [{"caller": ref, "key": f"walk-src-{who}", "body": {"name": f"walk source {who}"}}]
             return [{"caller": ref}]
-        if route.cls == "logout":
+        if route.cls in ("leases", "logout"):
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
 
@@ -323,6 +325,13 @@ class Walker:
         return rep
 
 
+def lapi_key(w: World) -> str:
+    """A made-up lease signing key file: the walk's core issues offline leases."""
+    path = os.path.join(w.rig.core.cfg.data_dir, "..", "lease-key")
+    lapi.generate_key_file(path)
+    return path
+
+
 def prepare(w: World) -> None:
     """The world as the walk sees it: a device status of every device (spares included), and a bridge token minted by
     each device's holder for it (``w.tokens``); then alice's dev_r moved to dora (which revokes alice's token for it:
@@ -330,6 +339,7 @@ def prepare(w: World) -> None:
     device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
+    w.rig.identity.leases = tx(w.c, lapi.load, lapi_key(w), int(w.rig.clock()))
     w.coverage = {}
     key = identity_api.generate_web_push_key(os.path.join(w.rig.core.cfg.data_dir, "walk-web-push-key"))
     w.rig.identity.web_push = identity_api.WebPush(True, key, "mailto:walk@example.org", ("push.example.org",),

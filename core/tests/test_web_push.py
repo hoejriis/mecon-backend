@@ -549,6 +549,8 @@ def test_the_config_table(tmp_path):
             parse({**base, "identity": identity, "web_push": {k: v for k, v in table.items() if k != key}})
     with pytest.raises(ConfigError, match="another key's file"):
         read(key_file="/s/x/../manager")
+    with pytest.raises(ConfigError, match="another key's file"):  # the offline leases' key
+        parse({**base, "identity": identity, "leases": {"signing_key_file": "/s/vapid"}, "web_push": table})
     for subject in ("operator@example.org", "http://example.org", "mailto:", "mailto:a b@c", "https://"):
         with pytest.raises(ConfigError, match="web_push.subject"):
             read(subject=subject)

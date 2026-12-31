@@ -102,6 +102,8 @@ class Identity:
         # Web Push: set by the app when the core has ``[web_push]``. None: no lookup names the capability and every
         # operation is 404.
         self.web_push = None
+        # Offline leases: set by the app when the core has ``[leases]``; None, and both lease operations are 404.
+        self.leases = None
         # Endpoint discovery (``ses-stale``): ``stale_check(now)`` is set by the app when the core has discovery. A write
         # on an exchanged session is denied ``authorization_stale`` while it is True; a core without it is never stale.
         self.stale_check: Callable[[int], bool] | None = None

@@ -13,7 +13,8 @@ session lookup and its revocation feed, and the reader-core session operations, 
 the caller-scoped reader-core operations ``listDevices`` (``devices``) and ``readEvents`` (``messaging``), and the
 access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``tokens``), and, with
 ``[coverage_sources]`` configured, the seven native coverage credential operations (``coverage_sources``), with
-``[web_push]`` configured, the seven Web Push operations (``identity.webpush``), and the two
+``[web_push]`` configured, the seven Web Push operations (``identity.webpush``), with
+``[leases]`` configured, the two offline lease operations (``leases``), and the two
 native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
@@ -78,6 +79,7 @@ from . import fleet_receivers
 from .errors import CoreUnavailable, StartRefused
 from .identity import api as identity_api
 from .jobs import api as jobs_api
+from .leases import api as leases_api
 from .logring import Ring
 from .messaging import api as messaging_api
 from .service import Core, write_probe
@@ -255,6 +257,19 @@ def build_web_push(core: Core) -> "identity_api.WebPush | None":
     return identity_api.WebPush(True, key, cfg.subject, cfg.hosts, clock=core.clock)
 
 
+def build_leases(core: Core) -> "leases_api.Leases | None":
+    """The offline leases when ``[leases]`` is configured, else None. Refuses the start (``StartRefused``) with the
+    leases module behind its head, never for the key file: a core that cannot sign leases still serves the rest."""
+    cfg = core.cfg.leases
+    if cfg is None:
+        return None
+    if leases_api.MODULE.name in core.at_head_missing():
+        raise StartRefused("[leases] needs the leases module at its head")
+    now = int(core.clock())
+    return core.writers[leases_api.MODULE.file].call(
+        lambda c: leases_api.load(c, cfg.signing_key_file, now), timeout=60)
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
                monotonic: Callable[[], float] = time.monotonic,
                identity: "identity_api.Identity | None" = None,
@@ -297,6 +312,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         custody = build_custody(core)
     if identity is not None and identity.web_push is None:
         identity.web_push = build_web_push(core)
+    if identity is not None and identity.leases is None:
+        identity.leases = build_leases(core)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
@@ -417,6 +434,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += observations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
         routes += identity_api.web_push_routes(identity)
+        routes += leases_api.routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)

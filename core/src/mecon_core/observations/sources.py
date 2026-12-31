@@ -100,6 +100,7 @@ def create(conn: sqlite3.Connection, actor_id: str, key: object, body: object, n
                  "VALUES (?, ?, ?, 'active', ?)", (source_id, b["name"], b["contact"], now))
     row = conn.execute(f"SELECT {_COLUMNS} FROM observations_sources WHERE source_id = ?", (source_id,)).fetchone()
     answer = _view(row, now)
+    audit(conn, now, actor_id, "source_created", source_id)
     conn.execute("INSERT INTO observations_source_keys (actor_id, key, request_hash, source_id, answer, created_at) "
                  "VALUES (?, ?, ?, ?, ?, ?)", (actor_id, key, digest, source_id,
                                                json.dumps(answer, sort_keys=True, separators=(",", ":")), now))
@@ -125,3 +126,17 @@ def move(conn: sqlite3.Connection, action: str, source_id: str) -> str:
 def offered(conn: sqlite3.Connection) -> list[str]:
     """The ids of the sources the capture side may use: the active ones. A paused or retired source is not offered."""
     return [r[0] for r in conn.execute("SELECT source_id FROM observations_sources WHERE state = 'active' ORDER BY seq")]
+
+
+def audit(conn: sqlite3.Connection, now: int, actor_id: str, action: str, source_id: str) -> None:
+    """One audit entry, in the caller's write transaction: the action, its subject and who did it, never a value."""
+    conn.execute("INSERT INTO observations_audit (at, actor_id, action, scope, subject_id) VALUES (?, ?, ?, 'source', ?)",
+                 (now, actor_id, action, source_id))
+
+
+def audit_entries(conn: sqlite3.Connection) -> list[dict]:
+    """Every audit entry, oldest first (the admin-api ``readAudit`` route comes with the module's audit slice)."""
+    return [{"at": at, "actor_id": actor, "action": action, "scope": scope, "subject_id": subject}
+            for at, actor, action, scope, subject in conn.execute(
+                "SELECT at, actor_id, action, scope, subject_id FROM observations_audit ORDER BY seq")]
+

@@ -38,7 +38,8 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
-              "getJob": "job_reads", "listJobs": "job_reads", "getBrokerStatus": "job_reads"}
+              "getJob": "job_reads", "listJobs": "job_reads", "getBrokerStatus": "job_reads",
+              "listSources": "sources", "createSource": "sources"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 # getJob is one of them because no caller of the walk has made a job: its answers are read in test_token_reads.py.
@@ -47,7 +48,8 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant", "getJob"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices", "getBrokerStatus"})
+                         "listFleetAccounts", "getDevice", "listFleetDevices", "getBrokerStatus",
+                         "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -56,9 +58,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "job_reads", "logout")
+         "job_reads", "sources", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "job_reads", "logout"})
+                           "job_reads", "sources", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -216,6 +218,11 @@ class Walker:
         if route.cls == "job_reads":
             if route.operation == "getJob":
                 return [{"caller": ref, "job_id": j} for j in ("job-1", "job-1000000001")]
+            return [{"caller": ref}]
+        if route.cls == "sources":
+            # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.
+            if route.operation == "createSource":
+                return [{"caller": ref, "key": f"walk-src-{who}", "body": {"name": f"walk source {who}"}}]
             return [{"caller": ref}]
         if route.cls == "logout":
             return [{"caller": ref}]

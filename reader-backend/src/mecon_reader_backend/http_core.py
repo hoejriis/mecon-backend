@@ -185,14 +185,16 @@ class HttpReaderCore:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a timeout, a refused connection, an unreadable token file
-            log.warning("reader core %s failed: %s", op, type(exc).__name__)
+            log.warning("reader core %s failed: %s", op, type(exc).__name__,
+                        extra={"operation": op, "error": type(exc).__name__})
             raise _unavailable() from None
         try:
             return self._answer(op, status, raw, retry_after)
         except CoreError:
             raise
         except Exception as exc:  # noqa: BLE001 - no answer, however built, may escape as anything but CoreError
-            log.warning("reader core %s answer could not be read: %s", op, type(exc).__name__)
+            log.warning("reader core %s answer could not be read: %s", op, type(exc).__name__,
+                        extra={"operation": op, "error": type(exc).__name__})
             raise _unavailable() from None
 
     async def _send(self, req: httpx.Request) -> tuple[int, bytes, str | None]:
@@ -213,7 +215,8 @@ class HttpReaderCore:
             self._set_refused(True)  # our own token was refused: a configuration fault, never the caller's
             raise _unavailable()
         if status not in responses:
-            log.warning("reader core %s answered %s, which the operation does not declare", op, status)
+            log.warning("reader core %s answered %s, which the operation does not declare", op, status,
+                        extra={"operation": op, "status": status})
             raise _unavailable()
         schema = responses[status]
         if 200 <= status < 300:
@@ -222,7 +225,8 @@ class HttpReaderCore:
                 return status, None
             body = _json(raw)
             if body is _NOT_JSON or not valid(schema, body):
-                log.warning("reader core %s answered %s with a body that breaks %s", op, status, schema)
+                log.warning("reader core %s answered %s with a body that breaks %s", op, status, schema,
+                            extra={"operation": op, "status": status, "schema": schema})
                 raise _unavailable()
             self._set_refused(False)
             return status, body
@@ -234,7 +238,8 @@ class HttpReaderCore:
         if schema is None or body is _NOT_JSON or not valid(schema, body) \
                 or body["code"] not in refusal_codes(op, status) \
                 or (body["code"] == "rate_limited" and body["retryable"] is not True):  # rate_limited is retryable
-            log.warning("reader core %s answered %s with a refusal the contract does not declare there", op, status)
+            log.warning("reader core %s answered %s with a refusal the contract does not declare there", op, status,
+                        extra={"operation": op, "status": status})
             raise _unavailable()
         self._set_refused(False)
         code = body["code"]
@@ -242,7 +247,8 @@ class HttpReaderCore:
             # This adapter sent a body the contract refuses: our bug, never an answer about the caller.
             if op not in self._malformed_logged:
                 self._malformed_logged.add(op)
-                log.error("reader core refused this adapter's %s request as malformed_request: an adapter bug", op)
+                log.error("reader core refused this adapter's %s request as malformed_request: an adapter bug", op,
+                          extra={"operation": op})
             raise _unavailable()
         if code == "core_unavailable":
             raise _unavailable()
@@ -437,7 +443,8 @@ class HttpReaderCore:
         _, b = await self._call("readEvents", body, timeout_s=wait + self.events_margin_s)
         if any(e["kind"] == "session_revoked" for e in b["events"]):
             # The contract: the core never sends it; the facade frames it. One in a batch would sign the user out.
-            log.warning("reader core readEvents answered a session_revoked envelope, which the contract forbids")
+            log.warning("reader core readEvents answered a session_revoked envelope, which the contract forbids",
+                        extra={"operation": "readEvents"})
             raise _unavailable()
         return EventBatch(events=b["events"], cursor=b["cursor"])
 

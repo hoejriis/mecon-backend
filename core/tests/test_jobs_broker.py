@@ -570,6 +570,39 @@ def test_the_paho_link_never_logs_its_credential(tmp_path, caplog):
     assert all(BACKEND_CREDENTIAL not in str(r.args) for r in caplog.records)
 
 
+def test_a_session_whose_paho_thread_ends_during_the_stop_is_still_lost_and_retried(tmp_path):
+    """paho's loop_stop raises AttributeError when its thread ends between its check and its join. The link must still
+    tell the transport and reconnect: without that the broker stays connected in the core's books, and dead."""
+    from mecon_core.jobs.mqtt import PahoLink
+
+    class Client:
+        def disconnect(self):
+            pass
+
+        def loop_stop(self):
+            raise AttributeError("'NoneType' object has no attribute 'join'")
+
+    class Transport:
+        lost_names: list[str] = []
+        failed_names: list[str] = []
+
+        def lost(self, name):
+            self.lost_names.append(name)
+
+        def failed(self, name):
+            self.failed_names.append(name)
+
+    cfg, transport = broker_cfg(tmp_path), Transport()
+    link = PahoLink(BrokerUrl("127.0.0.1:1", "127.0.0.1", 1, False, False), cfg, transport, retry_s=3600)
+    link._client, link._up, link._session = Client(), True, 7
+    try:
+        link._fail(7)
+        assert transport.failed_names == [link.name], "the broker status shows the end of the connection too"
+        assert transport.lost_names == [link.name] and link._timer is not None and link._timer.is_alive()
+    finally:
+        link.stop()
+
+
 def test_store_defaults_still_redeliver_and_the_worker_does_not():
     assert jobs_api.DEFAULTS.redeliver_unanswered is True
     assert jobs_api.WORKER_SETTINGS.redeliver_unanswered is False

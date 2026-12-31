@@ -53,7 +53,6 @@ import asyncio
 import contextlib
 import logging
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -67,6 +66,7 @@ from starlette.routing import Route
 from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
+from .observations import api as observations_api
 from .custody import api as custody_api
 from .devices import api as devices_api
 from .fleets import reads as fleet_reads
@@ -341,7 +341,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                         hook, now, "broker retry", stop=stop_removals.is_set)
                 out = await run_in_threadpool(attempt)
                 if out["removed"] or out["pending"]:
-                    LOG.info("broker login removal: %d removed, %d pending", out["removed"], out["pending"])
+                    LOG.info("broker login removal: %d removed, %d pending", out["removed"], out["pending"],
+                             extra={"removed": out["removed"], "pending": out["pending"]})
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - a failed round never stops the next
@@ -357,7 +358,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         if identity is not None and enrolments is not None and enrolments.broker_enrolment is not None:
             try:  # counts only: a device without a broker login is repaired by ``broker ensure-client``
                 missing = await identity.read(devices_api.devices_without_broker_login)
-                LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing))
+                LOG.info("broker sweep: %d enrolled device(s) without a broker login", len(missing),
+                         extra={"devices": len(missing)})
             except Exception:  # noqa: BLE001 - the sweep never stops the start
                 LOG.error("broker sweep failed", exc_info=True)
             admin = getattr(enrolments.broker_enrolment, "admin", None)
@@ -375,7 +377,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                     await t
             if close_on_shutdown:
                 await run_in_threadpool(core.close)
-                print("mecon-core stopped: writers drained, files closed", file=sys.stderr, flush=True)
+                LOG.info("mecon-core stopped: writers drained, files closed")
 
     routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
     if identity is not None:
@@ -386,6 +388,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += messaging_api.routes(identity)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
+        routes += observations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
         if enrolments is not None:

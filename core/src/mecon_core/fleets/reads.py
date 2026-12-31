@@ -203,7 +203,8 @@ def read_routes(identity, enrolment: bool = False) -> list[Route]:
             return devices.owned_fleets(c, allowed.account_id, within), devices.fleets_without_owner(c)
         rows, ownerless = await identity.read(read)
         if ownerless:
-            LOG.warning("%d fleet(s) have no owner: %s", len(ownerless), ", ".join(ownerless))
+            LOG.warning("%d fleet(s) have no owner: %s", len(ownerless), ", ".join(ownerless),
+                        extra={"fleets": ", ".join(ownerless), "count": len(ownerless)})
         return 200, {"items": [{"fleet_id": f, "name": n, "device_count": d, "owner_count": o,
                                 "health_policy": {"every_s": HEALTH_EVERY_DEFAULT_S}} for f, n, d, o in rows]}
 

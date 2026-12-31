@@ -1655,7 +1655,7 @@ const worker = async (dir) => {
     if (text === backup) throw new Error(`${m.id}: mutation changed nothing`);
     writeFileSync(path, text);
     const reaching = reachOf(m);
-    const r = await runTests.mutant(dir, reaching ? { only: reaching } : {});
+    const r = await runTests.mutant(dir, { ...(reaching ? { only: reaching } : {}), group: m.id.replace(/\d+$/, '') });
     writeFileSync(path, backup);
     let line = `${m.id}: ${m.description}\n`;
     if (r.uncovered) { uncovered.push(m.id); line += '  UNCOVERED (no test executes this line)'; }

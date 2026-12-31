@@ -108,3 +108,30 @@ def test_each_broker_of_two_logins_gets_its_own_login_as_client_id(tr):
         assert StubClient.instances[-1].k["client_id"] == user
     with pytest.raises(TransportError):
         t.connect(replace(BROKER, username=None), WILL, [])  # nothing to use: refused, never generated
+
+
+def test_a_paho_thread_that_ends_during_the_stop_does_not_end_the_bridge(monkeypatch):
+    """paho's loop_stop raises AttributeError when its thread ends between its check and its join. The bridge must go on
+    to its next session, and its shutdown must still count what it drops."""
+    from conftest import Rig
+
+    class Racing(StubClient):
+        def loop_stop(self):
+            self.calls.append("loop_stop")
+            raise AttributeError("'NoneType' object has no attribute 'join'")
+
+    StubClient.instances = []
+    monkeypatch.setattr(pt.mqtt, "Client", Racing)
+    rig = Rig()
+    t = pt.PahoTransport("cid", 30)
+    t.callbacks, rig.bridge.transport = rig.bridge, t
+    rig.step(3)
+    first = StubClient.instances[-1]
+    first.on_connect_fail(None, None)
+    rig.step(400, dt=1.0)
+    assert "loop_stop" in first.calls and len(StubClient.instances) >= 2  # the session ended and another began
+    last = StubClient.instances[-1]
+    rig.bridge._up.append(object())
+    rig.bridge.stop()
+    assert "loop_stop" in last.calls
+    assert rig.metrics.get("upstream_dropped_total", "shutdown") == 1 and rig.dev.closed

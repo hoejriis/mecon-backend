@@ -76,6 +76,9 @@
     broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
     broker_ca = "<base64 DER, at most 1920 characters>"
 
+    [leases]                      # optional; issues offline leases (needs [identity])
+    signing_key_file = "/run/secrets/lease_key"         # the Ed25519 seed mecon-core leases keygen made (mode 600)
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
 it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
@@ -171,6 +174,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "custody": {
         "kek_dir": (str, True, None),
     },
+    "leases": {
+        "signing_key_file": (str, True, None),
+    },
     "identity.smtp": {
         "host": (str, True, None),
         "port": (int, True, (1, 65535)),
@@ -182,7 +188,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
 }
 # absent: the feature is off
 OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
-                   "deployment", "enrolment", "endpoints", "custody")
+                   "deployment", "enrolment", "endpoints", "custody", "leases")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -296,6 +302,13 @@ class CustodyConfig:
 
 
 @dataclass(frozen=True)
+class LeasesConfig:
+    """Offline leases are issued: the file of the key that signs them. It is read at start only, and a file that cannot
+    be used does not refuse the start (``leases.api.load``)."""
+    signing_key_file: str
+
+
+@dataclass(frozen=True)
 class FleetReceiversConfig:
     """``[fleet_receivers]``: the public map feed's ``GET /fleet-receivers`` (contracts/fleet-receivers/v1). The token is
     this operation's own and is accepted for nothing else; ``owner_account_id`` is the instance's owner, whose fleets'
@@ -327,6 +340,7 @@ class Config:
     enrolment: EnrolmentConfig | None = None
     custody: CustodyConfig | None = None
     fleet_receivers: FleetReceiversConfig | None = None
+    leases: LeasesConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -607,17 +621,32 @@ def parse(data: dict) -> Config:
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     custody = _custody(tables, data_dir, backup_dir, endpoints, deployment)
+    leases = _leases(tables, identity, (signer and signer.manager_key_file, deployment and deployment.root_key_file,
+                                        endpoints and endpoints.instance_key_file))
     coverage = tables.get("coverage_sources")
     receivers = tables.get("fleet_receivers")
     if receivers is not None and not str(receivers["owner_account_id"]).strip():
         raise ConfigError("fleet_receivers.owner_account_id is empty")
     return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
                   broker_admin=broker_admin, signer=signer,
-                  deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
+                  deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody, leases=leases,
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]
+
+
+def _leases(values: dict[str, dict[str, object]], identity: IdentityConfig | None,
+            others: tuple[str | None, ...]) -> LeasesConfig | None:
+    t = values.get("leases")
+    if t is None:
+        return None
+    if identity is None:
+        raise ConfigError("[leases] needs [identity]: a lease is issued to a signed-in caller")
+    path = str(t["signing_key_file"])
+    if os.path.abspath(path) in {os.path.abspath(o) for o in others if o is not None}:
+        raise ConfigError("leases.signing_key_file is another key's file: a lease has a key of its own")
+    return LeasesConfig(signing_key_file=path)
 
 
 def _present(data: dict, table: str) -> bool:

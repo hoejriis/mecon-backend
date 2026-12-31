@@ -1,6 +1,6 @@
 {
  "contract": "mecon-admin-api",
- "version": "1.0.0-draft.3",
+ "version": "1.0.0-draft.4",
  "status": "Draft; target, not built, except readEvents, which the Reader facade serves. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
  "builds_on": {
   "settings_scopes": "settings-scopes/v1",
@@ -440,7 +440,7 @@
   },
   {
    "id": "ad-retention",
-   "text": "The retention in force is shown as configured and effective: the effective value of observations and of coverage is never above 365 days, whatever is configured. A disabled account's data is kept 30 days and a marker 30 days beyond the retention. Setting a retention is the settings contract's."
+   "text": "The retention in force is shown as configured and effective: the effective value of observations and of coverage is never above 365 days, whatever is configured. Each says its `source`: `override` when an administrator set it, else `default`, the default of the settings contract (90 days for observations, 365 for coverage). A disabled account's data is kept 30 days and a marker 30 days beyond the retention. Setting a retention is the settings contract's."
   },
   {
    "id": "ad-recovery-key",
@@ -645,6 +645,14 @@
     "ad-idempotent",
     "ad-action-id",
     "ad-peer-node"
+   ]
+  },
+  {
+   "id": "dc-retention-source",
+   "by": "contract author, from building the core",
+   "decision": "Draft.3 adds `source` to each retention. A default is not a decision an administrator made, and a service configured with another window keeps it until one is set, so a client must be able to say which it shows.",
+   "rules": [
+    "ad-retention"
    ]
   },
   {

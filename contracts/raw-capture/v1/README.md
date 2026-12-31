@@ -106,7 +106,7 @@ Capture bursts must not delay device control or user requests. An archive holds 
 - Rows are never changed after commit. The only removal is retention (below).
 - The inbox is a series of **time-split files**: one file per UTC day, chosen by `received_at`. The writer writes only to the file of the current period. An earlier file is closed and never written again.
 - `capture_id` runs on **across files**: the first capture of a new file has a higher `capture_id` than the last of the file before. So one number orders the whole inbox.
-- **Retention is a file delete.** A file is deleted once every capture in it is older than the Deployment's retention for observations, the Instance Admin's observation retention setting (365 days by default, owner, 7 December 2026). So a capture is kept at most one file period longer than retention. A file is never deleted while it holds a capture past a reader's cursor (below): unprocessed captures are not removed by retention.
+- **Retention is a file delete.** A file is deleted once every capture in it is older than the Deployment's retention for observations, the Instance Admin's observation retention setting (90 days by default, owner, 29 December 2026; it was 365). So a capture is kept at most one file period longer than retention. A file is never deleted while it holds a capture past a reader's cursor (below): unprocessed captures are not removed by retention.
 
 **The flush rule.**
 - A producer flushes its buffer to the inbox about **every 5 seconds or at about 5,000 captures, whichever comes first**.

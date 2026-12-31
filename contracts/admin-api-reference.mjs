@@ -9,12 +9,14 @@ import { CATALOGUE, PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWo
 import { CONTRACT_VERSION as FEDERATION_VERSION, STALE_AUTHZ_S } from './federation-reference.mjs';
 
 export { PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWorld };
-export const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 /** The one principal of settings-scopes/v1 that every route of this contract needs, and the only one it looks at. */
 export const ADMIN_PRINCIPAL = 'instance_admin';
 export const DAY_S = 86400;
 /** The retention of a disabled account's data, in days: the read-only key of settings-scopes/v1. */
 export const DISABLED_ACCOUNT_DAYS = CATALOGUE.find((c) => c.scope === 'deployment' && c.key === 'retention.disabled_user_days').default;
+/** The retention in force for a class nobody has set: the default of its key in settings-scopes/v1. */
+export const RETENTION_DEFAULTS = Object.fromEntries(['observations_days', 'coverage_days'].map((k) => [k, CATALOGUE.find((c) => c.scope === 'deployment' && c.key === `retention.${k}`).default]));
 /** No retention of observations or coverage is longer than this (owner, 2026-12-02), and a setting above it is read as it. */
 export const RETENTION_MAX_DAYS = 365;
 /** A marker (a tombstone or the retirement of a source) is kept this many days beyond the retention (owner, 2026-12-02). */
@@ -216,6 +218,9 @@ export class AdminDeployment {
       ...(n.last_action ? { last_action: { ...n.last_action } } : {}),
     };
   }
+  /** What is configured for a class: the value an administrator set, or the default (null in the state is "not set"). */
+  configuredDays(k) { return this.retention[k] ?? RETENTION_DEFAULTS[k]; }
+  retentionOf(k) { return { configured: this.configuredDays(k), effective: this.effectiveDays(this.configuredDays(k)), source: this.retention[k] === null ? 'default' : 'override' }; }
   effectiveDays(configured) { return Math.min(configured, RETENTION_MAX_DAYS); }
 
   // ---- reads
@@ -278,10 +283,8 @@ export class AdminDeployment {
   getRetention(actor) {
     const g = this.gate(actor);
     if (g) return g;
-    const r = this.retention;
     return this.ok(200, {
-      observations_days: { configured: r.observations_days, effective: this.effectiveDays(r.observations_days) },
-      coverage_days: { configured: r.coverage_days, effective: this.effectiveDays(r.coverage_days) },
+      observations_days: this.retentionOf('observations_days'), coverage_days: this.retentionOf('coverage_days'),
       disabled_account_days: DISABLED_ACCOUNT_DAYS, marker_days: MARKER_DAYS, max_days: RETENTION_MAX_DAYS,
     });
   }
@@ -450,7 +453,7 @@ export class AdminDeployment {
       if (action === 'source.resume' && s.state !== 'paused') return { err: this.fail('invalid_state') };
       if (action === 'source.retire') {
         if (s.state === 'retired') return { err: this.fail('invalid_state') };
-        return { effects: { marker_kept_days: this.effectiveDays(this.retention.coverage_days) + MARKER_DAYS, fleet_sharing_changed: false } };
+        return { effects: { marker_kept_days: this.effectiveDays(this.configuredDays('coverage_days')) + MARKER_DAYS, fleet_sharing_changed: false } };
       }
       return { effects: {} };
     }
@@ -500,7 +503,7 @@ export class AdminDeployment {
     } else if (a.target === 'source') {
       const s = this.sources[target];
       s.state = action === 'source.pause' ? 'paused' : action === 'source.resume' ? 'active' : 'retired';
-      if (action === 'source.retire') s.marker_kept_until = this.now + (this.effectiveDays(this.retention.coverage_days) + MARKER_DAYS) * DAY_S;
+      if (action === 'source.retire') s.marker_kept_until = this.now + (this.effectiveDays(this.configuredDays('coverage_days')) + MARKER_DAYS) * DAY_S;
     } else if (a.target === 'node') {
       const n = this.nodes[target];
       if (action === 'node.drain') n.admin_state = 'draining';

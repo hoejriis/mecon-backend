@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -929,11 +929,12 @@ components:
             state: { type: string, enum: [set, unset] }
     RetentionDays:
       type: object
-      required: [configured, effective]
+      required: [configured, effective, source]
       additionalProperties: false
       properties:
         configured: { type: integer, minimum: 1 }
         effective: { type: integer, minimum: 1, maximum: 365 }
+        source: { type: string, enum: [default, override], description: 'Whether an administrator set it (override) or it is the default of the settings contract. While it is the default, a service configured with another window keeps its own.' }
     Retention:
       type: object
       required: [observations_days, coverage_days, disabled_account_days, marker_days, max_days]

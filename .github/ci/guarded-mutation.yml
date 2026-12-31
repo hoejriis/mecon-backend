@@ -416,6 +416,9 @@ scripts:
       - group: public-map-store-cost
         ids: [pm87-pm88]
         reason: "regression of Issue #368: a catalogue read that scans every reception stopped the public map answering on a large store"
+      - group: request-body-bound
+        ids: [bd1-bd9]
+        reason: "regression of Issue #486: a request body is read without a bound before it is parsed"
     unsure:
       - group: outage-statuses
         ids: [s2, s3, s10, s11]

@@ -36,7 +36,7 @@ const MUTANTS = [
   M('c7', 'an Instance Admin reads a user\'s display name', R, "{ max: 64, default: '', read: U, write: U, cls: 'personal' }),\n  C('user', 'notifications.enabled'", "{ max: 64, default: '', read: [...U, 'instance_admin'], write: U, cls: 'personal' }),\n  C('user', 'notifications.enabled'"),
   M('c8', 'the lease expiry is writable', R, "{ min: 0, default: 0, read: U, readonly: true, cls: 'status' }", "{ min: 0, default: 0, read: U, write: U, cls: 'status' }"),
   M('c9', 'the fixed retention of a disabled account is writable', R, "default: 30, read: ADM, readonly: true, cls: 'status' }", "default: 30, read: ADM, write: ADM, cls: 'status' }"),
-  M('c10', 'lowering the observation retention needs no confirmation', R, "'retention.observations_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }", "'retention.observations_days', 'int', { min: 1, default: 365, read: ADM, write: ADM }"),
+  M('c10', 'lowering the observation retention needs no confirmation', R, "'retention.observations_days', 'int', { min: 1, default: 90, read: ADM, write: ADM, confirm: 'decrease' }", "'retention.observations_days', 'int', { min: 1, default: 90, read: ADM, write: ADM }"),
   M('c11', 'sharing observations needs no confirmation', R, "default: false, read: OWN_OR_ADM, write: OWN, confirm: 'always' }", "default: false, read: OWN_OR_ADM, write: OWN }"),
   M('c12', 'switching a backup on is confirmed too', R, "confirm: 'to_false' }", "confirm: 'always' }"),
   M('c13', 'raising the coverage retention is confirmed', R, "'retention.coverage_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }", "'retention.coverage_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'always' }"),

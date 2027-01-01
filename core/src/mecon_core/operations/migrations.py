@@ -36,4 +36,33 @@ CREATE TABLE operations_import_map (
 DROP TABLE operations_import_map;
 """,
     ),
+    # Step 3: the admin-api state's one revision and the numbering of its actions (admin-api ``ad-stale``,
+    # ``ad-action-id``): one row, the revision rising with every change the Admin API makes and the action number with
+    # every action run or applied. Neither ever goes down (a trigger refuses it).
+    Step(
+        3,
+        up="""
+CREATE TABLE operations_admin_state (
+    one         INTEGER PRIMARY KEY CHECK (one = 1),
+    admin_rev   INTEGER NOT NULL CHECK (admin_rev >= 0),
+    last_action INTEGER NOT NULL CHECK (last_action >= 0)
+);
+INSERT INTO operations_admin_state (one, admin_rev, last_action) VALUES (1, 0, 0);
+CREATE TRIGGER operations_admin_state_never_down
+BEFORE UPDATE ON operations_admin_state
+WHEN NEW.admin_rev < OLD.admin_rev OR NEW.last_action < OLD.last_action
+BEGIN
+    SELECT RAISE(ABORT, 'the admin revision and the action number never go down');
+END;
+CREATE TRIGGER operations_admin_state_kept BEFORE DELETE ON operations_admin_state
+BEGIN
+    SELECT RAISE(ABORT, 'the admin state row is never removed');
+END;
+""",
+        down="""
+DROP TRIGGER operations_admin_state_kept;
+DROP TRIGGER operations_admin_state_never_down;
+DROP TABLE operations_admin_state;
+""",
+    ),
 )

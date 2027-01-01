@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  SAMPLE_EVERY, changedEntries, entrySpans, isScript, linesOf, listSpan, parseDiff, sample, seeded, selectChanged, selectFrom,
+  SAMPLE_EVERY, capReach, changedEntries, entrySpans, isScript, linesOf, listSpan, parseDiff, sample, seeded, selectChanged, selectFrom,
   touchedEntries, wantsSample,
 } from './scripts/lib/select-changed.mjs';
 
@@ -310,4 +310,23 @@ test('only a pull request with a wide selection and no opt-out samples', () => {
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: false, detail: false, count: 5 }), false);
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: true, count: 5 }), false);
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: false, count: 0 }), false);
+});
+
+// The cap on the mutants a change to a test or helper reaches (device management, Issue #337).
+test('reached mutants at the cap all run; one more and the cap applies', () => {
+  assert.deepEqual(capReach(S_MUTANTS.slice(0, 10), { total: 200, seed: 'abc' }), S_MUTANTS.slice(0, 10));
+  assert.equal(capReach(S_MUTANTS.slice(0, 11), { total: 200, seed: 'abc' }).length, 10);
+  assert.equal(capReach(S_MUTANTS, { total: 201, seed: 'abc' }).length, 11);  // rounded up, so a small set keeps one
+  assert.deepEqual(capReach([], { total: 200, seed: 'abc' }), []);
+});
+
+test('the capped mutants are the lowest seeded hashes, in list order, and follow the seed', () => {
+  const lowest = (seed) => {
+    const top = new Set(S_MUTANTS.map((m) => m.id).sort((a, b) => (seeded(seed, a) < seeded(seed, b) ? -1 : 1)).slice(0, 10));
+    return S_MUTANTS.map((m) => m.id).filter((id) => top.has(id));
+  };
+  const got = (seed) => capReach(S_MUTANTS, { total: 200, seed }).map((m) => m.id);
+  assert.deepEqual(got('abc'), lowest('abc'));
+  assert.deepEqual(got('def'), lowest('def'));
+  assert.notDeepEqual(got('abc'), got('def'));
 });

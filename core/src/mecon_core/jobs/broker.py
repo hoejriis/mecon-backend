@@ -159,7 +159,7 @@ class BrokerTransport:
             self.attached[broker] = int(self.clock())
             self.subscribed[broker] = set()
             self.early[broker] = set()
-        self.log.info("broker %s attached", broker)
+        self.log.info("broker %s attached", broker, extra={"broker": broker})
         self._subscribe(broker)
 
     def lost(self, broker: str) -> None:
@@ -178,8 +178,8 @@ class BrokerTransport:
         for _, (request_id, _ack) in uncertain:
             self.count("uncertain")
             self.log.warning("broker %s dropped before it took request %s: its outcome is uncertain; it is not sent "
-                             "again", broker, request_id)
-        self.log.warning("broker %s lost", broker)
+                             "again", broker, request_id, extra={"broker": broker, "request": request_id})
+        self.log.warning("broker %s lost", broker, extra={"broker": broker})
         if self.sink is not None:
             self.sink.broker_lost(broker, devices)
 

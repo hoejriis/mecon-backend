@@ -28,3 +28,22 @@ def import_lookup(conn: sqlite3.Connection, source_key: str) -> tuple[str, str] 
 def import_record(conn: sqlite3.Connection, source_key: str, kind: str, core_id: str, now: int) -> None:
     """Record an imported ``source_key`` with its core id, in the caller's write transaction."""
     store.import_record(conn, source_key, kind, core_id, now)
+
+
+def admin_rev(conn: sqlite3.Connection) -> int:
+    """The admin-api state's revision now (``ad-stale``)."""
+    return conn.execute("SELECT admin_rev FROM operations_admin_state").fetchone()[0]
+
+
+def admin_change(conn: sqlite3.Connection) -> int:
+    """Record one change the Admin API made, in the caller's write transaction: the revision rises by one. Returns it."""
+    conn.execute("UPDATE operations_admin_state SET admin_rev = admin_rev + 1")
+    return admin_rev(conn)
+
+
+def new_action_id(conn: sqlite3.Connection) -> str:
+    """The id of an action run or applied now, in the caller's write transaction: ``act-<n>``, never given again
+    (``ad-action-id``)."""
+    conn.execute("UPDATE operations_admin_state SET last_action = last_action + 1")
+    return f"act-{conn.execute('SELECT last_action FROM operations_admin_state').fetchone()[0]}"
+

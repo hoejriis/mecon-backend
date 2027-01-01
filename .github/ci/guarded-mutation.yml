@@ -77,6 +77,9 @@ scripts:
       - group: capability-resolver
         ids: [z1-z32]
         reason: "authority: deny by default, session re-check, same 404 for forbidden, admin and owner scopes, the role facts fleet and admin read live and an agent token's areas"
+      - group: observation-sources-audit
+        ids: [os1-os4]
+        reason: "destructive and irreversible: the public observation sources' audit log is written with every change and never changed or removed"
       - group: cursor-binding
         ids: [w1-w4]
         reason: "authority: list and event cursors are MACed and bound to the account and the list"

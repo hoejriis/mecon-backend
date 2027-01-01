@@ -66,7 +66,7 @@ Make the same edit on the test name's site block and reload. Then run the checks
 This rehearses the way back as well as the way forward.
 
 Then run, with a test account, on the test name:
-- the test runbook's Checks 1 to 7;
+- the test runbook's Checks 1 to 8;
 - the Reader end-to-end suite against `https://<test name>`, with counts;
 - the native app's smoke flows against the test name, with counts.
 
@@ -75,7 +75,7 @@ Record every count and both reload times on the tracking Issue.
 ## Step 4: the switch (needs the owner's yes at the time)
 
 1. Load the step 2 file with one reload.
-2. Read `GET /api/reader/v1/health` on the production name every few seconds until it answers `ok` with a `session_lookup` member. Only the facade adds that member, so it shows requests now go through the facade. Record the time it flipped. Then, from outside, run the test runbook's Checks 1, 4, 5 and 7 against `https://<production name>`.
+2. Read `GET /api/reader/v1/health` on the production name every few seconds until it answers `ok` with a `session_lookup` member. Only the facade adds that member, so it shows requests now go through the facade. Record the time it flipped. Then, from outside, run the test runbook's Checks 1, 4, 5, 7 and 8 against `https://<production name>`.
 3. Run the Reader end-to-end suite and the native app smoke flows against the production name with a test account, and record the counts.
 4. At reload plus 30 minutes, check that long-lived connections on the proxy's other sites held up, if that proxy drops older connections a fixed time after a reload.
 

@@ -697,9 +697,11 @@ test('the validator refuses a document, a profile or a fixture that disagrees wi
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replace('## Open choices for the owner', '## Open questions')); }, /no "Open choices for the owner"/, 'no open choices section');
 });
 
-test('the validator refuses a session lookup document without draft 9', () => {
+test('the validator refuses a session lookup document of another major or without the agent token members', () => {
   const edit = (from, to) => (r, w, dir, root) => { const p = join(root, 'session-lookup/v1/openapi.yaml'); const t = readFileSync(p, 'utf8'); assert.ok(t.includes(from), from); writeFileSync(p, t.replace(from, to)); };
-  refuses(edit('version: 1.0.0-draft.13', 'version: 1.0.0-draft.8'), /presents agent tokens through 1.0.0-draft.13/, 'draft 8');
+  refuses(edit('version: 1.0.0-', 'version: 0.9.0-'), /presents agent tokens through major 1/, 'another major');
+  const bumped = withCopy((r, w, dir, root) => { const p = join(root, 'session-lookup/v1/openapi.yaml'); writeFileSync(p, readFileSync(p, 'utf8').replace(/version: 1\.0\.0-draft\.\d+/, 'version: 1.0.0-draft.999')); });
+  assert.equal(bumped.failures, 0, bumped.messages);
   refuses(edit('enum: [expired, revoked, unknown, csrf_failed, origin_rejected, out_of_scope, authorization_stale]', 'enum: [expired, revoked, unknown, csrf_failed, origin_rejected, authorization_stale]'), /session-lookup Denied has no out_of_scope/, 'no out_of_scope');
   refuses(edit('enum: [cookie, agent_token]', 'enum: [cookie]'), /no credential_kind/, 'no agent_token kind');
   refuses(edit('enum: [session, agent_token]', 'enum: [session]'), /session-lookup Caller has no optional credential/, 'no agent_token caller');

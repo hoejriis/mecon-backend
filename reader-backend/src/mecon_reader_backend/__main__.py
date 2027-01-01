@@ -146,8 +146,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     import uvicorn
 
+    from .version import build_info
+
     jsonlog.configure(args.log_level, "mecon_reader_backend")
     app, _, _ = build(args)
+    b = build_info()
+    log.info("mecon-reader-facade %s, commit %s, built %s", b["version"] or "dev", b["commit"] or "unknown",
+             b["built_at"] or "unknown")
     if args.world:
         log.info("fake world %r: synthetic data only; logins are approved out of band", args.name)
     else:

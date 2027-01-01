@@ -25,7 +25,8 @@ def w(rig):  # noqa: F811
 
 # Every route of the core today and the class the walker gives it. A new route fails the walk until it is classified.
 ROUTES = {
-    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/revocations", "GET", "feed"),
+    ("/healthz", "GET", "health"), ("/readyz", "GET", "health"), ("/version", "GET", "health"),
+    ("/reader/health", "GET", "health"), ("/revocations", "GET", "feed"),
     ("/lookup", "POST", "lookup"), ("/reader/login/start", "POST", "sign_in"), ("/reader/login/poll", "POST", "sign_in"),
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
@@ -40,6 +41,8 @@ ROUTES = {
     ("/observations/sources/list", "POST", "sources"),
     ("/observations/sources/create", "POST", "sources"),
     ("/observations/sources/action", "POST", "sources"),
+    ("/operations/retention", "POST", "retention"), ("/operations/settings/preview", "POST", "retention"),
+    ("/operations/settings/apply", "POST", "retention"),
     ("/reader/leases/create", "POST", "leases"), ("/reader/leases/keys", "POST", "leases"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
@@ -232,7 +235,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory", "offers.list", "sources.read", "sources.write", "leases.issue",
-                    "leases.keys"}
+                    "leases.keys", "retention.read", "retention.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

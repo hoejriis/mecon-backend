@@ -101,13 +101,13 @@ def enrolled(conn: sqlite3.Connection, device_id: str, capabilities: list[str], 
     uid, node_key = uid or h[:32], node_key or h
     fleet_id = conn.execute("SELECT fleet_id FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
     role = conn.execute("SELECT role FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()[0]
+    # at 0 and below, so that the enrolments a test then opens are still numbered from 1
+    seq = conn.execute("SELECT coalesce(min(seq), 1) - 1 FROM devices_enrolments").fetchone()[0]
     conn.execute("DELETE FROM devices_identities WHERE device_id = ?", (device_id,))
     conn.execute("INSERT INTO devices_identities (device_id, device_uid, node_key, binding_nonce, binding_sig, "
                  "enrolment_id, usig_boot, usig_seq, enrolled_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)",
-                 (device_id, uid, node_key, h[32:64], "A" * 86 + "==", f"seed-{device_id}", now))
+                 (device_id, uid, node_key, h[32:64], "A" * 86 + "==", f"enr-seed-{-seq}", now))
     hello = json.dumps({"hardware": "hw", "firmware_version": "0.3.20", "capabilities": capabilities})
-    # at 0 and below, so that the enrolments a test then opens are still numbered from 1
-    seq = conn.execute("SELECT coalesce(min(seq), 1) - 1 FROM devices_enrolments").fetchone()[0]
     conn.execute("INSERT INTO devices_enrolments (seq, enrolment_id, job_id, fleet_id, role, enrolee_id, created_by, "
                  "idem_key, request, nonce, state, job_state, created_audit, created_at, updated_at, expires_at, "
                  "device_id, device_uid, node_key, binding_sig, hello) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, "

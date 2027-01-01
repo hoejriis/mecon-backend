@@ -65,8 +65,12 @@ jobs:
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/connector.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
             # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
-            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            # candidate runs the full set (owner, 2026-12-29) and, for now, no mutants (below).
             if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate runs the full set of tests and builds and no mutants: mutants run nightly only
+            # (owner, 2027-01-01, for two weeks to about 2027-01-15).
+            printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py connector.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
@@ -167,12 +171,21 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/ci_gate.py verdict --component connector --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
-          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
-          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml
-          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ needs.scope.outputs.full }}
+          MUTATION: ${{ needs.scope.outputs.mutation }}
+        # `--await` names the mutation shards that follow, so the gate waits for exactly those (Issue #554): the shards of a
+        # run whose `mutation-go` starts them, so this asks what its `if` asks. A nightly run names none: its shards are
+        # advisory and must not hold main's gate.
+        run: |
+          await="mutation-1,mutation-2,mutation-3,mutation-4"
+          if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || [ "$FULL" = false ] || [ "$MUTATION" = false ]; then await=""; fi
+          case "$EVENT" in schedule) await="" ;; esac
+          python3 scripts/ci_gate.py verdict --component connector --state "${{ job.status }}" --await "$await" \
+            --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}" \
+            --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml \
+            --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
@@ -196,6 +209,7 @@ jobs:
   mutation:
     needs: [mutation-go, test]
     # no `if`: mutation-go decides (Issue #443)
+    name: mutation-${{ matrix.shard }}  # the gate waits for each by this name (Issue #554)
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
     # the image label stays first, because the runner takes its image from the first label it knows.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-public", "nightly"]') || 'mecon-public' }}
@@ -209,6 +223,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      statuses: write
     defaults:
       run:
         working-directory: connector
@@ -280,7 +295,7 @@ jobs:
           MUTATION_SHARD: ${{ matrix.shard }}/4
         run: |
           # shellcheck disable=SC2086
-          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation (${{ matrix.shard }})" --out "$RUNNER_TEMP/mutation-outcome" -- \
+          python3 "$GITHUB_WORKSPACE/scripts/mutation_outcome.py" --job "mutation-${{ matrix.shard }}" --out "$RUNNER_TEMP/mutation-outcome" -- \
             python scripts/mutation.py $MUTATION_IDS
       - name: Keep the mutation outcome for the red-run report (scheduled and manual runs)
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -289,6 +304,15 @@ jobs:
           name: mutation-outcomes
           path: ${{ runner.temp }}/mutation-outcome
           if-no-files-found: ignore
+      - name: Re-evaluate the gate (the last job to finish sets its final state)
+        if: always() && github.event_name != 'schedule'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py evaluate --component connector --job "mutation-${{ matrix.shard }}" --state "${{ job.status }}"
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
 
   image-tar:
     needs: [scope, test]

@@ -9,7 +9,8 @@ Every function that writes runs in the caller's write transaction (``BEGIN IMMED
   increasing assignment sequence (``devices.api.live_assignment``);
 - the identity job is a row of this module (``open_identity_job``): it numbers jobs ``job-<n>`` and says which
   recipient (this peer) and stamp the Companion is to answer for. Nothing dispatches it to a Companion yet.
-Federation of a copy to the other peers, uses, the end of custody and cold recovery are not here.
+Uses of a copy are ``use``. The end of custody is in the schema (``migrations``, step 4); ``end_for_device`` asks for one.
+Federation of a copy to the other peers and cold recovery are not here.
 """
 from __future__ import annotations
 
@@ -72,6 +73,13 @@ class Rotation:
     unreadable: int  # copies left under the old generation because it could not be opened
 
 
+def end_for_device(conn: sqlite3.Connection, device_id: str, ended_by: str, actor: str, now: int) -> None:
+    """End every custody of the device that has not ended (``ic-end``), in the caller's write transaction: the wrap is
+    deleted, the record is ``ended`` and audited ``custody_ended`` with ``ended_by``. Nothing when there is none."""
+    conn.execute("INSERT INTO custody_end_requests (device_id, ended_by, actor, at) VALUES (?, ?, ?, ?)",
+                 (device_id, ended_by, actor, now))
+
+
 class Custody:
     def __init__(self, *, deployment_id: str, instance_id: str, instance_seed: bytes, keks: KekDir) -> None:
         if len(instance_seed) != 32:
@@ -100,9 +108,10 @@ class Custody:
         if row is None:
             identity_id = f"idn_{secrets.token_hex(16)}"
             conn.execute("INSERT INTO custody_records (identity_id, device_id, user_id, assignment_event_id, "
-                         "assignment_lamport, may_send, state, created_at, state_changed_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-                         (identity_id, device_id, a["account_id"], event_id, a["seq"], int(may_send), now, now))
+                         "assignment_lamport, may_send, state, created_at, state_changed_at, instance_id) "
+                         "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+                         (identity_id, device_id, a["account_id"], event_id, a["seq"], int(may_send), now, now,
+                          self.instance_id))
             conn.execute("INSERT INTO custody_jobs (device_id, identity_id, assignment_event_id, assignment_lamport, "
                          "created_at) VALUES (?, ?, ?, ?, ?)", (device_id, identity_id, event_id, a["seq"], now))
         else:
@@ -344,20 +353,34 @@ class Custody:
                       job_id, code, kek_generation, retired_kek_generation))
 
     def audit(self, conn: sqlite3.Connection) -> list[dict]:
-        """The custody audit log, as ``schemas/audit.schema.json`` has it, oldest first."""
+        """The custody audit log, as ``schemas/audit.schema.json`` has it, oldest first; then one ``use_counted``
+        entry for each identity, use and day, with the count so far (``ic-use-count``: uses are not logged one by
+        one)."""
         out = []
         for r in conn.execute("SELECT at, instance_id, actor, kind, identity_id, identity_public_key_fingerprint, "
                               "device_id, assignment_event_id, assignment_lamport, job_id, code, kek_generation, "
-                              "retired_kek_generation FROM custody_audit ORDER BY seq"):
+                              "retired_kek_generation, ended_by FROM custody_audit ORDER BY seq"):
             e = {"at": r[0], "instance_id": r[1], "actor": r[2], "kind": r[3]}
             for name, v in (("identity_id", r[4]), ("identity_public_key_fingerprint", r[5]), ("device_id", r[6]),
                             ("job_id", r[9]), ("code", r[10]), ("kek_generation", r[11]),
-                            ("retired_kek_generation", r[12])):
+                            ("retired_kek_generation", r[12]), ("ended_by", r[13])):
                 if v is not None:
                     e[name] = v
             if r[7] is not None:
                 e["assignment"] = {"event_id": r[7], "lamport": r[8]}
             out.append(e)
+        for identity_id, device_id, use, day, count, at in conn.execute(
+                "SELECT u.identity_id, r.device_id, u.use, u.day, u.count, u.last_at FROM custody_use_counts u "
+                "JOIN custody_records r ON r.identity_id = u.identity_id ORDER BY u.day, u.identity_id, u.use"):
+            out.append({"at": at, "instance_id": self.instance_id, "actor": "system", "kind": "use_counted",
+                        "identity_id": identity_id, "device_id": device_id, "use": use, "day": day, "count": count})
+        return out
+
+    def use_counts(self, conn: sqlite3.Connection, identity_id: str) -> dict[str, int]:
+        """How often the identity's copy was used, ``decrypt`` and ``send``, over every day."""
+        out = {"decrypt": 0, "send": 0}
+        out.update(conn.execute("SELECT use, sum(count) FROM custody_use_counts WHERE identity_id = ? GROUP BY use",
+                                (identity_id,)).fetchall())
         return out
 
     # -- what is read --------------------------------------------------------------------------------------------

@@ -23,6 +23,7 @@ import {
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, AUDIT_ACTIONS, JOB_OPERATIONS,
   CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_OUTCOMES, consoleLineOk,
   LOGTAIL_LEASE_S, LOGTAIL_MAX_PER_DEVICE, LOGTAIL_MAX_PER_CALLER, LOGTAIL_BUFFER, LOG_EVENTS, LOG_CALLERS, LOGTAIL_END_REASONS,
+  DEBUG_CAPABILITY, WIFI_SCAN_CAPABILITY, DEBUG_OPERATIONS, DEBUG_LEASE_S, DEBUG_MAX_PER_DEVICE, DEBUG_MAX_PER_CALLER, DEBUG_BUFFER, DEBUG_END_REASONS, DEBUG_BOOTS, DEBUG_RING_PAGE, WIFI_SCAN_PAGE, WIFI_SCAN_MAX, DEBUG_REFUSALS, DEBUG_TAIL_ACTIONS, DEBUG_READ_ACTIONS,
   STEP_KINDS, ISSUED_STEP_KINDS, BROKER_PROFILE_KEYS, STEP_MEMBERS, SECRET_STEP_FIELDS, CA_MAX_CHARS, stepProblems, provisioningProblems, syntheticCa,
   OFFER_STATES, OFFER_OPERATIONS, OFFER_ACTIONS, OFFER_TTL_DEFAULT_S, OFFER_TTL_MIN_S, OFFER_TTL_MAX_S, ACCEPT_REFUSALS,
 } from './device-management-reference.mjs';
@@ -72,10 +73,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 272 cases', () => {
+test('the Device Management API contract validates, with 287 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 272);
+  assert.equal(r.cases, 287);
   assert.ok(r.cases >= 40);
 });
 
@@ -1280,9 +1281,20 @@ test('the validator refuses a case that is claimed to cover what it does not', (
   refuses((read, write) => { const f = read('cases/reads.json'); f.cases = f.cases.filter((c) => c.id !== 'rd-08'); write('cases/reads.json', f); }, /no case asserts the ignored answer (wrong_result|unknown_event|not_dispatched)/, 'ignored answers no case shows');
 });
 
+test('a draft bump of the document needs no change to the other files, and an answer of another version is refused', () => {
+  const bumped = withCopy((read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, readFileSync(p, 'utf8').replace(/version: 1\.0\.0-draft\.\d+/, 'version: 1.0.0-draft.999')); });
+  assert.equal(bumped.failures, 0, bumped.messages);
+  const orig = Backend.prototype.capabilities;
+  Backend.prototype.capabilities = function capabilities(...a) { const r = orig.apply(this, a); return r.body ? { ...r, body: { ...r.body, contract: 'mecon-device-management/1.0.0-draft.1' } } : r; };
+  try {
+    const m = replayCase(findCase(doc('discovery'), 'cap-01'), buildContext());
+    assert.ok(m.some((x) => /the answer names mecon-device-management\/1\.0\.0-draft\.1, the document is/.test(x)), JSON.stringify(m.slice(0, 2)));
+  } finally { Backend.prototype.capabilities = orig; }
+});
+
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')), /version 1\.0\.0-draft\.20 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-', 'version: 2.0.0-')), /is not of the reference's major 1/, 'another major version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1309,7 +1321,7 @@ test('the validator refuses a document that differs from the reference', () => {
 
 test('the validator refuses a profile that differs from the reference', () => {
   const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
-  refuses(prof((p) => { p.version = '1.0.0'; }), /profile\.json version/, 'version');
+  refuses(prof((p) => { p.version = '2'; }), /profile\.json version/, 'version');
   refuses(prof((p) => { p.principals.push('x'); }), /principals differ/, 'principals');
   refuses(prof((p) => { p.job_states.pop(); }), /job_states differ/, 'job states');
   refuses(prof((p) => { p.transitions.running.push('accepted'); }), /transitions differ/, 'transitions');
@@ -1360,8 +1372,8 @@ test('the validator refuses an example, a fixture and a README that is not what 
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`fixtures/device.json`', 'fixtures/device.json')); }, /does not reference fixtures\/device\.json/, 'a README that omits a file');
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`dc-placement`', 'dc-placement')); }, /does not state the decision dc-placement/, 'a README that omits a decision');
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('## Open choices for the owner', '## Choices')); }, /no "Open choices for the owner" section/, 'a README with no open choices section');
-  refuses((read, write) => { const f = read('cases/world.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/world.json', f); }, /cases\/world\.json names/, 'a world of another contract');
-  refuses((read, write) => { const f = read('cases/access.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/access.json', f); }, /cases\/access\.json names/, 'a case file of another contract');
+  refuses((read, write) => { const f = read('cases/world.json'); f.contract = 'mecon-device-management/9'; write('cases/world.json', f); }, /cases\/world\.json names/, 'a world of another contract');
+  refuses((read, write) => { const f = read('cases/access.json'); f.contract = 'mecon-device-management/9'; write('cases/access.json', f); }, /cases\/access\.json names/, 'a case file of another contract');
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].id = 'acc-02'; write('cases/access.json', f); }, /id repeats/, 'a case id used twice');
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].extra = 1; write('cases/access.json', f); }, /cases\/access\.json:/, 'a case file the schema refuses');
 });
@@ -1505,16 +1517,17 @@ test('a Backend that keeps no membership apart from assignment counts as members
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-1' }).status, 201);
 });
 
-test('the case files are what the README says: two hundred and seventy-two cases, in sixteen files', () => {
+test('the case files are what the README says: two hundred and eighty-seven cases, in seventeen files', () => {
   const ctx = buildContext();
-  assert.equal(ctx.caseFiles.length, 16);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 272);
+  assert.equal(ctx.caseFiles.length, 17);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 287);
   assert.equal(ctx.files['enrol.json'].cases.length, 38);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);
   assert.equal(ctx.files['logtail.json'].cases.length, 13);
+  assert.equal(ctx.files['debug.json'].cases.length, 15);
   assert.equal(ctx.files['config.json'].cases.length, 32);
   assert.equal(ctx.files['lifecycle.json'].cases.length, 18);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
@@ -5218,4 +5231,320 @@ test('the validator refuses what the cases of health, presence and the policy mu
   for (const s of ['null', 'fresh', 'overdue']) assert.ok(gaps((seen) => seen.health.delete(s)).includes(`no case shows a device with a ${s} health check`), s);
   assert.ok(gaps((seen) => { for (const n of [...seen.policies]) if (n !== 86400) seen.policies.delete(n); }).some((x) => /default health policy and one with another/.test(x)));
   assert.ok(gaps((seen) => seen.policies.delete(86400)).some((x) => /default health policy and one with another/.test(x)));
+});
+
+// ---- the debug tail, the debug ring and the Wi-Fi scan: the live log's rules for the firmware's `debug` stream, and two reads of the device's own records
+const DBG_CAPS = ['stream.debug', 'diag.wifi.scan'];
+/** An entry of a device's ring as the device keeps it, flat: the named members, its own fields beside them, and any other members the device sent. */
+const dbgEntry = (seq, fields = {}, o = {}) => ({ seq, up_ms: seq * 10, ts: 1, sub: 'wifi', ev: 'drop', code: 201, ...fields, ...o });
+/** `n` networks of a scan, the strongest first: -30 dBm less one per network. */
+const scanNets = (n) => Array.from({ length: n }, (_, i) => ({ ssid: `synthetic-net-${i}`, bssid: `02:00:00:00:00:${i.toString(16).padStart(2, '0')}`, channel: 1 + (i % 13), rssi: -30 - i, auth: 'wpa2', profile: null }));
+
+test('a debug tail, a read of the ring and a read of the scan are a Fleet Owner\'s, a tail is its creator\'s alone and a live log subscription is not one, and they are bounded per device and per caller apart from the live log', () => {
+  const bare = world();
+  assert.deepEqual([bare.subscribeDebugTail('u-owner-a', 'dev-6').status, bare.subscribeDebugTail('u-owner-a', 'dev-6').error.code], [501, 'unsupported']);
+  assert.equal(bare.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).error.code, 'unsupported');
+  assert.equal(bare.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).error.code, 'unsupported');
+  const only = withCaps(['stream.debug'], ['dev-6']);
+  assert.equal(only.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).status, 200);
+  assert.equal(only.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).error.code, 'unsupported');
+  const scanOnly = withCaps(['diag.wifi.scan'], ['dev-6']);
+  assert.deepEqual([scanOnly.subscribeDebugTail('u-owner-a', 'dev-6').error.code, scanOnly.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).error.code, scanOnly.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).status], ['unsupported', 'unsupported', 200]);
+  const w = withCaps(DBG_CAPS, ['dev-1', 'dev-2', 'dev-3', 'dev-6', 'dev-8'], COOWNERS_A);
+  for (const [actor, code] of [['u-user-1', 'forbidden'], ['u-user-2', 'forbidden'], ['u-admin', 'forbidden'], ['u-owner-b', 'not_found'], ['u-outsider', 'not_found'], ['u-gone', 'unauthenticated'], [null, 'unauthenticated']]) {
+    assert.equal(w.subscribeDebugTail(actor, 'dev-1').error.code, code, actor);
+    assert.equal(w.readDebugRing(actor, 'dev-1', { boot: 'this', from: 0 }).error.code, code, actor);
+    assert.equal(w.readWifiScan(actor, 'dev-1', { fresh: false, from: 0 }).error.code, code, actor);
+  }
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-8').error.code, 'not_reachable');
+  w.devices['dev-3'].connection_peer = 'peer-b';
+  assert.deepEqual([w.subscribeDebugTail('u-owner-a', 'dev-3').error.code, w.readDebugRing('u-owner-a', 'dev-3', { boot: 'this', from: 0 }).error.code, w.readWifiScan('u-owner-a', 'dev-3', { fresh: false, from: 0 }).error.code], ['not_reachable', 'not_reachable', 'not_reachable']);
+  assert.equal(w.audit.length, 0);
+  const a = w.subscribeDebugTail('u-owner-a', 'dev-1');
+  assert.deepEqual(a.body, { subscription_id: 'tail-1', device_id: 'dev-1', fleet_id: 'fl-a', state: 'active', started_at: w.now, renewed_at: w.now, expires_at: w.now + DEBUG_LEASE_S, lease_s: DEBUG_LEASE_S, ended_reason: null, audit_id: 'aud-1' });
+  for (const other of ['u-owner-a2', 'u-user-1', 'u-admin']) {
+    assert.equal(w.renewDebugTail(other, 'tail-1').error.code, 'not_found', other);
+    assert.equal(w.endDebugTail(other, 'tail-1').error.code, 'not_found', other);
+    assert.equal(w.readDebugTail(other, 'tail-1').error.code, 'not_found', other);
+  }
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-1').status, 201);
+  assert.equal(w.subscribeDebugTail('u-owner-a2', 'dev-1').error.code, 'subscription_limit');
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-2').status, 201);
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-6').status, 201);
+  assert.equal([...w.dtails.values()].filter((t) => t.actor === 'u-owner-a' && t.state === 'active').length, DEBUG_MAX_PER_CALLER);
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-6').error.code, 'subscription_limit');
+  assert.equal(w.subscribeDebugTail('u-owner-a2', 'dev-6').status, 201);
+  assert.equal(DEBUG_MAX_PER_DEVICE, 2);
+  // a refused subscribe makes no tail and writes no entry
+  assert.equal(w.dtails.size, 5);
+  assert.equal(w.audit.filter((e) => e.action === 'debug_started').length, 5);
+  // the live log and the debug tail are counted apart and are not each other's
+  const lw = withCaps([...DBG_CAPS, 'stream.logs'], ['dev-1', 'dev-6'], COOWNERS_A);
+  lw.subscribeDebugTail('u-owner-a', 'dev-1');
+  lw.subscribeDebugTail('u-owner-a', 'dev-1');
+  const lg = lw.subscribeLogTail('u-owner-a', 'dev-1');
+  assert.equal(lg.status, 201);
+  assert.equal(lw.subscribeLogTail('u-owner-a2', 'dev-1').status, 201);
+  assert.equal(lw.subscribeLogTail('u-owner-a2', 'dev-1').error.code, 'subscription_limit');
+  const id = lg.body.subscription_id;
+  assert.deepEqual([lw.readDebugTail('u-owner-a', id).error.code, lw.renewDebugTail('u-owner-a', id).error.code, lw.endDebugTail('u-owner-a', id).error.code], ['not_found', 'not_found', 'not_found']);
+  assert.equal(lw.readLogTail('u-owner-a', 'tail-1').error.code, 'not_found');
+  assert.deepEqual(lw.invariants([]), []);
+});
+
+test('a debug tail\'s lease is 900 seconds from the last renewal and never more, it ends expired at the second it runs out, and the peer writes the entry', () => {
+  const w = withCaps(DBG_CAPS);
+  w.subscribeDebugTail('u-owner-a', 'dev-6');
+  w.now += 100;
+  assert.equal(w.renewDebugTail('u-owner-a', 'tail-1').body.expires_at, w.now + DEBUG_LEASE_S);
+  assert.equal(w.renewDebugTail('u-owner-a', 'tail-1').body.expires_at, w.now + DEBUG_LEASE_S);
+  w.now += DEBUG_LEASE_S - 1;
+  assert.equal(w.deviceDebug('dev-6', dbgEntry(0)).passed, 1);
+  w.now += 1;
+  assert.equal(w.deviceDebug('dev-6', dbgEntry(1)).passed, 0);
+  assert.equal(w.dtails.get('tail-1').ended_reason, 'expired');
+  assert.equal(w.renewDebugTail('u-owner-a', 'tail-1').error.code, 'subscription_ended');
+  assert.deepEqual(w.audit.map((e) => [e.action, e.actor_id]), [['debug_started', 'u-owner-a'], ['debug_renewed', 'u-owner-a'], ['debug_renewed', 'u-owner-a'], ['debug_expired', 'peer-a']]);
+  assert.ok(w.audit.every((e) => e.subscription_id === 'tail-1'));
+  assert.deepEqual(w.invariants([]), []);
+});
+
+test('with the audit down a debug subscribe, a renewal and both reads are refused and an end is not: the tail ends at once and its entry keeps the time of the end', () => {
+  const x = withCaps(DBG_CAPS);
+  x.subscribeDebugTail('u-owner-a', 'dev-6');
+  x.auditDown = true;
+  assert.equal(x.subscribeDebugTail('u-owner-a', 'dev-6').error.code, 'unavailable');
+  assert.equal(x.renewDebugTail('u-owner-a', 'tail-1').error.code, 'unavailable');
+  assert.equal(x.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).error.code, 'unavailable');
+  assert.equal(x.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).error.code, 'unavailable');
+  assert.equal(x.endDebugTail('u-owner-a', 'tail-1').body.state, 'ended');
+  const endedAt = x.now;
+  assert.equal(x.deviceDebug('dev-6', dbgEntry(0)).passed, 0);
+  x.now += 30;
+  assert.deepEqual(x.audit.map((e) => e.action), ['debug_started']);
+  x.auditDown = false;
+  x.sweepJobs();
+  assert.deepEqual(x.audit.map((e) => e.action), ['debug_started', 'debug_ended']);
+  assert.deepEqual([x.audit.at(-1).at, x.audit.at(-1).actor_id], [endedAt, 'u-owner-a']);
+});
+
+test('a debug tail keeps 200 entries and says how many it dropped, under the id of the last: a gap on a resume from before them and none after them', () => {
+  const y = withCaps(DBG_CAPS);
+  y.subscribeDebugTail('u-owner-a', 'dev-6');
+  for (let i = 0; i < DEBUG_BUFFER + 3; i++) y.deviceDebug('dev-6', dbgEntry(i));
+  const t = y.dtails.get('tail-1');
+  const kept = t.events.filter((e) => e.kind === 'line');
+  assert.deepEqual([kept.length, t.dropped, kept[0].id], [DEBUG_BUFFER, [1, 2, 3], 'ev-4']);
+  assert.deepEqual(y.readDebugTail('u-owner-a', 'tail-1').body.events[0], { id: 'ev-3', kind: 'gap', at: y.now, dropped: 3 });
+  assert.deepEqual(y.readDebugTail('u-owner-a', 'tail-1', { after: 'ev-1' }).body.events[0], { id: 'ev-3', kind: 'gap', at: y.now, dropped: 2 });
+  assert.equal(y.readDebugTail('u-owner-a', 'tail-1', { after: 'ev-3' }).body.events[0].id, 'ev-4');
+  assert.equal(y.readDebugTail('u-owner-a', 'tail-1', { after: 'ev-3' }).body.events.length, DEBUG_BUFFER);
+  assert.deepEqual(y.invariants([]), []);
+});
+
+test('the device\'s own refusal of a debug subscribe, a ring read or a scan is device_refused with its reason (any other as refused), after the Backend\'s own checks and with no entry and no tail', () => {
+  const w = withCaps(DBG_CAPS);
+  for (const [given, shown] of [['enrolled-unsigned', 'enrolled-unsigned'], ['untrusted-transport', 'untrusted-transport'], ['bad_channel_nonce', 'bad_channel_nonce'], ['refused', 'refused'], ['Some Other Reason!', 'refused'], ['', 'refused']]) {
+    w.devices['dev-6'].debug_refuses = given;
+    for (const r of [w.subscribeDebugTail('u-owner-a', 'dev-6'), w.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }), w.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 })]) assert.deepEqual([r.status, r.error.code, r.error.message], [409, 'device_refused', shown], given);
+  }
+  assert.deepEqual([ERRORS.device_refused, w.audit.length, w.dtails.size], [409, 0, 0]);
+  assert.deepEqual(DEBUG_REFUSALS, ['enrolled-unsigned', 'untrusted-transport', 'bad_channel_nonce', 'refused']);
+  w.devices['dev-6'].debug_refuses = 'refused';
+  w.devices['dev-1'].debug_refuses = 'refused';
+  assert.equal(w.subscribeDebugTail('u-user-1', 'dev-1').error.code, 'forbidden');
+  assert.equal(w.readDebugRing('u-owner-a', 'dev-6', { boot: 'x', from: 0 }).error.code, 'invalid_value');
+  assert.equal(w.readWifiScan('u-owner-a', 'dev-6', { fresh: 1, from: 0 }).error.code, 'invalid_value');
+  w.auditDown = true;
+  assert.deepEqual([w.subscribeDebugTail('u-owner-a', 'dev-6').error.code, w.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).error.code, w.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).error.code], ['unavailable', 'unavailable', 'unavailable']);
+  w.auditDown = false;
+  w.devices['dev-6'].debug_refuses = null;
+  assert.equal(w.subscribeDebugTail('u-owner-a', 'dev-6').body.subscription_id, 'tail-1');
+});
+
+test('only the firmware\'s named members and the entry\'s own plain fields of a ring entry pass, with no secret, key, message text, packet or position, and an entry that is none is withheld', () => {
+  const w = withCaps(DBG_CAPS, ['dev-1', 'dev-6']);
+  w.subscribeDebugTail('u-owner-a', 'dev-1');
+  const sent = { ...dbgEntry(0, { profile: 0, name: 'beacon-timeout', 'Bad-Key': 1, nested: { a: 1 }, list: [1], frac: 1.5, ok: true, nothing: null, secret: 'PLANTED-SECRET-DEV1-K9Q', pin: 123456, kept: 1234567, spaced: 'a b', ssid: 'Synthetic Net 1', bssid: '02:00:00:00:00:01', ctl: 'a\u0001b', long: 'x'.repeat(65) }), fields: { nested_name: 'not-read' }, history: true, cut: 'yes', text: 'PLANTED-MESSAGE-TEXT-M7X', raw: 'PLANTED-PACKET-RAW-P6N', location: '1.2345678' };
+  assert.deepEqual(w.deviceDebug('dev-1', sent), { passed: 1 });
+  assert.deepEqual(w.readDebugTail('u-owner-a', 'tail-1').body.events[0], { id: 'ev-1', kind: 'line', at: w.now, seq: 0, up_ms: 0, ts: 1, sub: 'wifi', ev: 'drop', code: 201, fields: { profile: 0, name: 'beacon-timeout', ok: true, nothing: null, kept: 1234567, spaced: 'a b', ssid: 'Synthetic Net 1', bssid: '02:00:00:00:00:01' }, history: false, dropped: 0, cut: false });
+  assert.deepEqual(w.deviceDebug('dev-1', { ...dbgEntry(1), ts: -5, code: 1.5, dropped: -1, cut: true }), { passed: 1 });
+  assert.deepEqual(w.readDebugTail('u-owner-a', 'tail-1', { after: 'ev-1' }).body.events[0], { id: 'ev-2', kind: 'line', at: w.now, seq: 1, up_ms: 10, ts: null, sub: 'wifi', ev: 'drop', code: null, fields: {}, history: false, dropped: 0, cut: true });
+  for (const bad of [null, 'PLANTED-MESSAGE-TEXT-M7X', [], { ...dbgEntry(2), seq: -1 }, { ...dbgEntry(2), up_ms: 1.5 }, { ...dbgEntry(2), sub: 'Wifi' }, { ...dbgEntry(2), ev: 'a b' }, { ...dbgEntry(2), sub: 7 }]) assert.deepEqual(w.deviceDebug('dev-1', bad), { passed: 0, withheld: 'not_a_debug_entry' }, JSON.stringify(bad));
+  const text = JSON.stringify(w.readDebugTail('u-owner-a', 'tail-1').body);
+  for (const s of PLANTED_ALL) assert.ok(!text.includes(s), s);
+  assert.ok(!text.includes('1.2345678'));
+  assert.deepEqual(w.invariants([]), []);
+  // the ring read passes the same: a withheld entry is not a page's, a field with a secret is removed
+  w.devices['dev-6'].debug_ring = { this: [dbgEntry(0, { name: 'beacon-timeout' }, { text: 'PLANTED-MESSAGE-TEXT-M7X', raw: 'PLANTED-PACKET-RAW-P6N' }), dbgEntry(1, { name: 'PLANTED-CHANNEL-KEY-C5V', ms: 5 }), dbgEntry(-1)], previous: [] };
+  const page = w.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).body;
+  assert.deepEqual(page.entries.map((e) => [e.seq, e.fields]), [[0, { name: 'beacon-timeout' }], [1, { ms: 5 }]]);
+  assert.deepEqual(w.answerProblems('x', page), []);
+  assert.deepEqual(Object.keys(page.entries[0]).sort(), ['code', 'cut', 'dropped', 'ev', 'fields', 'seq', 'sub', 'ts', 'up_ms']);
+  assert.deepEqual(w.answerProblems('x', { entries: [{ fields: { name: 'PLANTED-PACKET-RAW-P6N' } }] }), ['x carries a key, a secret, a location, a packet or a message text']);
+});
+
+test('a page of the ring is 16 entries oldest first with the offset of the next, and a page of the scan is 16 networks strongest first and 48 in all, a fresh scan is the newer one, and a request of another shape is invalid_value', () => {
+  const w = withCaps(DBG_CAPS, ['dev-6']);
+  w.devices['dev-6'].debug_ring = { this: Array.from({ length: DEBUG_RING_PAGE * 2 + 3 }, (_, i) => dbgEntry(i)), previous: Array.from({ length: DEBUG_RING_PAGE }, (_, i) => dbgEntry(i)) };
+  const page = (boot, from) => w.readDebugRing('u-owner-a', 'dev-6', { boot, from }).body;
+  assert.deepEqual([page('this', 0).entries.length, page('this', 0).next, page('this', 0).entries[0].seq, page('this', 0).entries.at(-1).seq], [DEBUG_RING_PAGE, DEBUG_RING_PAGE, 0, DEBUG_RING_PAGE - 1]);
+  assert.deepEqual([page('this', DEBUG_RING_PAGE * 2).entries.length, page('this', DEBUG_RING_PAGE * 2).next, page('this', DEBUG_RING_PAGE).next], [3, null, DEBUG_RING_PAGE * 2]);
+  assert.deepEqual([page('previous', 0).entries.length, page('previous', 0).next, page('previous', 0).boot, page('previous', 100).entries.length], [DEBUG_RING_PAGE, null, 'previous', 0]);
+  assert.deepEqual(DEBUG_BOOTS, ['this', 'previous']);
+  for (const body of [null, {}, { boot: 'next', from: 0 }, { boot: 'this' }, { from: 0 }, { boot: 'this', from: -1 }, { boot: 'this', from: 1.5 }, { boot: 'this', from: '0' }]) assert.equal(w.readDebugRing('u-owner-a', 'dev-6', body).error.code, 'invalid_value', JSON.stringify(body));
+  for (const body of [null, {}, { fresh: 'yes', from: 0 }, { fresh: false }, { from: 0 }, { fresh: false, from: -1 }, { fresh: false, from: 0.5 }]) assert.equal(w.readWifiScan('u-owner-a', 'dev-6', body).error.code, 'invalid_value', JSON.stringify(body));
+  w.devices['dev-6'].wifi_scan = [...scanNets(WIFI_SCAN_MAX + 12), { ...scanNets(1)[0], ssid: 'synthetic-bad-auth', auth: 'wpa9', rssi: -1 }, { ...scanNets(1)[0], ssid: 'synthetic-bad-channel', channel: 0, rssi: -2 }, { ...scanNets(1)[0], ssid: 'synthetic-bad-profile', profile: -1, rssi: -3 }].reverse();
+  const scan = (from, fresh = false) => w.readWifiScan('u-owner-a', 'dev-6', { fresh, from }).body;
+  const all = [0, WIFI_SCAN_PAGE, WIFI_SCAN_PAGE * 2, WIFI_SCAN_PAGE * 3].flatMap((f) => scan(f).networks);
+  assert.deepEqual(all, scanNets(WIFI_SCAN_MAX));
+  assert.deepEqual([scan(0).networks.length, scan(0).next, scan(WIFI_SCAN_PAGE * 2).next, scan(WIFI_SCAN_PAGE * 3).networks.length, scan(WIFI_SCAN_PAGE * 3).next], [WIFI_SCAN_PAGE, WIFI_SCAN_PAGE, null, 0, null]);
+  assert.deepEqual([scan(0).device_id, scan(0).fresh, scan(0, true).fresh], ['dev-6', false, true]);
+  assert.deepEqual(scan(0, true).networks, scan(0).networks);
+  w.devices['dev-6'].wifi_scan_fresh = scanNets(2);
+  assert.deepEqual([scan(0, true).networks.length, scan(0, true).next, scan(0).networks.length], [2, null, WIFI_SCAN_PAGE]);
+  // each read is one audit entry that holds neither a network nor an entry
+  const reads = w.audit.filter((e) => ['debug_ring_read', 'wifi_scan_read'].includes(e.action));
+  const before = w.audit.length;
+  scan(0);
+  page('previous', 0);
+  w.readDebugRing('u-owner-a', 'dev-6', { boot: 'next', from: 0 });
+  w.readWifiScan('u-owner-a', 'dev-6', { fresh: 'yes', from: 0 });
+  assert.deepEqual(w.audit.slice(before).map((e) => e.action), ['wifi_scan_read', 'debug_ring_read']);
+  assert.ok(reads.length >= 2 && reads.some((e) => e.action === 'debug_ring_read') && reads.some((e) => e.action === 'wifi_scan_read'));
+  assert.ok(reads.every((e) => e.subscription_id === undefined && e.device_id === 'dev-6' && e.fleet_id === 'fl-a' && e.actor_id === 'u-owner-a'));
+  assert.ok(!JSON.stringify(w.audit).includes('synthetic-net'));
+  assert.deepEqual(w.invariants([]), []);
+});
+
+test('a revocation, a move and a lost right end a debug tail with their reason, and a caller who lost the right is answered what the device rule says now', () => {
+  const w = withCaps(DBG_CAPS, ['dev-1', 'dev-5', 'dev-6'], COOWNERS_A);
+  w.subscribeDebugTail('u-owner-a', 'dev-6');
+  w.subscribeDebugTail('u-owner-b', 'dev-5');
+  w.subscribeDebugTail('u-owner-a2', 'dev-1');
+  w.devices['dev-6'].lifecycle = 'revoked';
+  assert.deepEqual(w.deviceDebug('dev-6', dbgEntry(0)), { passed: 0, withheld: 'revoked' });
+  assert.equal(w.readDebugTail('u-owner-a', 'tail-1').body.ended_reason, 'revoked');
+  assert.deepEqual([w.subscribeDebugTail('u-owner-a', 'dev-6').error.code, w.readDebugRing('u-owner-a', 'dev-6', { boot: 'this', from: 0 }).error.code, w.readWifiScan('u-owner-a', 'dev-6', { fresh: false, from: 0 }).error.code], ['device_revoked', 'device_revoked', 'device_revoked']);
+  w.devices['dev-5'].fleet = 'fl-d';
+  assert.equal(w.readDebugTail('u-owner-b', 'tail-2').body.ended_reason, 'moved');
+  w.fleets['fl-a'].owners = ['u-owner-a'];
+  w.fleets['fl-a'].members = [...w.fleets['fl-a'].members, 'u-owner-a2'];
+  assert.equal(w.deviceDebug('dev-1', dbgEntry(0)).passed, 0);
+  assert.equal(w.dtails.get('tail-3').ended_reason, 'authority');
+  assert.equal(w.readDebugTail('u-owner-a2', 'tail-3').error.code, 'forbidden');
+  assert.equal(w.renewDebugTail('u-owner-a2', 'tail-3').error.code, 'forbidden');
+  w.fleets['fl-a'].members = w.fleets['fl-a'].members.filter((m) => m !== 'u-owner-a2');
+  assert.equal(w.readDebugTail('u-owner-a2', 'tail-3').error.code, 'not_found');
+  assert.deepEqual(DEBUG_END_REASONS, ['client', 'expired', 'authority', 'revoked', 'moved']);
+  assert.deepEqual(w.audit.filter((e) => e.action === 'debug_ended').map((e) => [e.subscription_id, e.actor_id]), [['tail-1', 'peer-a'], ['tail-2', 'peer-a'], ['tail-3', 'peer-a']]);
+});
+
+test('the invariants name a debug tail that outlives its lease, was made by one who is no Fleet Owner, passes an entry outside its lease, goes on after its end, keeps more than its buffer, passes more than the bounds or carries a secret', () => {
+  const name = (edit, re) => { const w = withCaps(DBG_CAPS, ['dev-6']); w.subscribeDebugTail('u-owner-a', 'dev-6'); w.deviceDebug('dev-6', dbgEntry(0, { name: 'beacon-timeout' })); edit(w); const m = w.invariants([]); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  assert.deepEqual((() => { const w = withCaps(DBG_CAPS, ['dev-6']); w.subscribeDebugTail('u-owner-a', 'dev-6'); w.deviceDebug('dev-6', dbgEntry(0)); return w.invariants([]); })(), []);
+  name((w) => { w.dtails.get('tail-1').expires_at += 1; }, /has a lease longer than 900 seconds/);
+  name((w) => { w.dtails.get('tail-1').owner_at_start = false; }, /made by a caller who is not a Fleet Owner/);
+  name((w) => { w.dtails.get('tail-1').trail[0].owner = false; }, /passed an entry outside its lease, to a caller without the right/);
+  name((w) => { w.dtails.get('tail-1').trail[0].at = w.dtails.get('tail-1').trail[0].lease_until; }, /passed an entry outside its lease/);
+  name((w) => { w.dtails.get('tail-1').trail[0].live = false; }, /of a device not live in its fleet/);
+  name((w) => { w.dtails.get('tail-1').trail[0].fleet = false; }, /of a device not live in its fleet/);
+  name((w) => { const t = w.dtails.get('tail-1'); t.events.unshift({ id: 'ev-0', kind: 'ended', at: 0, reason: 'client' }); }, /goes on after its end/);
+  name((w) => { w.dtails.get('tail-1').state = 'ended'; }, /stream disagrees/);
+  name((w) => { const t = w.dtails.get('tail-1'); for (let i = 0; i < DEBUG_BUFFER; i++) t.events.push({ ...t.events[0] }); }, /keeps more entries than its buffer/);
+  name((w) => { for (let i = 0; i < 2; i++) w.dtails.set(`tail-x${i}`, { ...w.dtails.get('tail-1'), id: `tail-x${i}`, actor: `u-owner-a${i}`, trail: [], events: [] }); }, /has more debug tails than the bound/);
+  name((w) => { for (let i = 0; i < 4; i++) w.dtails.set(`tail-x${i}`, { ...w.dtails.get('tail-1'), id: `tail-x${i}`, device: `dev-x${i}`, trail: [], events: [] }); }, /u-owner-a has more debug tails than the bound/);
+  name((w) => { w.dtails.get('tail-1').events[0].fields.name = 'PLANTED-CHANNEL-KEY-C5V'; }, /a key, a secret, a location, a packet or a message text of a device is in a debug tail/);
+  name((w) => { w.dtails.get('tail-1').events[0].fields.pin = 123456; }, /was passed a secret the Backend holds/);
+  name((w) => { w.audit.find((e) => e.action === 'debug_started').subscription_id = undefined; }, /is one's that names none/);
+  name((w) => { w.audit[0].action = 'debug_ring_read'; }, /names a subscription without being one's/);
+});
+
+test('the debug rows are the Fleet Owner\'s alone and no job; the profile, the document and the README carry their numbers and names, and a changed document or profile is refused', () => {
+  assert.deepEqual(DEBUG_OPERATIONS, { 'debug.read': { allow: ['fleet_owner'], kind: 'stream', capability: 'stream.debug', class: 'read', reason: DEBUG_OPERATIONS['debug.read'].reason }, 'wifi.scan': { allow: ['fleet_owner'], kind: 'stream', capability: 'diag.wifi.scan', class: 'write', reason: DEBUG_OPERATIONS['wifi.scan'].reason } });
+  assert.ok(!('debug.read' in OPERATIONS) && !('wifi.scan' in OPERATIONS) && !JOB_OPERATIONS.includes('debug.read') && !JOB_OPERATIONS.includes('wifi.scan'));
+  for (const a of [...DEBUG_TAIL_ACTIONS, ...DEBUG_READ_ACTIONS]) assert.ok(AUDIT_ACTIONS.includes(a), a);
+  assert.deepEqual([DEBUG_TAIL_ACTIONS, DEBUG_READ_ACTIONS], [['debug_started', 'debug_renewed', 'debug_ended', 'debug_expired'], ['debug_ring_read', 'wifi_scan_read']]);
+  assert.deepEqual([DEBUG_LEASE_S, DEBUG_MAX_PER_DEVICE, DEBUG_MAX_PER_CALLER, DEBUG_BUFFER, DEBUG_RING_PAGE, WIFI_SCAN_PAGE, WIFI_SCAN_MAX], [900, 2, 4, 200, 16, 16, 48]);
+  assert.deepEqual([DEBUG_CAPABILITY, WIFI_SCAN_CAPABILITY], ['stream.debug', 'diag.wifi.scan']);
+  assert.ok(Object.keys(ERRORS).indexOf('device_refused') === Object.keys(ERRORS).indexOf('subscription_ended') + 1);
+  const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
+  assert.equal(profile.debug.lease_s, 900);
+  assert.deepEqual(profile.debug.audit_actions, [...DEBUG_TAIL_ACTIONS, ...DEBUG_READ_ACTIONS]);
+  assert.equal(profile.errors.device_refused, 409);
+  const readme = readFileSync('device-management/v1/README.md', 'utf8');
+  assert.match(readme, /## Debug tail, debug ring and Wi-Fi scan\n/);
+  assert.match(readme, /`device_refused` 409/);
+  assert.match(readme, /`debug\.list`/);
+  assert.match(readme, /`diag\.wifi\.scan`/);
+  const doc = readFileSync('device-management/v1/openapi.yaml', 'utf8');
+  for (const op of ['subscribeDebugTail', 'renewDebugTail', 'endDebugTail', 'readDebugTail', 'readDebugRing', 'readWifiScan']) assert.ok(doc.includes(`operationId: ${op}`), op);
+  assert.ok(doc.includes('text/event-stream:\n              schema: { $ref: \'#/components/schemas/DebugEvent\' }'));
+  const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
+  refuses(yaml((t) => t.replace(/(DebugTailSubscription:[\s\S]*?lease_s: \{ const: )900/, (m, head) => `${head}3600`)), /a debug tail differs from the reference/, 'a longer lease');
+  refuses(yaml((t) => t.replace('boot: { type: string, enum: [this, previous], description: \'The ring of the running boot', 'boot: { type: string, enum: [this], description: \'The ring of the running boot')), /boots of the debug ring differ/, 'a boot dropped');
+  refuses(yaml((t) => t.replace('auth: { type: string, enum: [open, wep, wpa, wpa2, wpa3, wpa2-wpa3, enterprise] }', 'auth: { type: string, enum: [open, wpa, wpa2, wpa3, wpa2-wpa3, enterprise] }')), /Wi-Fi scan differs/, 'an auth dropped');
+  refuses(yaml((t) => t.replace('networks: { type: array, maxItems: 16,', 'networks: { type: array, maxItems: 17,')), /Wi-Fi scan differs/, 'a longer page');
+  refuses(yaml((t) => t.replace('enum: [client, expired, authority, revoked, moved]', 'enum: [client, expired]')), /live log subscription differs/, 'an end reason dropped');
+  const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
+  refuses(prof((p) => { p.debug.lease_s = 3600; }), /profile\.json debug differs/, 'a lease in the profile');
+  refuses(prof((p) => { p.debug.refusals.pop(); }), /profile\.json debug differs/, 'a refusal in the profile');
+  refuses(prof((p) => { p.debug.scan_max = 96; }), /profile\.json debug differs/, 'a scan bound in the profile');
+  refuses(prof((p) => { delete p.errors.device_refused; }), /errors differ/, 'an error code dropped');
+  // a debug row widened in the reference is refused by the validator, whatever the profile says
+  DEBUG_OPERATIONS['debug.read'].allow.push('assigned_user');
+  try { const r = withCopy(() => {}); assert.ok(r.failures > 0 && /a live debug stream and a scan are the Fleet Owner's alone/.test(r.messages), r.messages.slice(0, 600)); } finally { DEBUG_OPERATIONS['debug.read'].allow.pop(); }
+});
+
+test('the replay checks every debug answer, and the coverage requires each end reason, each refusal and each withheld entry', () => {
+  const ctx = buildContext();
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) replayCase(c, ctx);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  const fresh = () => ({ seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] });
+  assert.deepEqual(coverageGaps(fresh()), []);
+  const gap = (edit, re) => { const g = fresh(); edit(g); const m = coverageGaps(g); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  for (const e of DEBUG_END_REASONS) gap((g) => g.seen.debugEnds.delete(e), new RegExp(`debug tail ended for the reason ${e}$`));
+  for (const r of DEBUG_REFUSALS) gap((g) => g.seen.debugRefused.delete(r), new RegExp(`refusing a debug request with ${r}$`));
+  for (const w of ['revoked', 'not_a_debug_entry']) gap((g) => g.seen.debugWithheld.delete(w), new RegExp(`debug entry withheld as ${w}$`));
+  for (const a of [...DEBUG_TAIL_ACTIONS, ...DEBUG_READ_ACTIONS]) gap((g) => g.seen.actions.delete(a), new RegExp(`writes the audit action ${a}$`));
+  gap((g) => g.seen.codes.delete('device_refused'), /asserts the error code device_refused$/);
+  for (const op of ['subscribeDebugTail', 'renewDebugTail', 'endDebugTail', 'readDebugTail', 'readDebugRing', 'readWifiScan']) gap((g) => g.seen.ops.delete(op), new RegExp(`no case calls ${op}$`));
+  for (const r of ['dm-debug', 'dm-debug-lease', 'dm-debug-content', 'dm-debug-bound', 'dm-debug-audit', 'dm-debug-ring', 'dm-debug-refused']) gap((g) => g.cited.delete(r), new RegExp(`exercises the rule ${r}$`));
+  // the replay calls answerProblems on every debug answer
+  const orig = Backend.prototype.answerProblems;
+  const calls = new Set();
+  Backend.prototype.answerProblems = function (name, body) { calls.add(name); return orig.call(this, name, body); };
+  try { for (const id of ['dbg-01', 'dbg-10', 'dbg-11']) replayCase(ctx.files['debug.json'].cases.find((c) => c.id === id), ctx); } finally { Backend.prototype.answerProblems = orig; }
+  for (const op of ['subscribeDebugTail', 'renewDebugTail', 'endDebugTail', 'readDebugTail', 'readDebugRing', 'readWifiScan']) assert.ok(calls.has(op), op);
+  // a stream event of another shape, a page that carries a secret and a page of another shape are each named by the replay
+  const d01 = ctx.files['debug.json'].cases.find((c) => c.id === 'dbg-01');
+  const read = Backend.prototype.readDebugTail;
+  try {
+    Backend.prototype.readDebugTail = function (...a) { const r = read.apply(this, a); if (r.body) r.body.events = r.body.events.map((e) => ({ ...e, extra: 1 })); return r; };
+    assert.ok(replayCase(d01, ctx).some((m) => /a stream event does not match DebugEvent/.test(m)));
+    Backend.prototype.readDebugTail = function (...a) { const r = read.apply(this, a); if (r.body) r.body.note = 'PLANTED-SECRET-DEV5-R2T'; return r; };
+    assert.ok(replayCase(d01, ctx).some((m) => /readDebugTail carries a key, a secret/.test(m)));
+  } finally { Backend.prototype.readDebugTail = read; }
+  // the message of a device's refusal is the one the case names
+  const d09 = ctx.files['debug.json'].cases.find((c) => c.id === 'dbg-09');
+  const refusal = Backend.prototype.debugRefusal;
+  try {
+    Backend.prototype.debugRefusal = function (dev) { const r = refusal.call(this, dev); if (r) r.error.message = 'another reason'; return r; };
+    assert.ok(replayCase(d09, ctx).some((m) => /message "another reason", expected/.test(m)));
+  } finally { Backend.prototype.debugRefusal = refusal; }
+  const d11 = ctx.files['debug.json'].cases.find((c) => c.id === 'dbg-11');
+  const scanRead = Backend.prototype.readWifiScan;
+  try {
+    Backend.prototype.readWifiScan = function (...a) { const r = scanRead.apply(this, a); if (r.body) r.body.networks = r.body.networks.map((n) => ({ ...n, psk: 'x' })); return r; };
+    assert.ok(replayCase(d11, ctx).some((m) => /does not match WifiScanPage/.test(m)));
+  } finally { Backend.prototype.readWifiScan = scanRead; }
+});
+
+test('the debug fixtures carry nothing the firmware\'s debug contract excludes: no passphrase, credential, token, key, message text, contact name or position of the world', () => {
+  const w = world();
+  for (const f of ['debugtail-subscribed', 'debugring-this', 'wifiscan-page']) {
+    const text = readFileSync(`device-management/v1/fixtures/${f}.json`, 'utf8');
+    for (const s of [...PLANTED_ALL, ...w.privateLiterals()]) assert.ok(!text.includes(s), `${f}: ${s}`);
+    assert.doesNotMatch(text, /pass|psk|token|secret|key|text|contact|latitude|longitude|position/i, f);
+  }
 });

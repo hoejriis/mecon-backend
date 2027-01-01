@@ -64,6 +64,9 @@ def spans(m):
     return [(mutation_select.repo_path(SRC / m[2]), e[0]) for e in m[3]]
 
 MUTANTS = [
+    # ---- which build answers ----
+    ("vf1", "the health answer names the core's commit as the facade's", "app.py",
+     [('body["facade_commit"] = build["commit"]', 'body["facade_commit"] = body["commit"]')]),
     # ---- CSRF and Origin reach the lookup on every write ----
     ("c1", "the CSRF token is dropped when calling the lookup", "app.py",
      [('csrf_token=request.headers.get("x-csrf-token") if purpose == "write" else None,', "csrf_token=None,")]),

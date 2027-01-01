@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), a draft (its current draft number is `info.version` in that file), with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -29,7 +29,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
-| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness |
+| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 30 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
 | `GET /identities` | Authorized messaging identities and assigned device relationships |
 | `GET /conversations?cursor=&limit=` | Authorized conversation summaries |
 | `GET /conversations/{id}` | One authorized conversation (same shape as a list item); 404 when not visible, never 403 |
@@ -38,6 +38,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /contacts` | Authorized contacts |
 | `POST /reports` | (draft 27) Report a message or a contact the caller can read; one report per caller and target; see [Reports](#reports-draft-27) |
 | `PUT /push/native`, `DELETE /push/native` | (draft 28) Register or remove the native app's push token for the signed-in session; see [Native push tokens](#native-push-tokens-draft-28) |
+| `POST /diagnostics` | (draft 29) Send a batch of the app's own content-free diagnostic records; see [Request ids and diagnostics](#request-ids-and-diagnostics-draft-29) |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
@@ -428,7 +429,7 @@ The Backend sends an HTTPS request to every endpoint it pushes to, and the endpo
 
 **The message text is shown** (decided). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
 
-**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28); the sender is not in this contract and not built.
+**Native push is a different case.** This section is about Web Push to a browser, whose push carries the message text. A push to the native app goes through the platform's push service and is content-free: its payload carries the conversation ID only, with no message text, sender or unread count, and the app fetches the content over this API. The registration of a native push token is [draft 28](#native-push-tokens-draft-28), and what the push carries is written [there](#native-push-tokens-draft-28) too.
 
 **The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
 
@@ -702,7 +703,7 @@ The member is the one that already exists, optional and `null` or absent where t
 
 ## Native push tokens (draft 28)
 
-`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. Only the registration is in this contract: the sender of pushes, and what a push carries, are not. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
+`PUT /push/native` registers the native app's push token for the signed-in session and `DELETE /push/native` removes it. The operations are the registration only; what a push carries is under **The push** below. It is an optional capability: the session says `capabilities.push_native` is `available`, `unavailable` or `forbidden`, or leaves it out, and a Backend that does not serve it answers 404 `not_found`. An agent token has no session to bind a token to: its capability is `forbidden` and both operations answer 404.
 
 **Request (both operations).** `{platform, token, app_id, environment}`. `platform` is `apns`; `token` is the device token as lowercase hexadecimal, 64 to 200 characters; `app_id` is the app's bundle identifier (letters, digits, `.` and `-`, 1 to 155 characters); `environment` is `production` or `sandbox`. Both operations need the session cookie and the CSRF token.
 
@@ -715,6 +716,16 @@ The member is the one that already exists, optional and `null` or absent where t
 - A removal of a token the session's account does not hold, or holds not at all, is 204 and removes nothing: another account's token is never removed and the answer does not tell the cases apart.
 - A session's tokens end with it: logout, revocation and expiry remove them. A removed account's tokens are removed with it.
 - The token appears in no answer and no log line of the facade or the core.
+
+**The push.** For a new inbound message in a conversation the account can read, a Backend that sends native pushes sends each of the account's registrations a background push (`apns-push-type: background`, `apns-priority: 5`). Its whole payload is:
+
+```json
+{"aps":{"content-available":1},"conversation_id":"<id>"}
+```
+
+- `conversation_id` is a top-level string of 1 to 128 characters: the `id` of the conversation in this API.
+- There is no alert, message text, sender, channel name or unread count, and no other member. The app fetches the conversation itself.
+- One push may stand for several messages of the conversation, and a push may arrive twice, late or not at all. It is a hint to fetch, not a record of a message.
 
 **Cases.** `nativepush-01` to `nativepush-19` (`cases/nativepush.json`, world `native-push`, which has the switch `push_native` and the observable `native-push-tokens`): the capability and its switch, a registration (201), a repeat, a replacement, another installation, a removal and the removal of an unknown token (204), another account's token (409, and its removal that changes nothing), the same token on two installations, logout, the end of one session and a move between sessions, both refusal codes, a schema-invalid body, CSRF and Origin, and an agent token.
 
@@ -745,6 +756,20 @@ The member is the one that already exists, optional and `null` or absent where t
 - **No review side.** Who reads a report, what follows from it and any admin route for it are not part of this contract.
 - **The note.** The contract bounds its length only. Whether it is kept, shown or searched is for the Backend that stores it; it never appears in an answer or a log of the facade.
 - **No rate limit is pinned.** A Backend may answer 429 as for any write.
+
+## Request ids and diagnostics (draft 29)
+
+**Request ids.** Every operation takes an optional `X-Request-Id` request header, a UUID, and every response carries `X-Request-Id`: the request's value when it is a UUID, else (absent or malformed, never refused) one the server makes. The `request_id` of an error body is the same value, so a failure can be named on both sides. The `request_id` of the login operations is a different thing and is unchanged.
+
+**Diagnostics.** `POST /diagnostics` takes `{records: [...]}` from a signed-in session: 1 to 200 records in at most 64 KiB, with closed schemas. A record holds `at`, `kind` (`phase`, `request`, `stall` or `error`), `path` (a route template such as `/conversations/{id}`), `status`, `duration_ms`, `error_class`, `request_id`, `app_version` and `app_build`. The answer is 202 `{accepted: n}`.
+
+- **Content-free.** No message text, no names, no keys and no filled paths. The `path` pattern refuses digits (other than a version segment) and anything that looks like a UUID, but cannot tell a literal segment from a name: the sender is bound by the rule.
+- **Retention and visibility.** Records are kept for 14 days and are visible only to the account that sent them and to operators.
+- **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 422 `invalid` for an unknown member or a bad value; 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
+
+**Cases.** `diagnostics-01` to `diagnostics-11` (`cases/diagnostics.json`).
+
+**Not established.** No Backend or app implements either rule yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

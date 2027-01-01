@@ -39,7 +39,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   Admin API raises, and the numbering of its actions (`act-<n>`, never given twice); neither ever goes down.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
-  [Native push tokens](#native-push-tokens)).
+  [Native push tokens](#native-push-tokens)), and, from step 4, the pushes that wait for the sender (see
+  [The native push sender](#the-native-push-sender)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
@@ -57,8 +58,9 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - `federation` holds the Deployment this peer is the authority of: its id and genesis public key, its roots by epoch
   and every authority set the root signed, all public (see [The Deployment authority](#the-deployment-authority)).
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
-  generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
-  other module's tables: the devices facts it needs come through `devices.api`.
+  generations, the identity jobs, the use counts and the custody audit log (see [Identity custody](#identity-custody)).
+  It depends on the devices step: its own trigger on the assignments table ends custody with an assignment. The devices
+  facts it reads at run time come through `devices.api`.
 - `leases` holds the public half of each key that signs offline leases, never a lease or a private key (see
   [Offline leases](#offline-leases)). It depends on no other module's tables.
 - `observations` holds the public observation sources the Instance Admin registers (step 1): a unique name, a contact
@@ -73,13 +75,23 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   and an action answers its action id, audit entry id and that revision; its `Idempotency-Key` replays the first
   answer marked `replayed`. Their resource is the instance: only an account whose Instance Admin flag is set on
   the call reaches them, any other (a Fleet Owner included) is 403 `forbidden`, and no agent token reaches them.
+- `operations` holds the Deployment's retention settings (step 4): `retention.observations_days` and
+  `retention.coverage_days`. Until an administrator sets one it is the contract's default, 90 days for observations and
+  365 for coverage, and its `source` says so. **Nothing reads them yet: `capture`, `processing` and `coverage` still
+  delete by their own configuration, so a value set here changes no deletion** (Issue #143, later parts). Three core operations serve them to the facade, with the same Instance Admin check as the sources
+  (`retention.read`, `retention.write`): `POST /operations/retention` (admin-api `getRetention`: configured, effective,
+  which is never above 365, and `source`), `POST /operations/settings/preview` (settings-scopes `previewChanges`) and
+  `POST /operations/settings/apply` (`applyChanges`). Lowering a value needs the confirmation token of its preview. A
+  preview is good for 300 seconds, for one apply, and until any retention setting changes; its token is kept only as a
+  hash. Each applied change writes one audit entry with key names and never a value. The other writable keys of the
+  contract's deployment scope answer 501 `not_enabled`. A change here does not move the Admin API revision.
 
 ## Storage
 
 - **Files.** The modules share one file, `<data_dir>/core.sqlite3`. A module may declare its own file instead
   (`ModuleSpec(file=...)`), which gets its own `schema_migrations` table and its own writer. No transaction spans two
   files. No module declares its own file yet.
-- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON` and a busy timeout
+- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` and a busy timeout
   (`busy_timeout_ms`, 5000 by default).
 - **Writers.** Each file has one writer: one write connection on its own thread, behind a bounded queue
   (`writer_queue`, 1000 jobs by default). A job runs inside one `BEGIN IMMEDIATE` ... `COMMIT`, and its caller gets
@@ -93,7 +105,12 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 
 Each module has numbered steps 1..n, each with an `up` and a `down` script. Each step runs in its own transaction and
 is recorded in its file's `schema_migrations` table: module, version, checksum and time. The checksum is a sha256
-over the version and both scripts.
+over the version and both scripts (and a step's rebuild mark, when set).
+
+A step that rebuilds a table (SQLite's table rebuild: a new table, the rows copied by column name, the old one dropped,
+the new one renamed, its indexes and triggers made again) is marked `Step(rebuild=True)`. The runner turns
+`foreign_keys` off and `legacy_alter_table` on before that step's transaction and back on and off after it, and refuses
+the step, rolling it back, when `PRAGMA foreign_key_check` finds any row. Jobs step 5 is one.
 
 A start (and every `migrate`) is refused, with the reason, when:
 
@@ -186,6 +203,8 @@ level = "info"                # debug, info, warn or error
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[native_push]` table (`enabled = true` or `false`) turns the APNs sender on or off (see
+  [The native push sender](#the-native-push-sender)). Without it nothing is queued or sent.
 - The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
   map feed (see [Fleet receivers](#fleet-receivers)). Without it the route is not served (404).
 - The optional `[broker]` table attaches the jobs module's broker worker (see
@@ -210,7 +229,7 @@ level = "info"                # debug, info, warn or error
 
 ## Health
 
-Both routes are internal and unauthenticated. Never put them on the Proxy allowlist. The default `host` is
+These routes are internal, and all but `/reader/health` are unauthenticated. Never put them on the Proxy allowlist. The default `host` is
 `127.0.0.1`. In a container the process listens on `0.0.0.0` (`config.example.toml`), so publish the port on a private
 address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds every host interface.
 
@@ -226,7 +245,12 @@ address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds eve
   Otherwise 503 `{"status": "not_ready", "reasons": [...]}`, each reason a short phrase (`migrations behind head`,
   `integrity check not passed`, `writer queue full`) that names no module and no queue.
 
-Neither body carries the instance id or any version. `mecon-core status` prints them (instance id, app and config
+- `GET /version`: the running build, `{"service": "mecon-core", "version", "commit", "built_at"}`, from `VERSION`,
+  `REVISION` and `BUILT_AT`, which the image build sets. A run from source answers `null` for all three.
+- `GET /reader/health` (with `[identity]`): reader-core's `getHealth`, behind the service token. `{"status", "commit"}`
+  with status `ok`, or `degraded` while `/readyz` is not ready; 503 `core_unavailable` when the write probe fails.
+
+The bodies of `/healthz` and `/readyz` carry no instance id and no version. `mecon-core status` prints them (instance id, app and config
 version, each module's schema version, the modules behind their head) from the data directory; it needs no running
 service.
 
@@ -525,13 +549,14 @@ facade calls (`devices/reads.py`, always served beside `listDevices`):
   that does not exist: `not_found`. A relation without the right (a member of the fleet who is not the device's
   assignee, an Instance Admin who does not own the fleet): `forbidden`. An agent token needs the `fleet` area and, when
   it names a fleet, reads only that fleet. A Device User reads their own device and nothing of the fleet's list.
-- **What the core holds.** A device's fleet, role, lifecycle, record revision, assignee and the last live status it
-  received. These are answered as held: `presence` is online by the presence rule (a revoked or lost device is never
+- **What the core holds.** A device's fleet, role, lifecycle, record revision, assignee, what the device said of
+  itself when it enrolled and the last live status it received. These are answered as held: `hardware` and
+  `firmware_version` are the device's own unsigned words, each named in `reported` (with `capabilities`), and `presence` is online by the presence rule (a revoked or lost device is never
   online; `since` is the time of the last status held, since the core does not record when a state began, or the time
   the device's record was made when it never sent one) and `last_heard_at` is the time of that status, or null. What
-  the core was never told is null and never estimated: `firmware_version`, `health`, `update`, `name`, `battery`,
-  `uptime` and `packets`; `reported` is empty. `hardware` is the placeholder `unknown` (the contract requires a name)
-  and `needs_recovery` is `false`, `identity_sync` `none`. A device whose role is `room_server` or `unknown` is shown
+  the core was never told is null and never estimated: `health`, `update`, `name`, `battery`, `uptime` and `packets`. For a device that never
+  enrolled `reported` is empty, `firmware_version` null and `hardware` the placeholder `unknown` (the contract requires
+  a name). `needs_recovery` is `false`, `identity_sync` `none`. A device whose role is `room_server` or `unknown` is shown
   with that role, which the contract's `Role` does not list.
 - **Pages.** The inventory is in device id order (by code unit) after `cursor`, which is the last id of the page before;
   `limit` is 1 to 200 (50 by default). A `limit` or `cursor` out of bounds is 422 `invalid_value`, answered only to an
@@ -568,8 +593,8 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
   A removed or non-active device is no longer opened by the device-request verifier.
 - **Replay.** A replayed apply of these operations, and any key used for a preview of a removed device, is answered
   with the first answer before the device or the caller's right is looked at.
-- **Known gap.** The custody of the device's identity key (`contracts/identity-custody/v1`, "How custody ends") does
-  not end with these changes, nor with an unassignment, yet: Issue #135.
+- **Custody.** The custody of the device's identity key ends in the same transaction, naming the change (see
+  [Identity custody](#identity-custody)).
 - **Known gap.** A pending [offer](#device-offers) of the device is not withdrawn by these changes yet: Issue #498.
 - **Not held.** This core holds no contests, so there is none to end; the audit has no contest member.
 - **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
@@ -748,8 +773,12 @@ checked first, in that order, as reader-core says.
   on the last page. A cursor from another list or another account, or a changed one, is 422 `invalid`. A Fleet
   Owner lists only the devices assigned to them, an Instance Admin none they are not assigned. A reassignment applies
   from the next call; a cursor from before it is used only as a position inside the current scope, so it shows
-  nothing of a device the caller no longer holds. A device has no observations yet: `reachability` is `unknown`,
-  `capability_evidence` is empty, `battery_pct` is null and `observed_at` is when its record last changed.
+  nothing of a device the caller no longer holds. `reachability` and `last_seen` are the last live status the core
+  received for the device, read on the call: `online`; `stale` once a device that said online itself has been silent
+  for more than 600 seconds; `offline`; `unknown` (and a null `last_seen`) when no live status ever came. A revoked or
+  lost device is never online. `firmware_version` is what the device reported when it enrolled, or null, and
+  `enrolment_state` whether it did. The core is told no battery level: `battery_pct` is null, `capability_evidence`
+  empty, and `observed_at` is when the device's record last changed.
 - **`readEvents`** (`POST /reader/events/read`, capability `events.read`): the event log after a cursor, filtered
   in the read's query. A row reaches the caller when its audience is the caller's account (`authorization_changed`),
   or when it is a device's `device_status` (capability `events.device_status`) and the caller held the device both
@@ -1028,8 +1057,8 @@ records for the account's own list (the coverage service deletes the uploaded ob
 ## Native push tokens
 
 The core stores the platform push token a signed-in app registers (Reader API draft 28, `PUT` and `DELETE
-/push/native`), so a later sender can push to it. This is storage only: nothing is sent, and no message, sender or
-conversation is stored beside the token. They live in the identity module (`identity_native_push`, step 3), because a
+/push/native`), so the [sender](#the-native-push-sender) can push to it. This part is storage only: no message, sender
+or conversation is stored beside the token. They live in the identity module (`identity_native_push`, step 3), because a
 registration is bound to a session. Two operations of the facade's calls for a signed-in caller, behind the service
 token and declared through `access.core_operation` with the capability `push_native.manage` (an account's own, no
 area: an agent token has no session and is refused 404):
@@ -1055,6 +1084,47 @@ reports it `available` (`forbidden` to an agent token).
   keeps a token for a session that has ended.
 - **The token is never shown.** It is stored in clear (the sender reads it back) and is in no answer, no log line (the
   two log lines name the platform, `app_id` and `environment` only) and no audit entry.
+
+### The native push sender
+
+With `[native_push]` enabled, a new inbound message wakes the app through APNs (Issue #198). It is off by default.
+
+```toml
+[native_push]
+enabled = true
+app_ids = ["org.example.reader"]            # the app's own bundle ids; no other registration is pushed to
+key_file = "/run/secrets/apns-key"          # the APNs provider key, the .p8 file
+key_id_file = "/run/secrets/apns-key-id"    # its key id, 10 characters
+team_id_file = "/run/secrets/apns-team-id"  # the team id, 10 characters
+```
+
+**Not wired yet.** The core does not receive messages (Issue #138), so nothing calls the sender's way in,
+`identity.api.queue_native_push(conn, account_id, conversation_id, now)`. The code that records a new inbound message
+calls it in the same transaction, with the account that may read the conversation. A packet heard again is not a new message.
+
+- **The push.** The whole body is `{"aps":{"content-available":1},"conversation_id":"<id>"}`: a background push
+  (`apns-push-type: background`, `apns-priority: 5`) with no alert, text, sender or count. The app fetches the
+  conversation over the Reader API.
+- **Who.** Each registration of the account whose session is live, checked when the push is queued and again just before
+  it is sent. A registration for an `app_id` that is not in `app_ids` is never pushed to: anyone signed in can register one.
+- **Coalescing.** A push waits 5 seconds, and the messages of one conversation that arrive meanwhile share it. A message
+  that comes while its push is on the way gets another.
+- **Limit.** An account gets at most 30 pushes in 10 minutes. The rest wait; they are not dropped.
+- **Answers.** 410 removes the registration, unless it was made after the time APNs gives. No answer, 403, 429 and 5xx are
+  tried again after 5 seconds, doubled each time to at most 10 minutes, and not before `Retry-After`. Any other refusal
+  drops that push and keeps the registration. A push whose newest message is over an hour old is dropped.
+- **It never holds up a message.** Queueing is one insert; a database error in it is logged and the message is stored. The
+  sending runs beside the routes. Waiting pushes survive a restart (`identity_push_pending`, step 4); a push sent just before
+  a crash may be sent twice.
+- **Removal.** A waiting push goes with its registration, so a logout, a revocation or a disabled account cancels it.
+- **The key.** The three files are read once at start with the checks of every secret file, and a bad one refuses the start.
+  The provider token made from them is used for 50 minutes. No key, id, device token, account or conversation is in a log
+  line; the HTTP client's own loggers are held at WARNING, because they log the URL, which holds the device token.
+- **Network.** The core opens HTTPS (HTTP/2) connections to `api.push.apple.com` and `api.sandbox.push.apple.com`, port 443.
+  It uses no proxy from the environment.
+
+Tests run against a fake APNs server with a generated key. A push to a real device has not been made: it needs the
+owner's key and a test install.
 
 ## Offline leases
 
@@ -1121,6 +1191,16 @@ handed.
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
   that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
   that is not the attempt's latest or comes after a transport acceptance or a device answer.
+- **A request with no job number.** `deployment.authority_update` (the Deployment's authority set and any root rotation
+  statements, for a device that holds a record) is one plain request the authority key already signed. Only
+  `JobStore.create_backend_job` makes it: no route calls it, and the user-facing create, the dispatcher's create and the
+  device-management preview refuse it. The caller gives a builder for the request text (`federation.api`'s
+  `authority_update_request`, over `statements_from` for the device's epoch and key); the store stores exactly that text
+  as the attempt's bytes under the request id it chose, with no job number, never through the `Signer`, and hands the
+  same bytes over on each re-delivery, over a `direct` or `reader_bridge` route only. Its answer correlates by request id
+  and op, and the same answer twice is recorded once. A `failed` answer, or a refusal after more than one delivery, ends
+  the job `unknown`: the device may have applied the set. The core does not record a device's authority epoch or key: the
+  caller gives them. The schema (jobs step 5) lets an attempt's and a request's job number be NULL for this op alone.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.
@@ -1646,8 +1726,48 @@ of it is built and the module's tables stay empty.
   sequence, and `custody job DEVICE` makes the identity job of that assignment: a pending record, the job number
   (`job-<n>`), this peer as the recipient and the stamp. Nothing dispatches the job to a Companion yet.
 
-Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer), the uses of a
-copy, the end of custody with the assignment, and cold recovery.
+Not here: the federation of a copy to the other peers (so a held record counts one custodian, this peer) and cold
+recovery. Nothing sends or receives messages yet, so nothing calls the use port outside the tests.
+
+### Using a copy
+
+`custody.api.UsePort` is what the messaging module gets. No method answers a key, or anything that could stand for one
+(a shared secret stays inside):
+
+| Method | Answers |
+| --- | --- |
+| `identity_of(conn, device_id)` | the identity id of the device's live assignment, or None |
+| `decrypt(conn, identity_id, user_id, peer_public_key, sealed, now)` | the payload (still zero-padded), or None when it does not open |
+| `encrypt(conn, identity_id, user_id, peer_public_key, data, now)` | `MAC \|\| ciphertext` for the peer |
+
+`decrypt` is the contract's `decrypt` use; `encrypt` builds the sealed packet of its `send`. The port does not sign
+(adverts): a constant-time signing path for the expanded key is not designed yet. The peer encryption is MeshCore's:
+X25519 of the clamped scalar with the peer's key, AES-128-ECB, and the first 2 bytes of an HMAC-SHA256. It has not run
+against the firmware. Private channel keys are not held, so channel messages are not decrypted.
+
+Instead of a result, a method answers `UseRefused` with the first of these that holds, in the order of the contract's
+profile: `identity_ended`, `custody_suspended`, `send_not_allowed`, `not_assigned_user`, `custody_unavailable`. (The
+contract's reference model asks about the user before suspension and the send right; its cases do not tell the two
+orders apart.) A use that succeeds is counted per identity, UTC day and use, so the methods run in the caller's write
+transaction. The audit log shows each count as one `use_counted` entry, not one entry per use. An imported record
+follows no assignment, so it cannot be used.
+
+A send attempt keeps the identity id it was made for: after an end, or a new assignment, it is refused
+`identity_ended` with nothing built.
+
+### The end of custody
+
+Custody ends with the assignment. A trigger on the assignments table does it in the statement that ends one, so every
+path is covered in that path's own transaction: `unassign`, `disable` of the account (`system_unassign`), and a
+device's removal, revocation or report of loss. Those last three also end custody explicitly, before the device
+changes, so that the entry names them (`remove`, `revoke`, `report_lost`) and so that a record with no live assignment
+(an imported one) ends too. A disabled account is how an account is removed here: the core deletes none.
+
+An end deletes the wrap, marks the record `ended` and writes a `custody_ended` audit entry, together or not at all. The
+database runs with `secure_delete`, so the deleted wrap is overwritten in the database file; the write-ahead log and
+earlier backups can still hold it, wrapped under the KEK. The entry's actor is `system`, or `usr_` followed by the
+account id, the form the contract's audit schema takes. The upgrade to custody step 4 ends the custody of assignments
+that had ended before it.
 
 ### Accepting an export
 
@@ -1674,7 +1794,8 @@ opened), `seal_failed`, `key_mismatch` and `custody_exists`.
 - **A refusal** is the contract's `custody_refusal` (a code and nothing else). No refusal, audit entry or log line holds
   an export's sealed value, nonce or signature, or any key. A body that is not JSON is refused `malformed` and, naming
   no device, is not audited.
-- `tests/test_custody_cases.py` replays the contract's `export` cases against the core with real keys. Expectations of
+- `tests/test_custody_cases.py` replays the contract's `export` cases, and `tests/test_custody_use_cases.py` its `use`
+  and `end` cases, against the core with real keys. Expectations of
   the federation of a copy (`custodian_count` above 1, `copy_sealed` entries) are left out of the replay; the test file
   says so.
 

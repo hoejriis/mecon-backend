@@ -25,6 +25,7 @@ def connect(path: str, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS, read_o
             raise StartRefused(f"{path}: journal_mode is {mode!r}, not WAL")
         conn.execute("PRAGMA synchronous=FULL")
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA secure_delete=ON")  # a deleted row is overwritten: an ended custody copy does not linger
         if read_only:
             conn.execute("PRAGMA query_only=ON")
     except BaseException:

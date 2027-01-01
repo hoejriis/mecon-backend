@@ -147,12 +147,17 @@ foreign key, an index and a trigger.
   - is synced to disk, and gets a `<name>.sha256` file in `sha256sum` format.
 
   The set goes into a new directory `mecon-core-<UTC time>` under `<dir>`. It is written as `.partial` and renamed
-  only when every copy has passed. `<dir>` can be the deployment's export directory, which is synced off the host.
+  only when every copy has passed. `SHA256SUMS` is written last and names every copy and the sealed root: one digest
+  over the whole set, which `sha256sum -c` reads too. It finds a damaged, missing or exchanged file. It is not a
+  signature: keep the set where only trusted hands can change it. `<dir>` can be the deployment's export directory, which is synced off the host.
 - **A backup carries one secret.** With `[deployment]`, the set also holds `root-seal.json` (mode 600, with its
   `.sha256`): the Deployment's root key sealed to the recovery key (see
   [The Deployment authority](#the-deployment-authority)). Only the recovery file with its passphrase opens it. The
   backup holds no other key: no manager key, no genesis key, no session or credential value. A core with
   `[deployment]` whose root key file fails its checks, or is not the Deployment's current root, makes no backup.
+  Neither does a core whose data directory holds a Deployment while its config has no `[deployment]`
+  (`root_not_held`): a backup without the root could move no device in a recovery. The exception is an imported
+  Deployment, for which no seal can be made at all: it is copied without one.
   `mecon-core deployment open-sealed-root <backup> <recovery file>` checks that the seal opens (the passphrase is asked
   at the terminal) and prints the root's public key only. The backups `migrate` takes first carry no seal.
 - `mecon-core restore-check <file>` checks a copy without changing it:
@@ -160,7 +165,8 @@ foreign key, an index and a trigger.
   - a scratch copy must pass the full integrity check;
   - its migration state must be one this code accepts.
 
-  It prints a report and exits 1 with the reason when the copy fails.
+  Given a backup's directory it checks the whole set: exactly the files `SHA256SUMS` names, with those digests, and
+  every database copy as above. A backup made before `SHA256SUMS` existed is checked file by file. It prints a report and exits 1 with the reason when the copy fails.
 
 ## Config
 
@@ -624,10 +630,12 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Expiry is the clock's.** A pending offer reads `expired` from the second it expires, with no sweep and no audit entry.
 - **The list** has every offer of the device, newest first, for a Fleet Owner of its fleet only. The offers of a revoked
   or lost device stay readable.
-- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), an owner's withdrawal
-  (Issue #488), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
+  previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
+  pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
+- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
 - **Tests.** `tests/test_device_offers.py`, and the contract's cases `off-01`, `off-02`, `off-03`, `off-05` and `off-17`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` ones in `scripts/mutation-jobs.py`.
+  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*` and `ow-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 
@@ -1452,6 +1460,9 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   again, and the set carries the newest 16 revoked. `mecon-core deployment rotate-root` draws a new root key: the OLD
   root signs a rotation statement (`MECON-DAKROT-v1`, 0x00, then the compact JSON of the firmware's section 3.2), the
   new root is stored at the next epoch (a chain holds at most 16 links) and signs the next set, all in one transaction.
+  The old root also signs the endpoint catalogue's chain link to the new one, which is stored and printed as
+  `root_chain_link`: the old root is gone afterwards, and nobody could sign it later (see
+  [Endpoint discovery](#endpoint-discovery)).
   The new seed is written beside the root key file first and replaces it only after the commit; a stop in between
   makes the start refuse with `root_not_held`, and `deployment finish-rotation` moves the waiting file into place.
   `statements_from` gives the statements a device at an epoch needs, at most 8; a device further behind needs the cable.
@@ -1563,6 +1574,13 @@ signature}`, signed beforehand by the key each leaves: the core never holds the 
 `expires_at`, `endpoints` (each `id`, `kind`, `instance_id`, `instance_key`, `origin`, `tls`, optional `rtt_hint_ms`)
 and `revoked_instances`. A spec is at most 64 KiB. Raising `version` and re-issuing is the operator's: change the
 file, then restart the core.
+
+After `deployment rotate-root` the file need not change. The start adds the stored links that continue its
+`root_chain`, takes the new `root_key`, and serves `version` plus one for each link added, so every client sees a newer
+catalogue that it can follow from the root it holds. When you next change the file, add the printed links and the new
+`root_key` yourself or leave both out, and in either case raise `version` above the one served last. A rotation made
+before the core stored links has none: its link must be signed with the old root key. Without that key, the recovery
+key can sign a link straight from the genesis key to the new root, but a client that holds the old root enrols again.
 
 - **The start refuses** (`StartRefused`, naming the setting or member, never a key or a path) unless:
   `deployment_id` is `[deployment].deployment_id` and is `dep_` and the first 32 hex digits of the SHA-256 of the 32 raw
@@ -1894,7 +1912,7 @@ mecon-core [--config PATH] --check-config
 mecon-core [--config PATH] check
 mecon-core [--config PATH] status                   # instance id, versions and migration state, no service needed
 mecon-core [--config PATH] backup DIR
-mecon-core restore-check FILE
+mecon-core restore-check FILE_OR_DIR
 mecon-core [--config PATH] migrate up [--module M [--to N]]
 mecon-core [--config PATH] migrate down --module M [--to N]   # one step down unless --to says otherwise
 mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # see Identity

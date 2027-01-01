@@ -46,6 +46,9 @@ MESSAGES = {
     "client_id_collision": "another device's broker login would be the same",
     "no_password_source": "this command has no source for a broker password, so it cannot create a client",
     "broker_refused": "the broker administration refused",
+    "offer_expired": "the offer has expired",
+    "offer_answered": "the offer has been answered",
+    "offer_withdrawn": "the offer has been withdrawn",
     "unavailable": "the change could not be written with its audit entry, so nothing was changed; try again",
 }
 

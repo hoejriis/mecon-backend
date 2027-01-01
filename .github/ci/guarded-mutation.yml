@@ -117,11 +117,11 @@ scripts:
         ids: [sg1-sg25]
         reason: "signature and irreversible device operations: domain, NUL, target key, job number, stored bytes, key file mode"
       - group: deployment-authority
-        ids: [da1-da14, da16-da26]
-        reason: "authority: authority set signing, root key custody, recovery file, sealed root"
+        ids: [da1-da14, da16-da26, bs1, bs3, bs4]
+        reason: "authority: authority set signing, root key custody, recovery file, sealed root and the digest over its set"
       - group: revocation-and-rotation
-        ids: [rt1-rt11, rt14, rt19-rt26]
-        reason: "authority and irreversible: root rotation and revocation statements, chain limit, atomic rotation"
+        ids: [rt1-rt11, rt14, rt19-rt26, rt28, rt30-rt34]
+        reason: "authority and irreversible: root rotation and revocation statements, chain limit, atomic rotation, the catalogue's link"
       - group: endpoint-discovery
         ids: [ed1-ed15, ed22-ed23, ed25-ed31, ed38]
         reason: "signature and auth: host allowlist, root chain, identity signature, service token on the routes"
@@ -256,6 +256,9 @@ scripts:
       - group: fleet-reads-shape
         ids: [fr5, fr8-fr9, fr12, fr14-fr17, fr45-fr52, fr56, fr62]
         reason: "order of fleets and accounts, a name shown by its id, the status of an unauthenticated answer, the log line of a fleet with no owner, the caller block, the downgrade feature, the reason texts of an unserved operation and feature, the default health interval, the bounds of a request id, the device count; shape and display, the scoping stays guarded"
+      - group: root-links-and-backup-set-detail
+        ids: [rt29, rt35, bs2, bs5-bs8]
+        reason: "the order of the links (a wrong one fails the chain check), which member a refusal names, an imported Deployment's copy, and the file list of the set check; the digests and the root's rules stay guarded"
       - group: deployment-show-text
         ids: [ho66]
         reason: "display only: deployment show's line saying the id was given"
@@ -361,6 +364,9 @@ scripts:
       - group: of-offer-once-and-final
         ids: [of-s1, of-s2, of-s3, of-u1, of-u2, of-u3, of-b1]
         reason: "irreversible: an offer is made once with its audit or not at all, a closed one is final and never deleted, and it never asks for the removal of the broker login of a device in use"
+      - group: ow-offer-withdrawal
+        ids: [ow-a1, ow-a2, ow-a3, ow-a4, ow-u1, ow-u2]
+        reason: "authority: a Fleet Owner withdraws only a pending offer of the device they own, checked again at the apply, and it is audited"
     unsure:
       - group: dl-lifecycle-request-form
         ids: [dl-a3]

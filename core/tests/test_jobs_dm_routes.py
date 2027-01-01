@@ -177,7 +177,7 @@ def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operat
 
 
 @pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply",
-                                       "device.offer_withdraw", "device.move"])
+                                       "device.move"])
 def test_an_operation_the_core_cannot_carry_is_refused_after_the_callers_right_and_nothing_is_kept(w, operation):
     assert w.preview(w.owner, w.d1, operation)[1] == {"code": "not_enabled", "retryable": False}
     assert w.preview(w.member, w.d1, operation)[1]["code"] == "forbidden"  # the right is decided first

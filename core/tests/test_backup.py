@@ -22,7 +22,7 @@ def core(tmp_path):
 def test_a_backup_is_a_checked_single_file_with_its_sha256(core, tmp_path):
     out = core.backup(str(tmp_path / "bk"))
     assert os.path.basename(out).startswith("mecon-core-") and not out.endswith(".partial")
-    assert sorted(os.listdir(out)) == ["core.sqlite3", "core.sqlite3.sha256"]
+    assert sorted(os.listdir(out)) == ["SHA256SUMS", "core.sqlite3", "core.sqlite3.sha256"]
     digest, name = open(os.path.join(out, "core.sqlite3.sha256")).read().split()
     assert name == "core.sqlite3" and digest == B.sha256_file(os.path.join(out, "core.sqlite3"))
     copy = raw(os.path.join(out, "core.sqlite3"))
@@ -97,7 +97,7 @@ def test_restore_check_does_not_change_the_copy(core, tmp_path):
     path = os.path.join(out, "core.sqlite3")
     before = B.sha256_file(path)
     B.restore_check(path, MODULES)
-    assert B.sha256_file(path) == before and sorted(os.listdir(out)) == ["core.sqlite3", "core.sqlite3.sha256"]
+    assert B.sha256_file(path) == before and sorted(os.listdir(out)) == ["SHA256SUMS", "core.sqlite3", "core.sqlite3.sha256"]
 
 
 def test_the_commands(core, tmp_path, capsys):
@@ -110,3 +110,32 @@ def test_the_commands(core, tmp_path, capsys):
     assert main(["restore-check", str(tmp_path / "missing.sqlite3")]) == 1
     assert main(["--config", str(cfg), "check"]) == 0  # online, beside the running core
     assert capsys.readouterr().out.strip() == "core: ok"
+
+
+def test_a_whole_backup_is_checked_against_its_sums(core, tmp_path):
+    out = core.backup(str(tmp_path / "bk"))
+    sums = os.path.join(out, "SHA256SUMS")
+    assert os.stat(sums).st_mode & 0o777 == 0o600
+    good = open(sums).read()
+    assert good == f"{B.sha256_file(os.path.join(out, 'core.sqlite3'))}  core.sqlite3\n"
+    report = B.restore_check_set(out + "/", MODULES)
+    assert report["backup"] == os.path.basename(out) and report["sealed_root"] is False
+    assert [f["integrity"] for f in report["files"]] == ["ok"]
+
+    def refused(match):
+        with pytest.raises(B.CheckFailed, match=match):
+            B.restore_check_set(out, MODULES)
+    for text, match in (("", "names no file"), (good * 2, "not a digest"), (good + "x\n", "not a digest"),
+                        (good.replace("core.sqlite3", "../core.sqlite3"), "not a digest"),
+                        ("0" * 64 + good[64:], "core.sqlite3: sha256 does not match")):
+        with open(sums, "w") as f:
+            f.write(text)
+        refused(match)
+    with open(sums, "w") as f:
+        f.write(good)
+    with open(os.path.join(out, "root-seal.json"), "w") as f:
+        f.write("{}")
+    refused("not named .'root-seal.json'.")
+    os.unlink(os.path.join(out, "root-seal.json"))
+    os.unlink(sums)
+    refused("no readable SHA256SUMS")

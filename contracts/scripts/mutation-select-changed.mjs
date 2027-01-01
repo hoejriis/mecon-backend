@@ -58,6 +58,11 @@ const ALL = [
   { id: 'sel30', description: 'the cap ignores the seed and takes the first of the list', file: S, edits: [['ranked.slice(0, cap).map(([, m]) => m)', 'extra.slice(0, cap)']] },
   { id: 'sel31', description: 'the cap rounds down', file: S, edits: [['Math.ceil(total / every)', 'Math.floor(total / every)']] },
   { id: 'sel32', description: 'the cap hands back hash order instead of list order', file: S, edits: [['return extra.filter((m) => kept.has(m));', 'return [...kept];']] },
+  // The merge-train candidate.
+  { id: 'sel33', description: 'a candidate does not sample', file: S, edits: [["(env.GITHUB_EVENT_NAME === 'pull_request' || isCandidate(env))", "env.GITHUB_EVENT_NAME === 'pull_request'"]] },
+  { id: 'sel34', description: 'a push to any branch counts as a candidate', file: S, edits: [["Boolean(env.GITHUB_REF?.startsWith('refs/heads/train/'))", 'true']] },
+  { id: 'sel35', description: 'a candidate keeps the always files, so a changed test runs every mutant', file: S, edits: [['always: candidate ? [] : always', 'always']] },
+  { id: 'sel36', description: 'a pull request with a changed test is sampled too', file: S, edits: [['if (!candidate && byRest.selected.length === mutants.length) return null;', '']] },
 ];
 
 const MUTANTS = selectChanged(ALL, {

@@ -53,9 +53,9 @@ import sqlite3
 from collections.abc import Callable
 
 from ..devices import api as devices_api
-from .ports import Clock
+from .dispatch import un_numbered
+from .ports import BACKEND, Clock
 
-BACKEND = "backend"  # the Backend's own caller; an account id is ``acc_<hex>`` and never this
 RIGHTS = ("fleet_owner", "assigned_user")
 
 
@@ -125,8 +125,16 @@ STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "bu
 FROM_RESULT = ("state", "mark", "epoch", "outcome", "duty_held", "rf_count", "data")
 
 
+def _live_identity(c: sqlite3.Connection, device: str) -> dict | None:
+    """What a device proved at its enrolment, while its credentials are accepted: nothing a revoked, lost or removed
+    device says is opened."""
+    record = devices_api.device_record(c, device)
+    return devices_api.device_identity(c, device) if record is not None and record[1] == "active" else None
+
+
 class DeviceVerifier:
-    """``Verifier`` from the devices module: a ``resp`` envelope opened with the device's own enrolled node key."""
+    """``Verifier`` from the devices module: a ``resp`` envelope opened with the device's own enrolled node key, while
+    the device's credentials are accepted (nothing a revoked, lost or removed device says is opened)."""
 
     def __init__(self, read: Read) -> None:
         self.read = read
@@ -136,23 +144,30 @@ class DeviceVerifier:
             raw = payload.decode("utf-8")
         except (UnicodeDecodeError, AttributeError):
             return None
-        ident = self.read(lambda c: devices_api.device_identity(c, device))
+        ident = self.read(lambda c: _live_identity(c, device))
         if not isinstance(ident, dict):
             return None
         env = devices_api.open_signed_result(raw, ident["node_key"])
         if env is None or "ev" in env or env.get("v") != 1 or isinstance(env.get("v"), bool):
             return None
         rid, job, status = env.get("id"), env.get("job_id"), env.get("status")
-        if not (isinstance(rid, str) and REQUEST_ID.fullmatch(rid)) or isinstance(job, bool) \
-                or not isinstance(job, int) or not 1 <= job <= 0xFFFFFFFF or status not in STATUSES:
+        # An un-numbered op (device-dispatch/v1, section 1.1) is answered with the op it names and no job number.
+        unnumbered = job is None and un_numbered(env.get("op"))
+        if not (isinstance(rid, str) and REQUEST_ID.fullmatch(rid)) or status not in STATUSES \
+                or not (unnumbered or (isinstance(job, int) and not isinstance(job, bool) and 1 <= job <= 0xFFFFFFFF)):
             return None
-        out: dict = {"signed_by": device, "request_id": rid, "job_number": job, "status": status}
+        out: dict = {"signed_by": device, "request_id": rid, "status": status}
+        if unnumbered:
+            out["op"] = env["op"]
+        else:
+            out["job_number"] = job
         inner = env.get("result")
-        if isinstance(inner, dict):
+        # The un-numbered op's result is the device's Deployment record: its ``state`` is the record's, not a job's.
+        if isinstance(inner, dict) and not unnumbered:
             out.update({k: inner[k] for k in FROM_RESULT if k in inner})
         if "error" in env:
             out["error"] = env["error"]
-        if (status == "ok") != ("state" in out) or (status == "ok" and "error" in out):
+        if not unnumbered and ((status == "ok") != ("state" in out) or (status == "ok" and "error" in out)):
             return None
         json.dumps(out)  # only plain values leave here
         return out

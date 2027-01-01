@@ -102,11 +102,12 @@ def _name(value: str) -> str:
 
 def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_id: str | None = None,
           device_id: str | None = None, account_id: str | None = None, assignment_id: str | None = None,
-          enrolment_id: str | None = None, job_id: str | None = None) -> int:
+          enrolment_id: str | None = None, job_id: str | None = None, preview_id: str | None = None) -> int:
     """One audit entry, ids and the time only, in the caller's transaction. Returns its ``seq``."""
     cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "
-                       "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))
+                       "enrolment_id, job_id, preview_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,
+                        preview_id))
     return int(cur.lastrowid)
 
 
@@ -249,7 +250,7 @@ def assign(conn: sqlite3.Connection, device_id: str, account_id: str, now: int,
 def unassign(conn: sqlite3.Connection, device_id: str, now: int, actor: str = LOCAL_OPERATOR,
              reason: str = "unassigned") -> tuple[str, str]:
     """End the device's live assignment. Returns (assignment id, the account that held it)."""
-    if conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone() is None:
+    if not device_exists(conn, device_id):
         raise DevicesRefused("not_found")
     with refusals():
         row = conn.execute("UPDATE devices_assignments SET ended_at = ?, ended_by = ?, end_reason = ? "
@@ -268,10 +269,61 @@ def live_assignment(conn: sqlite3.Connection, device_id: str) -> dict | None:
     return None if row is None else {"assignment_id": row[0], "account_id": row[1], "seq": row[2]}
 
 
+# -- the end of a device's credentials ---------------------------------------------------------------------------------
+
+LIFECYCLE_ACTIONS = {"revoke": "credentials_revoked", "lost": "device_reported_lost", "remove": "device_removed"}
+# What a device's lifecycle may be when each change is made, and what it is afterwards (``None``: it stays as it is).
+_FROM = {"revoke": ("active",), "lost": ("active", "revoked"), "remove": ("active", "revoked", "lost")}
+_TO = {"revoke": "revoked", "lost": "lost", "remove": None}
+
+
+def lifecycle_after(change: str, before: str) -> str:
+    """The state of a device's credentials after a ``revoke``, a report that it is ``lost`` or its ``remove``: a
+    removal revokes an active device and leaves a revoked or lost one as it is."""
+    return before if _TO[change] is None and before != "active" else (_TO[change] or "revoked")
+
+
+def end_credentials(conn: sqlite3.Connection, device_id: str, change: str, now: int, actor: str,
+                    preview_id: str | None = None) -> dict:
+    """A Fleet Owner's removal, revocation or report of loss of a device, in the caller's write transaction. The
+    device's credentials end: its live assignment ends (``unassigned``, by ``actor``), its lifecycle becomes the
+    ``lifecycle_after`` of the change, its broker login is marked for removal and, for a removal, the device leaves its
+    fleet (``removed_at``). One audit entry (ids only: the fleet it was in, the device, the assignee whose
+    authorization ended and the preview). The device's revision rises once: by the assignment's end, or by this change
+    when it had no assignee. A device whose lifecycle does not allow the change, or that is removed already, is
+    ``device_revoked`` or ``not_found``; nothing is changed then. Returns ``fleet``, ``before``, ``after``,
+    ``assignee``, ``audit_seq`` and ``revision``."""
+    if change not in _FROM:
+        raise ValueError(f"change must be one of {tuple(_FROM)}")
+    row = conn.execute("SELECT fleet_id, lifecycle, revision FROM devices_devices WHERE device_id = ? "
+                       "AND removed_at IS NULL", (device_id,)).fetchone()
+    if row is None:
+        raise DevicesRefused("not_found")
+    fleet, before, rev_before = row
+    if before not in _FROM[change]:
+        raise DevicesRefused("device_revoked")
+    after = lifecycle_after(change, before)
+    assignee = live_holder(conn, device_id)
+    if assignee is not None:
+        unassign(conn, device_id, now, actor)
+    conn.execute("UPDATE devices_devices SET lifecycle = ?, removed_at = ?, updated_at = max(updated_at, ?) "
+                 "WHERE device_id = ?", (after, now if change == "remove" else None, now, device_id))
+    if revision(conn, device_id) == rev_before:  # no assignment ended: the change itself raises the revision
+        bump_revision(conn, device_id, now)
+    login = conn.execute("SELECT login FROM devices_broker_logins WHERE device_id = ? "
+                         "AND state IN ('created', 'removal_pending')", (device_id,)).fetchone()
+    if login is not None:
+        record_broker_login(conn, device_id, login[0], "removal_pending", now)
+    seq = audit(conn, now, actor, LIFECYCLE_ACTIONS[change], fleet_id=fleet, device_id=device_id, account_id=assignee,
+                preview_id=preview_id)
+    return {"fleet": fleet, "before": before, "after": after, "assignee": assignee, "audit_seq": seq,
+            "revision": revision(conn, device_id)}
+
+
 # -- the audit log ---------------------------------------------------------------------------------------------------
 
 _AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",
-               "enrolment_id", "job_id")
+               "enrolment_id", "job_id", "preview_id")
 
 
 def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,
@@ -293,13 +345,17 @@ def devices_page(conn: sqlite3.Connection, scope_sql: str, scope_params: tuple, 
     """Up to ``n`` devices after the key ``after``, in key order, of those the scope subquery names: scoped in this
     query, never filtered afterwards, so a page is full whenever more devices in scope exist."""
     return conn.execute(
-        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "
-        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",
+        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle, i.device_id IS NOT NULL, e.hello "
+        "FROM devices_devices d LEFT JOIN devices_identities i ON i.device_id = d.device_id "
+        "LEFT JOIN devices_enrolments e ON e.enrolment_id = i.enrolment_id "
+        f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",
         (*scope_params, after, n)).fetchall()
 
 
 def device_exists(conn: sqlite3.Connection, device_id: str) -> bool:
-    return conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone() is not None
+    """A device in a fleet: a removed device is in no answer."""
+    return conn.execute("SELECT 1 FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                        (device_id,)).fetchone() is not None
 
 
 def live_holder(conn: sqlite3.Connection, device_id: str) -> str | None:
@@ -321,15 +377,19 @@ PRESENCE_STALE_S = 600
 def record_presence(conn: sqlite3.Connection, device_id: str, online: bool, source: str, broker: str,
                     now: int) -> str:
     """Record a live status the Backend received now, in the caller's write transaction. Returns ``recorded`` or
-    ``ignored``: a status older than the one held, or an ``online: false`` from another broker than the one the device
+    ``ignored``: a status of a revoked or lost device (``dm-revoked``), one older than the one held, or an ``online: false`` from another broker than the one the device
     was last seen online on (a late offline from the old broker never overrides the new online). A retained copy is
     not a live status and is never passed here."""
     if source not in PRESENCE_SOURCES:
         raise ValueError(f"source must be one of {PRESENCE_SOURCES}")
     if not isinstance(broker, str) or not 1 <= len(broker) <= NAME_MAX:
         raise ValueError("a broker name is 1 to 64 characters")
-    if not device_exists(conn, device_id):
+    row = conn.execute("SELECT lifecycle FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                       (device_id,)).fetchone()
+    if row is None:
         raise DevicesRefused("not_found")
+    if row[0] != "active":
+        return "ignored"
     held = conn.execute("SELECT online, broker, live_at FROM devices_presence WHERE device_id = ?",
                         (device_id,)).fetchone()
     if held is not None:
@@ -365,13 +425,37 @@ def presence(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
             "broker": row[2], "live_at": row[3]}
 
 
+def reachability(held: dict | None, lifecycle: str) -> str:
+    """The Reader API's word for a held presence (``presence``): ``unknown`` when no live status was ever received,
+    ``stale`` when the last one said online and no longer counts, else what it said. A device whose credentials are not
+    accepted is ``offline`` once heard, as it is never online."""
+    if held is None:
+        return "unknown"
+    if not held["said_online"] or lifecycle != "active":
+        return "offline"
+    return "online" if held["online"] else "stale"
+
+
+def said_version(hello: str | None) -> str | None:
+    """The firmware version of a ``hello`` as the device reported it when it enrolled, or None when it named none."""
+    version = json.loads(hello).get("firmware_version") if hello else None
+    return version if isinstance(version, str) and version else None
+
+
+def enrolled_hello(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """What the device said of itself at its enrolment (its ``hello``, as JSON), or None for one not enrolled."""
+    row = conn.execute("SELECT e.hello FROM devices_identities i JOIN devices_enrolments e ON e.enrolment_id = "
+                       "i.enrolment_id WHERE i.device_id = ?", (device_id,)).fetchone()
+    return None if row is None else row[0]
+
+
 def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
     """What the device is now, read in one place: its ``fleet``, ``role`` and ``lifecycle`` from its record,
     ``online`` by the presence rule, the fleet's ``owners`` and its ``assigned`` user (active accounts only, through
     the module's principals view), ``broker_login`` (None, or the state of its broker login: ``created``,
     ``removal_pending`` or ``removed``), or None when there is no such device."""
-    row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ?",
-                       (device_id,)).fetchone()
+    row = conn.execute("SELECT fleet_id, role, lifecycle FROM devices_devices WHERE device_id = ? "
+                       "AND removed_at IS NULL", (device_id,)).fetchone()
     if row is None:
         return None
     owners = [r[0] for r in conn.execute(
@@ -387,14 +471,16 @@ def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | N
 
 def device_row(conn: sqlite3.Connection, device_id: str) -> tuple[int, int] | None:
     """(revision, created_at) of the device's record now, or None when there is no such device."""
-    return conn.execute("SELECT revision, created_at FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+    return conn.execute("SELECT revision, created_at FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                        (device_id,)).fetchone()
 
 
 def fleet_device_ids(conn: sqlite3.Connection, fleet_id: str, after: str, n: int) -> list[str]:
     """Up to ``n`` ids of the fleet's devices after ``after``, in id order (by code unit). The fleet is in the query,
     so a page never holds a device of another fleet; a device added between two pages is on the page its id falls on."""
     return [r[0] for r in conn.execute(
-        "SELECT device_id FROM devices_devices WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?",
+        "SELECT device_id FROM devices_devices WHERE fleet_id = ? AND removed_at IS NULL AND device_id > ? "
+        "ORDER BY device_id LIMIT ?",
         (fleet_id, after, n))]
 
 

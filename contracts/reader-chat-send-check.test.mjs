@@ -92,7 +92,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread', 'packethash', 'reports', 'nativepush'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push', 'offers', 'native', 'unread', 'packethash', 'reports', 'nativepush', 'diagnostics'].sort());
 });
 
 // ---- bytes, budget, scopes
@@ -755,7 +755,7 @@ test('the existing schemas keep their required members and only gain optional on
   const byOp = {};
   for (const item of Object.values(doc.paths)) for (const op of Object.values(item)) byOp[op.operationId] = Object.keys(op.responses);
   for (const [op, statuses] of Object.entries(older)) for (const st of statuses) assert.ok(byOp[op]?.includes(st), `${op} ${st}`);
-  assert.equal(Object.keys(byOp).length, 52); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19, the seven native coverage credential operations of draft 22 and the report operation of draft 27 and the two native push token operations of draft 28
+  assert.equal(Object.keys(byOp).length, 53); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19, the seven native coverage credential operations of draft 22 and the report operation of draft 27 and the two native push token operations of draft 28, and the diagnostics upload of draft 29
   assert.ok(byOp.getSendOptions && byOp.reportLocalSend);
 });
 

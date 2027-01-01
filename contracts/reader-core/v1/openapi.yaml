@@ -3095,7 +3095,23 @@ components:
           description: From the device's own reported capabilities, never inferred from board model.
           additionalProperties: { type: boolean }
         battery_pct: { type: [integer, 'null'], minimum: 0, maximum: 100 }
-        reachability: { type: string, enum: [online, stale, offline, unknown] }
+        reachability:
+          type: string
+          enum: [online, stale, offline, unknown]
+          description: |
+            What the Backend last heard of the device's own connection: `online`; `stale`, it said online and has been
+            silent longer than the Backend trusts; `offline`; `unknown`, no live status was ever received. It is never
+            inferred from anything else.
+        last_seen:
+          oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
+          description: '(Reader API draft 30) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it.'
+        firmware_version:
+          type: [string, 'null']
+          description: '(Reader API draft 30) The version the device last reported, unverified; null when it reported none.'
+        enrolment_state:
+          type: string
+          enum: [enrolled, not_enrolled]
+          description: '(Reader API draft 30) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.'
         observed_at: { $ref: '#/components/schemas/Timestamp' }
 
     DeviceList:

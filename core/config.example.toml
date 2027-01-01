@@ -41,6 +41,15 @@ port = 8080
 # [coverage_sources]
 # enabled = true
 
+# Native push (core/README.md, "The native push sender"): a content-free APNs push to the app for a new message. Without this
+# table, or with `enabled = false`, nothing is queued or sent. Needs [identity].
+# [native_push]
+# enabled = true
+# app_ids = ["org.example.reader"]                 # the app's own bundle ids; no other registration is pushed to
+# key_file = "/run/secrets/apns-key"               # the APNs provider key (.p8), mode 600
+# key_id_file = "/run/secrets/apns-key-id"         # its key id, 10 characters, mode 600
+# team_id_file = "/run/secrets/apns-team-id"       # the team id, 10 characters, mode 600
+
 # The jobs module's broker worker (core/README.md, "The broker transport"). Without this table no broker is attached.
 # It needs [signer] below: without it a core with [broker] refuses to start and says why.
 # [broker]

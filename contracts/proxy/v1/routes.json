@@ -341,6 +341,14 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.submitDiagnostics",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/diagnostics",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "reader-api.listAssignmentOffers",
    "contract": "reader-api/v1",
    "method": "GET",

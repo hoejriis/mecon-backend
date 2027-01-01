@@ -17,6 +17,9 @@ access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``to
 native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
 
+With ``[native_push]`` enabled, the content-free APNs sender (``identity.api.PushSender``) runs beside the routes. A key
+file that fails its checks refuses the start. Without it, or with ``enabled = false``, nothing is queued or sent.
+
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
 stopped before the files close. It needs the device-request ``Envelopes``, built from ``[signer]`` (the manager key that
 signs device requests, ``jobs.api.device_envelopes``): without ``[signer]``, or with a key file that fails its custody
@@ -224,6 +227,28 @@ def build_discovery(core: Core) -> "federation_api.Discovery | None":
         raise StartRefused(f"[endpoints] refused: {e}") from None
 
 
+def build_native_push(core: Core, identity: "identity_api.Identity | None") -> "identity_api.PushSender | None":
+    """The native push sender when ``[native_push]`` is enabled, else None; either way the switch is written where a push
+    is queued. Refuses the start (``StartRefused``) on a key file that fails its checks, or the identity module behind its
+    head; the reason never carries a key, an id or a path."""
+    cfg = core.cfg.native_push
+    if identity is None:
+        return None
+    if identity_api.MODULE.name in core.at_head_missing():
+        if cfg is not None:
+            raise StartRefused("[native_push] needs the identity module at its head")
+        return None
+    try:
+        key = identity_api.load_apns_key(cfg) if cfg is not None else None
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+    core.writers[identity_api.MODULE.file].call(
+        lambda c: identity_api.set_native_push_switch(c, cfg is not None), timeout=60)
+    if cfg is None:
+        return None
+    return identity_api.PushSender(identity, identity_api.ApnsClient(key, core.clock), cfg.app_ids)
+
+
 def build_custody(core: Core) -> "custody_api.Custody | None":
     """This peer's identity custody when ``[custody]`` is configured, else None. Refuses the start (``StartRefused``)
     on an instance key file that fails its custody checks, or the custody module behind its head; the reason never
@@ -260,6 +285,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                device_jobs: "jobs_api.DeviceJobs | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                custody: "custody_api.Custody | None" = None,
+               push_sender: "identity_api.PushSender | None" = None,
                ring: Ring | None = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
@@ -271,6 +297,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
+    ``push_sender`` defaults to the one ``[native_push]`` configures (none without it, or switched off).
     ``ring`` is the process's log ring: with it, the core serves its last log events (``events``).
     ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
@@ -291,6 +318,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
     if custody is None:
         custody = build_custody(core)
+    if push_sender is None:
+        push_sender = build_native_push(core, identity)
     if identity is not None and identity.leases is None:
         identity.leases = build_leases(core)
     interval = core.cfg.health_probe_interval_s
@@ -371,10 +400,38 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 LOG.error("broker login removal failed", exc_info=True)
             await asyncio.sleep(broker_retry_s())
 
+    retirements: set[asyncio.Task] = set()  # held until they end: the loop keeps only a weak reference to a task
+
+    async def retire_broker_login(device_id: str, actor: str) -> None:
+        """One removal attempt for a device whose credentials ended. A broker that is down leaves the login
+        ``removal_pending`` for the periodic retry; so does a core that is not the writer, for the one that is."""
+        now, loop = int(core.clock()), asyncio.get_running_loop()
+        try:
+            state = await run_in_threadpool(
+                devices_api.broker_retire_login,
+                lambda fn: asyncio.run_coroutine_threadsafe(identity.read(fn), loop).result(),
+                lambda fn: asyncio.run_coroutine_threadsafe(identity.write(fn), loop).result(),
+                enrolments.broker_enrolment, device_id, now, actor)
+            LOG.info("broker login of %s: %s", device_id, state)
+        except devices_api.DevicesRefused as e:
+            LOG.warning("broker login of %s stays removal_pending: %s", device_id, e)
+        except Exception:  # noqa: BLE001 - the change has committed; the login stays pending
+            LOG.error("broker login of %s: removal failed", device_id, exc_info=True)
+
+    def device_ended(device_id: str, actor: str) -> None:
+        """A removal, a revocation or a report of loss has committed: its broker login goes now, not at the next
+        retry. The answer does not wait for the broker."""
+        if enrolments is not None and enrolments.broker_enrolment is not None:
+            task = asyncio.create_task(retire_broker_login(device_id, actor))
+            retirements.add(task)
+            task.add_done_callback(retirements.discard)
+
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
         tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
             if identity is not None else []
+        if push_sender is not None:
+            tasks.append(asyncio.create_task(push_sender.run()))
         if broker is not None:
             await run_in_threadpool(broker.start)
         if identity is not None and enrolments is not None and enrolments.broker_enrolment is not None:
@@ -393,7 +450,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             stop_removals.set()
             if broker is not None:
                 await run_in_threadpool(broker.stop)
-            for t in tasks:
+            for t in [*tasks, *retirements]:
                 t.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await t
@@ -418,7 +475,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
         if device_jobs is not None:
-            routes += jobs_api.dm_routes(identity, device_jobs)
+            routes += jobs_api.dm_routes(identity, device_jobs, device_ended)
         if custody is not None:
             routes += custody_api.routes(identity, custody)
         if ring is not None:
@@ -444,4 +501,5 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     app.state.authority = authority
     app.state.discovery = discovery
     app.state.custody = custody
+    app.state.push_sender = push_sender
     return app

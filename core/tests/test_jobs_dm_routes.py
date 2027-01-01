@@ -168,6 +168,7 @@ def test_a_device_that_does_not_exist_is_not_found(w):
 
 @pytest.mark.parametrize("operation, extra, code", [
     ("device.vanish", {}, "invalid_value"),            # not an operation of the contract
+    ("deployment.authority_update", {}, "invalid_value"),  # a catalogue op only the Backend creates (no user route may)
     ("device.reboot", {"force": True}, "invalid_value"),  # nothing else is a member of a reboot's request
 ])
 def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operation, extra, code):
@@ -176,8 +177,7 @@ def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operat
 
 
 @pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply",
-                                       "device.offer", "device.offer_withdraw", "device.move", "device.remove",
-                                       "device.revoke", "device.report_lost"])
+                                       "device.offer", "device.offer_withdraw", "device.move"])
 def test_an_operation_the_core_cannot_carry_is_refused_after_the_callers_right_and_nothing_is_kept(w, operation):
     assert w.preview(w.owner, w.d1, operation)[1] == {"code": "not_enabled", "retryable": False}
     assert w.preview(w.member, w.d1, operation)[1]["code"] == "forbidden"  # the right is decided first

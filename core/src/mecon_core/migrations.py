@@ -14,7 +14,8 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from .db import run_script, statements, transaction
@@ -43,14 +44,23 @@ class MigrationRefused(StartRefused):
 
 @dataclass(frozen=True)
 class Step:
+    """One migration step. ``rebuild``: the step rebuilds a table (SQLite's table rebuild: a new table, the rows copied,
+    the old one dropped, the new one renamed). The runner then turns ``foreign_keys`` off and ``legacy_alter_table`` on
+    before the step's transaction (neither can change inside one; the second keeps the rename from re-checking other
+    tables' triggers that name the dropped table), refuses the step when ``foreign_key_check`` finds any row, and turns
+    both back after the commit or rollback."""
     version: int
     up: str
     down: str
+    rebuild: bool = False
 
     @property
     def checksum(self) -> str:
-        """sha256 over the version and both scripts: editing either after the step ran is caught."""
+        """sha256 over the version and both scripts (and the rebuild mark, when set): editing either after the step
+        ran is caught."""
         text = f"{self.version}\n--up--\n{self.up.strip()}\n--down--\n{self.down.strip()}\n"
+        if self.rebuild:
+            text += "--rebuild--\n"
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -149,6 +159,33 @@ def pending(conn: sqlite3.Connection, spec: ModuleSpec) -> int:
     return spec.head - current(conn, spec.name)
 
 
+@contextmanager
+def _rebuilding(conn: sqlite3.Connection, step: Step, module: str) -> Iterator[None]:
+    """For a ``rebuild`` step: foreign keys off and ``legacy_alter_table`` on around its transaction, both checked to
+    have taken, and both restored afterwards whatever happened."""
+    if not step.rebuild:
+        yield
+        return
+    if conn.in_transaction:
+        raise MigrationRefused(f"{module} step {step.version} rebuilds a table and cannot run inside a transaction")
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("PRAGMA legacy_alter_table=ON")
+    try:
+        if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 0 \
+                or conn.execute("PRAGMA legacy_alter_table").fetchone()[0] != 1:
+            raise MigrationRefused(f"{module} step {step.version}: foreign keys could not be turned off for a rebuild")
+        yield
+    finally:
+        conn.execute("PRAGMA legacy_alter_table=OFF")
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
+def _check_keys(conn: sqlite3.Connection, step: Step, module: str) -> None:
+    """Inside a ``rebuild`` step's transaction: any row ``foreign_key_check`` reports refuses the step (rolled back)."""
+    if step.rebuild and conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise MigrationRefused(f"{module} step {step.version}: a rebuilt table breaks a foreign key; nothing changed")
+
+
 def up(conn: sqlite3.Connection, spec: ModuleSpec, to: int | None = None,
        clock: Callable[[], int] = lambda: int(time.time())) -> list[int]:
     """Apply steps above the current version up to ``to`` (the head by default). Returns the versions applied."""
@@ -159,8 +196,9 @@ def up(conn: sqlite3.Connection, spec: ModuleSpec, to: int | None = None,
     done = []
     for version in range(cur + 1, target + 1):
         step = spec.step(version)
-        with transaction(conn):
+        with _rebuilding(conn, step, spec.name), transaction(conn):
             run_script(conn, step.up)
+            _check_keys(conn, step, spec.name)
             conn.execute("INSERT INTO schema_migrations (module, version, checksum, applied_at) VALUES (?,?,?,?)",
                          (spec.name, version, step.checksum, clock()))
         done.append(version)
@@ -175,8 +213,9 @@ def down(conn: sqlite3.Connection, spec: ModuleSpec, to: int) -> list[int]:
     done = []
     for version in range(cur, to, -1):
         step = spec.step(version)
-        with transaction(conn):
+        with _rebuilding(conn, step, spec.name), transaction(conn):
             run_script(conn, step.down)
+            _check_keys(conn, step, spec.name)
             conn.execute("DELETE FROM schema_migrations WHERE module=? AND version=?", (spec.name, version))
         done.append(version)
     return done

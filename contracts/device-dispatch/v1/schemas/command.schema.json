@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["op", "args"],
   "properties": {
-    "op": { "type": "string", "pattern": "^[a-z]+\\.[a-z]+$" },
+    "op": { "type": "string", "pattern": "^[a-z]+\\.[a-z_]+$" },
     "args": { "type": "object" }
   }
 }

@@ -550,7 +550,7 @@ def test_every_other_case_is_replayed_or_unmet_for_a_named_reason(rig, case):
 
 
 def test_the_replayed_cases_are_the_ones_named_and_the_corpus_is_the_one_counted():
-    assert REPLAYED <= {c["id"] for c in OTHER} and len(OTHER) == 234
+    assert REPLAYED <= {c["id"] for c in OTHER} and len(OTHER) == 249
     assert len({c["id"] for c in OTHER}) == len(OTHER)
 
 

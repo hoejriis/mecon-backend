@@ -29,7 +29,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
-| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 29 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
+| `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness; since draft 30 also when the Backend last heard a live status (`last_seen`), the reported firmware version and whether the device is enrolled |
 | `GET /identities` | Authorized messaging identities and assigned device relationships |
 | `GET /conversations?cursor=&limit=` | Authorized conversation summaries |
 | `GET /conversations/{id}` | One authorized conversation (same shape as a list item); 404 when not visible, never 403 |
@@ -38,6 +38,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /contacts` | Authorized contacts |
 | `POST /reports` | (draft 27) Report a message or a contact the caller can read; one report per caller and target; see [Reports](#reports-draft-27) |
 | `PUT /push/native`, `DELETE /push/native` | (draft 28) Register or remove the native app's push token for the signed-in session; see [Native push tokens](#native-push-tokens-draft-28) |
+| `POST /diagnostics` | (draft 29) Send a batch of the app's own content-free diagnostic records; see [Request ids and diagnostics](#request-ids-and-diagnostics-draft-29) |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
@@ -745,6 +746,20 @@ The member is the one that already exists, optional and `null` or absent where t
 - **No review side.** Who reads a report, what follows from it and any admin route for it are not part of this contract.
 - **The note.** The contract bounds its length only. Whether it is kept, shown or searched is for the Backend that stores it; it never appears in an answer or a log of the facade.
 - **No rate limit is pinned.** A Backend may answer 429 as for any write.
+
+## Request ids and diagnostics (draft 29)
+
+**Request ids.** Every operation takes an optional `X-Request-Id` request header, a UUID, and every response carries `X-Request-Id`: the request's value when it is a UUID, else (absent or malformed, never refused) one the server makes. The `request_id` of an error body is the same value, so a failure can be named on both sides. The `request_id` of the login operations is a different thing and is unchanged.
+
+**Diagnostics.** `POST /diagnostics` takes `{records: [...]}` from a signed-in session: 1 to 200 records in at most 64 KiB, with closed schemas. A record holds `at`, `kind` (`phase`, `request`, `stall` or `error`), `path` (a route template such as `/conversations/{id}`), `status`, `duration_ms`, `error_class`, `request_id`, `app_version` and `app_build`. The answer is 202 `{accepted: n}`.
+
+- **Content-free.** No message text, no names, no keys and no filled paths. The `path` pattern refuses digits (other than a version segment) and anything that looks like a UUID, but cannot tell a literal segment from a name: the sender is bound by the rule.
+- **Retention and visibility.** Records are kept for 14 days and are visible only to the account that sent them and to operators.
+- **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 422 `invalid` for an unknown member or a bad value; 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
+
+**Cases.** `diagnostics-01` to `diagnostics-11` (`cases/diagnostics.json`).
+
+**Not established.** No Backend or app implements either rule yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

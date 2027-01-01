@@ -87,6 +87,11 @@ test('a mutant stops at the first run that fails, and that test runs first among
   assert.deepEqual(next.runs, ['cheap one cheap two', 'dear three']);
 }));
 
+test('a near-free test slowed past the share of the control run still runs with the cheap ones', () => logged([['dear one', 230], ['cheap one', 25], ['dear two', 160], ['cheap two', 0], ['dear three', 300]], async (mutant) => {
+  const r = await mutant('dear one');
+  assert.deepEqual(r.runs, ['cheap one cheap two', 'dear two', 'dear one', 'dear one'], 'the killer runs once more alone');
+}));
+
 test('what killed a neighbour comes before what killed more mutants elsewhere', () => logged(DEAR, async (mutant) => {
   await mutant('dear one', { group: 'a' });
   for (let k = 0; k < 3; k++) await mutant('dear two', { group: 'b' });

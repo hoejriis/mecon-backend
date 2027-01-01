@@ -768,7 +768,7 @@ test('the existing schemas keep their required members and only gain optional on
   for (const item of Object.values(doc.paths)) for (const op of Object.values(item)) byOp[op.operationId] = Object.keys(op.responses);
   for (const [op, statuses] of Object.entries(older)) for (const st of statuses) assert.ok(byOp[op]?.includes(st), `${op} ${st}`);
   for (const o of NEW_OPERATIONS) assert.ok(byOp[o], o);
-  assert.equal(Object.keys(byOp).length, 52); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19, the seven native coverage credential operations of draft 22, the report operation of draft 27 and the two native push token operations of draft 28
+  assert.equal(Object.keys(byOp).length, 53); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18, the confirm step and link script of draft 19, the seven native coverage credential operations of draft 22, the report operation of draft 27 and the two native push token operations of draft 28, and the diagnostics upload of draft 29
   // the reader-core copies of the shared schemas carry the same additions
   for (const n of ['Contact', 'Channel']) assert.deepEqual(core.components.schemas[n], s[n]);
   assert.equal(String(core.info.version).split('.')[0], '1');

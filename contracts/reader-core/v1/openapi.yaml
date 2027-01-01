@@ -2923,14 +2923,14 @@ components:
             inferred from anything else.
         last_seen:
           oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
-          description: '(Reader API draft 29) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it.'
+          description: '(Reader API draft 30) When the Backend last received a live status of the device, an offline one included; null when it never did. Absent from a Backend that does not report it.'
         firmware_version:
           type: [string, 'null']
-          description: '(Reader API draft 29) The version the device last reported, unverified; null when it reported none.'
+          description: '(Reader API draft 30) The version the device last reported, unverified; null when it reported none.'
         enrolment_state:
           type: string
           enum: [enrolled, not_enrolled]
-          description: '(Reader API draft 29) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.'
+          description: '(Reader API draft 30) `enrolled` when the device has proved its key to the Deployment; `not_enrolled` for a record made without that.'
         observed_at: { $ref: '#/components/schemas/Timestamp' }
 
     DeviceList:

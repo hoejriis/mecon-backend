@@ -109,7 +109,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   outside the mutant list included) runs a sample: what the rest of the change selects, the list entries the change
   touches, and one in 20 of the others, by a seed from the head commit. A changed test, helper, fixture or fixture
   generator still selects every mutant; the selector's own set runs whole on any change under `contracts/scripts/lib`;
-  device management keeps its own sample of one in 20. `MUTATION_SAMPLE=off` turns the sample off.
+  device management keeps its own sample of one in 20. `MUTATION_SAMPLE=off` turns the sample off. A merge-train
+  candidate differs (see [The merge train](#the-merge-train)).
 - Shared CI scaffolding has a workflow of its own, `scaffolding`. That covers the `Makefile`, `ruff.toml` and its lock, the
   mutation selection and guarded-mutation scripts and lists (with the baseline), the main-scope and release helpers and
   core's coverage helper. The workflow runs ruff over every Python component, a dry run of every Makefile target, the
@@ -174,6 +175,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
   message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
   with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
+- In the contracts scripts and the Reader's, a candidate never runs a whole set for a changed `always` file. A
+  selection of every mutant runs a capped sample, whatever caused it, a changed test, helper or fixture included: the
+  mutants on changed lines, the list entries the batch touches, and one in 20 of the others. In `contracts` the plan job
+  leaves those scripts to the changed-lines job; only the selector's own set (a change under `contracts/scripts/lib`)
+  and an unreadable `always` list run sharded. Device management keeps its own sample of one in 20, and the Python
+  scripts have no candidate rule. The nightly and manual runs cover the rest.
 - While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
   build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
   does not ask for the `mutation` label. With the variable off, pull requests run as described above.

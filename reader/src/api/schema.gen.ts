@@ -1728,6 +1728,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (Draft 29) Send a batch of the app's own content-free diagnostic records
+         * @description A signed-in app sends records about how it behaved: phases, requests,
+         *     stalls and errors, 1 to 200 to a batch and at most 64 KiB (65536
+         *     bytes) of request body.
+         *
+         *     **Retention and visibility.** Records are kept for 14 days and then
+         *     deleted. They are visible only to the account that sent them and to
+         *     operators.
+         *
+         *     **Content-free.** A record carries no message text, no names, no keys
+         *     and no filled paths: `path` is a route template such as
+         *     `/conversations/{id}`, never the path that was requested. The schemas
+         *     are closed, so an unknown member at any level refuses the whole batch.
+         *     The pattern of `path` refuses digits (other than a version segment
+         *     such as `v1`) and anything that looks like a UUID; it cannot tell a
+         *     literal segment from a name, so the sender is bound by this rule
+         *     whatever the pattern lets through.
+         *
+         *     **Checks, in this order** (the first that applies answers; nothing is
+         *     recorded): no session 401; a failed CSRF or Origin check 403, as is an
+         *     agent token, which has no session (`forbidden`); a body over 64 KiB
+         *     413 `payload_too_large`; a body that breaks its schema 422 `invalid`;
+         *     more than 30 accepted batches in an hour for the session 429
+         *     `throttled`, with `retry_after_s`. A refused batch does not count
+         *     against the limit. A Backend that does not serve the operation answers
+         *     404 `not_found` after the 401 and 403 checks and before the body is
+         *     read.
+         */
+        post: operations["submitDiagnostics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1779,6 +1824,7 @@ export interface components {
              * @example consent_not_recorded
              * @example invalid_token_shape
              * @example unsupported_platform
+             * @example payload_too_large
              */
             code: string;
             message: string;
@@ -1786,6 +1832,40 @@ export interface components {
             retryable: boolean;
             /** @description Only on 422 `code_rejected` (draft 19). */
             attempts_left?: number;
+        };
+        DiagnosticsRecord: {
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            at: string;
+            /** @enum {string} */
+            kind: "phase" | "request" | "stall" | "error";
+            /** @description A route template such as `/conversations/{id}`, never a filled path. */
+            path: string;
+            status: number | null;
+            duration_ms: number;
+            error_class: string | null;
+            /** @description The `X-Request-Id` of the request the record is about. */
+            request_id: string | null;
+            app_version: string;
+            app_build: string;
+        };
+        DiagnosticsBatch: {
+            records: components["schemas"]["DiagnosticsRecord"][];
+        };
+        DiagnosticsAccepted: {
+            accepted: number;
+        };
+        /** @description An `Error` for a throttled batch, with the seconds to wait. */
+        DiagnosticsThrottle: {
+            /** @constant */
+            code: "throttled";
+            message: string;
+            request_id: string;
+            /** @constant */
+            retryable: true;
+            retry_after_s: number;
         };
         Health: {
             /** @enum {string} */
@@ -3142,6 +3222,7 @@ export interface components {
         /** @description No valid session */
         Unauthenticated: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3151,6 +3232,7 @@ export interface components {
         /** @description Authenticated but not permitted (also a failed CSRF or Origin check) */
         Forbidden: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3160,6 +3242,7 @@ export interface components {
         /** @description Unavailable or not found, without disclosing existence */
         NotFound: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3169,6 +3252,7 @@ export interface components {
         /** @description Idempotency key reused with a different request */
         Conflict: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3187,6 +3271,7 @@ export interface components {
          */
         OfferConflict: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3203,6 +3288,7 @@ export interface components {
          */
         CoverageConflict: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3215,6 +3301,7 @@ export interface components {
          */
         NativePushConflict: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3229,6 +3316,7 @@ export interface components {
          */
         NativePushInvalid: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3238,6 +3326,7 @@ export interface components {
         /** @description Cursor expired or outside retention */
         Gone: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3247,6 +3336,7 @@ export interface components {
         /** @description Request failed validation */
         Invalid: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3263,6 +3353,7 @@ export interface components {
          */
         SendInvalid: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3283,6 +3374,7 @@ export interface components {
          */
         BadQuery: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3296,11 +3388,54 @@ export interface components {
          */
         Throttled: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The batch was refused and nothing was recorded: `invalid` (an unknown
+         *     member, a bad value, no record or more than 200). Always
+         *     `retryable: false`.
+         */
+        DiagnosticsInvalid: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The request body is over 64 KiB (65536 bytes); nothing was recorded:
+         *     `payload_too_large`, `retryable: false`.
+         */
+        DiagnosticsTooLarge: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description More than 30 accepted batches in an hour for this session: `throttled`,
+         *     `retryable: true`. `retry_after_s` in the body and `Retry-After` carry
+         *     the same number of seconds.
+         */
+        DiagnosticsThrottled: {
+            headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["DiagnosticsThrottle"];
             };
         };
         /**
@@ -3312,6 +3447,7 @@ export interface components {
          */
         Unavailable: {
             headers: {
+                "X-Request-Id": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
             content: {
@@ -3320,6 +3456,15 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description (Draft 29) A UUID the client chooses for this request. The response's
+         *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+         *     or malformed value is never refused, and the response carries a UUID
+         *     the server made instead. The value is the client's choice, so it is
+         *     not unique: a retry may reuse it and a client may repeat it. A server
+         *     logs and indexes it, but never keys a record on it.
+         */
+        RequestId: string;
         /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
         Csrf: string;
         Cursor: string;
@@ -3329,6 +3474,11 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /**
+         * @description (Draft 29) The request's `X-Request-Id` when it was a UUID, else a
+         *     UUID the server made. An error body's `request_id` is this value.
+         */
+        RequestId: string;
         NoStore: "no-store";
         NoReferrer: "no-referrer";
     };
@@ -3339,7 +3489,17 @@ export interface operations {
     getHealth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3348,6 +3508,7 @@ export interface operations {
             /** @description Backend is up */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
@@ -3360,7 +3521,17 @@ export interface operations {
     startLogin: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3373,6 +3544,7 @@ export interface operations {
             /** @description Accepted (sent or silently not sent) */
             202: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3382,6 +3554,7 @@ export interface operations {
             /** @description Origin not on the allowlist (code `origin_rejected`) */
             403: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3394,7 +3567,17 @@ export interface operations {
     pollLogin: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 request_id: string;
             };
@@ -3405,6 +3588,7 @@ export interface operations {
             /** @description Current state of the login request */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     /** @description Never present since draft 19; the confirm step sets the cookie. */
                     "Set-Cookie"?: string;
                     "Cache-Control": components["headers"]["NoStore"];
@@ -3419,7 +3603,17 @@ export interface operations {
     confirmLogin: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 request_id: string;
             };
@@ -3434,6 +3628,7 @@ export interface operations {
             /** @description Signed in */
             204: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     /** @description The session cookie. */
                     "Set-Cookie"?: string;
                     "Cache-Control": components["headers"]["NoStore"];
@@ -3444,6 +3639,7 @@ export interface operations {
             /** @description Origin not on the allowlist (code `origin_rejected`) */
             403: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3453,6 +3649,7 @@ export interface operations {
             /** @description No login to confirm (unknown, expired, ended, or already signed in) */
             404: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3462,6 +3659,7 @@ export interface operations {
             /** @description The link is not confirmed yet (code `not_approved`) */
             409: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3471,6 +3669,7 @@ export interface operations {
             /** @description A wrong code (`code_rejected`, with `attempts_left`) or a body that fails the schema (`invalid`) */
             422: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3480,6 +3679,7 @@ export interface operations {
             /** @description Over the per-source limit (code `throttled`) */
             429: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Retry-After"?: number;
                     [name: string]: unknown;
                 };
@@ -3490,6 +3690,7 @@ export interface operations {
             /** @description The Backend cannot sign in now */
             503: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3501,7 +3702,17 @@ export interface operations {
     getLoginLinkScript: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3510,6 +3721,7 @@ export interface operations {
             /** @description The script */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
@@ -3522,7 +3734,17 @@ export interface operations {
     openLoginLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3531,6 +3753,7 @@ export interface operations {
             /** @description The confirmation page */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     "Referrer-Policy": components["headers"]["NoReferrer"];
                     [name: string]: unknown;
@@ -3544,7 +3767,17 @@ export interface operations {
     confirmLoginLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3557,6 +3790,7 @@ export interface operations {
             /** @description A login link is approved (the page shows the code), or an invitation activated its account */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     "Referrer-Policy": components["headers"]["NoReferrer"];
                     [name: string]: unknown;
@@ -3568,6 +3802,7 @@ export interface operations {
             /** @description A printed bearer link signed this browser in; on to the Reader */
             303: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     /** @description The session cookie. */
                     "Set-Cookie"?: string;
                     /** @description The Reader, at this origin. */
@@ -3580,6 +3815,7 @@ export interface operations {
             /** @description The Origin rule refused the confirmation */
             403: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3589,6 +3825,7 @@ export interface operations {
             /** @description The token approves nothing (unknown, used, expired, or its account cannot sign in) */
             404: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3598,6 +3835,7 @@ export interface operations {
             /** @description Over the per-source limit */
             429: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Retry-After"?: number;
                     [name: string]: unknown;
                 };
@@ -3608,6 +3846,7 @@ export interface operations {
             /** @description The Backend cannot confirm links now */
             503: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3619,7 +3858,17 @@ export interface operations {
     getSession: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3628,6 +3877,7 @@ export interface operations {
             /** @description Signed in */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
@@ -3645,6 +3895,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -3654,6 +3913,7 @@ export interface operations {
             /** @description Session revoked; cookie cleared */
             204: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3669,7 +3929,17 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3678,6 +3948,7 @@ export interface operations {
             /** @description Assigned devices */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3693,7 +3964,17 @@ export interface operations {
     listIdentities: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3702,6 +3983,7 @@ export interface operations {
             /** @description Authorized identities */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3719,7 +4001,17 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3728,6 +4020,7 @@ export interface operations {
             /** @description Conversation summaries */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3743,7 +4036,17 @@ export interface operations {
     getConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 conversation_id: components["schemas"]["OpaqueId"];
             };
@@ -3754,6 +4057,7 @@ export interface operations {
             /** @description The conversation */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3764,6 +4068,7 @@ export interface operations {
             /** @description Not found or not visible to the caller, without disclosing existence */
             404: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3780,6 +4085,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 conversation_id: components["schemas"]["OpaqueId"];
@@ -3795,6 +4109,7 @@ export interface operations {
             /** @description Marked read */
             204: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3804,6 +4119,7 @@ export interface operations {
             /** @description Not found or not visible to the caller, without disclosing existence */
             404: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3813,6 +4129,7 @@ export interface operations {
             /** @description `up_to` is not a message in this conversation (code `validation_failed`) */
             422: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3829,7 +4146,17 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 conversation_id: components["schemas"]["OpaqueId"];
             };
@@ -3840,6 +4167,7 @@ export interface operations {
             /** @description Messages, newest first */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3859,6 +4187,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -3872,6 +4209,7 @@ export interface operations {
             /** @description The caller's existing report of this target, as first made */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3881,6 +4219,7 @@ export interface operations {
             /** @description Recorded */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3892,6 +4231,7 @@ export interface operations {
             /** @description The capability is not available, or the conversation, message or contact is not one the caller can read (code `not_found`), without disclosing which */
             404: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3901,6 +4241,7 @@ export interface operations {
             /** @description The body breaks `ReportRequest` (code `invalid`) */
             422: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3917,7 +4258,17 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3926,6 +4277,7 @@ export interface operations {
             /** @description Contacts */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3946,6 +4298,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -3959,6 +4320,7 @@ export interface operations {
             /** @description Idempotent repeat of an accepted write */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3968,6 +4330,7 @@ export interface operations {
             /** @description Accepted; the device write says what happened on the Companion */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3993,6 +4356,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 contact_id: components["schemas"]["OpaqueId"];
@@ -4004,6 +4376,7 @@ export interface operations {
             /** @description Idempotent repeat of an accepted write */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4013,6 +4386,7 @@ export interface operations {
             /** @description Accepted; the device write says what happened on the Companion */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4034,6 +4408,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 contact_id: components["schemas"]["OpaqueId"];
@@ -4049,6 +4432,7 @@ export interface operations {
             /** @description The contact as the caller now sees it */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4067,7 +4451,17 @@ export interface operations {
     listChannels: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4076,6 +4470,7 @@ export interface operations {
             /** @description Channels */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4095,6 +4490,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4108,6 +4512,7 @@ export interface operations {
             /** @description Idempotent repeat of an accepted write */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4117,6 +4522,7 @@ export interface operations {
             /** @description Accepted; the device write says what happened on the Companion */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4135,7 +4541,17 @@ export interface operations {
     listChannelCatalogue: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4144,6 +4560,7 @@ export interface operations {
             /** @description The catalogue */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4166,6 +4583,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 channel_id: components["schemas"]["OpaqueId"];
@@ -4177,6 +4603,7 @@ export interface operations {
             /** @description Idempotent repeat of an accepted write */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4186,6 +4613,7 @@ export interface operations {
             /** @description Accepted; the device write says what happened on the Companion */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4207,6 +4635,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 channel_id: components["schemas"]["OpaqueId"];
@@ -4222,6 +4659,7 @@ export interface operations {
             /** @description The invite */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4239,7 +4677,17 @@ export interface operations {
     getDeviceWrite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 write_id: components["schemas"]["OpaqueId"];
             };
@@ -4250,6 +4698,7 @@ export interface operations {
             /** @description The device write as it stands */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4265,7 +4714,17 @@ export interface operations {
     getPushKey: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4274,6 +4733,7 @@ export interface operations {
             /** @description The key */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4289,7 +4749,17 @@ export interface operations {
     listPushSubscriptions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4298,6 +4768,7 @@ export interface operations {
             /** @description The caller's subscriptions */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4316,6 +4787,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4329,6 +4809,7 @@ export interface operations {
             /** @description The caller's existing subscription for this endpoint, now with these keys and this session */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4338,6 +4819,7 @@ export interface operations {
             /** @description Registered */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4358,6 +4840,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4371,6 +4862,7 @@ export interface operations {
             /** @description The session's registration for this installation, now holding this token (or unchanged when it already did) */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4380,6 +4872,7 @@ export interface operations {
             /** @description Registered */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4401,6 +4894,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4414,6 +4916,7 @@ export interface operations {
             /** @description Removed, or there was nothing to remove */
             204: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -4432,6 +4935,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 subscription_id: components["schemas"]["OpaqueId"];
@@ -4443,6 +4955,7 @@ export interface operations {
             /** @description Deleted */
             204: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -4460,6 +4973,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 subscription_id: components["schemas"]["OpaqueId"];
@@ -4471,6 +4993,7 @@ export interface operations {
             /** @description Handed to the push service */
             202: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4487,7 +5010,17 @@ export interface operations {
     getPushPreferences: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4496,6 +5029,7 @@ export interface operations {
             /** @description The preferences */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4514,6 +5048,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4527,6 +5070,7 @@ export interface operations {
             /** @description The preferences now */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4545,7 +5089,17 @@ export interface operations {
     listAssignmentOffers: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4554,6 +5108,7 @@ export interface operations {
             /** @description The caller's open offers */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4574,6 +5129,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 offer_id: components["schemas"]["OpaqueId"];
@@ -4585,6 +5149,7 @@ export interface operations {
             /** @description Accepted (or the replay of the same request); the offer is `accepted` */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4608,6 +5173,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 offer_id: components["schemas"]["OpaqueId"];
@@ -4619,6 +5193,7 @@ export interface operations {
             /** @description Declined (or the replay of the same request); the offer is `declined` */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4637,7 +5212,17 @@ export interface operations {
     listCoverageSources: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4646,6 +5231,7 @@ export interface operations {
             /** @description The caller's sources */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4666,6 +5252,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per creation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4679,6 +5274,7 @@ export interface operations {
             /** @description The replay of the same request: the source and the credential as it stands, never the value */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4688,6 +5284,7 @@ export interface operations {
             /** @description The source and its credential, with the value this once */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4706,7 +5303,17 @@ export interface operations {
     getCoverageSource: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 /** @description A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404. */
                 source_id: components["parameters"]["CoverageSourceId"];
@@ -4718,6 +5325,7 @@ export interface operations {
             /** @description The source */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4736,6 +5344,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 /** @description A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404. */
@@ -4752,6 +5369,7 @@ export interface operations {
             /** @description Consent was already granted; the record that stands */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4761,6 +5379,7 @@ export interface operations {
             /** @description Consent recorded */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4782,6 +5401,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 /** @description A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404. */
@@ -4798,6 +5426,7 @@ export interface operations {
             /** @description Withdrawn (or already withdrawn); the record that stands */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4821,6 +5450,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A client-chosen key, unique per rotation. The same key with the same request returns the first answer (200, without the value); with another request, 409 `conflict`. Scoped to the caller. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 /** @description A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404. */
@@ -4833,6 +5471,7 @@ export interface operations {
             /** @description The replay of the same request: the credential as it stands, never the value */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4842,6 +5481,7 @@ export interface operations {
             /** @description The new credential, with its value this once */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4863,6 +5503,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path: {
                 /** @description A source id (`src_` and 16 hex digits). Another account's source, and one that does not exist, are the same 404. */
@@ -4876,6 +5525,7 @@ export interface operations {
             /** @description Revoked (or already revoked) */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4897,6 +5547,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Must equal `client_attempt_id`. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -4910,6 +5569,7 @@ export interface operations {
             /** @description Idempotent repeat of an existing attempt */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4919,6 +5579,7 @@ export interface operations {
             /** @description Attempt created */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4937,7 +5598,17 @@ export interface operations {
     getSendAttempt: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path: {
                 attempt_id: components["schemas"]["OpaqueId"];
             };
@@ -4948,6 +5619,7 @@ export interface operations {
             /** @description Attempt */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -4968,7 +5640,17 @@ export interface operations {
                 target_id: components["schemas"]["OpaqueId"];
                 scope_id?: components["schemas"]["OpaqueId"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4977,6 +5659,7 @@ export interface operations {
             /** @description The options for this identity and target */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
@@ -4993,6 +5676,7 @@ export interface operations {
              */
             422: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5011,6 +5695,15 @@ export interface operations {
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Must equal `client_attempt_id`. */
                 "Idempotency-Key": components["schemas"]["OpaqueId"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -5024,6 +5717,7 @@ export interface operations {
             /** @description Idempotent repeat of an existing record */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5033,6 +5727,7 @@ export interface operations {
             /** @description Recorded */
             201: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5055,6 +5750,15 @@ export interface operations {
             };
             header?: {
                 "Last-Event-ID"?: string;
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -5064,6 +5768,7 @@ export interface operations {
             /** @description Event stream */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5074,6 +5779,7 @@ export interface operations {
             /** @description Cursor expired or outside retention; reload snapshots */
             410: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5091,6 +5797,15 @@ export interface operations {
             header: {
                 /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
             };
             path?: never;
             cookie?: never;
@@ -5100,6 +5815,7 @@ export interface operations {
             /** @description A signed lease */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5112,6 +5828,7 @@ export interface operations {
             /** @description The request carried a body (code `invalid`) */
             422: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5125,7 +5842,17 @@ export interface operations {
     listLeaseKeys: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5134,6 +5861,7 @@ export interface operations {
             /** @description Verification keys */
             200: {
                 headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5143,6 +5871,50 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    submitDiagnostics: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. Required with the cookie; a request with an agent token sends none. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /**
+                 * @description (Draft 29) A UUID the client chooses for this request. The response's
+                 *     `X-Request-Id` echoes it byte for byte (no change of case); an absent
+                 *     or malformed value is never refused, and the response carries a UUID
+                 *     the server made instead. The value is the client's choice, so it is
+                 *     not unique: a retry may reuse it and a client may repeat it. A server
+                 *     logs and indexes it, but never keys a record on it.
+                 */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiagnosticsBatch"];
+            };
+        };
+        responses: {
+            /** @description Accepted; `accepted` is the number of records in the batch */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["DiagnosticsTooLarge"];
+            422: components["responses"]["DiagnosticsInvalid"];
+            429: components["responses"]["DiagnosticsThrottled"];
             503: components["responses"]["Unavailable"];
         };
     };

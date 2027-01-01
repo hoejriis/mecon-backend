@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.19",
+ "version": "1",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",

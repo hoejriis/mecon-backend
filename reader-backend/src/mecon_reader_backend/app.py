@@ -81,6 +81,7 @@ DECLARED: dict[str, frozenset[int]] = {
     "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
     "registerNativePush": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
     "deregisterNativePush": frozenset({204, 401, 403, 404, 422, 429, 503}),
+    "submitDiagnostics": frozenset({202, 401, 403, 404, 413, 422, 429, 503}),
     "createReport": frozenset({200, 201, 401, 403, 404, 422, 429, 503}),
     "listAssignmentOffers": frozenset({200, 401, 404, 429, 503}),
     "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 429, 503}),
@@ -878,6 +879,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         await call_core("deregisterNativePush", npc.deregister(c, body))
         return Response(status_code=204)
 
+    # ---- app diagnostics ----
+    # The contract lets a Backend that does not store diagnostics answer 404 `not_found` after the session. The facade
+    # does so until the core stores them (Issue #441); the body is not read.
+
+    async def submit_diagnostics(request: Request) -> Response:
+        await authenticate(request, "write")
+        raise Refusal(404, "not_found", "diagnostics are not served")
+
     # ---- native coverage credentials ----
     # Served only while the session's lookup says `capabilities.coverage_sources` is `available` (and a core is wired);
     # otherwise 404 `not_found` after the session, before anything else is read. The core judges the rest in the
@@ -1043,6 +1052,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/push/preferences", "PATCH", "updatePushPreferences", update_push_preferences),
         ("/push/native", "PUT", "registerNativePush", register_native_push),
         ("/push/native", "DELETE", "deregisterNativePush", deregister_native_push),
+        ("/diagnostics", "POST", "submitDiagnostics", submit_diagnostics),
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),

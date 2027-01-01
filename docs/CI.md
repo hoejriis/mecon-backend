@@ -15,9 +15,9 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   starts. (The `contracts` filter has no Markdown exclusion, so a README under `contracts/` selects it.) `gate` is then
   posted as success at once. This file is such a change.
 - Otherwise `gate` starts pending. Each component's test job ends by posting a `verdict/<component>` status, and the
-  mutation aggregate jobs re-evaluate too. The last job to finish sets the final state.
+  mutation aggregate jobs, or the mutation jobs themselves, re-evaluate too. The last job to finish sets the final state.
 - A changed component passes only when its verdict is success with more than zero tests. For `CI` (the Reader),
-  `reader-backend`, `core` and `contracts`, its mutation jobs or their aggregate must also finish green; `connector`, `capture`,
+  `reader-backend`, `core`, `connector` and `contracts`, its mutation jobs or their aggregate must also finish green; `capture`,
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
@@ -26,7 +26,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.
-- Advisory jobs never gate: image builds, the mutation jobs of `connector`, `capture`, `coverage` and `processing`,
+- Advisory jobs never gate: image builds, the mutation jobs of `capture`, `coverage` and `processing`,
   connector VM jobs, nightly and manual sets, release.
 - A pull request from a fork cannot post statuses, so its `gate` stays pending.
 - On a pull request the plan diffs the head against its base branch's tip as the forge reports it when the plan job
@@ -96,6 +96,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
   use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The
   other components still have separate `scope` and selection jobs.
+- In the connector, the four mutation shards `mutation-1` to `mutation-4` gate a labelled pull request the same way (Issue
+  #554): the test verdict names them when the run starts them, and each ends by re-evaluating the gate.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.
@@ -107,7 +109,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   outside the mutant list included) runs a sample: what the rest of the change selects, the list entries the change
   touches, and one in 20 of the others, by a seed from the head commit. A changed test, helper, fixture or fixture
   generator still selects every mutant; the selector's own set runs whole on any change under `contracts/scripts/lib`;
-  device management keeps its own sample of one in 20. `MUTATION_SAMPLE=off` turns the sample off.
+  device management keeps its own sample of one in 20. `MUTATION_SAMPLE=off` turns the sample off. A merge-train
+  candidate differs (see [The merge train](#the-merge-train)).
 - Shared CI scaffolding has a workflow of its own, `scaffolding`. That covers the `Makefile`, `ruff.toml` and its lock, the
   mutation selection and guarded-mutation scripts and lists (with the baseline), the main-scope and release helpers and
   core's coverage helper. The workflow runs ruff over every Python component, a dry run of every Makefile target, the
@@ -172,6 +175,12 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
   message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
   with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
+- In the contracts scripts and the Reader's, a candidate never runs a whole set for a changed `always` file. A
+  selection of every mutant runs a capped sample, whatever caused it, a changed test, helper or fixture included: the
+  mutants on changed lines, the list entries the batch touches, and one in 20 of the others. In `contracts` the plan job
+  leaves those scripts to the changed-lines job; only the selector's own set (a change under `contracts/scripts/lib`)
+  and an unreadable `always` list run sharded. Device management keeps its own sample of one in 20, and the Python
+  scripts have no candidate rule. The nightly and manual runs cover the rest.
 - While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
   build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
   does not ask for the `mutation` label. With the variable off, pull requests run as described above.

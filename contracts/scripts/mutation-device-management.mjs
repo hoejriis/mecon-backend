@@ -505,7 +505,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('i13', 'the previews are not among what is searched', R, "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events, [...this.previews.values()]]);", "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events]);"),
   M('i14', 'the events are not among what is searched', R, "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events, [...this.previews.values()]]);", "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([...this.previews.values()]);"),
   // the validator
-  M('x1', 'a document of another version passes', V, "if (doc.info.version !== CONTRACT_VERSION) fail(", "if (false) fail("),
+  M('x-wire', 'an answer of another version passes', V, "if (op === 'getCapabilities' && !r.error && r.body.contract !==", "if (false && r.body.contract !=="),
+  M('x1', 'a document of another version passes', V, "if (majorOf(doc.info.version) !== CONTRACT_VERSION) fail(", "if (false) fail("),
   M('x2', 'a document whose error codes differ passes', V, "if (!same(S.Error.properties.code.enum, Object.keys(ERRORS))) fail(", "if (false) fail("),
   M('x3', 'a document whose audit actions differ passes', V, "if (!same(S.AuditEntry.properties.action.enum, AUDIT_ACTIONS)) fail(", "if (false) fail("),
   M('x4', 'a document whose features differ passes', V, "if (!same(S.Feature.properties.name.enum, FEATURES)) fail(", "if (false) fail("),
@@ -1580,7 +1581,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('mb3', 'a skipped case is not recorded as skipped', V, "{ skipped.push(c.id); console.log('skip',", "{ console.log('skip',"),
   M('mb4', 'a skipped case is not said to be skipped', V, "console.log('skip', `device-management/v1/${c.id}: requires ${JSON.stringify(c.requires)}, the declared profile has membership ${membership}`); continue; }", "continue; }"),
   M('mb5', 'a skipped case counts as replayed', V, "replayed: caseCount - skipped.length, skipped, fixtures };\n  }", "replayed: caseCount, skipped, fixtures };\n  }"),
-  M('mb6', 'the replay is not run as the kind the profile declares', V, "new Backend({ ...merged, instance: n, membership: ctx.membership ?? MEMBERSHIP })", "new Backend({ ...merged, instance: n, membership: MEMBERSHIP })"),
+  M('mb6', 'the replay is not run as the kind the profile declares', V, "membership: ctx.membership ?? MEMBERSHIP, version: ctx.doc.info.version })", "membership: MEMBERSHIP, version: ctx.doc.info.version })"),
   M('mb7', 'the reference run does not replay the other kind', V, "if (!meetsRequires(c, other)) { otherSkipped.push(c.id); continue; }", "{ otherSkipped.push(c.id); continue; }"),
   M('mb8', 'the profile need not declare the reference\'s membership', V, "if (!same(profile.parameters, { membership: MEMBERSHIP, preview_ttl_s:", "if (!same({ ...profile.parameters, membership: MEMBERSHIP }, { membership: MEMBERSHIP, preview_ttl_s:"),
   M('mb9', 'an assignment Backend counts its recorded members', R, "if (this.membership === 'recorded') return this.fleets[fleet]?.members ?? [];", "if (true) return this.fleets[fleet]?.members ?? [];"),

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 /** The session lookup version an agent token is presented through. */
-export const SESSION_LOOKUP_VERSION = '1.0.0-draft.14';
+export const SESSION_LOOKUP_MAJOR = '1';
 export const CLASSES = ['agent', 'bridge', 'connector'];
 /** The default lifetime and the cap of each class, in seconds. A mint above the cap is refused, never clamped. */
 export const CLASS_LIFETIMES = {

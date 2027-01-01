@@ -1,7 +1,7 @@
 // Generates profile.json: the contract's data, with the classes and the numbers taken from the reference. Run by gen-access-tokens.mjs.
 import { emit } from './common.mjs';
 import {
-  CONTRACT_VERSION, SESSION_LOOKUP_VERSION, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS, RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN,
+  CONTRACT_VERSION, SESSION_LOOKUP_MAJOR, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS, RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN,
   LAST_USED_GRANULARITY_S, SECRET_BITS, SECRET_PATTERN, LABEL_MAX, REVOKE_REASONS, AUDIT_ACTIONS, ERRORS,
 } from '../../access-tokens-reference.mjs';
 
@@ -32,7 +32,7 @@ const rules = [
   ['at-fleet-bound', 'A mint may name one fleet, which must exist (404 `not_found`). That token opens nothing outside the fleet: an agent token sees only the fleet\'s devices (404 `not_found` for any other), and a bridge or connector token\'s device must be in it, at the mint (422 `fleet_mismatch`) and at every use.'],
   ['at-minter-lost-role', 'When a person\'s role in a fleet is removed, every bridge and connector token they minted for that fleet\'s devices is revoked in the same transaction; when a person\'s assignment of a device ends (ended, or the device assigned to someone else), every bridge and connector token they minted for that device is. Any minter: an owner, an Instance Admin or the assigned user. One audit entry per token, the reason `minter_lost_role`, the refused frame on an open hold socket. The tokens they minted for another fleet\'s or another device\'s devices, and those other people minted, are kept.'],
   ['at-fleet-transferred', 'When a fleet is transferred (its owners change by transfer), every bridge and connector token for the fleet\'s devices is revoked in the same transaction, whoever minted it, an Instance Admin included, with the reason `fleet_transferred` and one audit entry per token. Agent tokens and other fleets are not touched.'],
-  ['at-lookup-agent', `A facade that receives \`Authorization: Bearer <token>\` passes it to the session lookup with \`credential_kind: agent_token\` (session-lookup/v1 ${SESSION_LOOKUP_VERSION}). The core answers a \`Caller\` with \`credential: agent_token\`, the token id as \`session_ref\` and every capability outside the token's areas \`forbidden\`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is \`unknown\`.`],
+  ['at-lookup-agent', `A facade that receives \`Authorization: Bearer <token>\` passes it to the session lookup with \`credential_kind: agent_token\` (session-lookup/v1, major ${SESSION_LOOKUP_MAJOR}). The core answers a \`Caller\` with \`credential: agent_token\`, the token id as \`session_ref\` and every capability outside the token's areas \`forbidden\`; a device token, an unknown, expired or revoked agent token, or an agent token sent as a cookie, is \`unknown\`.`],
   ['at-lookup-scope', 'A `write` lookup with a `read` agent token is `Denied` with the reason `out_of_scope`.'],
   ['at-lookup-no-csrf', 'An agent token is not an ambient credential: its lookup checks no Origin and no CSRF token, and returns no CSRF token. The facade never sets a cookie for it.'],
 ].map(([id, text]) => ({ id, text }));
@@ -54,7 +54,7 @@ const profile = {
   version: CONTRACT_VERSION,
   status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the token tables, never a real Backend, socket or database.',
   builds_on: { session_lookup: 'session-lookup/v1', connector_hold: 'connector-hold/v1', admin_api: 'admin-api/v1', settings_scopes: 'settings-scopes/v1' },
-  session_lookup_version: SESSION_LOOKUP_VERSION,
+  session_lookup_major: SESSION_LOOKUP_MAJOR,
   classes: CLASSES.map((cls) => ({
     class: cls,
     minted_by: { agent: ['instance_admin'], bridge: ['assigned_user', 'fleet_owner', 'instance_admin'], connector: ['fleet_owner', 'instance_admin'] }[cls],

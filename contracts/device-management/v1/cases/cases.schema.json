@@ -7,7 +7,7 @@
   "required": ["contract", "synthetic", "group", "cases"],
   "additionalProperties": false,
   "properties": {
-    "contract": {"type": "string", "pattern": "^mecon-device-management/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "contract": {"type": "string", "pattern": "^mecon-device-management/\\d+$"},
     "synthetic": {"const": true},
     "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
     "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}

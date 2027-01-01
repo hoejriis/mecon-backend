@@ -28,6 +28,7 @@ import {
   FLEET_CHANGES, HEALTH_EVERY_MIN_S, HEALTH_EVERY_DEFAULT_S, HEALTH_GRACE_S, PRESENCE_STATES, PRESENCE_BLUETOOTH,
   CONTEST_OPERATIONS, CONTEST_OUTCOMES, OFFER_OPERATIONS, OFFER_STATES, OFFER_TTL_DEFAULT_S, OFFER_TTL_MIN_S, OFFER_TTL_MAX_S, OFFER_ACTIONS, OFFER_CLOSED, ACCEPT_REFUSALS,
 } from './device-management-reference.mjs';
+import { majorOf, pinnedVersion } from './validate-common.mjs';
 
 const DIR = 'device-management/v1';
 /** True when `want` is contained in `have`: objects by key, arrays by length and element, scalars exactly. */
@@ -69,7 +70,7 @@ export function replayCase(c, ctx) {
   const { baseWorld, check, seen, planted } = ctx;
   const errors = [];
   const merged = mergeWorld(baseWorld, c.setup ?? {});
-  const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Backend({ ...merged, instance: n, membership: ctx.membership ?? MEMBERSHIP })]));
+  const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Backend({ ...merged, instance: n, membership: ctx.membership ?? MEMBERSHIP, version: ctx.doc.info.version })]));
   let d;
   const vars = {};
   const bodies = [];
@@ -258,7 +259,8 @@ export function replayCase(c, ctx) {
         for (const x of [r.body.offer, ...(op === 'listDeviceAssignmentOffers' ? r.body.items : [])]) if (x) seen.offerStates.add(x.state);
         if (op === 'applyPreview' && LIFECYCLE_OPERATIONS.includes(d.previews.get(r.body.preview_id)?.operation)) seen.lifecycleApplied.add(d.previews.get(r.body.preview_id).operation);
       }
-      if (e.fixture) ctx.fixtures[e.fixture] = r.error ?? r.body;
+      if (op === 'getCapabilities' && !r.error && r.body.contract !== `mecon-device-management/${ctx.doc.info.version}`) errors.push(`${where}: the answer names ${r.body.contract}, the document is ${ctx.doc.info.version}`);
+      if (e.fixture) ctx.fixtures[e.fixture] = undrafted(r.error ?? r.body);
       bodies[i] = r.body;
       // the same answer but for the ids, the confirmation token and the address that were asked about: the answer for an address with an account and for one with none
       if (e.same_shape_as !== undefined && JSON.stringify(maskIds(r.body)) !== JSON.stringify(maskIds(bodies[e.same_shape_as - 1]))) errors.push(`${where}: the answer is not the answer of step ${e.same_shape_as} but for its ids and its address`);
@@ -435,6 +437,10 @@ export function buildContext(dir = DIR) {
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
 
+// A fixture's contract stamp is written without the draft suffix (still a valid wire value), so that a draft bump
+// leaves the fixtures as they are.
+const undrafted = (body) => (typeof body?.contract === 'string' ? { ...body, contract: body.contract.replace(/-draft\.\d+$/, '') } : body);
+
 /** Replays every case and returns the bodies the cases mark as fixtures. */
 export function produceFixtures(dir = DIR) {
   const ctx = buildContext(dir);
@@ -455,8 +461,8 @@ export function validateDeviceManagement(dir = DIR, { write = false, membership 
   const asReference = membership === MEMBERSHIP;
   const skipped = [];
   const { ajv, doc, fixRef, check, ops, readJson, files, caseFiles, planted, seen, fixtures } = context;
-  const contract = `mecon-device-management/${doc.info.version}`;
-  if (doc.info.version !== CONTRACT_VERSION) fail(`openapi.yaml version ${doc.info.version} is not the reference's ${CONTRACT_VERSION}`);
+  const contract = `mecon-device-management/${pinnedVersion('mecon-device-management', doc.info.version)}`;
+  if (majorOf(doc.info.version) !== CONTRACT_VERSION) fail(`openapi.yaml version ${doc.info.version} is not of the reference's major ${CONTRACT_VERSION}`);
 
   // the document against the reference
   const S = doc.components.schemas;

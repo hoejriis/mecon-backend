@@ -83,14 +83,15 @@ class BrokerService:
             link.start()
         self._thread = threading.Thread(target=self._loop, name="jobs-broker-worker", daemon=True)
         self._thread.start()
-        self.log.info("broker worker started: %d broker(s)", len(self.transport.links))
+        self.log.info("broker worker started: %d broker(s)", len(self.transport.links),
+                      extra={"brokers": len(self.transport.links)})
 
     def _loop(self) -> None:
         while not self._stop.wait(self.cfg.poll_s):
             try:
                 self.worker.step()  # type: ignore[union-attr]
             except Exception:  # noqa: BLE001 - a failed round is tried again at the next
-                self.log.exception("broker worker round failed")
+                self.log.exception("broker worker round failed", extra={"brokers": len(self.transport.links)})
 
     def stop(self) -> None:
         self._stop.set()

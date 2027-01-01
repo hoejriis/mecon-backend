@@ -37,10 +37,10 @@ interop_driver = pytest.importorskip("interop_driver")
 CASES = [c for _, c in load_cases()]
 EXPECTED = json.loads((pathlib.Path(__file__).parent / "core_interop_expected.json").read_text(encoding="utf-8"))
 
-IDENTITIES = "the core serves no identities, contacts or channels to the Reader: Issue #541"
+IDENTITIES = "the core serves no identities, contacts or channels to the Reader: Issues #545, #546 and #547"
 HISTORY = "the core stores no message history and serves no conversation reads: Issue #137"
 SENDS = "the core serves no sends, so no send extension, held transmission or relay: Issues #140, #141 and #503"
-WRITES = "the core serves no contact or channel writes: Issue #542"
+WRITES = "the core serves no contact or channel writes: Issues #559 to #562"
 WEB_PUSH = "the core serves no Web Push: Issue #543"
 OFFERS = "neither the facade nor the core serves device assignment offers: Issues #489 to #493"
 REPORTS = "the core stores no reports, which need its history first: Issues #137 and #199"

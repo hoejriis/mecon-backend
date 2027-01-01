@@ -88,6 +88,8 @@ MUTANTS = [
      [("        c.loop_stop()", "        pass")]),
     ("g2", "callbacks from a dead session are accepted", "paho_transport.py",
      [("            if session == self._session:\n                self.callbacks.on_message(", "            if True:\n                self.callbacks.on_message(")]),
+    ("g3", "the bridge ends when paho's thread ends during the stop of a session", "paho_transport.py",
+     [("except AttributeError:  # paho's thread ended", "except KeyError:  # paho's thread ended")]),
     ("i1", "gate opens on a device with no record (state none)", "bridge.py",
      [('        elif label == "provisioned":\n            self._busy.decided(now, self.log)\n            self._gate_result(True, "", now)',
        '        elif label in ("provisioned", "none"):\n            self._busy.decided(now, self.log)\n            self._gate_result(True, "", now)'),

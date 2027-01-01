@@ -18,6 +18,7 @@
 "send-02": "step 2 listIdentities: status 503, expected 200",
 "send-03": "step 2 listIdentities: status 503, expected 200",
 "send-06": "step 2 listIdentities: status 503, expected 200",
+"send-08": "step 2 listIdentities: status 503, expected 200",
 "events-01": "step 4 listIdentities: status 503, expected 200",
 "leases-01": "step 3 createLease: status 503, expected 200",
 "leases-02": "step 3 createLease: status 503, expected 200",

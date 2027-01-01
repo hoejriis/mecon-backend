@@ -44,6 +44,9 @@ scripts:
     path: core/scripts/mutation.py
     kind: python
     guarded:
+      - group: reader-health-token
+        ids: [vh1]
+        reason: "auth: reader-core's getHealth is refused without the service token"
       - group: sessions
         ids: [a1-a6]
         reason: "auth: expired, revoked, unknown and disabled-account sessions, session end on admin change"
@@ -80,11 +83,14 @@ scripts:
       - group: observation-sources-audit
         ids: [os1-os4]
         reason: "destructive and irreversible: the public observation sources' audit log is written with every change and never changed or removed"
+      - group: retention-settings
+        ids: [rs1-rs17]
+        reason: "destructive and authority: shortening a retention, which later deletes data, is the Instance Admin's alone, confirmed by its own fresh preview, bounded and audited"
       - group: cursor-binding
         ids: [w1-w4]
         reason: "authority: list and event cursors are MACed and bound to the account and the list"
       - group: list-and-event-scope
-        ids: [g2-g4, g7-g8, e1-e4, e12-e13, e8]
+        ids: [g2-g4, g7-g8, lv1-lv4, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
       - group: isolation-walk
         ids: [y1-y19]
@@ -146,6 +152,15 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: custody-use-and-end
+        ids: [cu1-cu13, cu15-cu22]
+        reason: "security and irreversible: who may use a delegated identity key and how, no key out of the port, and the end of custody with its wipe and audit"
+      - group: migration-rebuild
+        ids: [rb1-rb5]
+        reason: "immutability: a table rebuild that breaks a foreign key is refused with nothing changed, and never runs inside an open transaction or leaves the checks off"
+      - group: native-push-sender
+        ids: [ps1-ps13, ps17-ps22]
+        reason: "authority and security: a push carries the conversation id only and goes only to a live session of the account, on the app's own bundle ids, over checked TLS; the switch is off unless set; no device token, key or id reaches a log line"
       - group: offline-leases
         ids: [ol1-ol15]
         reason: "authority and key custody: a lease names only what its own caller holds now, grants no send while sending is off, lasts 7 days, goes to no ended session and no agent token, and a revoked key signs and verifies nothing again"
@@ -156,6 +171,9 @@ scripts:
         ids: [er1-er6]
         reason: "auth and security: only an Instance Admin, or its token with the admin area and no fleet, reads the instance's log events, and no credential, exception text or library line is kept in them"
     unsure:
+      - group: native-push-delivery
+        ids: [ps14-ps16, ps23-ps25]
+        reason: "delivery rather than authority: retries, the per-account limit, a message that comes during its push, and a queue error that must not undo the message"
       - group: data-dir-modes
         ids: [m1-m3]
         reason: "umask and directory modes of the data and backup directories; hardening of data at rest"
@@ -220,6 +238,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: reader-health-status
+        ids: [vh2-vh3]
+        reason: "health display: degraded and 503 of getHealth; its token check (vh1) is guarded"
       - group: log-events-detail
         ids: [er7-er13]
         reason: "paging, bounds, gaps and repeats of the in-memory log events; availability and ordering, no authority"
@@ -310,6 +331,12 @@ scripts:
       - group: dm-schema-guards
         ids: [dm-s*]
         reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+      - group: authority-update-outcome
+        ids: [au3, au4, au14, au22, au24-au28]
+        reason: "irreversible device operations: an answer that proves nothing is never read as nothing ran, and one of another op, request or device is not applied"
+      - group: authority-update-authority
+        ids: [au1, au2, au5, au7, au12, au13, au15, au16, au19, au20]
+        reason: "authority and signature: only the Backend makes the op, for a device it may act on, with the signed bytes unchanged and never relayed; the schema lets no other op go unnumbered"
       - group: dl-lifecycle-order
         ids: [dl-r1, dl-r2, dl-a1, dl-a2]
         reason: "authority and irreversible: a replay of a removal, revocation or report of loss is answered before the right is checked again, a key used for another preview is a conflict, ended credentials are never revoked or reported lost again"
@@ -377,6 +404,10 @@ scripts:
       - group: hold-token-touch
         ids: [hs8]
         reason: "token touched on accept; last-use bookkeeping"
+    not_guarded:
+      - group: authority-update-detail
+        ids: [au6, au8-au11, au18, au21, au23]
+        reason: "shape and counting: a number the op does not need, one record per answer, the window of 8 statements the device enforces too, no status read, a busy that ends the job early"
 
   reader-backend:
     component: reader-backend
@@ -511,6 +542,9 @@ scripts:
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
     not_guarded:
+      - group: health-build
+        ids: [vf1]
+        reason: "health display: which commit the health answer names as the facade's own"
       - group: log-events-merge
         ids: [ae5-ae9]
         reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"

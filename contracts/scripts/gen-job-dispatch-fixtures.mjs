@@ -146,6 +146,8 @@ write(LDIR, 'I-message-status-read', lifecycle('I', 'A message is not a job: its
 // ---- device dispatch ----
 const DDIR = 'device-dispatch/v1';
 const dispatchStep = (step, t, o = {}) => ({ step, t, ...o });
+const authUpdate = { op: 'deployment.authority_update', args: { authority_set: '{"v":1,"deployment_id":"0123456789abcdef0123456789abcdef","authority_epoch":1,"authority_revision":2,"issued_at":1760000000,"members":[],"revoked":[]}', authority_set_sig: `${'A'.repeat(86)}==` } };
+const ures = (request_id, op, o = {}) => ({ signed_by: 'dev_1', request_id, op, status: 'ok', ...o });
 const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', request_id, job_number, status: 'ok', state, ...o });
 {
   const s = {
@@ -155,6 +157,7 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
       { request_id: 'rq-2', device: 'dev_1', role: 'companion', job_number: 2, command: { op: 'message.send', args: { kind: 'channel', target: 'chan_1', text: 'synthetic broadcast' } } },
       { request_id: 'rq-3', device: 'dev_1', role: 'companion', job_number: 3, command: put() },
       { request_id: 'rq-4', device: 'dev_1', role: 'companion', job_number: 4, command: pkt },
+      { request_id: 'rq-5', device: 'dev_1', role: 'companion', job_number: null, command: authUpdate },
     ],
   };
   const steps = [
@@ -168,6 +171,16 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     dispatchStep('result', 14, { result: res('rq-1', 1, 'timed-out') }), dispatchStep('result', 15, { result: res('rq-1', 1, 'acked') }),
     dispatchStep('result', 16, { result: res('rq-4', 4, 'accepted', { duty_held: true }) }), dispatchStep('result', 17, { result: res('rq-4', 4, 'queued') }),
     dispatchStep('result', 18, { result: res('rq-4', 4, 'applied', { outcome: 'transmitted' }) }),
+    // An un-numbered request (section 1.1): matched by its request id and its op. A result of another op under the same id,
+    // one that carries a job number and one signed by another device are ignored; the answer applies once, and the same
+    // answer again is ignored.
+    dispatchStep('sign', 19, { request_id: 'rq-5' }), dispatchStep('transport_accept', 20, { request_id: 'rq-5' }),
+    dispatchStep('result', 21, { result: ures('rq-5', 'status.get', { state: 'accepted' }) }),
+    dispatchStep('result', 22, { ill_formed: true, result: { ...ures('rq-5', 'deployment.authority_update'), job_number: 5 } }),
+    dispatchStep('result', 23, { result: { ...ures('rq-5', 'deployment.authority_update'), signed_by: 'dev_2' } }),
+    dispatchStep('result', 24, { result: ures('rq-5', 'deployment.authority_update') }),
+    dispatchStep('result', 25, { result: ures('rq-5', 'deployment.authority_update') }),
+    dispatchStep('result', 26, { result: ures('rq-5', 'deployment.authority_update', { status: 'refused', error: 'bad_authority_set' }) }),
   ];
   const got = replayDispatch(s, steps);
   write(DDIR, 'I-dispositions', { fixture: 'I', title: 'Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message', kind: 'dispatch', contract_version: CONTRACT_VERSION, setup: s, steps: steps.map((st, i) => ({ ...st, expect: got[i] })) });
@@ -201,6 +214,12 @@ const res = (request_id, job_number, state, o = {}) => ({ signed_by: 'dev_1', re
     { note: 'device.reboot to a repeater', by: 'caller', role: 'repeater', command: { op: 'device.reboot', args: {} } },
     { note: 'status.get to a companion', by: 'caller', role: 'companion', command: { op: 'status.get', args: {} } },
     { note: 'link.reset to a repeater', by: 'caller', role: 'repeater', command: { op: 'link.reset', args: {} } },
+    { note: 'deployment.authority_update signed by the Backend, a set and a signature', by: 'backend', role: 'companion', command: authUpdate },
+    { note: 'deployment.authority_update with a rotation statement, to a repeater', by: 'backend', role: 'repeater', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, rotations: [{ rotation: '{"v":1}', sig: `${'B'.repeat(86)}==` }] } } },
+    { note: 'deployment.authority_update requested by a caller', by: 'caller', role: 'companion', command: authUpdate },
+    { note: 'deployment.authority_update with no set signature', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { authority_set: authUpdate.args.authority_set } } },
+    { note: 'deployment.authority_update with a job number', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, job_number: 3 } } },
+    { note: 'deployment.authority_update with more than 8 rotation statements', by: 'backend', role: 'companion', command: { op: 'deployment.authority_update', args: { ...authUpdate.args, rotations: Array.from({ length: 9 }, () => ({ rotation: '{"v":1}', sig: `${'B'.repeat(86)}==` })) } } },
   ];
   const got = replayCommands(cases);
   write(DDIR, 'J-typed-commands', { fixture: 'J', title: 'Typed commands: every catalogue op accepted, and invalid commands refused before anything is signed', kind: 'commands', contract_version: CONTRACT_VERSION, cases: cases.map((c, i) => ({ ...c, expect: got[i] })) });

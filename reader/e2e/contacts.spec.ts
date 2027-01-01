@@ -162,9 +162,12 @@ test.describe('contacts', () => {
     // Past the cap no page carries the added contact, so it is listed ahead of the loaded ones: favourited, it leads
     // the favourites, ahead of the loaded one (one write on the 2,000 rows; the rest of the flow is the next test).
     await added.getByRole('button', { name: 'Favourite Added Pal' }).click();
-    await expect(page.getByRole('button', { name: 'Favourite Added Pal' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(rows.nth(0)).toContainText('Added Pal');
-    await expect(rows.nth(1)).toContainText('Bulk 5');
+    // The click re-sorts and re-renders all 2,000 rows: on a loaded runner that alone has outlived the 20 s expect default,
+    // so these checks get the same allowance as the test's other 2,000-row steps.
+    const rerender = { timeout: 90_000 };
+    await expect(page.getByRole('button', { name: 'Favourite Added Pal' })).toHaveAttribute('aria-pressed', 'true', rerender);
+    await expect(rows.nth(0)).toContainText('Added Pal', rerender);
+    await expect(rows.nth(1)).toContainText('Bulk 5', rerender);
   });
 
   test('an added contact can be favourited, labelled and removed', async ({ page }) => {

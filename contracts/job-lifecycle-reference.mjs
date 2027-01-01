@@ -223,7 +223,7 @@ class Engine {
     }
     if (!hit) return this.ignore();
     const { j, a, c } = hit;
-    const cls = classify(r, j.command);
+    const cls = classify(r, j.command, a.deliveries);
     if (!cls || TERMINAL.includes(j.state) || a.nothing_ran || a !== last(j.attempts)) return this.ignore();
     const k = cls.kind;
     if ((k === 'cancelled' && j.cancel_requested_s === null) || (['busy', 'replay', 'duplicate', 'job_open'].includes(k) && j.state !== 'dispatched')) return this.ignore();

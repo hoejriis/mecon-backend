@@ -186,6 +186,8 @@ An event cursor belongs to the user and the instance, not the origin. The client
 
 ## What the existing contracts keep
 
+The versions this contract builds on are \`builds_on\` in \`profile.json\`. The Reader API, the session lookup and reader-core are pinned there by major version (\`${P.builds_on.reader_api}\`, \`${P.builds_on.session_lookup}\`, \`${P.builds_on.reader_core}\`); the draft number of each is read from \`info.version\` in \`../../reader-api/v1/openapi.yaml\`.
+
 ${['reader_api', 'session_lookup', 'reader_core', 'internal_routes'].map((k) => `- **${k.replace('_', ' ').replace('_', '-')}.** ${P.unchanged[k]}`).join('\n')}
 
 The routes this contract adds are the four in \`profile.json\`, under \`/.well-known/mecon/endpoints/v1/\` and \`/api/endpoints/v1/\`. The client requests only the four prefixes it names (Reader API, the authorized observations, these two): an internal route, a path with dot or encoded segments or a doubled slash is never requested, and a catalogue origin cannot carry a path.

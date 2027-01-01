@@ -36,6 +36,13 @@ of its end is written). The schema holds:
   consumed once and never back.
 - An apply's first answer is kept as it was and never changes; a key is one caller's own.
 - A job's operation, fleet and preview never change, and its audit mark only rises.
+
+Step 5: a request with no job number (contracts/device-dispatch/v1, section 1.1: ``deployment.authority_update``, one
+plain request the Deployment's authority key signed). An attempt's and a request's ``job_number`` may now be NULL, and
+the schema holds the rule that it is NULL exactly for that op: a numbered op's request always has its number, and the
+un-numbered op's never does. The two tables are rebuilt (SQLite's table rebuild, ``Step.rebuild``): every row is
+copied by column name, and each table's index and triggers are made again as before. Going down rebuilds the tables with
+the NOT NULL back, so it is refused (the copy fails, and the step rolls back) while any such request exists.
 """
 from __future__ import annotations
 
@@ -421,3 +428,203 @@ DROP TABLE jobs_dm_previews;
 )
 
 STEPS = STEPS + (STEP_2, STEP_3, STEP_4)
+
+
+_UNNUMBERED_OP = "deployment.authority_update"  # the one op with no job number (contracts/device-dispatch/v1, 1.1)
+
+
+# Step 5 changes two tables by SQLite's table rebuild (sqlite.org/lang_altertable.html, "Making Other Kinds Of
+# Table Schema Changes"): a new table with the changed column, the rows copied by name, the old table dropped, the new
+# one renamed, and its index and triggers made again as steps 1 to 4 made them. The runner turns foreign keys off and
+# ``legacy_alter_table`` on outside the step's transaction and refuses the step when ``foreign_key_check`` finds a
+# row (``Step.rebuild``). Neither table uses AUTOINCREMENT (the store takes every seq from ``jobs_counters``), so no
+# ``sqlite_sequence`` value has to be carried across the copy.
+_STEP_5_REBUILD_UP = """
+CREATE TABLE jobs_attempts_rebuilt (
+    seq               INTEGER PRIMARY KEY,  -- 'att_' || seq
+    job_seq           INTEGER NOT NULL REFERENCES jobs_jobs (seq),
+    device            TEXT    NOT NULL,
+    request_seq       INTEGER NOT NULL UNIQUE,  -- 'rq-' || request_seq
+    job_number        INTEGER CHECK (job_number IS NULL OR job_number BETWEEN 1 AND 4294967295),
+    bytes             TEXT    NOT NULL CHECK (length(bytes) >= 1),
+    deliveries        INTEGER NOT NULL DEFAULT 0 CHECK (deliveries >= 0),
+    nothing_ran       INTEGER NOT NULL DEFAULT 0 CHECK (nothing_ran IN (0, 1)),
+    read_only         INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
+    dispositions      TEXT    NOT NULL,     -- JSON, device-dispatch/v1 dispositions
+    signed_at         INTEGER NOT NULL,
+    first_delivery_at INTEGER,
+    last_delivery_at  INTEGER,
+    answered_at       INTEGER
+);
+INSERT INTO jobs_attempts_rebuilt (seq, job_seq, device, request_seq, job_number, bytes, deliveries, nothing_ran,
+    read_only, dispositions, signed_at, first_delivery_at, last_delivery_at, answered_at)
+    SELECT seq, job_seq, device, request_seq, job_number, bytes, deliveries, nothing_ran, read_only, dispositions,
+        signed_at, first_delivery_at, last_delivery_at, answered_at FROM jobs_attempts;
+DROP TABLE jobs_attempts;
+ALTER TABLE jobs_attempts_rebuilt RENAME TO jobs_attempts;
+CREATE INDEX jobs_attempts_job ON jobs_attempts (job_seq, seq);
+CREATE TRIGGER jobs_attempt_is_fixed BEFORE UPDATE ON jobs_attempts
+WHEN NEW.bytes IS NOT OLD.bytes OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number
+  OR NEW.job_seq IS NOT OLD.job_seq OR NEW.device IS NOT OLD.device OR NEW.signed_at IS NOT OLD.signed_at
+  OR NEW.deliveries < OLD.deliveries OR (OLD.nothing_ran = 1 AND NEW.nothing_ran = 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_attempt_is_fixed');
+END;
+CREATE TRIGGER jobs_attempt_numbers_increase BEFORE INSERT ON jobs_attempts
+WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.device), 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TRIGGER jobs_one_new_attempt BEFORE INSERT ON jobs_attempts
+WHEN (SELECT count(*) FROM jobs_attempts WHERE job_seq = NEW.job_seq) >= 2
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_one_new_attempt_only');
+END;
+CREATE TABLE jobs_requests_rebuilt (
+    request_seq  INTEGER PRIMARY KEY,  -- 'rq-' || request_seq
+    device       TEXT    NOT NULL,
+    command      TEXT    NOT NULL,     -- JSON {op, args}
+    via          TEXT,                 -- the caller's named gateway, or NULL
+    job_number   INTEGER CHECK (job_number IS NULL OR job_number BETWEEN 1 AND 4294967295),
+    plain_read   INTEGER NOT NULL CHECK (plain_read IN (0, 1)),  -- job.get or message.get: names the job it reads
+    owner        TEXT    NOT NULL CHECK (owner IN ('dispatch', 'attempt', 'control')),
+    job_seq      INTEGER REFERENCES jobs_jobs (seq),  -- the lifecycle job, when the job store owns the request
+    bytes        TEXT    CHECK (bytes IS NULL OR length(bytes) >= 1),
+    signed_at    INTEGER,
+    dispositions TEXT    NOT NULL,     -- JSON, device-dispatch/v1 dispositions
+    ended        TEXT    CHECK (ended IN ('nothing_ran', 'device_final')),
+    CHECK ((bytes IS NULL) = (signed_at IS NULL)),
+    CHECK ((owner = 'dispatch') = (job_seq IS NULL))
+);
+INSERT INTO jobs_requests_rebuilt (request_seq, device, command, via, job_number, plain_read, owner, job_seq, bytes,
+    signed_at, dispositions, ended)
+    SELECT request_seq, device, command, via, job_number, plain_read, owner, job_seq, bytes, signed_at,
+        dispositions, ended FROM jobs_requests;
+DROP TABLE jobs_requests;
+ALTER TABLE jobs_requests_rebuilt RENAME TO jobs_requests;
+CREATE TRIGGER jobs_request_is_fixed BEFORE UPDATE ON jobs_requests
+WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.device IS NOT OLD.device OR NEW.command IS NOT OLD.command
+  OR NEW.via IS NOT OLD.via OR NEW.job_number IS NOT OLD.job_number OR NEW.plain_read IS NOT OLD.plain_read
+  OR NEW.owner IS NOT OLD.owner OR NEW.job_seq IS NOT OLD.job_seq
+  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_request_is_fixed');
+END;
+CREATE TRIGGER jobs_request_numbers_increase BEFORE INSERT ON jobs_requests
+WHEN NEW.owner = 'dispatch' AND NEW.plain_read = 0
+ AND (NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_requests
+                                  WHERE device = NEW.device AND plain_read = 0), 0))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+"""
+
+_STEP_5_REBUILD_DOWN = """
+CREATE TABLE jobs_requests_rebuilt (
+    request_seq  INTEGER PRIMARY KEY,  -- 'rq-' || request_seq
+    device       TEXT    NOT NULL,
+    command      TEXT    NOT NULL,     -- JSON {op, args}
+    via          TEXT,                 -- the caller's named gateway, or NULL
+    job_number   INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295),
+    plain_read   INTEGER NOT NULL CHECK (plain_read IN (0, 1)),  -- job.get or message.get: names the job it reads
+    owner        TEXT    NOT NULL CHECK (owner IN ('dispatch', 'attempt', 'control')),
+    job_seq      INTEGER REFERENCES jobs_jobs (seq),  -- the lifecycle job, when the job store owns the request
+    bytes        TEXT    CHECK (bytes IS NULL OR length(bytes) >= 1),
+    signed_at    INTEGER,
+    dispositions TEXT    NOT NULL,     -- JSON, device-dispatch/v1 dispositions
+    ended        TEXT    CHECK (ended IN ('nothing_ran', 'device_final')),
+    CHECK ((bytes IS NULL) = (signed_at IS NULL)),
+    CHECK ((owner = 'dispatch') = (job_seq IS NULL))
+);
+INSERT INTO jobs_requests_rebuilt (request_seq, device, command, via, job_number, plain_read, owner, job_seq, bytes,
+    signed_at, dispositions, ended)
+    SELECT request_seq, device, command, via, job_number, plain_read, owner, job_seq, bytes, signed_at,
+        dispositions, ended FROM jobs_requests;
+DROP TABLE jobs_requests;
+ALTER TABLE jobs_requests_rebuilt RENAME TO jobs_requests;
+CREATE TRIGGER jobs_request_is_fixed BEFORE UPDATE ON jobs_requests
+WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.device IS NOT OLD.device OR NEW.command IS NOT OLD.command
+  OR NEW.via IS NOT OLD.via OR NEW.job_number IS NOT OLD.job_number OR NEW.plain_read IS NOT OLD.plain_read
+  OR NEW.owner IS NOT OLD.owner OR NEW.job_seq IS NOT OLD.job_seq
+  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_request_is_fixed');
+END;
+CREATE TRIGGER jobs_request_numbers_increase BEFORE INSERT ON jobs_requests
+WHEN NEW.owner = 'dispatch' AND NEW.plain_read = 0
+ AND (NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.device), 0)
+   OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_requests
+                                  WHERE device = NEW.device AND plain_read = 0), 0))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TABLE jobs_attempts_rebuilt (
+    seq               INTEGER PRIMARY KEY,  -- 'att_' || seq
+    job_seq           INTEGER NOT NULL REFERENCES jobs_jobs (seq),
+    device            TEXT    NOT NULL,
+    request_seq       INTEGER NOT NULL UNIQUE,  -- 'rq-' || request_seq
+    job_number        INTEGER NOT NULL CHECK (job_number BETWEEN 1 AND 4294967295),
+    bytes             TEXT    NOT NULL CHECK (length(bytes) >= 1),
+    deliveries        INTEGER NOT NULL DEFAULT 0 CHECK (deliveries >= 0),
+    nothing_ran       INTEGER NOT NULL DEFAULT 0 CHECK (nothing_ran IN (0, 1)),
+    read_only         INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
+    dispositions      TEXT    NOT NULL,     -- JSON, device-dispatch/v1 dispositions
+    signed_at         INTEGER NOT NULL,
+    first_delivery_at INTEGER,
+    last_delivery_at  INTEGER,
+    answered_at       INTEGER
+);
+INSERT INTO jobs_attempts_rebuilt (seq, job_seq, device, request_seq, job_number, bytes, deliveries, nothing_ran,
+    read_only, dispositions, signed_at, first_delivery_at, last_delivery_at, answered_at)
+    SELECT seq, job_seq, device, request_seq, job_number, bytes, deliveries, nothing_ran, read_only, dispositions,
+        signed_at, first_delivery_at, last_delivery_at, answered_at FROM jobs_attempts;
+DROP TABLE jobs_attempts;
+ALTER TABLE jobs_attempts_rebuilt RENAME TO jobs_attempts;
+CREATE INDEX jobs_attempts_job ON jobs_attempts (job_seq, seq);
+CREATE TRIGGER jobs_attempt_is_fixed BEFORE UPDATE ON jobs_attempts
+WHEN NEW.bytes IS NOT OLD.bytes OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number
+  OR NEW.job_seq IS NOT OLD.job_seq OR NEW.device IS NOT OLD.device OR NEW.signed_at IS NOT OLD.signed_at
+  OR NEW.deliveries < OLD.deliveries OR (OLD.nothing_ran = 1 AND NEW.nothing_ran = 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_attempt_is_fixed');
+END;
+CREATE TRIGGER jobs_attempt_numbers_increase BEFORE INSERT ON jobs_attempts
+WHEN NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_attempts WHERE device = NEW.device), 0)
+  OR NEW.job_number <= COALESCE((SELECT max(job_number) FROM jobs_controls WHERE device = NEW.device), 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_not_increasing');
+END;
+CREATE TRIGGER jobs_one_new_attempt BEFORE INSERT ON jobs_attempts
+WHEN (SELECT count(*) FROM jobs_attempts WHERE job_seq = NEW.job_seq) >= 2
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_one_new_attempt_only');
+END;
+"""
+
+STEP_5 = Step(
+    5,
+    up=_STEP_5_REBUILD_UP + f"""
+CREATE TRIGGER jobs_attempt_number_fits_its_op BEFORE INSERT ON jobs_attempts
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract((SELECT command FROM jobs_jobs WHERE seq = NEW.job_seq),
+                                                           '$.op'), '') = '{_UNNUMBERED_OP}')
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+CREATE TRIGGER jobs_request_number_fits_its_op BEFORE INSERT ON jobs_requests
+WHEN (NEW.job_number IS NULL) IS NOT (COALESCE(json_extract(NEW.command, '$.op'), '') = '{_UNNUMBERED_OP}')
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_job_number_and_op');
+END;
+""",
+    down="""
+DROP TRIGGER jobs_request_number_fits_its_op;
+DROP TRIGGER jobs_attempt_number_fits_its_op;
+""" + _STEP_5_REBUILD_DOWN,
+    rebuild=True,
+)
+
+STEPS = STEPS + (STEP_5,)

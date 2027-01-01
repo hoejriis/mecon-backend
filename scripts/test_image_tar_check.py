@@ -53,6 +53,19 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.run_main({**GOOD, "Labels": {"org.opencontainers.image.revision": "other"}}), 1)
         self.assertEqual(self.run_main(GOOD, "--version", "9.9.9"), 1)
 
+    def test_the_build_environment_must_match_the_labels(self):
+        env = {"VERSION": "1.2.3", "REVISION": "abc", "BUILT_AT": "2026-12-29T13:30:00Z"}
+
+        def rc(**change):
+            e = {k: v for k, v in {**env, **change}.items() if v is not None}
+            return self.run_main({**GOOD, "Env": [*GOOD["Env"], *(f"{k}={v}" for k, v in e.items())]}, "--build-env")
+        self.assertEqual(rc(), 0)
+        for change in ({"VERSION": "dev"}, {"VERSION": None}, {"REVISION": "unknown"}, {"REVISION": None},
+                       {"BUILT_AT": "unknown"}, {"BUILT_AT": ""}, {"BUILT_AT": None}):
+            with self.subTest(change=change):
+                self.assertEqual(rc(**change), 1)
+        self.assertEqual(self.run_main(GOOD), 0)  # asked only of the images that serve /version
+
     def test_secret_looking_env_fails(self):
         for name in ("MESHAT_PASSWORD", "API_TOKEN", "db_secret", "SIGNING_PRIVATE_KEY"):
             with self.subTest(name=name):

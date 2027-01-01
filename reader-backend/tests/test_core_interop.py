@@ -128,6 +128,43 @@ def test_the_core_replay_fails_a_case_whose_expectation_is_not_met():
         asyncio.run(asyncio.wait_for(DriverReplay(case, interop_driver.make_driver()).run(), 60))
 
 
+# ---- the send cases ----
+
+SEND_CASES = [f"send-{n:02d}" for n in range(1, 20)]
+
+
+class SendReplay(DriverReplay):
+    """``DriverReplay`` for the send cases. They capture their ids with ``listIdentities``, ``listContacts`` and
+    ``listChannels``, which the core does not serve: those steps are answered from the driver's directory (what its send
+    ports know), never sent. Every send operation is sent to the core and checked as the case writes it."""
+
+    async def request(self, i: int, step: dict) -> None:
+        op = step["request"]["operation"]
+        if op not in ("listIdentities", "listContacts", "listChannels"):
+            return await super().request(i, step)
+        user_id = self.sub(step["request"]["body"])["caller"]["user_id"]
+        user = next(n for n, a in self.driver.accounts.items() if a == user_id)
+        world = self.driver.world
+        if op == "listIdentities":
+            items = [{"id": f"idn_{n}", "display_name": world["identities"][n]["display_name"]}
+                     for n in world["users"][user].get("identities", [])]
+        else:
+            key, book = ("display_name", 0) if op == "listContacts" else ("name", 1)
+            items = [{"id": k, key: v} for k, v in self.driver.address_book(user)[book].items()]
+        for name, sel in (step.get("capture") or {}).items():
+            self.captures[name] = self.select(i, {"items": items}, sel)
+
+
+def test_the_send_cases_listed_are_all_of_them():
+    assert set(SEND_CASES) == {c["id"] for f, c in READER_CORE.load_cases() if f == "send"}
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case_id", SEND_CASES)
+def test_the_send_cases_against_the_core(case_id):
+    asyncio.run(asyncio.wait_for(SendReplay(BY_ID[case_id], interop_driver.make_driver()).run(), 60))
+
+
 # ---- agent tokens end to end: the facade's token routes and a bearer read, against the core over HTTP ----
 
 @pytest.mark.interop

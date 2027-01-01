@@ -113,6 +113,12 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
                source="core", area="messaging", write=True),
+    # reader-core: a send as an identity carried by the caller's own device (createSendAttempt) and the state of the
+    # caller's own attempts (getSendAttempt). The assignee only; an agent token needs the ``send`` area.
+    Capability("messaging.send", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="send", write=True),
+    Capability("messaging.send_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="send"),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with

@@ -14,7 +14,8 @@ The capability resolver (`mecon_core.access`) decides what a caller may do. Of t
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
 `markConversationRead` and `listMessages`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls; no route serves sends, identities, contacts, channels, observations or
+operations as internal routes the facade calls. `createSendAttempt` and `getSendAttempt` are built but not served by a
+running core (see [Sends](#sends)); no route serves identities, contacts, channels, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
@@ -48,7 +49,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
-  and read marks), served as the four conversation operations (see [Message history](#message-history)).
+  and read marks), served as the four conversation operations (see [Message history](#message-history)); and the send
+  attempts (step 4, see [Sends](#sends)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -856,7 +858,43 @@ running core's history is empty.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
 - Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
-  `messaging` as `unavailable`, since identities, contacts, channels and sends are not served.
+  `messaging` as `unavailable`, since identities, contacts and channels are not served.
+
+### Sends
+
+reader-core `createSendAttempt` and `getSendAttempt` (`POST /reader/send-attempts/create` and `/get`; capabilities
+`messaging.send` and `messaging.send_read`, the assignee only, and the `send` area for an agent token, with `write`
+access to create). **A running core does not serve them yet**, so both paths answer 404: the core holds no directory of
+identities, contacts or channels, no radio profile and no operator's send switch, and builds no radio packet.
+`create_app(..., sends=messaging.api.SendPorts(directory, packets))` serves them with those supplied through two ports:
+
+- `SendDirectory`: the sending switch, an identity (whose it is, which Companion carries it, whether it may send),
+  whether an account can address a contact or channel, and the radio budget.
+- `SendPacketPort`: the device command that transmits an accepted send. It is stored in the job, so it never holds key
+  material.
+
+The account's own attempt under the `client_attempt_id` is answered first, before every check below: 200 with the attempt
+held for the same request, 409 `conflict` for another. So a repeat of an accepted send is never refused because sending
+was switched off or its device, identity or target went away since.
+
+A new attempt is checked in the contract's order and, in one write transaction, recorded: 404 `not_found` (an identity that is
+not the caller's, or a target the caller cannot address), 403 `sending_disabled`, 403 `identity_device_absent` (no
+Companion carries it: none at all, one the caller no longer holds, or a revoked or lost one) or `identity_receive_only`,
+422 `scope_not_available` (the core offers no region scope, so any `scope_id`), then 422 `over_budget` (UTF-8 bytes).
+`client_attempt_id` is per account.
+
+A new attempt is `queued`, hands one job to the job store (caller: the account; idempotency key: the attempt id, so one
+attempt has at most one job) and, to a channel, makes the conversation, which is listed before it holds a message. If any
+part fails nothing is recorded. `getSendAttempt` answers only the account that made the attempt while it still holds the
+device, and otherwise the same 404 as for a missing one.
+
+The status moves only along `queued` → `duty_held` → `transmitted` → `timed_out` → `acked`, where a step may be skipped,
+any status before `acked` may end `unknown`, a send not yet transmitted may end `failed`, and `acked` is for a contact
+only; the schema holds the same table. A later worker reports through `messaging.api.record_send_status`. **Nothing in
+the core calls it yet**, so an attempt stays `queued`. Also not built: `attempt_status` events, send options, local
+send reports and a send rate limit (`throttled`). `tests/test_sends.py` holds these rules (mutants `sa1` to `sa21`), and
+the published send cases are replayed in `reader-backend/tests/test_core_interop.py`, which answers their identity,
+contact and channel lists from the test's directory.
 
 ### An operator's reads
 
@@ -991,7 +1029,8 @@ or to no one for a device no one holds.
   cannot classify. A new operation is therefore walked from its first commit, and its author adds its class and its
   requests to the walker before it can pass. Today's routes and their classes: `/healthz` and `/readyz` (health),
   `/revocations` (the service feed), `/lookup` (session lookup), the four sign-in routes, `listDevices` (a list),
-  `readEvents` (events), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: each
+  `readEvents` (events), `createSendAttempt` and `getSendAttempt` (sends, walked with the ports supplied: a planted
+  attempt of each held device, tried by every caller), `/reader/logout` (sign-out), and `mintToken`, `listTokens` and `revokeToken` (tokens: each
   device holder has minted a bridge token for each device it holds before the walk; the walker mints an agent token
   and a bridge token for each device the caller holds, lists, revokes its last mint and tries every other person's
   token id; for mint and revoke, a success answered to any caller meets the rule that some caller is answered 200).

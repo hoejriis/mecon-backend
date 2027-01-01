@@ -15,9 +15,9 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   starts. (The `contracts` filter has no Markdown exclusion, so a README under `contracts/` selects it.) `gate` is then
   posted as success at once. This file is such a change.
 - Otherwise `gate` starts pending. Each component's test job ends by posting a `verdict/<component>` status, and the
-  mutation aggregate jobs re-evaluate too. The last job to finish sets the final state.
+  mutation aggregate jobs, or the mutation jobs themselves, re-evaluate too. The last job to finish sets the final state.
 - A changed component passes only when its verdict is success with more than zero tests. For `CI` (the Reader),
-  `reader-backend`, `core` and `contracts`, its mutation jobs or their aggregate must also finish green; `connector`, `capture`,
+  `reader-backend`, `core`, `connector` and `contracts`, its mutation jobs or their aggregate must also finish green; `capture`,
   `coverage` and `processing` gate on the verdict alone. A failed verdict, zero tests, an unreadable path filter, or a changed file that belongs to a
   component missing from the plan is red. A changed component whose tests never run leaves `gate` pending, which
   blocks the merge.
@@ -26,7 +26,7 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 - A verdict job that is run again holds `gate` pending until the new run ends; its earlier verdict no longer counts.
   The plan travels in a status description of at most 140 characters (74 are used today); a plan that would not fit
   fails the gate from the plan job instead of dropping a component.
-- Advisory jobs never gate: image builds, the mutation jobs of `connector`, `capture`, `coverage` and `processing`,
+- Advisory jobs never gate: image builds, the mutation jobs of `capture`, `coverage` and `processing`,
   connector VM jobs, nightly and manual sets, release.
 - A pull request from a fork cannot post statuses, so its `gate` stays pending.
 - On a pull request the plan diffs the head against its base branch's tip as the forge reports it when the plan job
@@ -96,6 +96,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   nothing selected neither starts. The whole set in one job would pass 45 minutes. `full-ci`, nightly and manual runs
   use the same two jobs. The verdict names the jobs that follow it (`await=...`), and the gate waits for exactly those. The
   other components still have separate `scope` and selection jobs.
+- In the connector, the four mutation shards `mutation-1` to `mutation-4` gate a labelled pull request the same way (Issue
+  #554): the test verdict names them when the run starts them, and each ends by re-evaluating the gate.
 - A contract file counts for the component whose tests read it, and only that. Each component's workflow starts on the
   contract directories its tests read (its `paths:` filter), and its mutation script's `always` list names those
   directories, never the whole `contracts/` tree; `scripts/test_trigger_paths.py` pins the two lists to each other.

@@ -2,7 +2,7 @@
  "fixture": "I",
  "title": "Dispositions kept distinct: broker acceptance, duty hold, transmission, a native ACK on a direct message and never on a channel message",
  "kind": "dispatch",
- "contract_version": "1.0.0-draft.3",
+ "contract_version": "1.0.0-draft.4",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "attempts": [
@@ -58,6 +58,19 @@
       "packet_hex": "0a0b0c0d"
      }
     }
+   },
+   {
+    "request_id": "rq-5",
+    "device": "dev_1",
+    "role": "companion",
+    "job_number": null,
+    "command": {
+     "op": "deployment.authority_update",
+     "args": {
+      "authority_set": "{\"v\":1,\"deployment_id\":\"0123456789abcdef0123456789abcdef\",\"authority_epoch\":1,\"authority_revision\":2,\"issued_at\":1760000000,\"members\":[],\"revoked\":[]}",
+      "authority_set_sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+     }
+    }
    }
   ]
  },
@@ -97,6 +110,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -131,6 +151,13 @@
       "acked": null
      },
      "rq-4": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
       "signed": null,
       "transport_accepted": null,
       "device_answered": null,
@@ -175,6 +202,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -210,6 +244,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -253,6 +294,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -288,6 +336,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -344,6 +399,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -396,6 +458,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -444,6 +513,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -501,6 +577,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -568,6 +651,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -640,6 +730,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -703,6 +800,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -774,6 +878,13 @@
       "device_answered": null,
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -837,6 +948,13 @@
      },
      "rq-4": {
       "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
       "transport_accepted": null,
       "device_answered": null,
       "rf_transmitted": null,
@@ -916,6 +1034,13 @@
       },
       "rf_transmitted": null,
       "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
      }
     }
    }
@@ -988,6 +1113,13 @@
        "duty_held": true,
        "at": "2026-01-01T00:00:16Z"
       },
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
       "rf_transmitted": null,
       "acked": null
      }
@@ -1068,6 +1200,700 @@
        "first_at": "2026-01-01T00:00:18Z",
        "last_at": "2026-01-01T00:00:18Z"
       },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "sign",
+   "t": 19,
+   "request_id": "rq-5",
+   "expect": {
+    "applied": null,
+    "ignored_results": 3,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "transport_accept",
+   "t": 20,
+   "request_id": "rq-5",
+   "expect": {
+    "applied": true,
+    "ignored_results": 3,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 21,
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "op": "status.get",
+    "status": "ok",
+    "state": "accepted"
+   },
+   "expect": {
+    "applied": false,
+    "ignored_results": 4,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 22,
+   "ill_formed": true,
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "op": "deployment.authority_update",
+    "status": "ok",
+    "job_number": 5
+   },
+   "expect": {
+    "applied": false,
+    "ignored_results": 5,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 23,
+   "result": {
+    "signed_by": "dev_2",
+    "request_id": "rq-5",
+    "op": "deployment.authority_update",
+    "status": "ok"
+   },
+   "expect": {
+    "applied": false,
+    "ignored_results": 6,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 24,
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "op": "deployment.authority_update",
+    "status": "ok"
+   },
+   "expect": {
+    "applied": true,
+    "ignored_results": 6,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": null,
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:24Z"
+      },
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 25,
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "op": "deployment.authority_update",
+    "status": "ok"
+   },
+   "expect": {
+    "applied": false,
+    "ignored_results": 7,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": null,
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:24Z"
+      },
+      "rf_transmitted": null,
+      "acked": null
+     }
+    }
+   }
+  },
+  {
+   "step": "result",
+   "t": 26,
+   "result": {
+    "signed_by": "dev_1",
+    "request_id": "rq-5",
+    "op": "deployment.authority_update",
+    "status": "refused",
+    "error": "bad_authority_set"
+   },
+   "expect": {
+    "applied": false,
+    "ignored_results": 8,
+    "attempts": {
+     "rq-1": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "acked",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:15Z"
+      },
+      "rf_transmitted": {
+       "count": 2,
+       "first_at": "2026-01-01T00:00:10Z",
+       "last_at": "2026-01-01T00:00:12Z"
+      },
+      "acked": "2026-01-01T00:00:15Z"
+     },
+     "rq-2": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": "2026-01-01T00:00:01Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "transmitted",
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:11Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:11Z",
+       "last_at": "2026-01-01T00:00:11Z"
+      },
+      "acked": null
+     },
+     "rq-3": {
+      "signed": null,
+      "transport_accepted": null,
+      "device_answered": null,
+      "rf_transmitted": null,
+      "acked": null
+     },
+     "rq-4": {
+      "signed": "2026-01-01T00:00:00Z",
+      "transport_accepted": null,
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": "applied",
+       "outcome": "transmitted",
+       "duty_held": false,
+       "at": "2026-01-01T00:00:18Z"
+      },
+      "rf_transmitted": {
+       "count": 1,
+       "first_at": "2026-01-01T00:00:18Z",
+       "last_at": "2026-01-01T00:00:18Z"
+      },
+      "acked": null
+     },
+     "rq-5": {
+      "signed": "2026-01-01T00:00:19Z",
+      "transport_accepted": "2026-01-01T00:00:20Z",
+      "device_answered": {
+       "status": "ok",
+       "error": null,
+       "state": null,
+       "outcome": null,
+       "duty_held": false,
+       "at": "2026-01-01T00:00:24Z"
+      },
+      "rf_transmitted": null,
       "acked": null
      }
     }

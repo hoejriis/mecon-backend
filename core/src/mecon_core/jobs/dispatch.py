@@ -4,9 +4,13 @@ the dispositions of one attempt. The job store and the dispatcher's routes (``ro
 """
 from __future__ import annotations
 
-from . import schema
-from .catalogue import OPS
+import re
 
+from . import schema
+from .catalogue import OPS, numbered
+
+UPDATE_OP = "deployment.authority_update"  # the un-numbered, unsigned op (device-dispatch/v1, section 1.1)
+_CODE = re.compile(r"[a-z][a-z0-9_-]{0,63}")  # an error code of the device
 ANSWER_STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "busy", "failed")
 # Each error code and the one status it may come with.
 ERROR_CODES = {"replay": "refused", "duplicate": "failed", "job-open": "busy", "unknown-job": "failed"}
@@ -47,22 +51,34 @@ def status_read(op: str) -> str:
     return OPS[op]["status_read"]
 
 
-def correlates(device: str, request_id: str, job_number: int | None, result: dict) -> bool:
-    """A result belongs to a request only when signed by its device and naming its request id and its job number."""
+def un_numbered(op: object) -> bool:
+    """The op is delivered as one plain request with no job number (device-dispatch/v1, section 1.1)."""
+    return isinstance(op, str) and op in OPS and not numbered(op)
+
+
+def correlates(device: str, request_id: str, job_number: int | None, result: dict, op: str | None = None) -> bool:
+    """A result belongs to a request only when signed by its device and naming its request id and its job number. A
+    request of an un-numbered op (``op`` given) has no job number: its result belongs to it only when it also names
+    that op and carries no job number (section 3)."""
     signed_by = result.get("signed_by")
-    return (isinstance(signed_by, str) and signed_by == device and result.get("request_id") == request_id
-            and _same_number(result.get("job_number"), job_number))
+    same = isinstance(signed_by, str) and signed_by == device and result.get("request_id") == request_id
+    if op is not None:
+        return same and result.get("op") == op and result.get("job_number") is None
+    return same and _same_number(result.get("job_number"), job_number)
 
 
 def _same_number(a: object, b: object) -> bool:
     return (a is None and b is None) or (isinstance(a, int) and not isinstance(a, bool) and a == b)
 
 
-def classify(r: dict, command: dict) -> str | None:
-    """What a well-formed answer means for the command, or None for an answer the contract does not allow."""
+def classify(r: dict, command: dict, deliveries: int = 1) -> str | None:
+    """What a well-formed answer means for the command, or None for an answer the contract does not allow.
+    ``deliveries`` is how many times the request may have reached the device."""
     status = r.get("status")
     if status not in ANSWER_STATUSES:
         return None
+    if command["op"] == UPDATE_OP:
+        return _classify_update(r, status, deliveries)
     error = r.get("error")
     extras = "outcome" in r or "duty_held" in r
     if error is not None:
@@ -109,6 +125,23 @@ def classify(r: dict, command: dict) -> str | None:
         if st in states:
             return "unknown_state" if kind == "unknown" else kind
     return None
+
+
+def _classify_update(r: dict, status: str, deliveries: int) -> str | None:
+    """The answer to a ``deployment.authority_update`` (device-dispatch/v1, section 1.1). The status decides, and the
+    code is only recorded. ``ok`` is final. ``failed`` can follow the device's write, so it proves neither way. A
+    refusal proves nothing ran only when the request was delivered once: a device that applied an earlier delivery
+    refuses the same rotations."""
+    if any(k in r for k in ("state", "mark", "outcome", "duty_held")):
+        return None
+    error = r.get("error")
+    if error is not None and not (status != "ok" and isinstance(error, str) and _CODE.fullmatch(error)):
+        return None
+    if status == "ok":
+        return "final_success"
+    if status == "busy":
+        return "busy"
+    return "unknown_state" if status == "failed" or deliveries > 1 else "nothing_ran"
 
 
 def new_dispositions() -> dict:

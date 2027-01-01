@@ -120,6 +120,10 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # offline leases: a lease for the caller's own session, and the public keys that verify leases. No area: a lease
+    # outlives what authorized it, so no agent token reaches it.
+    Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("leases.keys", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # device-management v1's job operations (jobs.dm): the change of a device a Fleet Owner previews and applies (every
     # operation the preview names is a Fleet Owner's in the profile's allowlist, so one row decides them all), and the
     # caller's own jobs. None is a row of the profile, so none is checked against it.
@@ -141,6 +145,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
     Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
     Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
+    # The Deployment's retention (admin-api getRetention; settings-scopes previewChanges and applyChanges on its two
+    # keys): the Instance Admin's alone, by the same check. No area: no agent token reaches it.
+    Capability("retention.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
                write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),

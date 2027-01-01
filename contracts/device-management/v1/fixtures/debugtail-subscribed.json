@@ -1,0 +1,12 @@
+{
+ "subscription_id": "tail-1",
+ "device_id": "dev-6",
+ "fleet_id": "fl-a",
+ "state": "active",
+ "started_at": 1000000,
+ "renewed_at": 1000000,
+ "expires_at": 1000900,
+ "lease_s": 900,
+ "ended_reason": null,
+ "audit_id": "aud-1"
+}

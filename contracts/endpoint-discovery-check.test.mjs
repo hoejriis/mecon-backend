@@ -202,7 +202,7 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.preference = ['cloud', 'local', 'proxy']; w('profile.json', p); }, /preference differs/, 'a changed preference');
   refuses((r, w) => { const p = r('profile.json'); p.web_preference = ['proxy', 'cloud']; w('profile.json', p); }, /web_preference differs/, 'a changed web preference');
   refuses((r, w) => { const p = r('profile.json'); p.routes[0].path = '/other/catalogue'; w('profile.json', p); }, /outside client_routes/, 'a route outside the client routes');
-  refuses((r, w) => { const p = r('profile.json'); p.builds_on.reader_api = 'mecon-reader-api/9.9.9'; w('profile.json', p); }, /builds_on.reader_api/, 'a version the sibling does not carry');
+  refuses((r, w) => { const p = r('profile.json'); p.builds_on.reader_api = 'mecon-reader-api/2'; w('profile.json', p); }, /builds_on.reader_api/, 'a major the sibling does not carry');
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.9'; w('profile.json', p); }, /version 1.0.0-draft.9/, 'a version that is not the reference');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');

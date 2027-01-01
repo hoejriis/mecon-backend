@@ -5,12 +5,12 @@
  "subject_rev": 0,
  "expires_at": 1000300,
  "requires_confirmation": true,
- "confirm_token": "ct_1e12b0d90edd845dda2288dd35f98d39",
+ "confirm_token": "ct_f3b85204c3251f6148424bb623472ae9",
  "changes": [
   {
    "key": "retention.observations_days",
    "effect": "set",
-   "before": 365,
+   "before": 90,
    "after": 30,
    "requires_confirmation": true,
    "delivery": "backend"

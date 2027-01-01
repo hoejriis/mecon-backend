@@ -84,7 +84,7 @@ const dropCase = (id) => (dir) => editCases(dir, (d) => { d.cases = d.cases.filt
 const dropSteps = (pred) => (dir) => editCases(dir, (d) => { for (const c of d.cases) c.steps = c.steps.filter((s) => !pred(s)); d.cases = d.cases.filter((c) => c.steps.length); });
 
 test('the shipped native cases pass against the reference and name the document version', () => {
-  assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
+  assert.equal(`mecon-reader-api/${String(doc.info.version).split('.')[0]}`, CONTRACT_VERSION);
   const cases = JSON.parse(readFileSync(`${DIR}/cases/native.json`, 'utf8'));
   assert.equal(cases.contract, CONTRACT_VERSION);
   assert.equal(cases.group, 'native');
@@ -637,7 +637,7 @@ test('the Proxy allowlist forwards every operation of the section as a rest rout
 
 // ---- the validator
 test('the validator refuses a case file that names another version, a case that is not met and a request that expects no status', () => {
-  assert.ok(withCopy((d) => editCases(d, (x) => { x.contract = 'mecon-reader-api/1.0.0-draft.1'; })).out.some((l) => l.includes('native.json names')));
+  assert.ok(withCopy((d) => editCases(d, (x) => { x.contract = 'mecon-reader-api/2'; })).out.some((l) => l.includes('native.json names')));
   const unmet = withCopy((d) => editCases(d, (x) => { x.cases[4].steps.find((s) => s.expect?.status === 201).expect.status = 200; }));
   assert.ok(unmet.failures > 0);
   const nostatus = withCopy((d) => editCases(d, (x) => { delete x.cases[0].steps.at(-1).expect.status; }));
@@ -680,7 +680,7 @@ test('the validator refuses a refused write after which nothing is read', () => 
 });
 
 test('the validator names a reference that models another version than the document', () => {
-  const r = withCopy((d) => writeFileSync(join(d, 'openapi.yaml'), readFileSync(join(d, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.28', 'version: 1.0.0-draft.29')));
+  const r = withCopy((d) => writeFileSync(join(d, 'openapi.yaml'), readFileSync(join(d, 'openapi.yaml'), 'utf8').replace('  version: 1.0.0-', '  version: 2.0.0-')));
   assert.ok(r.out.some((l) => l.includes('the reference models')));
 });
 

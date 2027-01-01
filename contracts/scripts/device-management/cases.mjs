@@ -2868,6 +2868,285 @@ const logtailCases = file('logtail', [
   ], TAILED),
 ]);
 
+// ---- the debug tail, the debug ring and the Wi-Fi scan: the live log's rules for the firmware's `debug` stream, and two reads of the device's own records
+const dsub = (actor, dev, expect) => ({ do: 'debug_subscribe', actor, device: dev, expect });
+const drenew = (actor, sub, expect) => ({ do: 'debug_renew', actor, subscription: sub, expect });
+const dend = (actor, sub, expect) => ({ do: 'debug_end', actor, subscription: sub, expect });
+const dtail = (actor, sub, expect, after) => ({ do: 'debug_tail', actor, subscription: sub, ...(after ? { after } : {}), expect });
+const draw = (actor, dev, body, expect) => ({ do: 'debug_ring', actor, device: dev, body, expect });
+const dring = (actor, dev, boot, from, expect) => draw(actor, dev, { boot, from }, expect);
+const sraw = (actor, dev, body, expect) => ({ do: 'wifi_scan', actor, device: dev, body, expect });
+const dscan = (actor, dev, fresh, from, expect) => sraw(actor, dev, { fresh, from }, expect);
+const dbg = (dev, ev, expect) => world('debug', { device: dev, ev, expect });
+const dcase = (id, title, rules, steps, setup) => c(id, title, rules, steps.flat(), setup);
+const cat = (...xs) => xs.flat();
+/** An entry of a device's ring as the device keeps it, flat: the firmware's named members, then the entry's own fields beside them; `dropped` only when the device counted a drop. */
+const ent = (seq, up_ms, ts, sub, ev, code, fields, dropped) => ({ seq, up_ms, ts, sub, ev, code, ...fields, ...(dropped === undefined ? {} : { dropped }) });
+/** `n` entries from number `start`, each with one field of its own. */
+const series = (n, start) => Array.from({ length: n }, (_, i) => ent(start + i, (start + i) * 10, null, 'wifi', 'scan', null, { n: start + i }));
+const seqs = (n, start) => Array.from({ length: n }, (_, i) => ({ seq: start + i }));
+const pushes = (dev, n) => Array.from({ length: n }, (_, i) => dbg(dev, ent(i, i * 10, null, 'wifi', 'scan', null, { n: i }), { passed: 1 }));
+const evlines = (start, n) => Array.from({ length: n }, (_, i) => ({ id: `ev-${start + i}`, kind: 'line' }));
+/** The i-th network of a synthetic scan of `n`: its strength is -30 less (7 i mod n), so that the scan is not in the order of strength and no two are alike. */
+const AUTHS = ['open', 'wep', 'wpa', 'wpa2', 'wpa3', 'wpa2-wpa3', 'enterprise'];
+const net = (i, n) => ({ ssid: `synthetic-net-${i}`, bssid: `02:00:00:00:00:${i.toString(16).padStart(2, '0')}`, channel: 1 + (i % 13), rssi: -30 - ((7 * i) % n), auth: AUTHS[i % 7], profile: i === 3 ? 0 : i === 5 ? 1 : null });
+const nets = (n) => Array.from({ length: n }, (_, i) => net(i, n));
+const inv7 = (n) => { let k = 1; while ((7 * k) % n !== 1) k++; return k; };
+/** The networks of a scan of `n` from the `a`-th strongest to before the `b`-th. */
+const ranked = (a, b, n) => Array.from({ length: b - a }, (_, i) => net(((a + i) * inv7(n)) % n, n));
+/** The device of dev-6 refuses with `reason`; the Backend shows `shown` (the reason when the firmware names it, `refused` when it does not). */
+const refusing = (reason, shown = reason) => [world('device', { device: 'dev-6', set: { debug_refuses: reason } }), dsub('u-owner-a', 'dev-6', e(409, 'device_refused', { message: shown })), dring('u-owner-a', 'dev-6', 'this', 0, e(409, 'device_refused', { message: shown })), dscan('u-owner-a', 'dev-6', false, 0, e(409, 'device_refused', { message: shown }))];
+const DBG = WITH(['stream.debug', 'diag.wifi.scan']);
+const debugCases = file('debug', [
+  dcase('dbg-01', 'A Fleet Owner subscribes to a device\'s debug output: the ring of this boot comes first as history, live entries follow, a resume starts after the last event, the lease renews for 900 seconds from now, and it ends on leaving the page; each step is one audit entry', ['dm-debug', 'dm-debug-lease', 'dm-debug-audit', 'dm-debug-content'], [
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'fixture': 'debugtail-subscribed', 'body': { 'subscription_id': 'tail-1', 'device_id': 'dev-6', 'fleet_id': 'fl-a', 'state': 'active', 'started_at': 1000000, 'renewed_at': 1000000, 'expires_at': 1000900, 'lease_s': 900, 'ended_reason': null } })),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'active', 'events': [
+      { 'id': 'ev-1', 'kind': 'line', 'at': 1000000, 'seq': 0, 'up_ms': 120, 'ts': 999990, 'sub': 'boot', 'ev': 'reset', 'code': 1, 'fields': { 'name': 'power-on' }, 'history': true, 'dropped': 0 },
+      { 'id': 'ev-2', 'kind': 'line', 'at': 1000000, 'seq': 1, 'up_ms': 4800, 'ts': 999995, 'sub': 'wifi', 'ev': 'drop', 'code': 201, 'fields': { 'profile': 0, 'name': 'beacon-timeout' }, 'history': true, 'dropped': 0 },
+    ] } })),
+    dbg('dev-6', ent(2, 9100, null, 'mqtt', 'session', null, { 'profile': 0, 'ok': true, 'ms': 640 }, 3), { 'passed': 1 }),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'events': [{ 'id': 'ev-3', 'kind': 'line', 'at': 1000000, 'seq': 2, 'up_ms': 9100, 'ts': null, 'sub': 'mqtt', 'ev': 'session', 'code': null, 'fields': { 'profile': 0, 'ok': true, 'ms': 640 }, 'history': false, 'dropped': 3 }] } }), 'ev-2'),
+    tick(600),
+    drenew('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'active', 'renewed_at': 1000600, 'expires_at': 1001500 } })),
+    dend('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'client' } })),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'client', 'events': [{ 'id': 'ev-4', 'kind': 'ended', 'at': 1000600, 'reason': 'client' }] } }), 'ev-3'),
+    dbg('dev-6', ent(3, 9200, null, 'mqtt', 'session', null, { 'ok': true }), { 'passed': 0 }),
+    dend('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended' } })),
+    drenew('u-owner-a', 'tail-1', e(409, 'subscription_ended')),
+    peek('audit', { 'count': 3, 'items': [{ 'action': 'debug_started', 'actor_id': 'u-owner-a', 'device_id': 'dev-6', 'fleet_id': 'fl-a', 'subscription_id': 'tail-1' }, { 'action': 'debug_renewed', 'subscription_id': 'tail-1' }, { 'action': 'debug_ended', 'actor_id': 'u-owner-a', 'subscription_id': 'tail-1' }] }),
+  ], mergeSetup(DBG, { 'devices': { 'dev-6': { 'debug_ring': { 'this': [ent(0, 120, 999990, 'boot', 'reset', 1, { 'name': 'power-on' }), ent(1, 4800, 999995, 'wifi', 'drop', 201, { 'profile': 0, 'name': 'beacon-timeout' })], 'previous': [] } } } })),
+  dcase('dbg-02', 'Only a Fleet Owner of the device\'s fleet subscribes to its debug output or reads its ring or its scan, any co-owner equally; a debug tail is its creator\'s alone, and a live log subscription is not one: anyone else is told it does not exist', ['dm-debug', 'dm-allowlist', 'dm-device-user', 'dm-no-widen', 'dm-hide', 'dm-co-equal', 'dm-session'], [
+    dsub('u-user-1', 'dev-1', e(403, 'forbidden')),
+    dsub('u-user-2', 'dev-1', e(403, 'forbidden')),
+    dsub('u-admin', 'dev-1', e(403, 'forbidden')),
+    dsub('u-owner-b', 'dev-1', e(404, 'not_found')),
+    dsub('u-outsider', 'dev-1', e(404, 'not_found')),
+    dsub('u-owner-a', 'dev-404', e(404, 'not_found')),
+    dsub(null, 'dev-1', e(401, 'unauthenticated')),
+    dring('u-user-1', 'dev-1', 'this', 0, e(403, 'forbidden')),
+    dring('u-admin', 'dev-1', 'previous', 0, e(403, 'forbidden')),
+    dring('u-owner-b', 'dev-1', 'this', 0, e(404, 'not_found')),
+    dring('u-owner-a', 'dev-404', 'this', 0, e(404, 'not_found')),
+    dring(null, 'dev-1', 'this', 0, e(401, 'unauthenticated')),
+    dscan('u-user-1', 'dev-1', false, 0, e(403, 'forbidden')),
+    dscan('u-admin', 'dev-1', true, 0, e(403, 'forbidden')),
+    dscan('u-outsider', 'dev-1', false, 0, e(404, 'not_found')),
+    dscan('u-owner-a', 'dev-404', false, 0, e(404, 'not_found')),
+    dscan(null, 'dev-1', false, 0, e(401, 'unauthenticated')),
+    peek('audit', { 'count': 0 }),
+    dsub('u-owner-a', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-1' } })),
+    drenew('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    dend('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    dtail('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    dtail('u-user-1', 'tail-1', e(404, 'not_found')),
+    drenew(null, 'tail-1', e(401, 'unauthenticated')),
+    dend(null, 'tail-1', e(401, 'unauthenticated')),
+    dtail(null, 'tail-1', e(401, 'unauthenticated')),
+    drenew('u-owner-a', 'tail-9', e(404, 'not_found')),
+    dsub('u-owner-a2', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-2' } })),
+    subscribe('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-3' } })),
+    dtail('u-owner-a', 'tail-3', e(404, 'not_found')),
+    drenew('u-owner-a', 'tail-3', e(404, 'not_found')),
+    dend('u-owner-a', 'tail-3', e(404, 'not_found')),
+    tail('u-owner-a', 'tail-1', e(404, 'not_found')),
+    dbg('dev-1', ent(0, 10, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 2 }),
+  ], mergeSetup(WITH(['stream.debug', 'stream.logs', 'diag.wifi.scan']), COOWNERS)),
+  dcase('dbg-03', 'A device that does not list stream.debug has no debug tail and no ring, and one that does not list diag.wifi.scan has no scan: each is unsupported on its own capability; one that is offline, or held by another peer, is not reachable', ['dm-debug', 'dm-unsupported', 'dm-capabilities', 'dm-job-owner'], [
+    dsub('u-owner-a', 'dev-6', e(501, 'unsupported')),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(501, 'unsupported')),
+    dscan('u-owner-a', 'dev-6', false, 0, e(501, 'unsupported')),
+    world('device', { 'device': 'dev-6', 'set': { 'capabilities': capsOf('dev-6', ['stream.debug']) } }),
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-1' } })),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(200, null, { 'body': { 'device_id': 'dev-6', 'boot': 'this', 'from': 0, 'entries': [], 'next': null } })),
+    dscan('u-owner-a', 'dev-6', false, 0, e(501, 'unsupported')),
+    world('device', { 'device': 'dev-6', 'set': { 'capabilities': capsOf('dev-6', ['diag.wifi.scan']) } }),
+    dsub('u-owner-a', 'dev-6', e(501, 'unsupported')),
+    dring('u-owner-a', 'dev-6', 'previous', 0, e(501, 'unsupported')),
+    dscan('u-owner-a', 'dev-6', false, 0, e(200, null, { 'body': { 'device_id': 'dev-6', 'fresh': false, 'from': 0, 'networks': [], 'next': null } })),
+    world('device', { 'device': 'dev-6', 'set': { 'capabilities': capsOf('dev-6', ['stream.debug', 'diag.wifi.scan']) } }),
+    world('route', { 'device': 'dev-6', 'set': { 'online': false } }),
+    dsub('u-owner-a', 'dev-6', e(409, 'not_reachable')),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(409, 'not_reachable')),
+    dscan('u-owner-a', 'dev-6', false, 0, e(409, 'not_reachable')),
+    world('route', { 'device': 'dev-6', 'set': { 'online': true, 'connection_peer': 'peer-b' } }),
+    dsub('u-owner-a', 'dev-6', e(409, 'not_reachable')),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(409, 'not_reachable')),
+    dscan('u-owner-a', 'dev-6', true, 0, e(409, 'not_reachable')),
+    world('route', { 'device': 'dev-6', 'set': { 'connection_peer': 'peer-a' } }),
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-2' } })),
+  ]),
+  dcase('dbg-04', 'A debug tail that is not renewed ends at its lease: the entry just before passes, nothing after it does, its stream ends expired, the peer writes the entry, and it is not renewed', ['dm-debug-lease', 'dm-debug-audit'], [
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'expires_at': 1000900 } })),
+    tick(899),
+    dbg('dev-6', ent(1, 500, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 1 }),
+    tick(1),
+    dbg('dev-6', ent(2, 600, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 0 }),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'expired', 'events': [{ 'id': 'ev-1', 'kind': 'line', 'history': true }, { 'id': 'ev-2', 'kind': 'line', 'history': false }, { 'id': 'ev-3', 'kind': 'ended', 'at': 1000900, 'reason': 'expired' }] } })),
+    drenew('u-owner-a', 'tail-1', e(409, 'subscription_ended')),
+    peek('audit', { 'count': 2, 'items': [{ 'action': 'debug_started' }, { 'action': 'debug_expired', 'actor_id': 'peer-a', 'subscription_id': 'tail-1' }] }),
+  ], mergeSetup(DBG, { 'devices': { 'dev-6': { 'debug_ring': { 'this': [ent(0, 100, null, 'boot', 'reset', 1, { 'name': 'power-on' })], 'previous': [] } } } })),
+  dcase('dbg-05', 'A renewal gives 900 seconds from now and never more: renewing twice adds nothing, and the tail ends 900 seconds after the last renewal', ['dm-debug-lease'], [
+    dsub('u-owner-a', 'dev-6', e(201)),
+    tick(100),
+    drenew('u-owner-a', 'tail-1', e(200, null, { 'body': { 'renewed_at': 1000100, 'expires_at': 1001000 } })),
+    drenew('u-owner-a', 'tail-1', e(200, null, { 'body': { 'renewed_at': 1000100, 'expires_at': 1001000 } })),
+    tick(899),
+    dbg('dev-6', ent(0, 500, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 1 }),
+    tick(1),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'expired', 'expires_at': 1001000 } })),
+  ], DBG),
+  dcase('dbg-06', 'Two debug tails at a time on a device and four by a caller: one more is refused, and once one ends another is made; the live log subscriptions are counted apart and never fill the debug ones', ['dm-debug-bound'], [
+    dsub('u-owner-a', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-1' } })),
+    dsub('u-owner-a', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-2' } })),
+    dsub('u-owner-a2', 'dev-1', e(409, 'subscription_limit')),
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-3' } })),
+    dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-4' } })),
+    dsub('u-owner-a', 'dev-2', e(409, 'subscription_limit')),
+    subscribe('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-5' } })),
+    subscribe('u-owner-a2', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-6' } })),
+    dend('u-owner-a', 'tail-1', e(200)),
+    dsub('u-owner-a', 'dev-2', e(201, null, { 'body': { 'subscription_id': 'tail-7' } })),
+    dsub('u-owner-a2', 'dev-1', e(201, null, { 'body': { 'subscription_id': 'tail-8' } })),
+    dsub('u-owner-a2', 'dev-1', e(409, 'subscription_limit')),
+  ], mergeSetup(WITH(['stream.debug', 'stream.logs'], ['dev-1', 'dev-2', 'dev-6']), COOWNERS)),
+  dcase('dbg-07', 'Only the device\'s own ring entries pass, and of each only the firmware\'s named members and fields: no message text or packet contents, no field that is not a whole number, a boolean, null or a short text, none that holds a secret the Backend holds; an entry that is none is withheld, and the ring read is cleaned alike', ['dm-debug-content', 'dm-debug-ring'], [
+    dsub('u-owner-a', 'dev-1', e(201)),
+    dbg('dev-1', { 'seq': 0, 'up_ms': 10, 'ts': 1, 'sub': 'wifi', 'ev': 'drop', 'code': 201, 'profile': 0, 'name': 'beacon-timeout', 'fields': { 'nested': 'no' }, 'text': 'PLANTED-MESSAGE-TEXT-M7X', 'raw': 'PLANTED-PACKET-RAW-P6N', 'payload': { 'text': 'PLANTED-MESSAGE-TEXT-M7X' }, 'location': '1.2345678' }, { 'passed': 1 }),
+    dbg('dev-1', ent(1, 20, 2, 'wifi', 'drop', null, { 'name': 'PLANTED-SECRET-DEV1-K9Q' }), { 'passed': 1 }),
+    dbg('dev-1', ent(2, 30, 3, 'wifi', 'drop', null, { 'name': 'planted.wifi.k7q2' }), { 'passed': 1 }),
+    dbg('dev-1', ent(3, 40, 4, 'mqtt', 'session', null, { 'pin': 123456, 'ok': true, 'ms': 12 }), { 'passed': 1 }),
+    dbg('dev-1', ent(4, 50, 5, 'mqtt', 'session', null, { 'pin': 'pin-123456', 'ok': false }), { 'passed': 1 }),
+    dbg('dev-1', ent(5, 60, 6, 'mqtt', 'session', null, { 'ms': 1234567, 'name': 'x1234567' }), { 'passed': 1 }),
+    dbg('dev-1', ent(6, 65, 7, 'mqtt', 'session', null, { 'Bad-Key': 1, 'nested': { 'a': 1 }, 'list': [1], 'ok': true, 'frac': 1.5 }), { 'passed': 1 }),
+    dbg('dev-1', { 'seq': 7, 'up_ms': 70, 'ts': -5, 'sub': 'boot', 'ev': 'reset', 'code': 1.5, 'dropped': -1, 'cut': true }, { 'passed': 1 }),
+    dbg('dev-1', { 'seq': 8, 'up_ms': 75, 'ts': null, 'sub': 'boot', 'ev': 'reset', 'code': null, 'cut': 'yes' }, { 'passed': 1 }),
+    dbg('dev-1', ent(-1, 80, null, 'wifi', 'drop', null, {}), { 'passed': 0, 'withheld': 'not_a_debug_entry' }),
+    dbg('dev-1', ent(11, 90, null, 'Wifi', 'drop', null, {}), { 'passed': 0, 'withheld': 'not_a_debug_entry' }),
+    dbg('dev-1', ent(12, 100, null, 'wifi', 'drop two', null, {}), { 'passed': 0, 'withheld': 'not_a_debug_entry' }),
+    dbg('dev-1', { 'seq': 10, 'sub': 'wifi', 'ev': 'drop', 'code': null }, { 'passed': 0, 'withheld': 'not_a_debug_entry' }),
+    dbg('dev-1', 'PLANTED-MESSAGE-TEXT-M7X', { 'passed': 0, 'withheld': 'not_a_debug_entry' }),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'events': [
+      { 'id': 'ev-1', 'kind': 'line', 'seq': 0, 'ts': 1, 'code': 201, 'fields': { 'profile': 0, 'name': 'beacon-timeout' }, 'history': false, 'cut': false },
+      { 'id': 'ev-2', 'kind': 'line', 'seq': 1, 'fields': {} },
+      { 'id': 'ev-3', 'kind': 'line', 'seq': 2, 'fields': {} },
+      { 'id': 'ev-4', 'kind': 'line', 'seq': 3, 'fields': { 'ok': true, 'ms': 12 } },
+      { 'id': 'ev-5', 'kind': 'line', 'seq': 4, 'fields': { 'ok': false } },
+      { 'id': 'ev-6', 'kind': 'line', 'seq': 5, 'fields': { 'ms': 1234567, 'name': 'x1234567' } },
+      { 'id': 'ev-7', 'kind': 'line', 'seq': 6, 'fields': { 'ok': true } },
+      { 'id': 'ev-8', 'kind': 'line', 'seq': 7, 'ts': null, 'code': null, 'fields': {}, 'dropped': 0, 'cut': true },
+      { 'id': 'ev-9', 'kind': 'line', 'seq': 8, 'fields': {}, 'cut': false },
+    ] } })),
+    world('device', { 'device': 'dev-1', 'set': { 'debug_ring': { 'this': [{ 'seq': 0, 'up_ms': 10, 'ts': 1, 'sub': 'wifi', 'ev': 'drop', 'code': 201, 'name': 'beacon-timeout', 'text': 'PLANTED-MESSAGE-TEXT-M7X', 'raw': 'PLANTED-PACKET-RAW-P6N' }, ent(1, 20, 2, 'wifi', 'drop', null, { 'name': 'planted.wifi.k7q2', 'ms': 5 }), ent(-1, 30, null, 'wifi', 'drop', null, {})], 'previous': [] } } }),
+    dring('u-owner-a', 'dev-1', 'this', 0, e(200, null, { 'body': { 'entries': [{ 'seq': 0, 'fields': { 'name': 'beacon-timeout' } }, { 'seq': 1, 'fields': { 'ms': 5 } }], 'next': null } })),
+    peek('audit', { 'count': 2, 'items': [{ 'action': 'debug_started' }, { 'action': 'debug_ring_read', 'actor_id': 'u-owner-a', 'device_id': 'dev-1', 'fleet_id': 'fl-a' }] }),
+  ], mergeSetup(DBG, { 'devices': { 'dev-1': { 'config': { 'wifi.profile.2.pwd': { 'desired': null, 'acknowledged': null, 'observed': { 'value': 'planted.wifi.k7q2', 'reported_at': 999000 } } } } } })),
+  dcase('dbg-08', 'Entries the buffer dropped are not skipped silently: a resume from before them starts with one gap event that says how many, under the id of the last of them; a resume after them has none', ['dm-debug-bound'], [
+    dsub('u-owner-a', 'dev-6', e(201)),
+    pushes('dev-6', 201),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'events': cat([{ 'id': 'ev-1', 'kind': 'gap', 'dropped': 1 }], evlines(2, 200)) } })),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'events': evlines(2, 200) } }), 'ev-1'),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'events': [{ 'id': 'ev-201', 'kind': 'line', 'seq': 200, 'history': false }] } }), 'ev-200'),
+  ], DBG),
+  dcase('dbg-09', 'The device itself may refuse a debug subscribe, a read of its ring or a scan: the Backend answers device_refused with the device\'s reason, for each of the reasons the firmware names and for one it does not, writes no entry and makes no tail; the device accepting again is served as before', ['dm-debug-refused'], cat(
+    refusing('enrolled-unsigned'),
+    refusing('untrusted-transport'),
+    refusing('bad_channel_nonce'),
+    refusing('refused'),
+    refusing('Some Other Reason!', 'refused'),
+    [
+      peek('audit', { 'count': 0 }),
+      world('device', { 'device': 'dev-6', 'set': { 'debug_refuses': null } }),
+      dsub('u-owner-a', 'dev-6', e(201, null, { 'body': { 'subscription_id': 'tail-1' } })),
+      dring('u-owner-a', 'dev-6', 'this', 0, e(200)),
+      dscan('u-owner-a', 'dev-6', false, 0, e(200)),
+      peek('audit', { 'count': 3 }),
+    ]
+  ), DBG),
+  dcase('dbg-10', 'A read of the debug ring answers one page of the boot asked for, the running one or the one before, oldest first with the offset of the next page; the page is audited, a request the schema refuses is invalid_value and is checked after the right and before the capability', ['dm-debug-ring', 'dm-debug-audit', 'dm-unsupported'], [
+    dring('u-owner-a', 'dev-6', 'this', 0, e(200, null, { 'fixture': 'debugring-this', 'body': { 'device_id': 'dev-6', 'boot': 'this', 'from': 0, 'entries': seqs(3, 0), 'next': null } })),
+    dring('u-owner-a', 'dev-6', 'previous', 0, e(200, null, { 'body': { 'boot': 'previous', 'from': 0, 'entries': seqs(16, 0), 'next': 16 } })),
+    dring('u-owner-a', 'dev-6', 'previous', 16, e(200, null, { 'body': { 'from': 16, 'entries': seqs(4, 16), 'next': null } })),
+    dring('u-owner-a', 'dev-6', 'previous', 100, e(200, null, { 'body': { 'from': 100, 'entries': [], 'next': null } })),
+    dring('u-owner-a', 'dev-6', 'this', 2, e(200, null, { 'body': { 'from': 2, 'entries': seqs(1, 2), 'next': null } })),
+    bad(draw('u-owner-a', 'dev-6', { 'boot': 'next', 'from': 0 }, e(422, 'invalid_value'))),
+    bad(draw('u-owner-a', 'dev-6', { 'boot': 'this', 'from': -1 }, e(422, 'invalid_value'))),
+    bad(draw('u-owner-a', 'dev-6', { 'boot': 'this', 'from': 1.5 }, e(422, 'invalid_value'))),
+    bad(draw('u-owner-a', 'dev-6', { 'boot': 'this' }, e(422, 'invalid_value'))),
+    bad(draw('u-owner-a', 'dev-6', { 'from': 0 }, e(422, 'invalid_value'))),
+    bad(draw('u-user-1', 'dev-1', { 'boot': 'next', 'from': 0 }, e(403, 'forbidden'))),
+    bad(draw('u-owner-a', 'dev-2', { 'boot': 'next', 'from': 0 }, e(422, 'invalid_value'))),
+    dring('u-owner-a', 'dev-2', 'this', 0, e(501, 'unsupported')),
+    peek('audit', { 'count': 5, 'items': [{ 'action': 'debug_ring_read', 'actor_id': 'u-owner-a', 'device_id': 'dev-6', 'fleet_id': 'fl-a' }, { 'action': 'debug_ring_read' }, { 'action': 'debug_ring_read' }, { 'action': 'debug_ring_read' }, { 'action': 'debug_ring_read' }] }),
+  ], mergeSetup(DBG, { 'devices': { 'dev-6': { 'debug_ring': { 'this': [ent(0, 120, 999990, 'boot', 'reset', 1, { 'name': 'power-on' }), ent(1, 4800, 999995, 'wifi', 'drop', 201, { 'profile': 0, 'name': 'beacon-timeout' }), ent(2, 5300, 999996, 'wifi', 'backoff', null, { 'ms': 2000, 'why': 'drop' })], 'previous': series(20, 0) } } } })),
+  dcase('dbg-11', 'A read of the Wi-Fi scan answers one page of the device\'s networks, strongest first, 16 to a page and 48 at most in all, with the offset of the next page; a fresh scan is the device\'s newer one; a network that is not what the firmware names is left out; the page is audited', ['dm-debug-ring', 'dm-debug-audit'], [
+    dscan('u-owner-a', 'dev-6', false, 0, e(200, null, { 'body': { 'device_id': 'dev-6', 'fresh': false, 'from': 0, 'networks': ranked(0, 16, 20), 'next': 16 } })),
+    dscan('u-owner-a', 'dev-6', false, 16, e(200, null, { 'fixture': 'wifiscan-page', 'body': { 'device_id': 'dev-6', 'fresh': false, 'from': 16, 'networks': ranked(16, 20, 20), 'next': null } })),
+    dscan('u-owner-a', 'dev-6', true, 0, e(200, null, { 'body': { 'fresh': true, 'from': 0, 'networks': [net(0, 20), net(1, 20)], 'next': null } })),
+    dscan('u-owner-a', 'dev-6', false, 40, e(200, null, { 'body': { 'from': 40, 'networks': [], 'next': null } })),
+    world('device', { 'device': 'dev-6', 'set': { 'wifi_scan': nets(60), 'wifi_scan_fresh': null } }),
+    dscan('u-owner-a', 'dev-6', false, 16, e(200, null, { 'body': { 'from': 16, 'networks': ranked(16, 32, 60), 'next': 32 } })),
+    dscan('u-owner-a', 'dev-6', false, 32, e(200, null, { 'body': { 'from': 32, 'networks': ranked(32, 48, 60), 'next': null } })),
+    dscan('u-owner-a', 'dev-6', true, 48, e(200, null, { 'body': { 'fresh': true, 'from': 48, 'networks': [], 'next': null } })),
+    bad(sraw('u-owner-a', 'dev-6', { 'fresh': 'yes', 'from': 0 }, e(422, 'invalid_value'))),
+    bad(sraw('u-owner-a', 'dev-6', { 'fresh': false, 'from': -1 }, e(422, 'invalid_value'))),
+    bad(sraw('u-owner-a', 'dev-6', { 'from': 0 }, e(422, 'invalid_value'))),
+    bad(sraw('u-owner-a', 'dev-6', { 'fresh': false }, e(422, 'invalid_value'))),
+    peek('audit', { 'count': 7, 'items': [{ 'action': 'wifi_scan_read', 'actor_id': 'u-owner-a', 'device_id': 'dev-6', 'fleet_id': 'fl-a' }] }),
+  ], mergeSetup(DBG, { 'devices': { 'dev-6': { 'wifi_scan': cat(nets(20), [{ 'ssid': 'synthetic-bad-channel', 'bssid': '02:00:00:00:00:ff', 'channel': 0, 'rssi': -20, 'auth': 'open', 'profile': null }, { 'ssid': 'synthetic-bad-auth', 'bssid': '02:00:00:00:00:fe', 'channel': 1, 'rssi': -20, 'auth': 'wpa9', 'profile': null }]), 'wifi_scan_fresh': [net(0, 20), net(1, 20)] } } })),
+  dcase('dbg-12', 'A revocation ends the debug tail of the device: its stream ends revoked, nothing it sends passes, and a new subscribe, ring read or scan is device_revoked', ['dm-debug-lease', 'dm-revoked', 'dm-debug-audit', 'dm-debug-content'], [
+    dsub('u-owner-a', 'dev-6', e(201)),
+    lifecycle(1, 'dev-6', REVOKE),
+    dbg('dev-6', ent(0, 10, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 0, 'withheld': 'revoked' }),
+    dtail('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'revoked', 'events': [{ 'id': 'ev-1', 'kind': 'ended', 'reason': 'revoked' }] } })),
+    dsub('u-owner-a', 'dev-6', e(409, 'device_revoked')),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(409, 'device_revoked')),
+    dscan('u-owner-a', 'dev-6', false, 0, e(409, 'device_revoked')),
+    peek('audit', { 'count': 3, 'items': [{ 'action': 'debug_started' }, { 'action': 'credentials_revoked' }, { 'action': 'debug_ended', 'actor_id': 'peer-a', 'subscription_id': 'tail-1' }] }),
+  ], DBG),
+  dcase('dbg-13', 'A move of the device ends its debug tail: the tail was for the device in the fleet it left', ['dm-debug-lease', 'dm-move'], [
+    dsub('u-owner-b', 'dev-5', e(201)),
+    lifecycle(1, 'dev-5', MOVE('fl-d'), 'u-owner-b'),
+    dtail('u-owner-b', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'moved' } })),
+    dbg('dev-5', ent(0, 10, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 0 }),
+    dsub('u-owner-b', 'dev-5', e(201, null, { 'body': { 'fleet_id': 'fl-d' } })),
+  ], WITH(['stream.debug'], ['dev-5'])),
+  dcase('dbg-14', 'A caller who loses the right loses the debug tail at once: a demoted owner is refused and their tail ended, a disabled account has no session, and one who left the fleet is told it does not exist', ['dm-debug-lease', 'dm-revoke-now', 'dm-hide'], [
+    dsub('u-owner-a', 'dev-1', e(201)),
+    dsub('u-owner-a2', 'dev-1', e(201)),
+    world('fleet', { 'fleet': 'fl-a', 'set': { 'owners': ['u-owner-a'], 'members': ['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a2'] } }),
+    dbg('dev-1', ent(0, 10, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 1 }),
+    dtail('u-owner-a2', 'tail-2', e(403, 'forbidden')),
+    drenew('u-owner-a2', 'tail-2', e(403, 'forbidden')),
+    dring('u-owner-a2', 'dev-1', 'this', 0, e(403, 'forbidden')),
+    dscan('u-owner-a2', 'dev-1', false, 0, e(403, 'forbidden')),
+    world('user', { 'user': 'u-owner-a', 'set': { 'disabled': true } }),
+    dtail('u-owner-a', 'tail-1', e(401, 'unauthenticated')),
+    dbg('dev-1', ent(1, 20, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 0 }),
+    free('dev-h8'),
+    world('fleet', { 'fleet': 'fl-a', 'set': { 'members': ['u-user-1', 'u-user-2', 'u-user-4'] } }),
+    dtail('u-owner-a2', 'tail-2', e(404, 'not_found')),
+    drenew('u-owner-a2', 'tail-2', e(404, 'not_found')),
+    dring('u-owner-a2', 'dev-1', 'this', 0, e(404, 'not_found')),
+    dscan('u-owner-a2', 'dev-1', false, 0, e(404, 'not_found')),
+    peek('audit', { 'count': 4, 'items': [{ 'action': 'debug_started' }, { 'action': 'debug_started' }, { 'action': 'debug_ended', 'actor_id': 'peer-a', 'subscription_id': 'tail-2' }, { 'action': 'debug_ended', 'actor_id': 'peer-a', 'subscription_id': 'tail-1' }] }),
+  ], mergeSetup(mergeSetup(DBG, COOWNERS), HOLD('u-owner-a2', 'dev-h8'))),
+  dcase('dbg-15', 'With the audit down a debug subscribe, a renewal, a ring read and a scan are refused, and an end is not: the tail ends at once and its entry is written when the audit is back', ['dm-debug-audit', 'dm-audit-fail-closed'], [
+    dsub('u-owner-a', 'dev-6', e(201)),
+    world('audit', { 'down': true }),
+    dsub('u-owner-a', 'dev-6', e(503, 'unavailable', { 'retryable': true })),
+    drenew('u-owner-a', 'tail-1', e(503, 'unavailable')),
+    dring('u-owner-a', 'dev-6', 'this', 0, e(503, 'unavailable', { 'retryable': true })),
+    dscan('u-owner-a', 'dev-6', false, 0, e(503, 'unavailable', { 'retryable': true })),
+    dend('u-owner-a', 'tail-1', e(200, null, { 'body': { 'state': 'ended', 'ended_reason': 'client' } })),
+    dbg('dev-6', ent(0, 10, null, 'wifi', 'drop', null, { 'profile': 0 }), { 'passed': 0 }),
+    peek('audit', { 'count': 1 }),
+    tick(30),
+    world('audit', { 'down': false }),
+    sweep({ 'expired': 0, 'abandoned': 0 }),
+    peek('audit', { 'count': 2, 'items': [{ 'action': 'debug_started' }, { 'action': 'debug_ended', 'actor_id': 'u-owner-a', 'subscription_id': 'tail-1', 'at': 1000000 }] }),
+  ], DBG),
+]);
+
 // ---- device assignment offers, the offering half: made, withdrawn and read back here; answered on the Reader API (the world step `offer-answered`)
 const OFFER = (account_id, expires_in_s) => ({ operation: 'device.offer', account_id, ...(expires_in_s === undefined ? {} : { expires_in_s }) });
 const WITHDRAW = (offer_id) => ({ operation: 'device.offer_withdraw', offer_id });
@@ -3621,4 +3900,4 @@ const healthCases = file('health', [
 
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, offers: offerCases, contests: contestCases, health: healthCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, debug: debugCases, offers: offerCases, contests: contestCases, health: healthCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -180,6 +181,69 @@ class Workflows(unittest.TestCase):
             self.assertNotIn("\n    if:", test_job, name)
             mutants = text.split("\n        id: mutants\n", 1)[1].split("\n      - ", 1)[0]
             self.assertIn('if [ "$EVENT" = push ]; then BASE=$(python3 scripts/ci_push_base.py "$BASE"); fi', mutants, name)
+
+    def scope_script(self, name):
+        """The shell of the component's Scope step, dedented."""
+        text = self.text(name)
+        region = self.scope_of(name, text) if name in self.ONE_JOB else text.split("\n  scope:\n", 1)[1]
+        body = region.split("        run: |\n", 1)[1]
+        lines = []
+        for line in body.split("\n"):
+            if line and not line.startswith("          "):
+                break
+            lines.append(line[10:])
+        return "\n".join(lines)
+
+    def run_scope(self, name, event, ref):
+        """The outputs the Scope step writes for `event` on `ref`, with every helper script stubbed out."""
+        with tempfile.TemporaryDirectory() as d:
+            stub = os.path.join(d, "python3")
+            with open(stub, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")  # the helpers write nothing: the step's own lines are what is left
+            os.chmod(stub, 0o755)
+            out_file = os.path.join(d, "out")
+            open(out_file, "w").close()
+            env = {"PATH": d + os.pathsep + os.environ.get("PATH", ""), "EVENT": event, "GITHUB_REF": ref,
+                   "GITHUB_OUTPUT": out_file, "MERGE_TRAIN": "on", "WORKFLOW": name}
+            subprocess.run(["bash", "-e", "-c", self.scope_script(name)], env=env, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(out_file, encoding="utf-8") as f:
+                return dict(l.split("=", 1) for l in f.read().split("\n") if "=" in l)
+
+    def test_a_train_candidate_runs_the_full_set_and_no_mutants(self):
+        # Owner decision 2027-01-01: mutants run nightly only for two weeks, never on a candidate (Issue #592).
+        for name in self.COMPONENTS:
+            self.assertEqual(self.run_scope(name, "push", "refs/heads/train/batch-1"),
+                             {"full": "true", "mutation": "false"}, name)
+
+    def test_main_pushes_and_manual_runs_keep_their_own_answer(self):
+        # Only the candidate is switched off: a manual run still runs every mutant, and main keeps ci_main_scope.py.
+        for name in self.COMPONENTS:
+            self.assertNotIn("mutation", self.run_scope(name, "push", "refs/heads/main"), name)
+            self.assertNotIn("mutation", self.run_scope(name, "workflow_dispatch", "refs/heads/main"), name)
+            self.assertNotIn("mutation", self.run_scope(name, "push", "refs/heads/trainee"), name)
+
+    def test_a_manual_run_on_a_train_branch_keeps_every_mutant(self):
+        for name in self.COMPONENTS:
+            self.assertNotIn("mutation", self.run_scope(name, "workflow_dispatch", "refs/heads/train/batch-1"), name)
+
+    MAIN_PUSH = "!(github.event_name == 'push' && github.ref == 'refs/heads/main')"
+
+    def test_no_mutant_runs_on_a_push_to_main(self):
+        # With the candidate running no mutants, a survivor found on main would turn main red (Issue #592).
+        for name in ("capture", "coverage", "processing"):
+            text = self.text(name)
+            for step in ("      - name: Which mutants run\n", "      - name: Mutation check ("):
+                cond = text.split(step, 1)[1].split("        if: ", 1)[1].split("\n", 1)[0]
+                self.assertIn(self.MAIN_PUSH, cond, f"{name}: {step.strip()}")
+        for name in ("ci", "contracts", "connector"):
+            gos = [b for b in re.split(r"\n  (?=[a-z][\w-]*:\n)", self.text(name))[1:] if b.split(":", 1)[0].endswith("-go")]
+            self.assertTrue(gos, name)
+            for job in gos:
+                self.assertIn(self.MAIN_PUSH, job.split("    if: ", 1)[1].split("\n", 1)[0], f"{name}: {job.split(':', 1)[0]}")
+        for name in self.ONE_JOB:
+            mutants = self.text(name).split("\n        id: mutants\n", 1)[1].split("\n      - ", 1)[0]
+            self.assertIn('if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }', mutants, name)
 
 
 if __name__ == "__main__":

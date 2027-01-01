@@ -73,6 +73,16 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   and an action answers its action id, audit entry id and that revision; its `Idempotency-Key` replays the first
   answer marked `replayed`. Their resource is the instance: only an account whose Instance Admin flag is set on
   the call reaches them, any other (a Fleet Owner included) is 403 `forbidden`, and no agent token reaches them.
+- `operations` holds the Deployment's retention settings (step 4): `retention.observations_days` and
+  `retention.coverage_days`. Until an administrator sets one it is the contract's default, 90 days for observations and
+  365 for coverage, and its `source` says so. **Nothing reads them yet: `capture`, `processing` and `coverage` still
+  delete by their own configuration, so a value set here changes no deletion** (Issue #143, later parts). Three core operations serve them to the facade, with the same Instance Admin check as the sources
+  (`retention.read`, `retention.write`): `POST /operations/retention` (admin-api `getRetention`: configured, effective,
+  which is never above 365, and `source`), `POST /operations/settings/preview` (settings-scopes `previewChanges`) and
+  `POST /operations/settings/apply` (`applyChanges`). Lowering a value needs the confirmation token of its preview. A
+  preview is good for 300 seconds, for one apply, and until any retention setting changes; its token is kept only as a
+  hash. Each applied change writes one audit entry with key names and never a value. The other writable keys of the
+  contract's deployment scope answer 501 `not_enabled`. A change here does not move the Admin API revision.
 
 ## Storage
 

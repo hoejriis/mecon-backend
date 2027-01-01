@@ -33,6 +33,13 @@
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
 
+    [native_push]                 # optional; without it, or with enabled = false, no push is queued or sent
+    enabled = true                # needs [identity] and every key below
+    app_ids = ["org.example.reader"]                   # the app's own bundle ids; no other registration is pushed to
+    key_file = "/run/secrets/apns_key"                 # the APNs provider key, the .p8 file (mode 600)
+    key_id_file = "/run/secrets/apns_key_id"           # its key id, 10 characters (mode 600)
+    team_id_file = "/run/secrets/apns_team_id"         # the team id, 10 characters (mode 600)
+
     [fleet_receivers]             # optional; without it GET /fleet-receivers (the public map feed's question) is not served
     token_file = "/run/secrets/fleet_receivers_token"  # this operation's own service token (mode 600, 32+ bytes), never the facade's
     owner_account_id = "acc_..."  # the instance's owner: their fleets' receivers are `own`
@@ -142,6 +149,13 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "native_push": {
+        "enabled": (bool, True, None),
+        "app_ids": (list, False, (1, 10)),
+        "key_file": (str, False, None),
+        "key_id_file": (str, False, None),
+        "team_id_file": (str, False, None),
+    },
     "fleet_receivers": {
         "token_file": (str, True, None),
         "owner_account_id": (str, True, None),
@@ -188,7 +202,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
 }
 # absent: the feature is off
 OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
-                   "deployment", "enrolment", "endpoints", "custody", "leases")
+                   "deployment", "enrolment", "endpoints", "custody", "native_push", "leases")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -199,6 +213,7 @@ LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
 INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # the endpoint-discovery contract's instance_id
+APP_ID = re.compile(r"[A-Za-z0-9.-]{1,155}")  # a bundle id, as the Reader API's NativePushRequest has it
 BROKER_HOST = re.compile(r"[A-Za-z0-9.-]+")  # a DNS name or an IPv4 literal; host:port at most 64 characters, as [broker]
 
 
@@ -302,6 +317,16 @@ class CustodyConfig:
 
 
 @dataclass(frozen=True)
+class NativePushConfig:
+    """The native push sender is on: the bundle ids it pushes to, and the files of the APNs provider key, its key id and
+    the team id. All three are read at start only."""
+    app_ids: tuple[str, ...]
+    key_file: str
+    key_id_file: str
+    team_id_file: str
+
+
+@dataclass(frozen=True)
 class LeasesConfig:
     """Offline leases are issued: the file of the key that signs them. It is read at start only, and a file that cannot
     be used does not refuse the start (``leases.api.load``)."""
@@ -339,6 +364,7 @@ class Config:
     endpoints: EndpointsConfig | None = None
     enrolment: EnrolmentConfig | None = None
     custody: CustodyConfig | None = None
+    native_push: NativePushConfig | None = None  # None: not configured, or switched off
     fleet_receivers: FleetReceiversConfig | None = None
     leases: LeasesConfig | None = None
 
@@ -570,6 +596,22 @@ def _custody(values: dict[str, dict[str, object]], data_dir: str, backup_dir: st
     return CustodyConfig(kek_dir=kek_dir)
 
 
+def _native_push(values: dict[str, dict[str, object]], identity: IdentityConfig | None) -> NativePushConfig | None:
+    n = values.get("native_push")
+    if n is None or not n["enabled"]:
+        return None
+    if identity is None:
+        raise ConfigError("[native_push] needs [identity]: a push goes to a signed-in session's app")
+    for key in ("app_ids", "key_file", "key_id_file", "team_id_file"):
+        if key not in n:
+            raise ConfigError(f"native_push.{key} is missing")
+    app_ids = tuple(n["app_ids"])  # type: ignore[arg-type]
+    if not all(APP_ID.fullmatch(a) for a in app_ids):
+        raise ConfigError("native_push.app_ids holds an entry that is not a bundle id")
+    return NativePushConfig(app_ids=app_ids, key_file=str(n["key_file"]), key_id_file=str(n["key_id_file"]),
+                            team_id_file=str(n["team_id_file"]))
+
+
 def parse(data: dict) -> Config:
     if "config_version" not in data:
         raise ConfigError("config_version is missing")
@@ -630,6 +672,7 @@ def parse(data: dict) -> Config:
     return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
                   broker_admin=broker_admin, signer=signer,
                   deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody, leases=leases,
+                  native_push=_native_push(tables, identity),
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),

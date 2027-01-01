@@ -39,7 +39,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   Admin API raises, and the numbering of its actions (`act-<n>`, never given twice); neither ever goes down.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
-  [Native push tokens](#native-push-tokens)).
+  [Native push tokens](#native-push-tokens)), and, from step 4, the pushes that wait for the sender (see
+  [The native push sender](#the-native-push-sender)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
@@ -196,6 +197,8 @@ level = "info"                # debug, info, warn or error
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[native_push]` table (`enabled = true` or `false`) turns the APNs sender on or off (see
+  [The native push sender](#the-native-push-sender)). Without it nothing is queued or sent.
 - The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
   map feed (see [Fleet receivers](#fleet-receivers)). Without it the route is not served (404).
 - The optional `[broker]` table attaches the jobs module's broker worker (see
@@ -1012,8 +1015,8 @@ records for the account's own list (the coverage service deletes the uploaded ob
 ## Native push tokens
 
 The core stores the platform push token a signed-in app registers (Reader API draft 28, `PUT` and `DELETE
-/push/native`), so a later sender can push to it. This is storage only: nothing is sent, and no message, sender or
-conversation is stored beside the token. They live in the identity module (`identity_native_push`, step 3), because a
+/push/native`), so the [sender](#the-native-push-sender) can push to it. This part is storage only: no message, sender
+or conversation is stored beside the token. They live in the identity module (`identity_native_push`, step 3), because a
 registration is bound to a session. Two operations of the facade's calls for a signed-in caller, behind the service
 token and declared through `access.core_operation` with the capability `push_native.manage` (an account's own, no
 area: an agent token has no session and is refused 404):
@@ -1039,6 +1042,47 @@ reports it `available` (`forbidden` to an agent token).
   keeps a token for a session that has ended.
 - **The token is never shown.** It is stored in clear (the sender reads it back) and is in no answer, no log line (the
   two log lines name the platform, `app_id` and `environment` only) and no audit entry.
+
+### The native push sender
+
+With `[native_push]` enabled, a new inbound message wakes the app through APNs (Issue #198). It is off by default.
+
+```toml
+[native_push]
+enabled = true
+app_ids = ["org.example.reader"]            # the app's own bundle ids; no other registration is pushed to
+key_file = "/run/secrets/apns-key"          # the APNs provider key, the .p8 file
+key_id_file = "/run/secrets/apns-key-id"    # its key id, 10 characters
+team_id_file = "/run/secrets/apns-team-id"  # the team id, 10 characters
+```
+
+**Not wired yet.** The core does not receive messages (Issue #138), so nothing calls the sender's way in,
+`identity.api.queue_native_push(conn, account_id, conversation_id, now)`. The code that records a new inbound message
+calls it in the same transaction, with the account that may read the conversation. A packet heard again is not a new message.
+
+- **The push.** The whole body is `{"aps":{"content-available":1},"conversation_id":"<id>"}`: a background push
+  (`apns-push-type: background`, `apns-priority: 5`) with no alert, text, sender or count. The app fetches the
+  conversation over the Reader API.
+- **Who.** Each registration of the account whose session is live, checked when the push is queued and again just before
+  it is sent. A registration for an `app_id` that is not in `app_ids` is never pushed to: anyone signed in can register one.
+- **Coalescing.** A push waits 5 seconds, and the messages of one conversation that arrive meanwhile share it. A message
+  that comes while its push is on the way gets another.
+- **Limit.** An account gets at most 30 pushes in 10 minutes. The rest wait; they are not dropped.
+- **Answers.** 410 removes the registration, unless it was made after the time APNs gives. No answer, 403, 429 and 5xx are
+  tried again after 5 seconds, doubled each time to at most 10 minutes, and not before `Retry-After`. Any other refusal
+  drops that push and keeps the registration. A push whose newest message is over an hour old is dropped.
+- **It never holds up a message.** Queueing is one insert; a database error in it is logged and the message is stored. The
+  sending runs beside the routes. Waiting pushes survive a restart (`identity_push_pending`, step 4); a push sent just before
+  a crash may be sent twice.
+- **Removal.** A waiting push goes with its registration, so a logout, a revocation or a disabled account cancels it.
+- **The key.** The three files are read once at start with the checks of every secret file, and a bad one refuses the start.
+  The provider token made from them is used for 50 minutes. No key, id, device token, account or conversation is in a log
+  line; the HTTP client's own loggers are held at WARNING, because they log the URL, which holds the device token.
+- **Network.** The core opens HTTPS (HTTP/2) connections to `api.push.apple.com` and `api.sandbox.push.apple.com`, port 443.
+  It uses no proxy from the environment.
+
+Tests run against a fake APNs server with a generated key. A push to a real device has not been made: it needs the
+owner's key and a test install.
 
 ## Offline leases
 

@@ -106,13 +106,14 @@ def _name(value: str) -> str:
 def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_id: str | None = None,
           device_id: str | None = None, account_id: str | None = None, assignment_id: str | None = None,
           enrolment_id: str | None = None, job_id: str | None = None, preview_id: str | None = None,
-          offer_id: str | None = None, replaced_by_offer_id: str | None = None) -> int:
+          offer_id: str | None = None, replaced_by_offer_id: str | None = None,
+          from_fleet_id: str | None = None) -> int:
     """One audit entry, ids and the time only, in the caller's transaction. Returns its ``seq``."""
     cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "
-                       "enrolment_id, job_id, preview_id, offer_id, replaced_by_offer_id) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       "enrolment_id, job_id, preview_id, offer_id, replaced_by_offer_id, from_fleet_id) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,
-                        preview_id, offer_id, replaced_by_offer_id))
+                        preview_id, offer_id, replaced_by_offer_id, from_fleet_id))
     return int(cur.lastrowid)
 
 
@@ -325,19 +326,51 @@ def end_credentials(conn: sqlite3.Connection, device_id: str, change: str, now: 
             "revision": revision(conn, device_id)}
 
 
+# -- a move to another fleet -------------------------------------------------------------------------------------------
+
+def may_hold(conn: sqlite3.Connection, fleet_id: str, account_id: str) -> bool:
+    """Whether the account may hold a device of the fleet: an active owner or member of it."""
+    return conn.execute("SELECT 1 FROM devices_v_fleet_principals WHERE fleet_id = ? AND account_id = ?",
+                        (fleet_id, account_id)).fetchone() is not None
+
+
+def move(conn: sqlite3.Connection, device_id: str, fleet_id: str, now: int, actor: str,
+         preview_id: str | None = None) -> dict:
+    """A Fleet Owner's move of a device to ``fleet_id``, in the caller's write transaction: its fleet, its revision (once)
+    and one audit entry that names both fleets. Its credentials, its presence and its assignment stay, so an assignee who
+    may not hold a device of the destination is refused (``user_not_in_fleet``). A removed device, or one that is not
+    there, is ``not_found``; one whose credentials ended is ``device_revoked``. Returns ``fleet`` (the one it left),
+    ``audit_seq`` and ``revision``."""
+    row = conn.execute("SELECT fleet_id, lifecycle FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                       (device_id,)).fetchone()
+    if row is None:
+        raise DevicesRefused("not_found")
+    if row[1] != "active":
+        raise DevicesRefused("device_revoked")
+    assignee = live_holder(conn, device_id)
+    if assignee is not None and not may_hold(conn, fleet_id, assignee):
+        raise DevicesRefused("user_not_in_fleet")
+    conn.execute("UPDATE devices_devices SET fleet_id = ? WHERE device_id = ?", (fleet_id, device_id))
+    rev = bump_revision(conn, device_id, now)
+    seq = audit(conn, now, actor, "device_moved", fleet_id=fleet_id, from_fleet_id=row[0], device_id=device_id,
+                preview_id=preview_id)
+    return {"fleet": row[0], "audit_seq": seq, "revision": rev}
+
+
 # -- the audit log ---------------------------------------------------------------------------------------------------
 
 _AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",
-               "enrolment_id", "job_id", "preview_id", "offer_id", "replaced_by_offer_id")
+               "enrolment_id", "job_id", "preview_id", "offer_id", "replaced_by_offer_id", "from_fleet_id")
 
 
 def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,
                   device_id: str | None = None) -> list[dict]:
-    """The audit log in order, all of it or one fleet's or one device's: ids and times only."""
+    """The audit log in order, all of it or one fleet's or one device's: ids and times only. The entry of a move is
+    in the log of the fleet the device left and of the one it joined (``dm-audit-read``)."""
     sql = f"SELECT {', '.join(_AUDIT_COLS)} FROM devices_audit"
     args: tuple = ()
     if fleet_id is not None:
-        sql, args = sql + " WHERE fleet_id = ?", (fleet_id,)
+        sql, args = sql + " WHERE fleet_id = ? OR from_fleet_id = ?", (fleet_id, fleet_id)
     elif device_id is not None:
         sql, args = sql + " WHERE device_id = ?", (device_id,)
     return [dict(zip(_AUDIT_COLS, r)) for r in conn.execute(sql + " ORDER BY seq", args)]

@@ -549,7 +549,7 @@ def classify(rig, case) -> str:
 
 # The cases this core replays today, all of whose steps it serves (or leaves unchecked: ``SKIPPED_STEPS``) and whose every
 # answer is the case's: a preview of an operation it does not carry is refused by the caller's right first.
-REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-08", "lc-13", "off-01", "off-02", "off-03", "off-05", "off-17"}
+REPLAYED = {"cfg-09", "upd-01", "job-08", "lc-02", "lc-04", "lc-08", "lc-13", "lc-14", "off-01", "off-02", "off-03", "off-05", "off-17"}
 # What an unmet case may be unmet for. Anything else is a case the core should have met, or a refusal not yet named.
 UNMET = re.compile(
     r"unmet: (needs .*|a change of .* this core cannot make|no step of it is one this core serves .*"

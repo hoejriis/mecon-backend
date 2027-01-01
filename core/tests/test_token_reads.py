@@ -59,7 +59,7 @@ class World:
             ("west", self.sam, self.west, None))}
         jobs = jobs_api.DeviceJobs("peer-a", clock=rig.clock)
         ref = access.CallerRef(**self.caller(self.root))
-        p = tx(c, jobs.preview, self.root, self.dev, {"operation": "device.reboot"})[1]
+        p = tx(c, jobs.preview, ref, self.root, self.dev, {"operation": "device.reboot"})[1]
         self.job = tx(c, jobs.apply, ref, self.root, p["preview_id"], "k", p["confirm_token"])[1]["job"]["id"]
 
     def caller(self, who: str) -> dict:

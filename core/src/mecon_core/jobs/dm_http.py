@@ -99,7 +99,8 @@ def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], Non
     run = _runner(identity, jobs)
 
     async def preview(allowed, body):
-        return await run(lambda c: jobs.preview(c, allowed.account_id, body["device_id"], body["request"]))
+        ref = access.CallerRef(body["caller"]["user_id"], body["caller"]["session_ref"])
+        return await run(lambda c: jobs.preview(c, ref, allowed.account_id, body["device_id"], body["request"]))
 
     async def apply(allowed, body):
         ref = access.CallerRef(body["caller"]["user_id"], body["caller"]["session_ref"])

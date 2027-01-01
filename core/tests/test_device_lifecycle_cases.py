@@ -1,5 +1,5 @@
 """The device-management contract's lifecycle cases (``cases/lifecycle.json``, ``lc-01`` to ``lc-18``), replayed against
-this core's routes: a Fleet Owner's removal, revocation and report of loss of a device (``jobs.dm``).
+this core's routes: a Fleet Owner's move, removal, revocation and report of loss of a device (``jobs.dm``).
 
 Each case starts from ``cases/world.json`` with its ``setup`` patch, as the enrolment cases do (the adapter is
 that file's, with the reads of a device and of a fleet's devices of ``test_devices_reads_cases``). A case is replayed
@@ -7,7 +7,7 @@ that file's, with the reads of a device and of a fleet's devices of ``test_devic
 members the case names, a subset as the reference's checker reads it; a read of a device or of a fleet's devices only
 by the members this core holds, ``covered``), a read that only looks at the reference's own jobs, audit or events
 (``peek``, ``audit``, ``configuration`` ...) is skipped, and the case **stops** at the first step it cannot take: a step
-another peer takes, a delivery, a device event, a read or a move, an update or an assignment this core does not carry
+another peer takes, a delivery, a device event, a read, or an update, an assignment or a move that ends one, which this core does not carry
 (its answer is ``not_enabled`` where the case has the reference act), or a change of the world it cannot make.
 ``STOPS`` names, per case, the step it stops at and why, and the number of steps compared before it, so a case that
 begins to run further, or stops earlier, fails here and is named again. No case is counted as passing for a step
@@ -34,12 +34,17 @@ from test_devices_reads_cases import Reads, covered
 
 ALL = json.loads((CASES / "lifecycle.json").read_text("utf-8"))["cases"]
 SKIPPED = {"peek", "audit", "capabilities", "configuration", "releases", "fleets", "offers", "contests"}
-CARRIED = {"device.reboot", "device.remove", "device.revoke", "device.report_lost"}
+CARRIED = {"device.reboot", "device.move", "device.remove", "device.revoke", "device.report_lost"}
 # case id -> (steps compared before it stops, the step it stops at: its number and what it needs; None: it runs whole)
 STOPS: dict[str, tuple[int, str | None]] = {
-    "lc-01": (0, "1: device.move is not carried"), "lc-02": (0, "1: device.move is not carried"),
-    "lc-03": (0, "1: device.move is not carried"), "lc-04": (0, "1: device.move is not carried"),
-    "lc-05": (0, "1: firmware.update is not carried"), "lc-06": (0, "1: device.move is not carried"),
+    # a move of an unassigned device, of one whose assignee may hold it in the destination, and its refusals
+    "lc-01": (4, None), "lc-02": (4, None), "lc-04": (9, None),
+    # a move that would end the assignment: its identity job is not made yet (Issue #500 and Issue #501)
+    "lc-03": (0, "1: device.move is not carried"),
+    "lc-05": (0, "1: firmware.update is not carried"),
+    # an assignee who left the destination is refused at the apply; then the case opens a health read, a route this core
+    # does not serve (what follows is in ``test_device_move.py``)
+    "lc-06": (2, "7: a step this core does not serve (read)"),
     # the removal, its answers to the owner, the assignee and an Instance Admin, and the fleet's inventory without it;
     # then the reference's health read of the removed device (this core serves no read route)
     "lc-07": (6, "12: a step this core does not serve (read)"),
@@ -50,7 +55,7 @@ STOPS: dict[str, tuple[int, str | None]] = {
     "lc-11": (0, "1: firmware.update is not carried"),
     "lc-12": (12, None),
     "lc-13": (27, None),
-    "lc-14": (9, "12: device.move is not carried"),
+    "lc-14": (11, None),
     "lc-15": (1, "2: device.assign is not carried"),
     "lc-16": (0, "1: a step this core does not serve (read)"),
     "lc-17": (0, "1: a world of more than one peer"), "lc-18": (0, "1: a world of more than one peer"),
@@ -141,13 +146,14 @@ def test_the_lifecycle_case_as_far_as_the_core_goes(rig, case):  # noqa: F811
 
 
 
-def test_every_lifecycle_case_is_named_and_the_three_changes_are_replayed():
+def test_every_lifecycle_case_is_named_and_the_four_changes_are_replayed():
     assert [c["id"] for c in ALL] == [f"lc-{n:02d}" for n in range(1, 19)] and set(STOPS) == {c["id"] for c in ALL}
     done = {st["body"]["operation"] for c in ALL for st in c["steps"] if st["do"] == "preview" and "body" in st
             and STOPS[c["id"]][1] is None}
-    assert {"device.remove", "device.revoke", "device.report_lost"} <= done  # whole cases make all three
-    # the cases that are replayed whole or nearly (more than their first step) are the ones about these three changes
-    assert {k for k, (n, _) in STOPS.items() if n > 1} == {"lc-07", "lc-08", "lc-09", "lc-12", "lc-13", "lc-14"}
+    assert {"device.move", "device.remove", "device.revoke", "device.report_lost"} <= done  # whole cases make all four
+    # the cases that are replayed whole or nearly (more than their first step) are the ones about these three changes and a move
+    assert {k for k, (n, _) in STOPS.items() if n > 1} \
+        == {"lc-01", "lc-02", "lc-04", "lc-06", "lc-07", "lc-08", "lc-09", "lc-12", "lc-13", "lc-14"}
 
 
 def test_the_adapter_fails_a_lifecycle_case_whose_expectation_is_not_met(rig):  # noqa: F811

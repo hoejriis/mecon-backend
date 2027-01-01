@@ -434,7 +434,7 @@ mecon-core [--config PATH] disable ACCOUNT
 The `devices` module holds who may use which device. Fleets, roles, devices and assignments are made with the
 operator commands below. The capability resolver, `mecon_core.access`, reads them for a caller. The core serves the
 caller's own devices and events over reader-core (see [The reader-core operations](#the-reader-core-operations)),
-enrolment, the two reads of a device and of a fleet's devices, the removal, revocation and report of loss of a device,
+enrolment, the two reads of a device and of a fleet's devices, the removal, revocation, report of loss and move of a device,
 and the offer of a device to an account from the device-management API (see [Enrolment](#enrolment),
 [Device reads](#device-reads), [Device lifecycle](#device-lifecycle) and [Device offers](#device-offers)); the rest of the device-management API is not built yet, so its capabilities are
 `unavailable`.
@@ -614,8 +614,29 @@ nothing else. They carry no job: the apply answer is `202` with `preview_id`, `d
 - **Not held.** This core holds no contests, so there is none to end; the audit has no contest member.
 - **Tests.** `tests/test_device_lifecycle.py` covers each operation, the cascade, the repeat after a failure at each
   step and the answers for a removed device; `tests/test_device_lifecycle_cases.py` replays the contract's lifecycle
-  cases as far as this core serves them (cases that move, update, assign, read a health or involve two peers stop at
+  cases as far as this core serves them (cases that update, assign, read a health or involve two peers stop at
   the first step the core does not carry). The hand mutants are the `dl-*` ones in `scripts/mutation-jobs.py`.
+
+### Device move
+
+A Fleet Owner moves a device to another fleet they own with `{"operation": "device.move", "fleet_id": …}`, previewed and
+applied through the same routes as every change. It is in force at the apply, which answers `202` with `job: null`.
+
+- **The destination** is looked up as any fleet is, at the preview and again at the apply: `not_found` for one the caller
+  has no relation to, `forbidden` for one they do not own (an Instance Admin included), `invalid_value` for the fleet the
+  device is in. An agent token that names a fleet moves nothing out of it.
+- **Busy.** A device with any job that has not ended is `device_busy`.
+- **The assignee** stays when they are an active owner or member of the destination; one who left it since the preview is
+  `user_not_in_fleet`. **Not built yet:** a move that would end the assignment, which needs the unassignment's identity job
+  (Issues #500 and #501). It is refused `not_enabled` and changes nothing; the owner unassigns the device first.
+- **What it changes.** The device's fleet and its revision. Its credentials, presence and ended jobs stay. A pending
+  [offer](#device-offers) is withdrawn in the same transaction, with its entry in the fleet the device left. No token is
+  revoked: one that names the fleet left, or whose minter does not hold the device in the destination, fails the live
+  check at its next use, as `contracts/access-tokens/v1` says.
+- **Audit.** One `device_moved` entry names both fleets (`fleet_id`, `from_fleet_id`) and is in the log of each. What came
+  before stays with the fleet the device left.
+- **Tests.** `tests/test_device_move.py`, and the contract's cases `lc-01`, `lc-02`, `lc-04` and `lc-14` whole and `lc-06`
+  in part in `tests/test_device_lifecycle_cases.py`. The hand mutants are the `mv-*` ones in `scripts/mutation-jobs.py`.
 
 ### Device offers
 

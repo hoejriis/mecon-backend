@@ -10,9 +10,9 @@ before every delivery (``dm-authority-recheck``).
 
 **What is carried.** ``device.reboot``: it is in the dispatch catalogue, signed by this Backend and delivered by
 the broker worker. And the changes that make no job: a Fleet Owner's removal, revocation and report of loss of
-a device (``NO_JOB``, below) an offer of it to an account of the fleet, and the withdrawal of
-one (``OFFER`` and ``WITHDRAW``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
-settings, a move, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
+a device (``NO_JOB``, below), its move to another fleet (``MOVE``, below), an offer of it to an account of the fleet, and
+the withdrawal of one (``OFFER`` and ``WITHDRAW``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
+settings, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
 the core never accepts work it cannot carry. The three reads (health, diagnostics and logs) need dispatch ops the
 catalogue does not hold yet (device-management contract, "needs from other contracts"), so no read route is served.
 
@@ -38,6 +38,15 @@ older one and writes an entry for each, in one transaction. It answers ``job: nu
 device's revision and its credentials as they are. **A withdrawal** (``device.offer_withdraw``, ``dm-offer-withdraw``) is
 any Fleet Owner's, whoever made the offer. An offer that is not the device's is ``not_found``, and one no longer pending is
 ``offer_expired``, ``offer_answered`` or ``offer_withdrawn``, at the preview and again at the apply.
+
+**A move** (``device.move`` with ``fleet_id``, ``dm-move``) is a Fleet Owner's who owns the destination too. The destination is
+looked up as any fleet is: ``not_found`` for one the caller has no relation to, ``forbidden`` for one they do not own. A
+device with any job that has not ended is ``device_busy``. An assignee who may hold a device of the destination keeps this
+one. One who may not would lose it by an unassignment, whose identity job this core does not make yet (Issue #500 and
+Issue #501), so that move is refused ``not_enabled`` and changes nothing; an owner unassigns the device first. The apply asks
+all of it again: an assignee the preview kept who has left the destination is ``user_not_in_fleet``. The device keeps its
+credentials and its ended jobs, and its pending offer is withdrawn. No token is revoked: one whose minter does not hold the
+device in the destination, or that names the fleet it left, no longer passes the tokens' live check.
 
 **A preview** writes only itself: no job, no audit entry. It names the device's revision, an expiry (300 s) and a
 confirmation token (128 bits from a CSPRNG, kept with the preview and compared in constant time). **An apply**
@@ -90,7 +99,8 @@ NO_JOB = {"device.remove": "remove", "device.revoke": "revoke", "device.report_l
 # The other changes that make no job: they end nothing of the device, so they are never in ``NO_JOB``.
 OFFER = "device.offer"
 WITHDRAW = "device.offer_withdraw"
-SERVED = (*CARRIED, *NO_JOB, OFFER, WITHDRAW)
+MOVE = "device.move"
+SERVED = (*CARRIED, *NO_JOB, OFFER, WITHDRAW, MOVE)
 # How the custody of the device's identity key ends with each change (contracts/identity-custody/v1, ``ended_by``).
 CUSTODY_END = {"remove": "remove", "revoke": "revoke", "lost": "report_lost"}
 # Why a device token ends: a removal retires the device, a revocation or a report of loss revokes its enrolment.
@@ -275,7 +285,8 @@ class DeviceJobs:
 
     # ---- previewOperation -----------------------------------------------------------------------------------------
 
-    def preview(self, c: sqlite3.Connection, actor: str, device_id: str, body: object) -> tuple[int, dict]:
+    def preview(self, c: sqlite3.Connection, ref: access.CallerRef, actor: str, device_id: str,
+                body: object) -> tuple[int, dict]:
         """``previewOperation``. The resolver has decided that ``actor`` is a Fleet Owner of the device's fleet."""
         now = self.now()
         self.sweep(c, now)
@@ -294,6 +305,8 @@ class DeviceJobs:
             args, change = self._offer_change(c, device_id, body, now)
         elif op == WITHDRAW:
             args, change = self._withdrawal(c, device_id, body, now)
+        elif op == MOVE:
+            args, change = self._move_change(c, ref, device_id, body, facts["fleet"], now)
         elif op in NO_JOB:  # nothing else open keeps a device's credentials from ending
             change = self._lifecycle_change(NO_JOB[op], facts)
         else:
@@ -363,6 +376,27 @@ class DeviceJobs:
                                         "offer_account_id": self._open_offer(c, device_id, offer_id, now)}
 
     @staticmethod
+    def _nothing_open(c: sqlite3.Connection, device_id: str) -> None:
+        """No job of the device waits or runs, whatever it is: none of the fleet it leaves is answered after it left."""
+        if c.execute("SELECT 1 FROM jobs_jobs WHERE device = ? AND state IN ('accepted', 'dispatched', 'running') LIMIT 1",
+                     (device_id,)).fetchone() is not None:
+            raise Refused("device_busy")
+
+    def _move_change(self, c: sqlite3.Connection, ref: access.CallerRef, device_id: str, body: dict, fleet: str,
+                     now: int) -> tuple[dict, dict]:
+        """The arguments of a move and what it does, as its preview names it."""
+        to = body.get("fleet_id")
+        if set(body) != {"operation", "fleet_id"} or not isinstance(to, str) or _ID.fullmatch(to) is None or to == fleet:
+            raise Refused("invalid_value")
+        access.authorize(c, ref, "fleet.move_into", to, now=now)
+        self._nothing_open(c, device_id)
+        assignee = devices_api.live_holder(c, device_id)
+        if assignee is not None and not devices_api.may_hold(c, to, assignee):
+            raise Refused("not_enabled")  # it would end the assignment: Issue #500 and Issue #501
+        return {"fleet_id": to}, {"fleet_before": fleet, "fleet_after": to, "assigned_user_before": assignee,
+                                  "assigned_user_after": assignee, "authorization_revoked_for": []}
+
+    @staticmethod
     def ended_device(c: sqlite3.Connection, preview_id: str) -> str | None:
         """The device whose credentials the applied preview ended, or None when it ended none."""
         device_id, op = c.execute("SELECT device_id, operation FROM jobs_dm_previews WHERE seq = ?",
@@ -411,6 +445,12 @@ class DeviceJobs:
                 raise Refused("stale_preview")
         if op == WITHDRAW:
             self._open_offer(c, device_id, json.loads(args)["offer_id"], now)
+        if op == MOVE:  # neither the destination, the assignee's place in it nor a job is in the device's revision
+            to, kept = json.loads(args)["fleet_id"], json.loads(change)["assigned_user_after"]
+            access.authorize(c, ref, "fleet.move_into", to, now=now)
+            if kept is not None and not devices_api.may_hold(c, to, kept):
+                raise Refused("user_not_in_fleet")
+            self._nothing_open(c, device_id)
         if token is None:
             raise Refused("confirmation_required")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
@@ -419,6 +459,8 @@ class DeviceJobs:
             return self._end_credentials(c, actor, seq, idem, NO_JOB[op], device_id, now)
         if op in (OFFER, WITHDRAW):
             return self._offer(c, actor, seq, idem, op, json.loads(args), device_id, facts["fleet"], now)
+        if op == MOVE:
+            return self._move(c, actor, seq, idem, json.loads(args)["fleet_id"], device_id, now)
         answer = self.store(c).create(actor, {"device": device_id, "command": {"op": op, "args": json.loads(args)},
                                               "ttl_s": JOB_TTL_S}, f"dm-prv-{seq}")
         out = answer.response
@@ -440,6 +482,15 @@ class DeviceJobs:
                   (actor, idem, seq, canon(body), now))
         return 202, json.loads(canon(body))  # the bytes a replay of the key answers
 
+    def _applied(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, done: dict, now: int) -> dict:
+        """The preview of a change that makes no job is used and its answer is kept under the key; the answer."""
+        self._use(c, seq)
+        body = {"preview_id": f"prv-{seq}", "device_rev": done["revision"], "audit_id": f"aud-{done['audit_seq']}",
+                "job": None}
+        c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) VALUES (?, ?, ?, ?, ?)",
+                  (actor, idem, seq, canon(body), now))
+        return body
+
     def _end_credentials(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, change: str, device_id: str,
                          now: int) -> tuple[int, dict]:
         """The apply of a removal, a revocation or a report of loss, in the apply's transaction: the device's open
@@ -459,11 +510,7 @@ class DeviceJobs:
             # Before the device's change, which ends the assignment: custody ends here naming this change.
             custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)
             done = devices_api.end_credentials(c, device_id, change, now, actor, f"prv-{seq}")
-            self._use(c, seq)
-            body = {"preview_id": f"prv-{seq}", "device_rev": done["revision"], "audit_id": f"aud-{done['audit_seq']}",
-                    "job": None}
-            c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) "
-                      "VALUES (?, ?, ?, ?, ?)", (actor, idem, seq, canon(body), now))
+            body = self._applied(c, actor, seq, idem, done, now)
         except devices_api.DevicesRefused as e:
             raise Refused(e.code if e.code in STATUS else "unavailable") from None
         except sqlite3.DatabaseError:
@@ -486,6 +533,19 @@ class DeviceJobs:
                     "audit_id": f"aud-{audit_seq}", "job": None, "offer": offer}
             c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) "
                       "VALUES (?, ?, ?, ?, ?)", (actor, idem, seq, canon(body), now))
+        except sqlite3.DatabaseError:
+            raise Refused("unavailable") from None
+        return 202, json.loads(canon(body))  # the bytes a replay of the key answers
+
+    def _move(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, fleet: str, device_id: str,
+              now: int) -> tuple[int, dict]:
+        """The apply of a move: the device's fleet, its pending offer and the entries, then the preview is used and the
+        answer is kept under the key. A database that refuses any of it keeps nothing."""
+        try:
+            done = devices_api.move_device(c, device_id, fleet, now, actor, f"prv-{seq}")
+            body = self._applied(c, actor, seq, idem, done, now)
+        except devices_api.DevicesRefused as e:
+            raise Refused(e.code) from None
         except sqlite3.DatabaseError:
             raise Refused("unavailable") from None
         return 202, json.loads(canon(body))  # the bytes a replay of the key answers

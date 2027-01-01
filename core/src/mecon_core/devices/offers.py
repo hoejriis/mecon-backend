@@ -121,7 +121,21 @@ def end_credentials(conn: sqlite3.Connection, device_id: str, change: str, now: 
     """``store.end_credentials``, and the withdrawal of the device's pending offer with it: nobody is offered a device
     that was removed, revoked or reported lost. The withdrawal's entry follows the change's own and names the fleet the
     device was in."""
-    done = store.end_credentials(conn, device_id, change, now, actor, preview_id)
+    return _with_offer(conn, device_id, store.end_credentials(conn, device_id, change, now, actor, preview_id), now,
+                       actor, preview_id)
+
+
+def move(conn: sqlite3.Connection, device_id: str, fleet_id: str, now: int, actor: str,
+         preview_id: str | None = None) -> dict:
+    """``store.move``, and the withdrawal of the device's pending offer with it: an offer is made for a device in its
+    fleet. The withdrawal's entry follows the move's own and names the fleet the device left."""
+    return _with_offer(conn, device_id, store.move(conn, device_id, fleet_id, now, actor, preview_id), now, actor,
+                       preview_id)
+
+
+def _with_offer(conn: sqlite3.Connection, device_id: str, done: dict, now: int, actor: str,
+                preview_id: str | None) -> dict:
+    """Withdraw the pending offer of a device whose change ``done`` was just made, with an entry in the fleet it was in."""
     offered = _pending(conn, device_id, now)
     if offered is not None:
         _withdraw(conn, offered[0], now)

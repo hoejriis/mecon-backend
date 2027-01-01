@@ -217,7 +217,7 @@ def test_every_change_writes_one_audit_entry_of_ids_only(conn, world):
                     ("local operator", "device_unassigned", world["north"], world["dev"], world["alice"], a)]
     cols = [r[1] for r in conn.execute("PRAGMA table_info(devices_audit)")]
     assert cols == ["seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",
-                    "enrolment_id", "job_id", "preview_id", "offer_id", "replaced_by_offer_id"]
+                    "enrolment_id", "job_id", "preview_id", "offer_id", "replaced_by_offer_id", "from_fleet_id"]
     actions = [r[1] for r in audit_rows(conn)]
     assert actions[:2] == ["fleet_created", "fleet_created"] and actions.count("fleet_role_granted") == 3
     assert actions.count("device_registered") == 2
@@ -432,6 +432,8 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     assert core.schema_versions()["identity"] == 5
     with pytest.raises(M.MigrationRefused, match="tokens, custody depends on devices"):
         core.migrate_down("devices", to=0)
+    core.migrate_down("devices")  # step 7 (a move's entry) only: nothing depends on it
+    assert core.schema_versions()["devices"] == 6
     core.migrate_down("devices")  # step 6 (offers) only: nothing depends on it
     assert core.schema_versions()["devices"] == 5
     core.migrate_down("devices")  # step 5 (a device's removal) only: nothing depends on it

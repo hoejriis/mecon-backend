@@ -55,6 +55,10 @@ Step 6: device assignment offers (contracts/device-management/v1, ``dm-offer``).
   change, a closed offer never changes at all, and none is deleted, so an id is never used again. A pending offer whose
   time is up reads as expired whatever its row says (``offers.state_at``).
 - ``devices_audit`` gains ``offer_id`` and ``replaced_by_offer_id`` (the newer offer that withdrew this one).
+
+Step 7: a move of a device to another fleet (contracts/device-management/v1, ``dm-move``).
+- ``devices_audit.from_fleet_id``: the fleet a moved device left, on the entry of a move and on no other (a trigger
+  refuses any other); ``fleet_id`` is the one it joined.
 """
 from __future__ import annotations
 
@@ -476,6 +480,21 @@ DROP TRIGGER devices_offers_fixed;
 DROP INDEX devices_offers_one_pending;
 DROP INDEX devices_offers_device;
 DROP TABLE devices_offers;
+""",
+    ),
+    Step(
+        7,
+        up="""
+ALTER TABLE devices_audit ADD COLUMN from_fleet_id TEXT;
+CREATE TRIGGER devices_audit_move_names_both BEFORE INSERT ON devices_audit
+WHEN (NEW.action = 'device_moved') != (NEW.from_fleet_id IS NOT NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'audit_move');
+END;
+""",
+        down="""
+DROP TRIGGER devices_audit_move_names_both;
+ALTER TABLE devices_audit DROP COLUMN from_fleet_id;
 """,
     ),
 )

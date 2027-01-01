@@ -379,10 +379,16 @@ scripts:
       - group: oe-offer-ends-with-device
         ids: [oe-w1, oe-w2, oe-w3]
         reason: "authority: the end of a device's credentials withdraws its pending offer, audited, so that nobody can take the device by it"
+      - group: mv-move-authority
+        ids: [mv-a1, mv-a2, mv-a3, mv-a4, mv-r1, mv-r2, mv-r3, mv-r4, mv-r5, mv-r6, mv-r8, mv-r9, mv-w1]
+        reason: "authority: a device moves only between fleets the caller owns, with nothing open on it and only an assignee who may hold it there, checked again at the apply, and nobody can take it by an offer of the fleet it left"
+      - group: mv-move-audited
+        ids: [mv-u1, mv-u2, mv-u3, mv-s1]
+        reason: "authority: a move is in the audit of both fleets and raises the device's revision, so that a preview made before it is stale"
     unsure:
       - group: dl-lifecycle-request-form
-        ids: [dl-a3]
-        reason: "the request names no member beyond its operation: input validation (a 422), not a guard on the device"
+        ids: [dl-a3, mv-r7]
+        reason: "the request names no member beyond its operation, and a move another fleet: input validation (a 422), not a guard on the device"
       - group: expiry
         ids: [e1, e2]
         reason: "expiry of dispatched and undelivered jobs"

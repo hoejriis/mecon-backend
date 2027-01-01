@@ -59,7 +59,8 @@ H = "jobs/hold.py"
 K, T, TS = "jobs/holdsocket.py", "tokens/api.py", "tokens/store.py"
 M, A = "jobs/dm.py", "access.py"
 DA = "jobs/dm_args.py"
-DM_TESTS = ["tests/test_jobs_dm_routes.py", "tests/test_device_lifecycle.py", "tests/test_device_offers.py"]
+DM_TESTS = ["tests/test_jobs_dm_routes.py", "tests/test_device_lifecycle.py", "tests/test_device_offers.py",
+            "tests/test_device_move.py"]
 DA_TESTS = ["tests/test_jobs_dm_args.py"]
 SC = "jobs/scrub.py"
 SC_TESTS = ["tests/test_jobs_dm_scrub.py"]
@@ -857,11 +858,10 @@ MUTANTS = [
      [('WHERE d.fleet_id = f.fleet_id AND d.removed_at IS NULL)', 'WHERE d.fleet_id = f.fleet_id)')], DM_TESTS),
     ("dl-v5", "a revoked device's answer is opened", P,
      [('record is not None and record[1] == "active" else None', 'record is not None else None')], DM_TESTS),
-    ("dl-u1", "the apply of a lifecycle change does not use up its preview", M,
-     [('            self._use(c, seq)\n            body = {"preview_id": f"prv-{seq}", "device_rev": done', '            body = {"preview_id": f"prv-{seq}", "device_rev": done')],
-     DM_TESTS),
-    ("dl-u2", "the answer of a lifecycle change is not kept under the key", M,
-     [('            c.execute("INSERT INTO jobs_dm_applies (actor, idem_key, preview_seq, body, created_at) "\n                      "VALUES (?, ?, ?, ?, ?)", (actor, idem, seq, canon(body), now))\n        except devices_api.DevicesRefused as e:', '        except devices_api.DevicesRefused as e:')], DM_TESTS),
+    ("dl-u1", "the apply of a lifecycle change or a move does not use up its preview", M,
+     [('        self._use(c, seq)\n        body = {"preview_id": f"prv-{seq}", "device_rev": done["revision"]', '        body = {"preview_id": f"prv-{seq}", "device_rev": done["revision"]')], DM_TESTS),
+    ("dl-u2", "the answer of a lifecycle change or a move is not kept under the key", M,
+     [('                  (actor, idem, seq, canon(body), now))\n        return body\n', '                  (actor, idem, seq, canon(body), now)) if False else None\n        return body\n')], DM_TESTS),
     ("dl-u3", "a lifecycle change that fails after the jobs ended keeps what was done", M,
      [('        except sqlite3.DatabaseError:\n            raise Refused("unavailable") from None\n        return 202, json.loads(canon(body))  # the bytes a replay of the key answers\n\n    def _offer(',
        '        except sqlite3.DatabaseError:\n            return 202, {"job": None}\n        return 202, json.loads(canon(body))  # the bytes a replay of the key answers\n\n    def _offer(')],
@@ -957,6 +957,44 @@ MUTANTS = [
      DM_TESTS),
     ("oe-w3", "the entry of that withdrawal does not name the fleet the device was in", OF,
      [('"offer_withdrawn", fleet_id=done["fleet"],', '"offer_withdrawn", fleet_id=None,')], DM_TESTS),
+    # ---- a Fleet Owner's move of a device to another fleet (jobs/dm.py, devices/store.py, devices/offers.py) ----
+    ("mv-a1", "a device is moved into a fleet the caller is only a member of", A,
+     [('Capability("fleet.move_into", "fleet", frozenset({"fleet_owner"})', 'Capability("fleet.move_into", "fleet", frozenset({"fleet_owner", "fleet_member"})')], DM_TESTS),
+    ("mv-a2", "an Instance Admin moves a device into any fleet", A,
+     [('Capability("fleet.move_into", "fleet", frozenset({"fleet_owner"})', 'Capability("fleet.move_into", "fleet", frozenset({"fleet_owner", "instance_admin"})')], DM_TESTS),
+    ("mv-a3", "a preview does not ask who owns the destination", M,
+     [('        access.authorize(c, ref, "fleet.move_into", to, now=now)\n        self._nothing_open', '        self._nothing_open')], DM_TESTS),
+    ("mv-a4", "an apply does not ask who owns the destination again", M,
+     [('            access.authorize(c, ref, "fleet.move_into", to, now=now)\n            if kept', '            if kept')], DM_TESTS),
+    ("mv-r1", "a preview says nothing of an assignment the move would end", M,
+     [('        if assignee is not None and not devices_api.may_hold(c, to, assignee):\n            raise Refused("not_enabled")', '        if False:\n            raise Refused("not_enabled")')], DM_TESTS),
+    ("mv-r2", "an assignee who left the destination is moved with the device", M,
+     [('            if kept is not None and not devices_api.may_hold(c, to, kept):', '            if False:'),
+      ('        except devices_api.DevicesRefused as e:\n            raise Refused(e.code) from None\n        except sqlite3.DatabaseError:', '        except sqlite3.DatabaseError:')], DM_TESTS),
+    ("mv-r3", "an account of any fleet may hold the moved device", V,
+     [('"SELECT 1 FROM devices_v_fleet_principals WHERE fleet_id = ? AND account_id = ?"', '"SELECT 1 FROM devices_v_fleet_principals WHERE ? IS NOT NULL AND account_id = ?"')], DM_TESTS),
+    ("mv-r4", "a device with an open job is previewed for a move", M,
+     [('        self._nothing_open(c, device_id)\n        assignee =', '        assignee =')], DM_TESTS),
+    ("mv-r5", "a job opened since the preview goes with the device", M,
+     [('            self._nothing_open(c, device_id)\n        if token is None', '        if token is None')], DM_TESTS),
+    ("mv-r6", "a job already sent does not keep a device from a move", M,
+     [("SELECT 1 FROM jobs_jobs WHERE device = ? AND state IN ('accepted', 'dispatched', 'running') LIMIT 1", "SELECT 1 FROM jobs_jobs WHERE device = ? AND state IN ('accepted') LIMIT 1")], DM_TESTS),
+    ("mv-r7", "a move to the fleet the device is in is taken", M,
+     [(' or _ID.fullmatch(to) is None or to == fleet:', ' or _ID.fullmatch(to) is None:')], DM_TESTS),
+    ("mv-r8", "the module's own move takes a device whose credentials ended", V,
+     [('    if row[1] != "active":\n        raise DevicesRefused("device_revoked")\n    assignee', '    assignee')], DM_TESTS),
+    ("mv-r9", "the module's own move takes an assignee who may not hold the device there", V,
+     [('    if assignee is not None and not may_hold(conn, fleet_id, assignee):', '    if False:')], DM_TESTS),
+    ("mv-w1", "a move leaves the pending offer of the device open", OF,
+     [('    return _with_offer(conn, device_id, store.move(conn, device_id, fleet_id, now, actor, preview_id), now, actor,\n                       preview_id)', '    return store.move(conn, device_id, fleet_id, now, actor, preview_id)')], DM_TESTS),
+    ("mv-u1", "a move does not name the fleet the device left", V,
+     [('"device_moved", fleet_id=fleet_id, from_fleet_id=row[0],', '"device_moved", fleet_id=fleet_id, from_fleet_id=fleet_id,')], DM_TESTS),
+    ("mv-u2", "the owners of the fleet left do not read the move", V,
+     [('" WHERE fleet_id = ? OR from_fleet_id = ?", (fleet_id, fleet_id)', '" WHERE fleet_id = ?", (fleet_id,)')], DM_TESTS),
+    ("mv-u3", "a move does not raise the device's revision", V,
+     [('    rev = bump_revision(conn, device_id, now)\n    seq = audit(', '    rev = int(revision(conn, device_id))\n    seq = audit(')], DM_TESTS),
+    ("mv-s1", "any entry of the log can name a fleet left, and a move none", G,
+     [("WHEN (NEW.action = 'device_moved') != (NEW.from_fleet_id IS NOT NULL)", "WHEN 0", "devices/migrations.py")], DM_TESTS),
 ]
 
 

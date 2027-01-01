@@ -15,9 +15,13 @@
 
 PYTHON ?= python3.12
 PYTEST_ARGS ?=
+# reader-backend's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #391).
+READER_BACKEND_TEST_WORKERS ?= 2
 RUFF := $(CURDIR)/.venv-ruff/bin/ruff
 
 PY_COMPONENTS := core capture coverage processing connector reader-backend
+# core's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #390).
+CORE_TEST_WORKERS ?= 2
 # The connector's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #392).
 CONNECTOR_TEST_WORKERS ?= 2
 COMPONENTS := $(PY_COMPONENTS) reader contracts
@@ -64,7 +68,7 @@ $(foreach c,$(PY_COMPONENTS),$(eval $(call py_venv,$(c))))
 # core: pytest, then the checks on the mutation lists and helpers.
 check-core: ruff-setup core/.venv/.ok
 	$(call ruff_check,core)
-	cd core && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS)
+	cd core && .venv/bin/python -m pytest -q -ra -n $(CORE_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS)
 	python3 scripts/guarded_mutation.py check core-mutation core-jobs
 	python3 -m unittest scripts/test_guarded_mutation.py
 	python3 -m unittest scripts/test_ci_main_scope.py
@@ -88,8 +92,8 @@ check-processing: ruff-setup processing/.venv/.ok
 
 check-reader-backend: ruff-setup reader-backend/.venv/.ok
 	$(call ruff_check,reader-backend)
-	cd reader-backend && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS) -m "not interop"
-	cd reader-backend && .venv/bin/python -m pytest -q -ra -m interop
+	cd reader-backend && .venv/bin/python -m pytest -q -ra -n $(READER_BACKEND_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS) -m "not interop"
+	cd reader-backend && .venv/bin/python -m pytest -q -ra -n $(READER_BACKEND_TEST_WORKERS) --dist worksteal -m interop
 	python3 scripts/guarded_mutation.py check reader-backend
 
 check-connector: ruff-setup connector/.venv/.ok

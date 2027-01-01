@@ -131,6 +131,7 @@ ENABLE_TESTS = ("tests/test_enrolment_enabled.py",)
 ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_cases.py")
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
+PUSH_SENDER_TESTS = ("tests/test_push_sender.py",)
 # The coverage map never sees a line of tokens/migrations.py (its SQL is built once, at import), so without a file of their own
 # these mutants ran the whole suite: two of them took 26 of a shard's 45 minutes.
 TOKENS_TESTS = ("tests/test_tokens.py",)
@@ -626,14 +627,12 @@ MUTANTS = [
      [("len(cursor) > CURSOR_MAX or ", "")]),
     # ---- listDevices (devices/http.py, devices/store.py) ----
     ("g1", "the list scope moved from SQL to a Python filter after the page is read", "devices/store.py",
-     [('    return conn.execute(\n'
-       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
+     [('        f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
        '        (*scope_params, after, n)).fetchall()\n',
+       '        "WHERE d.removed_at IS NULL AND d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)).fetchall() if r[0] in keep]\n'),
+      ('    return conn.execute(\n        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle',
        '    keep = {r[0] for r in conn.execute(scope_sql, scope_params)}\n'
-       '    return [r for r in conn.execute(\n'
-       '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        "WHERE d.removed_at IS NULL AND d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)) if r[0] in keep]\n')]),
+       '    return [r for r in conn.execute(\n        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle')]),
     ("g2", "the list ignores its scope", "devices/store.py",
      [('f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ?', 'f"WHERE d.removed_at IS NULL AND (1 OR d.device_id IN ({scope_sql})) AND d.device_id > ?')]),
     ("g3", "listDevices does not go through the resolver (a plain route)", "devices/http.py",
@@ -652,6 +651,14 @@ MUTANTS = [
     ("g6", "a cursor that does not decode reads the first page", "devices/http.py",
      [("        except access.InvalidCursor:\n            return 422, access.INVALID_CURSOR\n",
        "        except access.InvalidCursor:\n            after = \"\"\n")]),
+    ("lv1", "a device whose status went silent still reads online", "devices/store.py",
+     [('return "online" if held["online"] else "stale"', 'return "online"')]),
+    ("lv2", "a revoked or lost device can read online", "devices/store.py",
+     [('if not held["said_online"] or lifecycle != "active":', 'if not held["said_online"]:')]),
+    ("lv3", "a device never heard reads offline instead of unknown", "devices/store.py",
+     [('    if held is None:\n        return "unknown"\n', '    if held is None:\n        return "offline"\n')]),
+    ("lv4", "last_seen is when the record changed, not when a status came", "devices/http.py",
+     [('iso(held["live_at"])', 'iso(updated_at)')]),
     ("g7", "an Instance Admin's flag alone widens a list scope to every device", "access.py",
      [('    if "instance_admin" in allowed.principals and allowed.instance_admin:\n',
        '    if allowed.instance_admin:\n')]),
@@ -1039,6 +1046,60 @@ MUTANTS = [
         ("np12", "a token moved from the account's other session stays held by that session's end", "identity/nativepush.py",
          [('    if held is not None:\n        conn.execute("DELETE FROM identity_native_push WHERE registration_id = ?", (held[0],))\n', '')]),
     ]],
+    # ---- the native push sender (Issue #198): what is sent, to whom, and what is never logged ----
+    *[(mid, desc, f, edits, PUSH_SENDER_TESTS) for mid, desc, f, edits in [
+        ("ps1", "a push carries an alert", "identity/apns.py",
+         [('{"aps": {"content-available": 1}, "conversation_id"', '{"aps": {"content-available": 1, "alert": "New message"}, "conversation_id"')]),
+        ("ps2", "a push is an alert push, not a background one", "identity/apns.py",
+         [('"apns-push-type": "background"', '"apns-push-type": "alert"')]),
+        ("ps3", "a registration whose session has expired is pushed to", "identity/pushsender.py",
+         [("s.expires_at > ?", "? IS NOT NULL")]),
+        ("ps4", "the session is not read again just before the push", "identity/pushsender.py",
+         [("        (now, registration_id, conversation_id)).fetchone()", "        (0, registration_id, conversation_id)).fetchone()")]),
+        ("ps5", "a registration for another app_id is pushed to", "identity/pushsender.py",
+         [('f"AND p.app_id IN ({_marks(app_ids)}) AND', 'f"AND (p.app_id IN ({_marks(app_ids)}) OR 1) AND')]),
+        ("ps6", "every account's registrations are pushed to", "identity/pushsender.py",
+         [("WHERE {_LIVE} AND p.account_id = ? ", "WHERE {_LIVE} AND ? IS NOT NULL ")]),
+        ("ps7", "the switch off still queues", "identity/pushsender.py",
+         [("AND EXISTS (SELECT 1 FROM identity_push_switch WHERE enabled = 1) ", "")]),
+        ("ps8", "switching off leaves what was queued for a later start", "identity/pushsender.py",
+         [('    if not on:\n        conn.execute("DELETE FROM identity_push_pending")\n', '')]),
+        ("ps9", "a start without the table turns the switch on", "app.py",
+         [("identity_api.set_native_push_switch(c, cfg is not None)", "identity_api.set_native_push_switch(c, True)")]),
+        ("ps10", "enabled = false still sends", "config.py",
+         [('    if n is None or not n["enabled"]:', '    if n is None:')]),
+        ("ps11", "a waiting push outlives its registration", "identity/migrations.py",
+         [("REFERENCES identity_native_push (registration_id) ON DELETE CASCADE,", ",")]),
+        ("ps12", "410 keeps the registration", "identity/pushsender.py",
+         [('    n = conn.execute("DELETE FROM identity_native_push WHERE registration_id = ? AND token = ? "',
+           '    n = conn.execute("DELETE FROM identity_native_push WHERE registration_id = ? AND token = ? AND 0 "')]),
+        ("ps13", "410 about an earlier registration removes the newer one", "identity/pushsender.py",
+         [("(? IS NULL OR registered_at <= ?)", "(? IS NULL OR ? IS NOT NULL)")]),
+        ("ps14", "a message that comes while its push is on the way is lost", "identity/pushsender.py",
+         [("conversation_id = ? AND messages = ?\"", "conversation_id = ? AND ? IS NOT NULL\"")]),
+        ("ps15", "the per-account limit does not hold", "identity/pushsender.py",
+         [("        if wait:\n", "        if False:\n")]),
+        ("ps16", "a push that cannot be queued undoes the message", "identity/pushsender.py",
+         [("    except sqlite3.Error as e:  # the statement", "    except ValueError as e:  # the statement")]),
+        ("ps17", "the HTTP client logs the URL, and with it the device token", "identity/apns.py",
+         [("    logging.getLogger(_name).setLevel(logging.WARNING)", "    logging.getLogger(_name)")]),
+        ("ps18", "APNs's reason is logged as it came", "identity/apns.py",
+         [('isinstance(reason, str) and REASON_SHAPE.fullmatch(reason)', 'isinstance(reason, str)')]),
+        ("ps19", "a failed round logs its error's text", "identity/pushsender.py",
+         [('log.error("a native push round failed (%s)", type(e).__name__)', 'log.error("a native push round failed (%s)", e)')]),
+        ("ps20", "the refusal of a bad id file shows what it holds", "identity/apns.py",
+         [('raise ConfigError(f"{what}: the file does not hold an id', 'raise ConfigError(f"{what}: {value!r}, the file does not hold an id')]),
+        ("ps21", "the provider key's repr shows its ids", "identity/apns.py",
+         [('        return "ProviderKey(...)"', '        return f"ProviderKey({self._key_id}, {self._team_id})"')]),
+        ("ps22", "the server's certificate is not checked", "identity/apns.py",
+         [("verify=verify or ssl.create_default_context()", "verify=False")]),
+        ("ps23", "a provider token is replaced within 20 minutes", "identity/apns.py",
+         [("        if now - self._issued_at >= TOKEN_MIN_AGE_S:\n", "        if True:\n")]),
+        ("ps24", "a failure is not tried again", "identity/pushsender.py",
+         [("        elif out.status in (0, 403, 429) or out.status >= 500:\n", "        elif False:\n")]),
+        ("ps25", "Retry-After is not kept", "identity/pushsender.py",
+         [("min(retry_after_s, RETRY_MAX_S))", "0)")]),
+    ]],
     # ---- coverage sources (Reader API draft 22, native coverage credentials): its own tests only ----
     *[(mid, desc, f, edits, COVERAGE_TESTS) for mid, desc, f, edits in [
         ("cs1", "an Idempotency-Key is not remembered, so a replay issues a second credential and shows its value again",
@@ -1330,7 +1391,7 @@ MUTANTS = [
          [('code = {"session_ended": "unauthenticated", "forbidden": "forbidden"}.get(r.reason, "not_found")',
            'code = {"session_ended": "unauthenticated", "forbidden": "not_found"}.get(r.reason, "forbidden")')]),
         ("dr5", "a firmware version nobody reported is estimated", "devices/reads.py",
-         [('"assigned_user_id": facts["assigned"], "firmware_version": None,', '"assigned_user_id": facts["assigned"], "firmware_version": "0.0.0",')]),
+         [('"firmware_version": version,\n            "online"', '"firmware_version": version or "0.0.0",\n            "online"')]),
         ("dr6", "a device never heard has a last-heard time (its record's)", "devices/reads.py",
          [('"last_heard_at": None if held is None else held["live_at"]', '"last_heard_at": view["presence"]["since"] if held is None else held["live_at"]')]),
         ("dr7", "a device whose credentials are revoked or lost is shown online", "devices/reads.py",

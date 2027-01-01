@@ -87,7 +87,7 @@ scripts:
         ids: [w1-w4]
         reason: "authority: list and event cursors are MACed and bound to the account and the list"
       - group: list-and-event-scope
-        ids: [g2-g4, g7-g8, e1-e4, e12-e13, e8]
+        ids: [g2-g4, g7-g8, lv1-lv4, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
       - group: isolation-walk
         ids: [y1-y19]
@@ -149,6 +149,9 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: native-push-sender
+        ids: [ps1-ps13, ps17-ps22]
+        reason: "authority and security: a push carries the conversation id only and goes only to a live session of the account, on the app's own bundle ids, over checked TLS; the switch is off unless set; no device token, key or id reaches a log line"
       - group: offline-leases
         ids: [ol1-ol15]
         reason: "authority and key custody: a lease names only what its own caller holds now, grants no send while sending is off, lasts 7 days, goes to no ended session and no agent token, and a revoked key signs and verifies nothing again"
@@ -159,6 +162,9 @@ scripts:
         ids: [er1-er6]
         reason: "auth and security: only an Instance Admin, or its token with the admin area and no fleet, reads the instance's log events, and no credential, exception text or library line is kept in them"
     unsure:
+      - group: native-push-delivery
+        ids: [ps14-ps16, ps23-ps25]
+        reason: "delivery rather than authority: retries, the per-account limit, a message that comes during its push, and a queue error that must not undo the message"
       - group: data-dir-modes
         ids: [m1-m3]
         reason: "umask and directory modes of the data and backup directories; hardening of data at rest"

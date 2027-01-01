@@ -12,10 +12,11 @@ fleet, is 404 ``not_found``; a relation without the right (a member of the fleet
 Admin who does not own it) is 403 ``forbidden``. A ``limit`` or ``cursor`` that is not valid is 422 ``invalid_value``,
 judged only after the caller is known to own the fleet.
 
-What this core holds of a device is its fleet, role, lifecycle, record revision, assignee and the last live status it
-received (``store.presence``). Everything else of the contract's view is a fact it has never been told, and is shown
-as such: ``firmware_version``, ``health``, ``update``, ``name``, ``battery``, ``uptime`` and ``packets`` are null,
-``reported`` is empty, and nothing is estimated. A device that never sent a live status is offline, with ``since`` the
+What this core holds of a device is its fleet, role, lifecycle, record revision, assignee, what the device said of itself
+when it enrolled (``hardware`` and ``firmware_version``, each named in ``reported`` as an unsigned claim) and the last
+live status it received (``store.presence``). Everything else of the contract's view is a fact it has never been told,
+and is shown as such: ``health``, ``update``, ``name``, ``battery``, ``uptime`` and ``packets`` are null, and nothing is
+estimated. A device that never enrolled reported nothing. A device that never sent a live status is offline, with ``since`` the
 time its record was made, and ``last_heard_at`` null. No item carries a message, a key, a secret or a location: the
 view is built from the columns named here and nothing else.
 
@@ -23,6 +24,8 @@ The cursor is the last device id of the page, as the contract's cases pass it; i
 inside the caller's own fleet.
 """
 from __future__ import annotations
+
+import json
 
 from starlette.routing import Route
 
@@ -33,7 +36,7 @@ from .http import DM, _refused
 
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
-HARDWARE_UNKNOWN = "unknown"  # the board's name as the device reports it; this core is not told one
+HARDWARE_UNKNOWN = "unknown"  # for a device that never enrolled, so never named its board
 
 
 def presence_of(facts: dict, held: dict | None, created_at: int) -> dict:
@@ -58,8 +61,13 @@ def _view(conn, device_id: str, now: int) -> tuple[dict | None, dict | None]:
     revision, created_at = row
     held = store.presence(conn, device_id, now)
     pres = presence_of(facts, held, created_at)
-    return {"device_id": device_id, "fleet_id": facts["fleet"], "role": facts["role"], "hardware": HARDWARE_UNKNOWN,
-            "reported": [], "assigned_user_id": facts["assigned"], "firmware_version": None,
+    hello = store.enrolled_hello(conn, device_id)
+    said = json.loads(hello) if hello else {}
+    version = store.said_version(hello)
+    claims = {"hardware": said.get("hardware"), "firmware_version": version, "capabilities": said.get("capabilities")}
+    return {"device_id": device_id, "fleet_id": facts["fleet"], "role": facts["role"], "hardware": claims["hardware"] or HARDWARE_UNKNOWN,
+            "reported": [k for k, v in claims.items() if v is not None], "assigned_user_id": facts["assigned"],
+            "firmware_version": version,
             "online": pres["state"] == "online", "needs_recovery": False, "lifecycle": facts["lifecycle"],
             "identity_sync": "none", "update": None, "health": None, "presence": pres, "device_rev": revision}, held
 

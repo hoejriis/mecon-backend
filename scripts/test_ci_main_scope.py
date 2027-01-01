@@ -167,5 +167,106 @@ class Scope(unittest.TestCase):
             s._latest_states(api, "o/r", HEAD)
 
 
+
+CAND = "e" * 40
+CTREE = "f" * 40
+LATER = "9" * 40
+
+
+class TrainEnv:
+    """A merge made by the merge train (Issue #594): HEAD, maybe a later commit on main, and the candidate."""
+
+    def __init__(self, **kw):
+        self.messages = {"HEAD": f"Part one (#41)\n\nTrain-Candidate: {CAND}\n",
+                         LATER: f"Part two (#42)\n\nTrain-Candidate: {CAND}\n"}
+        self.trees = {"HEAD": CTREE, LATER: CTREE}
+        self.later = []  # commits on main after HEAD, oldest first
+        self.gate = [{"id": 1, "context": "gate", "status": "pending"}, {"id": 2, "context": "gate", "status": "success"}]
+        self.have_candidate = True  # in the clone already
+        self.fetchable = True  # served by sha when not
+        self.fetched = False
+        self.__dict__.update(kw)
+        self.trees.setdefault(CAND, CTREE)
+
+    def git(self, *a):
+        if a == ("rev-parse", "HEAD"):
+            return HEAD + "\n"
+        if a[:3] == ("rev-list", "--parents", "-n"):
+            return f"{HEAD} {PARENT}\n"
+        if a[:2] == ("log", "-1"):
+            return self.messages[a[-1]].split("\n", 1)[0] if a[2] == "--format=%s" else self.messages[a[-1]]
+        if a[0] == "rev-parse" and a[1].endswith("^{tree}"):
+            return self.trees[a[1][:-len("^{tree}")]] + "\n"
+        if a == ("cat-file", "-e", f"{CAND}^{{commit}}"):
+            if self.have_candidate:
+                return ""
+            raise RuntimeError("missing")
+        if a == ("fetch", "--no-tags", "--depth=1", "origin", CAND):
+            if not self.fetchable:
+                raise RuntimeError("not served")
+            self.have_candidate = True
+            return ""
+        if a[0] == "fetch":
+            self.fetched = True
+            return ""
+        if a[:3] == ("rev-list", "--reverse", "--ancestry-path"):
+            assert self.fetched, "main must be fetched before it is walked"
+            return "\n".join(self.later) + "\n"
+        raise AssertionError(a)
+
+    def api(self, path):
+        if path.startswith(f"/repos/o/r/commits/{CAND}/statuses"):
+            return self.gate if "page=1" in path else []
+        raise AssertionError(path)
+
+    def run(self):
+        return s.decide(event="push", ref="refs/heads/main", repo="o/r", sha=HEAD, workflow=WF, git=self.git, api=self.api)
+
+
+class TrainMerge(unittest.TestCase):
+    def test_the_batchs_last_member_has_the_candidates_tree_and_runs_only_the_subset(self):
+        full, why = TrainEnv().run()
+        self.assertFalse(full, why)
+
+    def test_an_earlier_member_runs_only_the_subset_once_the_last_one_is_on_main(self):
+        full, why = TrainEnv(trees={"HEAD": "1" * 40, LATER: CTREE}, later=[LATER]).run()
+        self.assertFalse(full, why)
+
+    def test_an_earlier_member_before_the_last_one_is_on_main_is_full(self):
+        self.assertTrue(TrainEnv(trees={"HEAD": "1" * 40}, later=[]).run()[0])
+
+    def test_a_commit_from_elsewhere_between_the_members_is_full(self):
+        e = TrainEnv(trees={"HEAD": "1" * 40, LATER: CTREE}, later=[LATER])
+        e.messages[LATER] = "Someone else (#43)\n"
+        self.assertTrue(e.run()[0])
+        e.messages[LATER] = f"Part two (#42)\n\nTrain-Candidate: {'d' * 40}\n"
+        self.assertTrue(e.run()[0])
+
+    def test_a_candidate_whose_gate_is_not_success_is_full(self):
+        for last in ("pending", "failure", "error"):
+            self.assertTrue(TrainEnv(gate=[{"id": 1, "context": "gate", "status": "success"},
+                                           {"id": 2, "context": "gate", "status": last}]).run()[0], last)
+        self.assertTrue(TrainEnv(gate=[{"id": 1, "context": "core / test (push)", "status": "success"}]).run()[0])
+
+    def test_a_tree_other_than_the_candidates_is_full(self):
+        self.assertTrue(TrainEnv(trees={"HEAD": "1" * 40, LATER: "2" * 40}, later=[LATER]).run()[0])
+
+    def test_a_candidate_missing_from_the_clone_is_fetched_by_sha(self):
+        self.assertFalse(TrainEnv(have_candidate=False).run()[0])
+
+    def test_a_candidate_that_cannot_be_fetched_is_full(self):
+        self.assertTrue(TrainEnv(have_candidate=False, fetchable=False).run()[0])
+
+    def test_a_candidate_without_a_readable_tree_is_full(self):
+        e = TrainEnv()
+        e.trees[CAND] = "fatal: bad revision"
+        self.assertTrue(e.run()[0])
+
+    def test_the_last_trailer_names_the_candidate(self):
+        e = TrainEnv()
+        e.messages["HEAD"] = f"Part one (#41)\n\nTrain-Candidate: {'d' * 40}\nTrain-Candidate: {CAND}\n"
+        self.assertFalse(e.run()[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -228,8 +228,10 @@ def build_discovery(core: Core) -> "federation_api.Discovery | None":
         root = federation_api.load_root_key(dep.root_key_file)
         with core.read(federation_api.MODULE.file) as c:
             row = federation_api.deployment_row(c)
+            links = federation_api.root_links(c)
         given = row["genesis_public_key"] if row is not None and row["id_given"] else None
-        return federation_api.load_discovery(cfg, dep.deployment_id, root, given_genesis_hex=given)
+        return federation_api.load_discovery(cfg, dep.deployment_id, root, given_genesis_hex=given,
+                                             links=links)
     except (ConfigError, federation_api.DiscoveryRefused) as e:
         raise StartRefused(f"[endpoints] refused: {e}") from None
 

@@ -7,7 +7,8 @@
     mecon-core [--config PATH] status                      instance id, versions and migration state, read from the
                                                            data directory
     mecon-core [--config PATH] backup DIR                  online backup of every file into a new directory in DIR
-    mecon-core restore-check FILE                          check a backup copy (sha256, integrity, migration state)
+    mecon-core restore-check FILE_OR_DIR                   check one backup copy (sha256, integrity, migration state),
+                                                           or a whole backup against its SHA256SUMS
     mecon-core [--config PATH] migrate up [--module M [--to N]]
     mecon-core [--config PATH] migrate down --module M [--to N]
                                                            online backup first; the service must be stopped
@@ -166,7 +167,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="instance id, versions and migration state, read from the data directory")
     b = sub.add_parser("backup", help="online backup into a new directory under DIR")
     b.add_argument("dir")
-    r = sub.add_parser("restore-check", help="check a backup copy")
+    r = sub.add_parser("restore-check", help="check a backup copy, or a whole backup directory")
     r.add_argument("file")
     m = sub.add_parser("migrate", help="apply or undo migration steps (backup first)")
     m.add_argument("direction", choices=["up", "down"])
@@ -318,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         return _new_root(args)
     if args.command == "restore-check":
         try:
-            report = B.restore_check(args.file, MODULES)
+            check = B.restore_check_set if os.path.isdir(args.file) else B.restore_check
+            report = check(args.file, MODULES)
         except B.CheckFailed as e:
             _say(f"restore-check failed: {e}")
             return 1
@@ -658,6 +660,8 @@ def _authority_change(core: Core, conn: sqlite3.Connection, args: argparse.Names
     out = {"deployment_id": held.deployment_id, "dak": held.dak, "authority_epoch": held.authority_epoch,
            "authority_revision": held.authority_revision, "authority_set": held.authority_set,
            "authority_set_sig": held.authority_set_sig}
+    if args.action == "rotate-root":
+        out["root_chain_link"] = federation_api.root_links(conn)[-1]
     _say(f"{name}: done; set [signer] authority_revision = {held.authority_revision} and restart the serving "
          f"process, which holds the earlier root")
     print(json.dumps(out, sort_keys=True), flush=True)

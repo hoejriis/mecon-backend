@@ -140,6 +140,7 @@ SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
+BK_TESTS = ("tests/test_backup.py", "tests/test_federation_rootseal.py", "tests/test_federation_handover.py")
 HO_TESTS = ("tests/test_federation_handover.py",)
 BA_TESTS = ("tests/test_broker_admin.py",)
 BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py", "tests/test_broker_removal.py")
@@ -1596,6 +1597,42 @@ MUTANTS = [
            '    return "current"\n')]),
         ("rt27", "the start refusal does not name a waiting rotation", "app.py",
          [('        if e.code == "root_not_held":\n', "        if False:\n")]),
+        ("rt28", "a rotation signs the catalogue's link with the new root", "federation/rotation.py",
+         [("discovery.sign_link(old_root, new_root.public_key)", "discovery.sign_link(new_root, new_root.public_key)")]),
+        ("rt29", "the links come newest first", "federation/rotation.py",
+         [('USING (epoch) ORDER BY epoch")', 'USING (epoch) ORDER BY epoch DESC")')]),
+        ("rt30", "the start does not hand the stored links to the catalogue", "app.py",
+         [("links=links)", "links=[])")]),
+        ("rt31", "a link that does not leave the file's root is added", "federation/discovery.py",
+         [('        if step["from"] == root:\n', "        if True:\n")]),
+        ("rt32", "a continued catalogue keeps its version", "federation/discovery.py",
+         [("        version += len(new)\n", "        pass\n")]),
+        ("rt33", "a continued catalogue keeps the replaced root as its root_key", "federation/discovery.py",
+         [('return {**spec, "root_key": root, "root_chain"', 'return {**spec, "root_chain"')]),
+        ("rt34", "a stored link can be changed", "federation/migrations.py",
+         [("BEFORE UPDATE ON federation_root_links", "BEFORE UPDATE OF epoch ON federation_root_links")]),
+        ("rt35", "a boolean version is continued as a number", "federation/discovery.py",
+         [("    if new and type(version) is int:\n", "    if new and isinstance(version, int):\n")]),
+    ]],
+    # ---- the backup as one set (Issue #12): its own tests only ----
+    *[(mid, desc, f, edits, BK_TESTS) for mid, desc, f, edits in [
+        ("bs1", "a Deployment without [deployment] is backed up with no root", "service.py",
+         [('        if row is not None and not row["id_given"]:\n', "        if False:\n")]),
+        ("bs2", "an imported Deployment without [deployment] makes no backup", "service.py",
+         [('        if row is not None and not row["id_given"]:\n', "        if row is not None:\n")]),
+        ("bs3", "the set's digest leaves out the sealed root", "backup.py",
+         [('            _write_new(seal + ".sha256", sums[-1].encode("ascii"))\n',
+           '            _write_new(seal + ".sha256", sums.pop().encode("ascii"))\n')]),
+        ("bs4", "the check of a set does not compare the digests", "backup.py",
+         [("        if sha256_file(os.path.join(path, name)) != digest:\n", "        if False:\n")]),
+        ("bs5", "the check of a set takes a file it does not name", "backup.py",
+         [("    if present != set(sums):\n", "    if not present >= set(sums):\n")]),
+        ("bs6", "the check of a set does not miss a file", "backup.py",
+         [("    if present != set(sums):\n", "    if not present <= set(sums):\n")]),
+        ("bs7", "a file named twice takes the last digest", "backup.py",
+         [("        if m is None or m.group(2) in sums:\n", "        if m is None:\n")]),
+        ("bs8", "a set that names no file passes", "backup.py",
+         [('    if not sums:\n        raise CheckFailed(f"{SUMS_FILE} names', '    if False:\n        raise CheckFailed(f"{SUMS_FILE} names')]),
     ]],
     # ---- taking over a running Deployment by rotation (Issue #17): its own tests only ----
     *[(mid, desc, f, edits, HO_TESTS) for mid, desc, f, edits in [

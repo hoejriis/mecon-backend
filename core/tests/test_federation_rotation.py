@@ -7,6 +7,7 @@ directory; no seed is printed."""
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import os
 import sqlite3
@@ -16,12 +17,17 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from discovery_world import seed
 from federation_helpers import PASSPHRASE, World
 from mecon_core import cli
-from mecon_core.app import build_authority
+from mecon_core.app import build_authority, build_discovery
+from mecon_core.config import EndpointsConfig
 from mecon_core.db import connect, statements, transaction
+from mecon_core.errors import StartRefused
 from mecon_core.federation import api as F
 from mecon_core.federation import authority as AU
+from mecon_core.federation import discovery as D
+from mecon_core.federation import recovery as R
 from mecon_core.federation import rotation as RT
 from mecon_core.keyfile import write_seed_file
 from mecon_core.service import Core
@@ -597,13 +603,108 @@ def test_the_start_names_a_waiting_rotation_and_finish_rotation_completes_it(wor
     assert "no_rotation_pending" in capsys.readouterr().err
 
 
+def with_endpoints(w: World, revision: int, **changed):
+    """The world's config with ``[endpoints]``; the spec's first link is signed by the genesis key, as an operator
+    signs it with the recovery key."""
+    genesis = Ed25519PrivateKey.from_private_bytes(R.open_recovery_file(str(w.recovery_file), PASSPHRASE))
+    inst_file = w.keys / "instance_key"
+    if not inst_file.exists():
+        write_seed_file(str(inst_file), seed("t-cloud"))
+    b64 = lambda h: D.b64u(bytes.fromhex(h))  # noqa: E731
+    first = {"from": b64(w.created["genesis_public_key"]), "to": b64(w.created["root_public_key"])}
+    spec = {"deployment_id": w.deployment_id, "genesis_key": first["from"], "root_key": first["to"],
+            "root_chain": [{**first, "signature": D.b64u(genesis.sign(D.jcs(first)))}], "version": 7,
+            "issued_at": 1_900_000_000, "expires_at": 1_900_086_400, "revoked_instances": [],
+            "endpoints": [{"id": "cloud", "kind": "cloud", "instance_id": "inst-a", "tls": {"mode": "public_ca"},
+                           "instance_key": D.b64u(Ed25519PrivateKey.from_private_bytes(seed("t-cloud"))
+                                                  .public_key().public_bytes_raw()),
+                           "origin": "https://reader.example.test"}], **changed}
+    file = w.tmp / "spec.json"
+    file.write_text(json.dumps(spec))
+    return spec, dataclasses.replace(w.cfg(revision=revision),
+                                     endpoints=EndpointsConfig(str(file), str(inst_file), "inst-a"))
+
+
+def served(cfg) -> dict:
+    core = Core(cfg).open()
+    try:
+        return build_discovery(core).catalogue("public")
+    finally:
+        core.close()
+
+
+def follow(doc: dict) -> str:
+    """The contract's ``cat-chain`` and ``cat-signed`` as a client reads them, with nothing of the module but the
+    canonical form: the root key the chain leads to, which signed the document."""
+    raw = lambda t: base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))  # noqa: E731
+    at = doc["genesis_key"]
+    for step in doc["root_chain"]:
+        assert step["from"] == at
+        Ed25519PublicKey.from_public_bytes(raw(at)).verify(raw(step["signature"]),
+                                                          D.jcs({"from": step["from"], "to": step["to"]}))
+        at = step["to"]
+    Ed25519PublicKey.from_public_bytes(raw(at)).verify(
+        raw(doc["signature"]), D.jcs({k: v for k, v in doc.items() if k != "signature"}))
+    return at
+
+
+def test_the_catalogue_follows_each_rotation_with_the_old_roots_link_and_a_higher_version(world, capsys):
+    spec, cfg = with_endpoints(world, 1)
+    before = served(cfg)
+    assert before["version"] == 7 and follow(before) == before["root_key"] == spec["root_key"]
+    printed = []
+    for _ in range(2):
+        assert cli.main(["--config", world.config(), "deployment", "rotate-root"]) == 0
+        printed.append(json.loads(capsys.readouterr().out)["root_chain_link"])
+    now = D.b64u(bytes.fromhex(F.load_root_key(str(world.root_file)).public_key))
+    after = served(with_endpoints(world, 3)[1])  # the operator's file is as it was before the rotations
+    assert after["version"] == 9 and follow(after) == after["root_key"] == now
+    assert after["root_chain"] == spec["root_chain"] + printed
+    assert {k: after[k] for k in ("genesis_key", "endpoints", "issued_at", "expires_at")} \
+        == {k: before[k] for k in ("genesis_key", "endpoints", "issued_at", "expires_at")}
+    # a file written after the first rotation gets the second link only; one that names the newest root is left alone
+    half = {"root_key": printed[0]["to"], "root_chain": spec["root_chain"] + printed[:1], "version": 8}
+    assert served(with_endpoints(world, 3, **half)[1]) == after
+    whole = {"root_key": now, "root_chain": spec["root_chain"] + printed, "version": 12}
+    assert served(with_endpoints(world, 3, **whole)[1])["version"] == 12
+
+
+def test_a_rotation_without_a_stored_link_refuses_the_start_as_before(world, capsys):
+    assert cli.main(["--config", world.config(), "deployment", "rotate-root"]) == 0
+    c = fed_conn(world)
+    c.execute("DROP TRIGGER federation_root_links_kept")
+    c.execute("DELETE FROM federation_root_links")  # a rotation made before step 4
+    c.close()
+    with pytest.raises(StartRefused, match="root_key is not the public key"):
+        served(with_endpoints(world, 2)[1])
+
+
+def test_a_bad_spec_is_refused_by_name_and_not_by_the_links(world, capsys):
+    assert cli.main(["--config", world.config(), "deployment", "rotate-root"]) == 0
+    for change, match in (({"version": True}, "version"), ({"root_chain": None}, "root_chain"),
+                          ({"root_key": None}, "root_key")):
+        with pytest.raises(StartRefused, match=match):
+            served(with_endpoints(world, 2, **change)[1])
+
+
+def test_a_stored_link_never_changes_and_a_failed_rotation_stores_none(rig, monkeypatch):
+    rig.rotate(T0)
+    for sql in ("UPDATE federation_root_links SET signature = signature", "DELETE FROM federation_root_links"):
+        with pytest.raises(sqlite3.IntegrityError, match="never"):
+            rig.c.execute(sql)
+    monkeypatch.setattr(F.RootKey, "sign_catalogue", lambda self, m: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        rig.rotate(T0 + 1)
+    assert rig.count("federation_root_links") == rig.count("federation_root_chain") == 1
+
+
 def test_the_rotation_step_is_numbered_2_and_its_down_script_runs(tmp_path):
-    assert F.MODULE.head == 3
+    assert F.MODULE.head == 4
     c = sqlite3.connect(str(tmp_path / "x.db"), isolation_level=None)
     for step in F.MODULE.steps:
         for stmt in statements(step.up):
             c.execute(stmt)
-    for step in (F.MODULE.steps[2], F.MODULE.steps[1]):  # the import's marker (step 3) goes first
+    for step in reversed(F.MODULE.steps[1:]):  # the links (step 4) and the import's marker (step 3) go first
         for stmt in statements(step.down):
             c.execute(stmt)
     names = {r[0] for r in c.execute("SELECT name FROM sqlite_master")}

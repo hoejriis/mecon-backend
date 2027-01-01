@@ -96,8 +96,8 @@ scripts:
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"
       - group: tokens
-        ids: [at2, at4, at6-at8, at10-at42, at62-at67, at47-at50, at53-at55, at57-at58, at60-at61]
-        reason: "auth: token lifetimes, caps, hash-only storage, live checks, areas, fleet bound, revocation and every cascade"
+        ids: [at2, at4, at6-at8, at10-at42, at62-at67, at47-at50, at53-at55, at57-at58, at60-at61, at73-at75]
+        reason: "auth: the throwaway stack's token mint refused without its flag; token lifetimes, caps, hash-only storage, live checks, areas, fleet bound, revocation and every cascade"
       - group: coverage-credentials-and-consent
         ids: [cs1, cs3-cs12, cs17-cs18, cs14]
         reason: "auth and destructive: credential hashed, rotate and revoke, disable retires sources and withdraws consent with deletion"

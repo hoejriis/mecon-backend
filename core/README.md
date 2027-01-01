@@ -954,6 +954,10 @@ of token, each minted by a person at a browser session, never by a token.
   `invalid_expiry`, and a rate limit outside 1 to 600 a minute is 422 `invalid_value`: refused, never clamped.
 - **The secret** is `mtk_` and 256 random bits in hex, returned once by the mint. Only its sha256 is stored; the
   database refuses any other value in that column. A list shows the token's record, never its secret or hash.
+- **On a throwaway test stack only**, `mecon-core token mint --account ADMIN --area AREA` mints an agent token with no
+  browser session and prints its secret. It is refused, before the config or the data directory is read, unless the
+  process runs with `MECON_TEST_STACK=1`; only [`deploy/throwaway`](../deploy/throwaway/README.md) sets that
+  (`scripts/test_throwaway_flag.py` fails on any other file that names it). Who may mint, the binding, the lifetime and the audit entry are the mint's own.
 - **The list and the revoke by id are the minter's only**, whoever the caller is, an Instance Admin and a fleet owner
   included. Anyone else's token id is 404 `not_found`, like one that does not exist, and the token is untouched. An
   owner or an Instance Admin cuts off another person's device token through the device or the person (the

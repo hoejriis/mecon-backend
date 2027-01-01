@@ -1,0 +1,26 @@
+# The throwaway stack's web server (README.md): the Reader's own headers and app, with the APIs beside it on one https
+# origin, because the session cookie is Secure and host-only. The certificate is the stack's own.
+{
+	admin off
+	auto_https off
+}
+
+import /etc/caddy/reader-headers.caddy
+
+:8443 {
+	tls /stack/reader/cert.pem /stack/reader/key.pem
+	root * /srv
+	import reader_headers
+	encode zstd gzip
+
+	handle /api/coverage/v1/* {
+		reverse_proxy coverage:8080
+	}
+	handle /api/* {
+		reverse_proxy facade:8787
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

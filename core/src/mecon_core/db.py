@@ -7,7 +7,7 @@ files). Reads use their own connections, opened ``query_only``.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from .errors import StartRefused
@@ -43,17 +43,30 @@ def settings(conn: sqlite3.Connection) -> dict[str, object]:
     }
 
 
+_after: dict[int, list[Callable[[], None]]] = {}  # by connection, only while its transaction is open
+
+
+def after_commit(conn: sqlite3.Connection, fn: Callable[[], None]) -> None:
+    """Call ``fn`` once the transaction ``conn`` is in has committed; never when it rolls back. For a log line that says a
+    change was made: written inside the transaction, it would stay when the change does not."""
+    _after.setdefault(id(conn), []).append(fn)
+
+
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """``BEGIN IMMEDIATE`` ... ``COMMIT``; any exception, the commit's included, rolls back and is raised again."""
     conn.execute("BEGIN IMMEDIATE")
+    _after.pop(id(conn), None)
     try:
         yield conn
         conn.execute("COMMIT")
     except BaseException:
+        _after.pop(id(conn), None)
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+    for fn in _after.pop(id(conn), ()):
+        fn()
 
 
 def statements(sql: str) -> list[str]:

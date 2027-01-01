@@ -38,6 +38,7 @@ A public implementation of the Reader API ([`contracts/reader-api/v1`](../contra
   an `X-Forwarded-For` from a peer not on the list is ignored and logged (at most once a minute).
 - The `Idempotency-Key` rule: the header is required on `POST /send-attempts` and must equal `client_attempt_id`.
 - Validating request bodies, path and query parameters (422 `invalid`). A `limit` or `cursor` outside its schema is refused, never clamped; a cursor the core did not issue is the core's to refuse (`invalid`). A lease request with a body is refused.
+- Bounding request bodies: at most 1 MiB (`FacadeConfig.max_body_bytes`), whatever proxy stands in front. A larger one gets 413 `body_too_large` on any operation, and nothing is done; a `Content-Length` over the bound is refused before the body is read. The sign-in link's form (4 KiB) and a token mint (16 KiB) keep their own smaller bounds and answers.
 - Error bodies `{code, message, request_id, retryable}` and mapping each core error to a status the operation declares. A core error whose status the operation does not declare is never passed on: it becomes 404 where the operation has one (forbidden or not found), else 503.
 - `Cache-Control: no-store` on every answer.
 - The event stream: SSE framing (one `id:` and one `data:` line per `EventEnvelope`), `Last-Event-ID` winning over `?cursor=`, 410 `cursor_expired` before the stream starts, a `: heartbeat` comment right after the backlog and then while idle, and closing the stream when its session is revoked, after one `session_revoked` envelope (`resource_id` null, no `id:` line).
@@ -128,6 +129,19 @@ An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/REA
 - **The rate limit.** The core counts an agent token's calls per minute. Its 429 `rate_limited` (with `retry_after_s`) reaches the client as 429 `rate_limited`, retryable, with `Retry-After`. Reader API draft 20 declares that 429 on every operation that reads or writes data through the session (all but health, the login operations, `GET /session` and logout), and the facade's status table matches it.
 - **Revocation.** A revoked agent token arrives on the revocation feed with its id as `session_ref`. A stream open on it gets `session_revoked` and closes, as a session's does; nothing of it is cached to drop.
 - **Logs.** The token is never logged: the facade's log lines name an operation and an exception's class, never a header or a credential (a test captures every log line).
+
+### The last log events
+
+`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), the one operation of it served here), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
+
+```sh
+curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/events?device=$DEVICE_ID&limit=50"
+```
+
+- **What is kept.** Each process keeps its own newest events from info up in memory ([`logring.py`](src/mecon_reader_backend/logring.py), `--log-ring`), and loses them when it restarts. `sources` says for each since when it runs (`started_at`) and from when it still holds every event (`held_from`). A line the configured log level leaves out is not there either.
+- **Reading on.** Send the answer's `next_since` as the next `since`: no event is missed or repeated.
+- **Without the core.** A session gets the facade's events with the core shown `unavailable`. An agent token gets 503, because only the core knows whether the token names a fleet. [`http_events.py`](src/mecon_reader_backend/http_events.py) reads the core's events and checks every answer.
+- **One process.** With several facade or core processes behind one address, an answer holds the events of the ones that answered it.
 
 ### The token routes
 
@@ -280,12 +294,15 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 | `--host` | `MECON_READER_HOST` | 127.0.0.1 |
 | `--origin` | `MECON_READER_ORIGIN` | http://127.0.0.1:8787 |
 | `--log-level` | `MECON_READER_LOG_LEVEL` | info |
+| `--log-ring` (how many of the facade's last log events are kept in memory, 1 to 20000) | `MECON_READER_LOG_RING` | 2000 |
 
 `--world` wins over `MECON_READER_CORE_URL` when both are set.
 
 **The log** is one JSON object per line on stderr: `ts`, `level`, `logger` and `msg`, then the fields of the event, such as `operation`, `status` or `error`. `--log-level` (debug, info, warn or error) sets the lowest level of the facade's own lines; the HTTP client and other libraries write from `warn` up whatever it is. A field named like a credential is written as `<refused>`. A usage error at start is plain text.
 
 The facade's own bounds on a lookup and a core call are set just above the adapters', so an adapter's timeout answers first.
+
+On SIGTERM the facade takes no new connection and gives open responses 8 s to finish. That is longer than a session lookup and a core call at their default bounds, and shorter than the 10 s a container gets by default. An event stream still open then is cut, and its client resumes with `Last-Event-ID`.
 
 ## App test endpoint
 

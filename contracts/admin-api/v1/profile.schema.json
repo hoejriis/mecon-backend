@@ -19,6 +19,7 @@
     "audit_scopes",
     "errors",
     "routes",
+    "agent_token_areas",
     "parameters",
     "rules",
     "decisions",
@@ -145,6 +146,10 @@
           "type": "string"
         }
       }
+    },
+    "agent_token_areas": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
     },
     "parameters": {
       "type": "object",

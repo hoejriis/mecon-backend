@@ -166,7 +166,8 @@ jobs:
   reader-mutation-select:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: mecon-public
+    # On a push to main the `if` skips this job, but the forge first waits for its runner, and the shards wait for this job.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'short' || 'mecon-public' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -431,7 +432,8 @@ jobs:
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
     needs: [reader-mutation-shard, scope]
-    runs-on: mecon-public
+    # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10
     permissions:
       contents: read

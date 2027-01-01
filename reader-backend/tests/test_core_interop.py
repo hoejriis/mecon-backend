@@ -100,7 +100,7 @@ def test_the_offline_lease_cases_against_the_core(case):
 # The reader-core cases the core serves today (listDevices, readEvents and the conversation reads). reads-10 also needs
 # listContacts, which the core does not serve; its other steps are in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["reads-01", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["session-01", "transport-01", "reads-01", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}

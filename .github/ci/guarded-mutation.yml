@@ -33,7 +33,7 @@
 #     and authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch
 #     (irreversible device operations), reader-native (coverage credentials), reader-offers (device assignment authority),
 #     public-map (irreversible publication of positions).
-#   not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
+#   not nightly: broker, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
 #     reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
 # The connector's nightly run covers connector and connector-hold; connector-deploy runs in the install-test job.
 # Flow lists and double-quoted strings only, so scripts/guarded_mutation.py can read this with the standard library.
@@ -44,6 +44,9 @@ scripts:
     path: core/scripts/mutation.py
     kind: python
     guarded:
+      - group: reader-health-token
+        ids: [vh1]
+        reason: "auth: reader-core's getHealth is refused without the service token"
       - group: sessions
         ids: [a1-a6]
         reason: "auth: expired, revoked, unknown and disabled-account sessions, session end on admin change"
@@ -152,6 +155,9 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: custody-use-and-end
+        ids: [cu1-cu13, cu15-cu22]
+        reason: "security and irreversible: who may use a delegated identity key and how, no key out of the port, and the end of custody with its wipe and audit"
       - group: migration-rebuild
         ids: [rb1-rb5]
         reason: "immutability: a table rebuild that breaks a foreign key is refused with nothing changed, and never runs inside an open transaction or leaves the checks off"
@@ -235,6 +241,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: reader-health-status
+        ids: [vh2-vh3]
+        reason: "health display: degraded and 503 of getHealth; its token check (vh1) is guarded"
       - group: log-events-detail
         ids: [er7-er13]
         reason: "paging, bounds, gaps and repeats of the in-memory log events; availability and ordering, no authority"
@@ -521,6 +530,9 @@ scripts:
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
     not_guarded:
+      - group: health-build
+        ids: [vf1]
+        reason: "health display: which commit the health answer names as the facade's own"
       - group: log-events-merge
         ids: [ae5-ae9]
         reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"

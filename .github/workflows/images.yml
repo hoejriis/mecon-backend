@@ -99,6 +99,7 @@ jobs:
             file: reader-backend/Dockerfile.facade
             user: '10001'  # reader-backend/Dockerfile.facade: USER 10001
             entrypoint: '["python", "-m", "mecon_reader_backend"]'  # reader-backend/Dockerfile.facade: ENTRYPOINT
+            build_env: --build-env  # GET /version answers the build from the image's environment
             inputs: '^(reader-backend/(Dockerfile\.facade|requirements\.lock|pyproject\.toml|src/.*)|scripts/(test_)?image_tar_check\.py|\.github/workflows/images\.yml|\.dockerignore)$'
     env:
       IMAGE: ${{ matrix.image }}
@@ -183,6 +184,7 @@ jobs:
           mkdir -p "$OUT"
           {
             echo "version=$version"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "registry=$registry"
             echo "target=$registry/$owner/$IMAGE:$version"
           } >> "$GITHUB_OUTPUT"
@@ -196,6 +198,7 @@ jobs:
             --target=runtime
             --build-arg=VERSION=${{ steps.tag.outputs.version }}
             --build-arg=REVISION=${{ github.sha }}
+            --build-arg=BUILT_AT=${{ steps.tag.outputs.built_at }}
             --destination=${{ steps.tag.outputs.target }}
             --tar-path=${{ env.OUT }}/image.tar
             --no-push
@@ -208,7 +211,7 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
           python3 scripts/image_tar_check.py "$OUT/image.tar" --user "$USER_ID" --revision "$GITHUB_SHA" \
-            --version "$VERSION" --entrypoint "$ENTRYPOINT"
+            --version "$VERSION" --entrypoint "$ENTRYPOINT" ${{ matrix.build_env }}
           ls -l "$OUT/image.tar"
       # Push runs only, after the build and the check. The credential directory is mode 700, owned by crane's user
       # (65532) so its step container can read it, and removed in an always() step, including when the push fails.

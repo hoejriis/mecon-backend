@@ -5,8 +5,14 @@
   read. The body is ``{"status": "ok"}``, or 503 ``core_unavailable`` when a probe cannot be written.
 - ``GET /readyz``: every module's migrations at head, the start's integrity check passed, and every writer queue
   under its bound. 200 ``{"status": "ready"}``, or 503 with short reasons that name no module and no queue.
+- ``GET /version``: the running build (``version.build_info``): service, version, commit and build time.
 
-The detail (instance id, versions) is behind the local operator command ``mecon-core status``, not on the routes.
+The rest of the detail (instance id, schema versions) is behind the local operator command ``mecon-core status``, not on
+the routes.
+
+With ``[identity]`` configured, reader-core's ``getHealth`` (``GET /reader/health``) answers behind the service token:
+``ok`` or ``degraded`` with the build's commit, from the same probe and checks as the two routes above, and 503
+``core_unavailable`` when the probe cannot be written.
 
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
@@ -87,6 +93,7 @@ from .logring import Ring
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
+from .version import build_info, version_route
 
 LOG = logging.getLogger("mecon_core.app")
 
@@ -323,10 +330,12 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     if identity is not None and identity.leases is None:
         identity.leases = build_leases(core)
     interval = core.cfg.health_probe_interval_s
+    build = build_info()
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
 
-    async def healthz(request: Request) -> JSONResponse:
+    async def writes_ok() -> bool:
+        """The last write probe's outcome; a new probe at most once per interval."""
         async with probe_lock:
             if last["at"] is None or monotonic() - last["at"] >= interval:
                 now = int(core.clock())
@@ -337,12 +346,14 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 except Exception:  # a probe not taken (CoreUnavailable) or not committed (SQLite error, timeout)
                     last["ok"] = False
                 last["at"] = monotonic()
-            ok = last["ok"]
-        if not ok:
+            return last["ok"]
+
+    async def healthz(request: Request) -> JSONResponse:
+        if not await writes_ok():
             return unavailable()
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
-    async def readyz(request: Request) -> JSONResponse:
+    async def not_ready() -> list[str]:
         reasons = []
         behind = await run_in_threadpool(core.at_head_missing)
         if behind:
@@ -351,10 +362,23 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             reasons.append("integrity check not passed")
         if core.full_queues():
             reasons.append("writer queue full")
+        return reasons
+
+    async def readyz(request: Request) -> JSONResponse:
+        reasons = await not_ready()
         if reasons:
             return JSONResponse({"status": "not_ready", "reasons": reasons}, status_code=503,
                                 headers={"Cache-Control": "no-store"})
         return JSONResponse({"status": "ready"}, headers={"Cache-Control": "no-store"})
+
+    async def reader_health(request: Request) -> JSONResponse:
+        """reader-core's ``getHealth``. It takes no caller, so it is not a ``core_operation``."""
+        if not identity.service_token_ok(request.headers.get("authorization")):
+            return JSONResponse(access.SERVICE_UNAUTHORIZED, status_code=401, headers={"Cache-Control": "no-store"})
+        if not await writes_ok():
+            return unavailable()
+        status = "degraded" if await not_ready() else "ok"
+        return JSONResponse({"status": status, "commit": build["commit"]}, headers={"Cache-Control": "no-store"})
 
     async def on_unavailable(request: Request, exc: Exception) -> JSONResponse:
         return unavailable()
@@ -458,8 +482,10 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 await run_in_threadpool(core.close)
                 LOG.info("mecon-core stopped: writers drained, files closed")
 
-    routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
+    routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"]),
+              version_route(build)]
     if identity is not None:
+        routes.append(Route("/reader/health", reader_health, methods=["GET"]))
         cursors = access.Cursors.from_file(identity.cfg.hmac_key_file)
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)

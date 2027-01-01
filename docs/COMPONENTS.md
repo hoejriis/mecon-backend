@@ -50,14 +50,14 @@ A **cloud full peer** is a Backend: it has accounts, sessions, an application SQ
 
 ## Public routes and internal routes
 
-Through the Proxy and any public reverse proxy, by explicit allowlist only ([`proxy/v1/routes.json`](../contracts/proxy/v1/routes.json), checked against the OpenAPI documents below):
+Through the Proxy and any public reverse proxy, by explicit allowlist only ([`proxy/v1/routes.json`](../contracts/archive/proxy/v1/routes.json), checked against the OpenAPI documents below):
 
 | Public route family | Contract | Notes |
 |---|---|---|
 | Reader REST and SSE, `/api/reader/v1` | [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Authenticated session, CSRF and Origin checks stay at the Backend |
 | Authorized observations | [`observations/v1`](../contracts/observations/v1/openapi.yaml) | Authenticated, capability-scoped |
 | Polled anonymous public map, `/api/public/v1` | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | Polled, not SSE |
-| Coverage upload | [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) (draft); both upload routes are on the Proxy allowlist of [`proxy/v1`](../contracts/proxy/v1/README.md), with `X-API-Key` passed through and never logged | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
+| Coverage upload | [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) (draft); both upload routes are on the Proxy allowlist of [`proxy/v1`](../contracts/archive/proxy/v1/README.md), with `X-API-Key` passed through and never logged | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
 | Static Reader assets | None | Served by the Backend |
 
 **Never through the Proxy:** [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml) and [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) routes, and any internal management route. They are internal, private-network calls gated by a per-deployment service token, and the allowlist is by public path, never by excluding an internal prefix.
@@ -73,8 +73,8 @@ The per-contract inventory (version, status, measured cases and replays, mutatio
 | Interface | Between | Contract status |
 |---|---|---|
 | Reader API | Reader and a full Backend | Published draft |
-| Broker profiles and Proxy | Backend, device, Connector and Proxy | Published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md)): interface only; the tunnel wire protocol is not chosen |
-| Broker discovery and failover | Device, Connector, Backend and brokers | Published draft ([`broker-discovery/v1`](../contracts/broker-discovery/v1/README.md)): interface only; target, not built; firmware status stated: what exists, what differs, what is missing |
+| Broker profiles and Proxy | Backend, device, Connector and Proxy | Published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/archive/proxy/v1/README.md)): interface only; the tunnel wire protocol is not chosen |
+| Broker discovery and failover | Device, Connector, Backend and brokers | Published draft ([`broker-discovery/v1`](../contracts/archive/broker-discovery/v1/README.md)): interface only; target, not built; firmware status stated: what exists, what differs, what is missing |
 | Reader endpoint discovery and failover | Reader and every endpoint | Published draft ([`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md)): implemented in part and not deployed (the public core serves the catalogue, identity answer, grants and session exchange, the facade serves the routes, the web Reader chooses an endpoint; the Proxy is not built, and a native client exists in the separate app repository, simulated only); what a browser cannot do is stated; the owner's three choices were answered on 2 December 2026 and none is open |
 | Cross-peer sends | Full peers of one Deployment | Published draft ([`cross-peer-sends/v1`](../contracts/cross-peer-sends/v1/README.md)): interface only; target, not built; how peers recognise one send attempt, which single peer transmits when more than one accepted it, what a partition does to an attempt in flight, and how peers of different versions read each other; its record is carried by the federation contract |
 | Federation | Full peers | Published draft ([`federation/v1`](../contracts/federation/v1/README.md)): interface only; target, not built; the application-state event and its conflict rules per entity kind, catch-up by cursors and snapshots with tombstones, signed requests between instances, the 3600-second isolation bound on grants and exchanged-session sends, compatibility between versions, the carrying of the attempt record, and retiring a peer with the wipe of its data after convergence and an owner confirmation |

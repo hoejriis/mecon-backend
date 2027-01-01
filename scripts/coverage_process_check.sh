@@ -7,11 +7,13 @@
 #   - with a config and an authority file holding one source and a native credential minted by the service's own
 #     `credentials new`, --check-config says on, /healthz answers {"status":"ok"}, an upload with that token is
 #     durable, the same upload with a wrong token is 401, and the token never appears in the service's output.
+#   - /version names the build from the environment, and scripts/smoke.sh --commit passes on it and fails on another.
 #
 #     scripts/coverage_process_check.sh [PYTHON]   (PYTHON: an interpreter with mecon_coverage installed; default python3)
 set -euo pipefail
 
 py=${1:-python3}
+repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
 pid=
 log=
@@ -57,6 +59,9 @@ except OSError:
 EOF
 }
 
+# What the image build stamps (coverage/Dockerfile).
+export VERSION=9.9.9 REVISION=0123456789abcdef BUILT_AT=2026-01-02T03:04:05Z
+
 # 1. No config: off.
 export MECON_COVERAGE_CONFIG="$t/absent.json"
 rc=0; out=$("$py" -m mecon_coverage --check-config) || rc=$?
@@ -76,6 +81,12 @@ export MECON_COVERAGE_CONFIG="$t/etc/config.json"
 test "$("$py" -m mecon_coverage --check-config)" = on
 start on
 test "$(code GET /healthz 2>&1 >/dev/null)" = '{"status":"ok"}'
+test "$(code GET /version 2>&1 >/dev/null)" = '{"service":"mecon-coverage","version":"9.9.9","commit":"0123456789abcdef","built_at":"2026-01-02T03:04:05Z"}'
+SMOKE_COVERAGE_URL="$base" "$repo/scripts/smoke.sh" --no-reader --commit 0123456789
+if SMOKE_COVERAGE_URL="$base" "$repo/scripts/smoke.sh" --no-reader --commit fedcba9876 > "$t/smoke.out"; then
+  echo "smoke.sh passed a coverage service of another commit" >&2; exit 1
+fi
+grep -q '^smoke: FAIL coverage-version: ' "$t/smoke.out"
 now=$(date +%s)
 body="{\"observations\":[{\"observation_id\":\"n_11111111111111111111111111111111\",\"kind\":\"rx\",\"captured_at\":$((now-60)),\"position\":{\"lat\":11.1,\"lon\":21.1},\"heard\":[{\"repeater_id\":\"4E\",\"id_bytes\":1,\"snr_db\":5}]}]}"
 answer=$(code POST /api/coverage/v1/observations "$tok" "$body" 2>&1 >/dev/null)

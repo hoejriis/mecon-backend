@@ -29,8 +29,7 @@ are previewed; after a report of loss, only a removal; anything else is ``device
 three is answered with the first answer before the device is looked at, since the change ended what the later checks
 look at (``dm-order``). This core holds no contest of a device id yet, so the cascade ends none. The custody of the
 device's identity key ends in the same transaction, naming the change (``ic-follows-assignment``,
-contracts/identity-custody/v1). **Known gap:** a pending offer of the device is not withdrawn yet
-(``dm-offer-one-pending``); Issue #498 does it in this transaction.
+contracts/identity-custody/v1), and the device's pending offer is withdrawn in it (``dm-offer-one-pending``).
 
 **An offer** (``device.offer``, contracts/device-management/v1 ``dm-offer``) is refused where an assignment would be, at the
 preview and again at the apply (``devices.offers.check``). The preview names the expiry it would have and the pending
@@ -433,7 +432,8 @@ class DeviceJobs:
     def _end_credentials(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, change: str, device_id: str,
                          now: int) -> tuple[int, dict]:
         """The apply of a removal, a revocation or a report of loss, in the apply's transaction: the device's open
-        jobs, tokens and identity key custody end, then the device's own change (its assignment, lifecycle, login and audit entry), then the
+        jobs, tokens and identity key custody end, then the device's own change (its assignment, lifecycle, login, pending
+        offer and the entries), then the
         preview is used and the answer is kept under the key. A database that refuses any of it (the audit
         included) refuses the whole change: nothing is kept."""
         try:

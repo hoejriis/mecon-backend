@@ -864,6 +864,15 @@ MUTANTS = [
     ("ow-u2", "the entry of a withdrawal does not name the account", OF,
      [('"offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=account_id,',
        '"offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=None,')], DM_TESTS),
+    # the end of a device's credentials withdraws its pending offer
+    ("oe-w1", "a removed, revoked or lost device stays offered", OF,
+     [('    if offered is not None:\n        _withdraw(conn, offered[0], now)\n        audit(', '    if False:\n        audit(')],
+     DM_TESTS),
+    ("oe-w2", "the withdrawal with the end of the credentials is not audited", OF,
+     [('        audit(conn, now, actor, "offer_withdrawn", fleet_id=done["fleet"], device_id=device_id, account_id=offered[1],\n              preview_id=preview_id, offer_id=offer_id(offered[0]))\n    return done', '    return done')],
+     DM_TESTS),
+    ("oe-w3", "the entry of that withdrawal does not name the fleet the device was in", OF,
+     [('"offer_withdrawn", fleet_id=done["fleet"],', '"offer_withdrawn", fleet_id=None,')], DM_TESTS),
 ]
 
 

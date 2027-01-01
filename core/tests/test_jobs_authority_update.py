@@ -501,7 +501,7 @@ REB = json.dumps({"op": "device.reboot", "args": {}})
 
 
 def test_step_5_lets_only_the_unnumbered_op_have_no_number(tmp_path):
-    path, c = fresh(tmp_path)
+    path, c = fresh(tmp_path, upto=5)
     other = connect(path)  # a connection opened before the step, used below
     with transaction(c):
         c.execute(JOB, (1, UPD))
@@ -534,7 +534,7 @@ def test_step_5_lets_only_the_unnumbered_op_have_no_number(tmp_path):
 
 
 def test_step_5_down_is_refused_while_a_request_has_no_number(tmp_path):
-    path, c = fresh(tmp_path)
+    path, c = fresh(tmp_path, upto=5)
     with transaction(c):
         c.execute(JOB, (1, UPD))
         c.execute(JOB, (2, REB))
@@ -548,7 +548,7 @@ def test_step_5_down_is_refused_while_a_request_has_no_number(tmp_path):
 
 
 def test_step_5_down_restores_step_4_and_up_again_keeps_every_row(tmp_path):
-    path, e = fresh(tmp_path)
+    path, e = fresh(tmp_path, upto=5)
     with transaction(e):
         e.execute(JOB, (1, REB))
         e.execute(ATT, (1, 1, 1, 3))
@@ -560,20 +560,20 @@ def test_step_5_down_restores_step_4_and_up_again_keeps_every_row(tmp_path):
         with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
             with transaction(e):
                 e.execute(sql, args)
-    assert M.up(e, jobs_api.MODULE) == [5]
+    assert M.up(e, jobs_api.MODULE, to=5) == [5]
     assert e.execute("SELECT job_number FROM jobs_attempts").fetchall() == [(3,)]
     assert e.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert M.down(e, jobs_api.MODULE, 0) == [5, 4, 3, 2, 1]
     e.close()
 
 
-def test_step_5_is_the_head_and_a_database_at_step_4_takes_it(tmp_path):
-    assert len(jobs_api.MODULE.steps) == 5
+def test_a_database_at_step_4_takes_step_5_and_the_head(tmp_path):
+    assert len(jobs_api.MODULE.steps) == 6
     path, c = fresh(tmp_path, upto=4)
     with transaction(c):
         c.execute(JOB, (1, REB))
         c.execute(ATT, (1, 1, 1, 9))
-    assert M.up(c, jobs_api.MODULE) == [5]
+    assert M.up(c, jobs_api.MODULE) == [5, 6]
     assert c.execute("SELECT job_number FROM jobs_attempts").fetchall() == [(9,)]
     c.close()
 
@@ -586,7 +586,7 @@ def snapshot(c: sqlite3.Connection) -> dict:
 
 def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up(rrig):
     """The rebuild of step 5 on a store that numbered jobs ran in (attempts, requests, deliveries, a status read):
-    every row of every jobs table is the same at step 4 and at step 5 again, and no foreign key breaks."""
+    every row of every jobs table is the same at step 4 and at the head again, and no foreign key breaks."""
     r = rrig
     for i in range(3):
         assert r.store.create(jobs_api.BACKEND, {"device": DEV, "command": {"op": "device.reboot", "args": {}}}) \
@@ -602,10 +602,10 @@ def test_a_populated_database_keeps_every_row_and_key_through_step_5_down_and_up
     before = snapshot(r.conn)
     for t in ("jobs_jobs", "jobs_attempts", "jobs_requests", "jobs_deliveries"):
         assert before[t], t
-    assert M.down(r.conn, jobs_api.MODULE, 4) == [5]
+    assert M.down(r.conn, jobs_api.MODULE, 4) == [6, 5]
     assert snapshot(r.conn) == before
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert M.up(r.conn, jobs_api.MODULE) == [5]
+    assert M.up(r.conn, jobs_api.MODULE) == [5, 6]
     assert snapshot(r.conn) == before
     assert r.conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert r.conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -631,7 +631,7 @@ def test_step_5_changes_only_the_two_table_texts_and_adds_its_two_triggers(tmp_p
     path, c = fresh(tmp_path, upto=4)
     at4 = schema_rows(c)
     assert not any("AUTOINCREMENT" in (r[3] or "").upper() for r in at4.values())  # no sqlite_sequence to carry
-    assert M.up(c, jobs_api.MODULE) == [5]
+    assert M.up(c, jobs_api.MODULE, to=5) == [5]
     at5 = schema_rows(c)
     changed = {n for n in at4 if at4[n] != at5.get(n)}
     assert changed == {"jobs_attempts", "jobs_requests"}

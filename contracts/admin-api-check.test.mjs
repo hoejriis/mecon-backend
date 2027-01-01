@@ -63,10 +63,10 @@ const destroy = (w, actor, action, target, key) => {
   return w.applyAction(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
 };
 
-test('the Admin API contract validates, with 99 cases', () => {
+test('the Admin API contract validates, with 100 cases', () => {
   const r = quiet(() => validateAdminApi());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 99);
+  assert.equal(r.cases, 100);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -162,7 +162,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.5');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
@@ -171,7 +171,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(Object.keys(ACTIONS).length, 13);
   assert.equal(Object.keys(ERRORS).length, 28);
   assert.equal(ROUTES.length, 20);
-  assert.deepEqual(TOKEN_AREAS, { readEvents: 'admin' });
+  assert.deepEqual(TOKEN_AREAS, { getBrokerStatus: 'admin', readEvents: 'admin' });
   assert.deepEqual([EVENTS_DEFAULT, EVENTS_MAX, EVENT_TEXT_MAX], [200, 1000, 128]);
   assert.deepEqual(Object.entries(ACTIONS).filter(([, a]) => a.destructive).map(([n]) => n), ['account.disable', 'account.grant_admin', 'account.revoke_admin', 'source.retire', 'node.restart', 'node.rotate_credential', 'node.remove']);
 });
@@ -626,6 +626,14 @@ test('the log events of both services are read on without a miss or a repeat, at
   assert.equal(w.readEvents(A, { limit: 1, device: 'dev-1' }).body.next_since, 999000.25, 'one service full with one left out, and nothing from the other');
 });
 
+test('only an agent token with the admin area and no fleet reads the broker status', () => {
+  const read = (actor, token) => { const r = world().getBrokerStatus(actor, token); return r.error?.code ?? r.status; };
+  assert.equal(read(A, { areas: ['fleet', 'admin'], fleet_id: null }), 200);
+  assert.equal(read(A, { areas: ['fleet'], fleet_id: null }), 'forbidden');
+  assert.equal(read(A, { areas: ['admin'], fleet_id: 'fl-a' }), 'forbidden');
+  assert.equal(read('u-owner-a', { areas: ['admin'], fleet_id: null }), 'forbidden');
+});
+
 test('only an agent token with the admin area and no fleet reads the log events, and none while the core is down', () => {
   const read = (w, token, query = {}) => { const r = w.readEvents(A, query, token); return r.error?.code ?? r.status; };
   const ops = { areas: ['devices', 'admin'], fleet_id: null };
@@ -759,6 +767,17 @@ test('the stable parts of a view: an account, a source, a node and a backup', ()
   const r = w.getBrokerStatus(A).body.brokers[0].devices;
   r.online = 99;
   assert.equal(w.nodes['node-3'].devices.online, 3, 'a view is a copy');
+  const st = w.getBrokerStatus(A).body;
+  assert.deepEqual(st.brokers.map((b) => [b.connected_since, b.subscriptions]), [[990000, 18], [null, 0]]);
+  assert.deepEqual([st.drops.unknown_device, st.drops.unverified], [2, 1]);
+  st.drops.unverified = 9;
+  assert.equal(w.brokerDrops.unverified, 1, 'the drops are a copy');
+  // A Backend that does not count them says nothing, never 0.
+  delete w.nodes['node-3'].connected_since;
+  delete w.nodes['node-3'].subscriptions;
+  w.brokerDrops = null;
+  const bare = w.getBrokerStatus(A).body;
+  assert.ok(!('drops' in bare) && !('connected_since' in bare.brokers[0]) && !('subscriptions' in bare.brokers[0]));
   const rotated = world();
   destroy(rotated, A, 'node.rotate_credential', 'node-3', 'k');
   assert.equal(rotated.secrets['node-3.credential'], 'rotated-credential-1');
@@ -858,6 +877,7 @@ test('an unexercised rule, error code, action, audit action, health, event kind 
 test('a document that could carry content, a credential or a key is refused, and so is a route that is not the reference\'s', () => {
   const edit = (fn) => (rj, wj, dir, readText, writeText) => { const d = parse(readText('openapi.yaml')); fn(d); writeText('openapi.yaml', JSON.stringify(d)); };
   refuses(edit((d) => { d.paths['/events'].get.security.pop(); }), /readEvents: not secured by the session cookie or an agent token/, 'the events without a token');
+  refuses(edit((d) => { d.paths['/status/brokers'].get.security.pop(); }), /getBrokerStatus: not secured by the session cookie or an agent token/, 'the broker status without a token');
   refuses(edit((d) => { d.paths['/audit'].get.security.push({ agentToken: [] }); }), /readAudit: not secured by the session cookie alone/, 'the audit with a token');
   for (const [name, key, value] of [['limit', 'maximum', 5000], ['limit', 'default', 100]]) refuses(edit((d) => { d.paths['/events'].get.parameters.find((p) => p.name === name).schema[key] = value; }), /event limits differ/, `event ${name} ${key}`);
   for (const name of ['device', 'request_id']) refuses(edit((d) => { d.paths['/events'].get.parameters.find((p) => p.name === name).schema.maxLength = 500; }), /event filters differ/, `event ${name}`);

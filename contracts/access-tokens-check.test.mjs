@@ -837,3 +837,7 @@ test('every case file replays on a fresh context, and every lookup fits the sess
   for (const [f, cf] of Object.entries(ctx.files)) for (const c of cf.cases) assert.deepEqual(replayCase(c, ctx), [], `${f} ${c.id}`);
   for (const via of ['api', 'hold', 'dfu']) assert.ok(ctx.refusals[via].size >= 1, via);
 });
+
+test('the validator refuses a profile that builds on no contract', () => {
+  refuses((r, w) => { const p = r('profile.json'); p.builds_on.x = 'nowhere/v1'; w('profile.json', p); }, /builds_on\.x: nowhere\/v1 is not a contract directory/, 'a contract that is not there');
+});

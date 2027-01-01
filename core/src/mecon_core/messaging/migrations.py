@@ -10,6 +10,12 @@ when no one held it, and on every other kind). A ``device_status`` row reaches a
 the device both when the row was recorded (``holder_id``) and when it is read (its live assignment then). A time
 column cannot say which of two assignments in the same second was live, so the holder is recorded with the row.
 Rows written before this step have no holder and reach no one.
+
+Step 3: the message history. A conversation belongs to the account that held the device when its messages were recorded
+(``holder_id``, with the device): it is read only by that account while it still holds that device. So a new holder of a
+device gets nothing of the former holder's history, and a user the device was taken from reads none of it.
+``messaging_messages.initial`` is 1 for a row recorded before its holder had ever signed in: it is read without a mark
+(Reader API draft 25, the initial read mark). ``messaging_read_marks`` holds each account's own mark.
 """
 from __future__ import annotations
 
@@ -42,6 +48,55 @@ ALTER TABLE messaging_events ADD COLUMN holder_id TEXT;
 """,
         down="""
 ALTER TABLE messaging_events DROP COLUMN holder_id;
+""",
+    ),
+    Step(
+        3,
+        up="""
+CREATE TABLE messaging_conversations (
+    conversation_id  TEXT    PRIMARY KEY,
+    device_id        TEXT    NOT NULL,
+    holder_id        TEXT    NOT NULL,
+    identity_id      TEXT    NOT NULL,
+    target_kind      TEXT    NOT NULL CHECK (target_kind IN ('contact', 'channel')),
+    target_id        TEXT    NOT NULL,
+    title            TEXT    NOT NULL,
+    last_activity_at INTEGER NOT NULL,
+    last_seq         INTEGER NOT NULL,
+    UNIQUE (device_id, holder_id, identity_id, target_kind, target_id)
+) WITHOUT ROWID;
+CREATE INDEX messaging_conversations_holder ON messaging_conversations (holder_id, last_activity_at, last_seq);
+CREATE TABLE messaging_messages (
+    seq             INTEGER PRIMARY KEY,
+    message_id      TEXT    NOT NULL UNIQUE,
+    conversation_id TEXT    NOT NULL REFERENCES messaging_conversations (conversation_id) ON DELETE CASCADE,
+    direction       TEXT    NOT NULL CHECK (direction IN ('inbound', 'outbound')),
+    source_path     TEXT    NOT NULL CHECK (source_path IN ('backend', 'ble', 'unknown')),
+    sender_label    TEXT,
+    text            TEXT    NOT NULL,
+    observed_at     INTEGER NOT NULL,
+    attempt_id      TEXT,
+    packet_hash     TEXT    CHECK (packet_hash IS NULL OR (length(packet_hash) = 16
+                                   AND packet_hash NOT GLOB '*[^0-9A-F]*')),
+    initial         INTEGER NOT NULL CHECK (initial IN (0, 1))
+);
+CREATE INDEX messaging_messages_conversation ON messaging_messages (conversation_id, seq);
+CREATE UNIQUE INDEX messaging_messages_packet ON messaging_messages (conversation_id, packet_hash)
+    WHERE packet_hash IS NOT NULL;
+CREATE TABLE messaging_read_marks (
+    conversation_id TEXT    NOT NULL REFERENCES messaging_conversations (conversation_id) ON DELETE CASCADE,
+    account_id      TEXT    NOT NULL,
+    up_to_seq       INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, account_id)
+) WITHOUT ROWID;
+""",
+        down="""
+DROP TABLE messaging_read_marks;
+DROP INDEX messaging_messages_packet;
+DROP INDEX messaging_messages_conversation;
+DROP TABLE messaging_messages;
+DROP INDEX messaging_conversations_holder;
+DROP TABLE messaging_conversations;
 """,
     ),
 )

@@ -3,7 +3,7 @@
  * Mutation check for the broker discovery and failover contract checks: the fake selector
  * (broker-discovery-reference.mjs) and the validator (validate-broker-discovery.mjs). A fake that no case catches
  * when broken proves nothing, so each rule of the fake and each check of the validator is broken once.
- * Run from contracts/:   node scripts/mutation-broker-discovery.mjs
+ * Run from contracts/:   node archive/scripts/mutation-broker-discovery.mjs
  *
  * It runs the unmutated tests first as a control and aborts if they fail. Each mutant then breaks one rule in the
  * source (the pattern must occur exactly once) and runs `node --test broker-discovery-check.test.mjs`. A mutant counts
@@ -15,11 +15,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { repoPath, selectChanged } from '../../scripts/lib/select-changed.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const R = 'broker-discovery-reference.mjs';
-const V = 'validate-broker-discovery.mjs';
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const R = 'archive/broker-discovery-reference.mjs';
+const V = 'archive/validate-broker-discovery.mjs';
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>}>} */
 const MUTANTS = [
@@ -133,12 +133,12 @@ const MUTANTS = [
 const SELECTED = selectChanged(MUTANTS, {
   fileOf: (m) => repoPath(m.file, ROOT),
   patternsOf: (m) => m.edits.map(([from]) => from),
-  always: ['scripts/mutation-broker-discovery.mjs', 'broker-discovery-check.test.mjs'].map((p) => repoPath(p, ROOT)),
+  always: ['archive/scripts/mutation-broker-discovery.mjs', 'archive/broker-discovery-check.test.mjs'].map((p) => repoPath(p, ROOT)),
 });
 if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
 
 const runTests = () => {
-  const r = spawnSync('node', ['--test', '--test-reporter=spec', 'broker-discovery-check.test.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 180000 });
+  const r = spawnSync('node', ['--test', '--test-reporter=spec', 'archive/broker-discovery-check.test.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 180000 });
   const out = `${r.stdout}\n${r.stderr}`;
   const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
   return { status: r.status, signal: r.signal, named, out };

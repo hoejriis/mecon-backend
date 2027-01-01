@@ -7,7 +7,8 @@
     mecon-core [--config PATH] status                      instance id, versions and migration state, read from the
                                                            data directory
     mecon-core [--config PATH] backup DIR                  online backup of every file into a new directory in DIR
-    mecon-core restore-check FILE                          check a backup copy (sha256, integrity, migration state)
+    mecon-core restore-check FILE_OR_DIR                   check one backup copy (sha256, integrity, migration state),
+                                                           or a whole backup against its SHA256SUMS
     mecon-core [--config PATH] migrate up [--module M [--to N]]
     mecon-core [--config PATH] migrate down --module M [--to N]
                                                            online backup first; the service must be stopped
@@ -36,6 +37,10 @@
     mecon-core [--config PATH] unassign DEVICE
     mecon-core [--config PATH] access audit [--fleet FLEET | --device DEVICE]
                                                            the devices audit log, ids and times only (JSON lines)
+    mecon-core [--config PATH] token mint --account ACCOUNT --area AREA [--area AREA ...] [--access read|write]
+                      [--fleet FLEET] [--label LABEL] [--expires-in-s N]
+                                                           an agent token without a browser session, on a throwaway
+                                                           test stack only: refused unless MECON_TEST_STACK=1
     mecon-core [--config PATH] signer keygen FILE [--avoid INSTANCE_ID ...]
                                                            a new manager key in the new file FILE (mode 600); prints
                                                            only the public key and the instance id derived from it,
@@ -139,6 +144,7 @@ from .federation import api as federation_api
 from .identity import api as identity_api
 from .registry import MODULES
 from .service import Core, secure_process
+from .tokens import api as tokens_api
 
 LOG = logging.getLogger("mecon_core.cli")
 
@@ -161,7 +167,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="instance id, versions and migration state, read from the data directory")
     b = sub.add_parser("backup", help="online backup into a new directory under DIR")
     b.add_argument("dir")
-    r = sub.add_parser("restore-check", help="check a backup copy")
+    r = sub.add_parser("restore-check", help="check a backup copy, or a whole backup directory")
     r.add_argument("file")
     m = sub.add_parser("migrate", help="apply or undo migration steps (backup first)")
     m.add_argument("direction", choices=["up", "down"])
@@ -260,6 +266,16 @@ def _parser() -> argparse.ArgumentParser:
     lr.add_argument("key_id")
     en = sub.add_parser("enrolment", help="device enrolment").add_subparsers(dest="action", required=True)
     en.add_parser("status", help="whether the config turns device enrolment on (exit 0 on, 1 off)")
+    tk = sub.add_parser("token", help="access tokens, on a throwaway test stack only").add_subparsers(
+        dest="action", required=True)
+    tm = tk.add_parser("mint", help="mint an agent token and print its secret; refused unless MECON_TEST_STACK=1")
+    tm.add_argument("--account", required=True, help="the Instance Admin the token acts for: its id or its address")
+    tm.add_argument("--area", action="append", required=True, choices=tokens_api.store.AREAS,
+                    help="an area the token reaches; repeat for more")
+    tm.add_argument("--access", choices=tokens_api.store.ACCESS, default="read")
+    tm.add_argument("--fleet", help="bind the token to this fleet")
+    tm.add_argument("--label", default="throwaway stack")
+    tm.add_argument("--expires-in-s", type=int)
     dp = sub.add_parser("deployment", help="this peer as its Deployment's authority").add_subparsers(
         dest="action", required=True)
     dc = dp.add_parser("create", help="a new Deployment: root key file, recovery file; prints only public values")
@@ -303,12 +319,17 @@ def main(argv: list[str] | None = None) -> int:
         return _new_root(args)
     if args.command == "restore-check":
         try:
-            report = B.restore_check(args.file, MODULES)
+            check = B.restore_check_set if os.path.isdir(args.file) else B.restore_check
+            report = check(args.file, MODULES)
         except B.CheckFailed as e:
             _say(f"restore-check failed: {e}")
             return 1
         print(json.dumps(report, sort_keys=True))
         return 0
+    if args.command == "token" and not tokens_api.commands.test_stack(os.environ):
+        _say(f"token mint refused: it works only on a throwaway test stack ({tokens_api.commands.TEST_STACK_ENV}=1); "
+             f"mint a token in the Reader, signed in as an Instance Admin")
+        return 1
     path = config_path(args.config)
     try:
         cfg = load(path)
@@ -363,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         return _broker(core, args)
     if args.command == "custody":
         return _custody(core, args)
+    if args.command == "token":
+        return _token(core, args)
     if args.command == "leases":
         return _leases(core, args)
     return 2
@@ -637,6 +660,8 @@ def _authority_change(core: Core, conn: sqlite3.Connection, args: argparse.Names
     out = {"deployment_id": held.deployment_id, "dak": held.dak, "authority_epoch": held.authority_epoch,
            "authority_revision": held.authority_revision, "authority_set": held.authority_set,
            "authority_set_sig": held.authority_set_sig}
+    if args.action == "rotate-root":
+        out["root_chain_link"] = federation_api.root_links(conn)[-1]
     _say(f"{name}: done; set [signer] authority_revision = {held.authority_revision} and restart the serving "
          f"process, which holds the earlier root")
     print(json.dumps(out, sort_keys=True), flush=True)
@@ -886,6 +911,26 @@ def _custody(core: Core, args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
+    return 0
+
+
+def _token(core: Core, args: argparse.Namespace) -> int:
+    """``token mint`` on this host's data directory, on a throwaway test stack (``main`` has checked). The secret alone
+    goes to stdout, once; the token's id to stderr."""
+    status = _prepare(core, "token mint")
+    if status is not None:
+        return status
+    conn = connect(core.path(tokens_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    try:
+        row, secret = tokens_api.commands.mint_agent(conn, args.account, args.area, args.access, args.label, args.fleet,
+                                                     args.expires_in_s, int(core.clock()))
+    except (tokens_api.store.Refusal, identity_api.IdentityRefused) as e:
+        _say(f"token mint refused: {e}")
+        return 1
+    finally:
+        conn.close()
+    _say(f"minted {row.id} ({args.access}: {', '.join(args.area)})")
+    print(secret, flush=True)
     return 0
 
 

@@ -429,7 +429,7 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     for module in ("identity", "messaging"):
         with pytest.raises(M.MigrationRefused, match=f"devices.* depends on {module}"):
             core.migrate_down(module, to=0)
-    assert core.schema_versions()["identity"] == 4
+    assert core.schema_versions()["identity"] == 5
     with pytest.raises(M.MigrationRefused, match="tokens, custody depends on devices"):
         core.migrate_down("devices", to=0)
     core.migrate_down("devices")  # step 7 (a move's entry) only: nothing depends on it
@@ -451,8 +451,8 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
         core.migrate_down("identity", to=0)
     core.migrate_down("coverage_sources")
     core.migrate_down("identity", to=0)
-    assert core.schema_versions() == {"messaging": 2, "identity": 0, "devices": 0, "observations": 3,
-                                      "federation": 3, "operations": 4, "tokens": 0, "jobs": 5,
+    assert core.schema_versions() == {"messaging": 3, "identity": 0, "devices": 0, "observations": 3,
+                                      "federation": 4, "operations": 4, "tokens": 0, "jobs": 6,
                                       "coverage_sources": 0, "custody": 0, "leases": 1}
     with pytest.raises(M.MigrationRefused, match="devices depends on identity, which is at step 0"):
         core.migrate_up("devices")

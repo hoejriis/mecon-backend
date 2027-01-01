@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .config import read_secret_file
@@ -107,6 +107,12 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="events"),
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core", area="events"),
+    # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
+    # and the caller's read mark (markConversationRead). Message text: the assignee only.
+    Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="messaging"),
+    Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="messaging", write=True),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with
@@ -141,6 +147,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api getBrokerStatus: the brokers this core is attached to, the Instance Admin's alone. The resource is the
+    # instance: only the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area,
+    # and one that names a fleet is refused: the status is of the whole Deployment.
+    Capability("brokers.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               area="admin"),
     # admin-api readEvents: the core's own last log events, the Instance Admin's alone. The resource is the instance: only
     # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
     Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,
@@ -539,7 +550,7 @@ def refusal(r: Refused) -> JSONResponse:
     return _json(404, NOT_FOUND)
 
 
-Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict]]]
+Answer = Callable[[Allowed, dict], Awaitable[tuple[int, "dict | None"]]]  # None: an answer with no body (204)
 
 
 Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
@@ -587,6 +598,8 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
             return refuse(r)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
+        if out is None:
+            return Response(status_code=status, headers=NO_STORE)
         return _json(status, out)
 
     endpoint.core_operation = (operation, capability)  # type: ignore[attr-defined]

@@ -4,17 +4,18 @@ The public Backend core: a Starlette and uvicorn process (Python 3.11 or later) 
 integrity checks, backup, config and internal health routes, and the `identity` module: invitation-only accounts,
 magic-link sign-in, sessions and their revocation. The `devices` module holds fleets, fleet roles, device records and
 their assignment to accounts, managed by operator commands (see [Devices and access](#devices-and-access)); the
-`messaging` module holds the event log; the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
+`messaging` module holds the event log and the message history (see [Message history](#message-history)); the `tokens` module holds access tokens (see [Access tokens](#access-tokens));
 the `coverage_sources` module holds the sources, native credentials and consent records of the Reader API's native
 coverage credentials (see [Coverage sources](#coverage-sources));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
 contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet; the `custody`
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
-serves the login and logout operations, `listDevices` and `readEvents`; of the access-tokens contract it serves
+serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
+`markConversationRead` and `listMessages`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls; no route serves messages, sends, identities, observations or federation
-yet.
+operations as internal routes the facade calls; no route serves sends, identities, contacts, channels, observations or
+federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
 
@@ -39,13 +40,15 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   Admin API raises, and the numbering of its actions (`act-<n>`, never given twice); neither ever goes down.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
-  [Native push tokens](#native-push-tokens)), and, from step 4, the pushes that wait for the sender (see
-  [The native push sender](#the-native-push-sender)).
+  [Native push tokens](#native-push-tokens)), from step 4, the pushes that wait for the sender (see
+  [The native push sender](#the-native-push-sender)), and, from step 5, when each account first signed in (see
+  [Message history](#message-history)).
 - `devices` holds fleets, fleet roles, device records, assignments and their audit log (see
   [Devices and access](#devices-and-access)).
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
-  [The reader-core operations](#the-reader-core-operations)).
+  [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
+  and read marks), served as the four conversation operations (see [Message history](#message-history)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -91,8 +94,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - **Files.** The modules share one file, `<data_dir>/core.sqlite3`. A module may declare its own file instead
   (`ModuleSpec(file=...)`), which gets its own `schema_migrations` table and its own writer. No transaction spans two
   files. No module declares its own file yet.
-- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` and a busy timeout
-  (`busy_timeout_ms`, 5000 by default).
+- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` (a
+  removed value is overwritten in the file) and a busy timeout (`busy_timeout_ms`, 5000 by default).
 - **Writers.** Each file has one writer: one write connection on its own thread, behind a bounded queue
   (`writer_queue`, 1000 jobs by default). A job runs inside one `BEGIN IMMEDIATE` ... `COMMIT`, and its caller gets
   the answer only after the commit has returned. When the queue is full, a new job is refused at once and nothing of
@@ -144,20 +147,29 @@ foreign key, an index and a trigger.
   - is synced to disk, and gets a `<name>.sha256` file in `sha256sum` format.
 
   The set goes into a new directory `mecon-core-<UTC time>` under `<dir>`. It is written as `.partial` and renamed
-  only when every copy has passed. `<dir>` can be the deployment's export directory, which is synced off the host.
+  only when every copy has passed. `SHA256SUMS` is written last and names every copy and the sealed root: one digest
+  over the whole set, which `sha256sum -c` reads too. It finds a damaged, missing or exchanged file. It is not a
+  signature: keep the set where only trusted hands can change it. `<dir>` can be the deployment's export directory, which is synced off the host.
 - **A backup carries one secret.** With `[deployment]`, the set also holds `root-seal.json` (mode 600, with its
   `.sha256`): the Deployment's root key sealed to the recovery key (see
   [The Deployment authority](#the-deployment-authority)). Only the recovery file with its passphrase opens it. The
   backup holds no other key: no manager key, no genesis key, no session or credential value. A core with
   `[deployment]` whose root key file fails its checks, or is not the Deployment's current root, makes no backup.
+  Neither does a core whose data directory holds a Deployment while its config has no `[deployment]`
+  (`root_not_held`): a backup without the root could move no device in a recovery. The exception is an imported
+  Deployment, for which no seal can be made at all: it is copied without one.
   `mecon-core deployment open-sealed-root <backup> <recovery file>` checks that the seal opens (the passphrase is asked
   at the terminal) and prints the root's public key only. The backups `migrate` takes first carry no seal.
+- **Write-only arguments of an open job are in a backup.** A job that has not ended holds its write-only values (they
+  are still to be delivered), and the copy carries them as the file does; a job that has ended carries none (see
+  [Device-management operations and write-only arguments](#device-management-operations-and-write-only-arguments)).
 - `mecon-core restore-check <file>` checks a copy without changing it:
   - the sha256 file, when there is one, must match;
   - a scratch copy must pass the full integrity check;
   - its migration state must be one this code accepts.
 
-  It prints a report and exits 1 with the reason when the copy fails.
+  Given a backup's directory it checks the whole set: exactly the files `SHA256SUMS` names, with those digests, and
+  every database copy as above. A backup made before `SHA256SUMS` existed is checked file by file. It prints a report and exits 1 with the reason when the copy fails.
 
 ## Config
 
@@ -464,10 +476,11 @@ and the offer of a device to an account from the device-management API (see [Enr
 ### Enrolment
 
 `devices.enrolment` serves the enrolment of contracts/device-management/v1 (`createEnrolment`, `bindEnrolment`,
-`confirmEnrolment`, `getEnrolment`, and `cancelJob` for an enrolment's job), as core operations the facade calls:
+`confirmEnrolment`, `getEnrolment`, `listEnrolments`, and `cancelJob` for an enrolment's job), as core operations the facade calls:
 
     POST /device-management/enrolments/create   {caller, fleet_id, idempotency_key, request}
     POST /device-management/enrolments/read     {caller, enrolment_id}
+    POST /device-management/enrolments/list     {caller}
     POST /device-management/enrolments/bind     {caller, enrolment_id, request}
     POST /device-management/enrolments/confirm  {caller, enrolment_id, request}
     POST /device-management/enrolments/cancel   {caller, job_id}
@@ -526,11 +539,10 @@ broker_ca = "..."                   # and broker_ca (base64 DER, at most 1920 ch
   topics), `DeviceVerifier` (a `resp` envelope opened with the device's enrolled key) and the `Reach` port's
   `node_key`.
 - **Not in this slice:** contests of a device id another key claims (the claim is refused and nothing is opened),
-  the local unlock secret, the federated assignment event, the job reads (`getJob`, `listJobs`) of an enrolment's job
-  (it lives on the enrolment's row).
-- **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 35 enrolment cases (`cases/enrol.json`)
-  through the routes: 34 cases and 248 operation steps; `enr-33` (the unlock secret) is skipped, and so are the steps
-  of operations this core does not serve (the job reads, `readAudit`, capabilities, previews and the
+  the local unlock secret, the federated assignment event.
+- **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 39 enrolment cases (`cases/enrol.json`)
+  through the routes, all but one; `enr-33` (the unlock secret) is skipped, and so are the steps
+  of operations the replay does not map (`readAudit`, capabilities, a device's read and the
   reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
   guarantees below the code and the jobs ports. `tests/test_enrolment_enabled.py` checks the `[enrolment]` table, that
   the routes answer 404 without it, a made-up device enrolled end to end (open, bind, confirm) through an app built from
@@ -741,7 +753,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
   the session-lookup area an agent token must hold to use it (none for `tokens.manage`: no token reaches it) and
   whether it writes. The three reader rows, `tokens.manage` (the caller's own account) and the three enrolment rows
   (`enrolment.create`, `enrolment.complete`, `enrolment.read`) and the two device-read rows (`device.read`,
-  `fleet.inventory`) are served; no other device-management row is.
+  `fleet.inventory`) are served, and `jobs.read` and `brokers.read` (this core's own rows); no other device-management row
+  is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused
@@ -786,8 +799,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-Both are `core_operation`s, so the service token, the body, the core's availability and the caller's session are
-checked first, in that order, as reader-core says.
+These and the [message history](#message-history) operations are `core_operation`s, so the service token, the body,
+the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
   The list joins `scope()` in its own query and is paged by device id: a page holds `limit` (1 to 200, default 50)
@@ -818,6 +831,59 @@ checked first, in that order, as reader-core says.
 - A reassignment (an unassignment, then an assignment) sends `authorization_changed` to the former and to the new
   assignee, written by the assignment triggers, and to nobody else. The core ends no session for it: scope is read
   from the tables on every call.
+
+### Message history
+
+The core serves reader-core `listConversations`, `getConversation`, `markConversationRead` and `listMessages`
+(`POST /reader/conversations/list`, `/get`, `/mark-read` and `/reader/messages/list`). Messages enter through
+`messaging.api.record_message`, in the caller's write transaction. **Nothing in the core receives messages yet**, so a
+running core's history is empty.
+
+- **Scope.** A conversation records its device and the account that held the device when the messages were recorded.
+  Each query requires both: the caller is that account, and the device is assigned to them now (capability
+  `messaging.read`, the assignee only; a Fleet Owner and an Instance Admin read no one else's). A user a device was
+  taken from reads nothing of it, a new holder gets nothing of the former holder's history, and a conversation that is
+  missing or not the caller's is the same 404. Conversation ids are therefore per caller. A message for a device no one
+  holds is not recorded.
+- **Order.** Messages are ordered by the order the core recorded them in, newest first; conversations by their newest
+  message's time. Lists are paged with signed cursors (`limit` 1 to 200, default 50); a cursor of another list, account
+  or conversation is 422 `invalid`.
+- **Read marks.** `markConversationRead` (capability `messaging.mark_read`; an agent token needs `write` access) moves
+  the account's mark up to a message of the conversation, never back; an `up_to` that is not one of its messages is 422
+  `validation_failed`. `unread_count` counts every message above the mark. With no mark, the messages recorded before
+  the account first signed in are read (the initial read mark; `identity` keeps that first sign-in after the session is
+  gone). The count is capped at 999, with `unread_count_capped: true` above it.
+- A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
+  conversation already holds records nothing new.
+- Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
+  `messaging` as `unavailable`, since identities, contacts, channels and sends are not served.
+
+### An operator's reads
+
+What a tool with an agent token (or a session) reads of the Deployment's work, each a `core_operation` with one area:
+
+    POST /device-management/jobs/list         {caller, device_id?}     listJobs         fleet
+    POST /device-management/jobs/read         {caller, job_id}         getJob           fleet
+    POST /device-management/enrolments/list   {caller}                 listEnrolments   fleet
+    POST /device-management/enrolments/read   {caller, enrolment_id}   getEnrolment     fleet
+    POST /jobs/brokers/status                 {caller}                 getBrokerStatus  admin
+
+- **The area.** A token without the route's area is `forbidden`, whatever else it holds; `admin` does not stand in for
+  `fleet`. A token that names a fleet reads the jobs and enrolments of that fleet only, and never the broker status.
+- **Jobs.** The caller's own jobs and those of the enrolments the caller opened or is named by. Every core serves the two
+  reads, over what is stored: they open no job store, because opening one is a boot that ends the leases of the broker
+  worker's. The previews, the apply and the cancel are still served only to an app given a `DeviceJobs`, which no
+  configuration does. A job written straight to the job store, not through a preview, has no caller's record and is in no
+  list.
+- **Enrolments.** `listEnrolments` lists exactly what `getEnrolment` answers the caller, oldest first, with no nonce in it.
+  Both need the `[enrolment]` table.
+- **The broker status** (contracts/admin-api/v1, `jobs.broker_status`; capability `brokers.read`, an Instance Admin's
+  alone) is what this core's own broker sessions say: each broker of `[broker]` as `broker-1` (the primary), `broker-2`
+  and so on, with its `host:port` as the label, whether a session is up, when it began, how many topics it is subscribed
+  to, how many devices are online on it, unknown and offline, and the messages dropped since the start by reason. A core
+  without `[broker]` lists none. It holds no login, credential or device id.
+- **Tests.** `tests/test_token_reads.py`: every route against every area, the fleet bound, the nonce, the job store left
+  alone, and each figure of the status.
 
 ### Fleet reads
 
@@ -978,6 +1044,10 @@ of token, each minted by a person at a browser session, never by a token.
   `invalid_expiry`, and a rate limit outside 1 to 600 a minute is 422 `invalid_value`: refused, never clamped.
 - **The secret** is `mtk_` and 256 random bits in hex, returned once by the mint. Only its sha256 is stored; the
   database refuses any other value in that column. A list shows the token's record, never its secret or hash.
+- **On a throwaway test stack only**, `mecon-core token mint --account ADMIN --area AREA` mints an agent token with no
+  browser session and prints its secret. It is refused, before the config or the data directory is read, unless the
+  process runs with `MECON_TEST_STACK=1`; only [`deploy/throwaway`](../deploy/throwaway/README.md) sets that
+  (`scripts/test_throwaway_flag.py` fails on any other file that names it). Who may mint, the binding, the lifetime and the audit entry are the mint's own.
 - **The list and the revoke by id are the minter's only**, whoever the caller is, an Instance Admin and a fleet owner
   included. Anyone else's token id is 404 `not_found`, like one that does not exist, and the token is untouched. An
   owner or an Instance Admin cuts off another person's device token through the device or the person (the
@@ -1415,6 +1485,9 @@ deployment_id = "dep_<32 lowercase hex>"  # as deployment create printed it
   again, and the set carries the newest 16 revoked. `mecon-core deployment rotate-root` draws a new root key: the OLD
   root signs a rotation statement (`MECON-DAKROT-v1`, 0x00, then the compact JSON of the firmware's section 3.2), the
   new root is stored at the next epoch (a chain holds at most 16 links) and signs the next set, all in one transaction.
+  The old root also signs the endpoint catalogue's chain link to the new one, which is stored and printed as
+  `root_chain_link`: the old root is gone afterwards, and nobody could sign it later (see
+  [Endpoint discovery](#endpoint-discovery)).
   The new seed is written beside the root key file first and replaces it only after the commit; a stop in between
   makes the start refuse with `root_not_held`, and `deployment finish-rotation` moves the waiting file into place.
   `statements_from` gives the statements a device at an epoch needs, at most 8; a device further behind needs the cable.
@@ -1526,6 +1599,13 @@ signature}`, signed beforehand by the key each leaves: the core never holds the 
 `expires_at`, `endpoints` (each `id`, `kind`, `instance_id`, `instance_key`, `origin`, `tls`, optional `rtt_hint_ms`)
 and `revoked_instances`. A spec is at most 64 KiB. Raising `version` and re-issuing is the operator's: change the
 file, then restart the core.
+
+After `deployment rotate-root` the file need not change. The start adds the stored links that continue its
+`root_chain`, takes the new `root_key`, and serves `version` plus one for each link added, so every client sees a newer
+catalogue that it can follow from the root it holds. When you next change the file, add the printed links and the new
+`root_key` yourself or leave both out, and in either case raise `version` above the one served last. A rotation made
+before the core stored links has none: its link must be signed with the old root key. Without that key, the recovery
+key can sign a link straight from the genesis key to the new root, but a client that holds the old root enrols again.
 
 - **The start refuses** (`StartRefused`, naming the setting or member, never a key or a path) unless:
   `deployment_id` is `[deployment].deployment_id` and is `dep_` and the first 32 hex digits of the SHA-256 of the 32 raw
@@ -1647,6 +1727,46 @@ mints a session, so every rule has a test that fails when it is broken and a mut
   device and gateway, a device or a gateway moved to another fleet between two deliveries, a gateway of another fleet,
   a blocked device halting re-delivery, the presence rule, and one job from create through signing, delivery and the
   device's answer. `scripts/mutation-jobs.py` breaks the ports and the presence rule one at a time too.
+
+### Device-management operations and write-only arguments
+
+`jobs.dm` serves the contract's job routes over the job store (`previews/create`, `previews/apply`, `jobs/read`,
+`jobs/list` and `jobs/cancel`, under `/device-management`). Every argument of every operation is classified in one
+table, `jobs.dm_args.ARGUMENTS`: **plain**, or **write-only** (a console line, and the value of a broker credential or a
+Wi-Fi secret in a change of settings). The table is closed by default:
+
+- A request names only operations and arguments the table holds. Any other member is `invalid_value`, and nothing is
+  kept. A change of settings names 1 to 16 distinct keys of the catalogue; a secret is never one of them.
+- A read (an apply's answer and its replay, `getJob`, `listJobs`, `cancelJob`, the store's own view of a job) shows
+  plain arguments and leaves a write-only one out: the member is omitted, so not even its length is shown (the contract
+  names no marker; the audit names ids, and a console line's length in a member of its own). An argument the table does
+  not name is left out of a read as well, and the signed bytes of a command that holds a write-only argument are not
+  shown.
+- No log line carries a write-only value; the apply's log line names the job with its plain arguments only.
+
+`tests/test_jobs_dm_args.py` walks the table against `contracts/device-management/v1/openapi.yaml` (every operation of
+its requests and every job operation, each argument, each member marked secret), so a change of the contract or of the
+table that leaves them apart fails there. No operation that takes a write-only argument is carried yet.
+
+**Storage.** An open job holds its write-only values, because they are to be delivered: in its command and request
+body, its arguments, the signed bytes of its attempts and requests, and its preview's arguments until the apply. When
+the job reaches any terminal state (`succeeded`, `failed`, `refused`, `cancelled`, `expired`, `unknown`), the same
+transaction that ends it removes them from every one of those columns: the command, request body and arguments are
+rewritten with the write-only members left out (plain arguments stay), and signed bytes that carried them become the
+text `redacted`. The apply's first answer, the state, the outcome, the attempts' numbers and deliveries and the plain
+arguments stay, so a replay of the apply still answers the first body. A preview that expires unused, or is consumed
+by an apply, loses its arguments at the next operation (`jobs_dm_previews.scrubbed` marks it). When a job store is
+opened, the same removal runs for every job already terminal and every preview already consumed or expired, so a
+database written before the rule is cleaned at its next start; it can be repeated. Step 6 of the jobs migrations lets
+a closed job's copies shrink and nothing else. The removal reaches the files as well: `secure_delete` overwrites the
+freed bytes, and after the commit the write-ahead log, which keeps earlier versions of a page, is moved into the file
+and cut to nothing. While a reader still uses the log it stays, and the next transaction of the writer tries again. The audit holds ids only, an apply's answer is the masked view, and a
+control (`job.get`, `job.cancel`) names a job number: no other table ever held a value.
+
+**A backup of an open job carries its write-only values.** The online backup copies the file as it is, so a job that
+has not ended is in the copy with its arguments, as it is in the database (same mode, `0600`). They are not stripped,
+because a restored copy has to deliver the job it held, and a command without its argument is a different command.
+Every job that ended before the backup was taken is in it without them.
 
 ## Importing the Backend export
 
@@ -1857,7 +1977,7 @@ mecon-core [--config PATH] --check-config
 mecon-core [--config PATH] check
 mecon-core [--config PATH] status                   # instance id, versions and migration state, no service needed
 mecon-core [--config PATH] backup DIR
-mecon-core restore-check FILE
+mecon-core restore-check FILE_OR_DIR
 mecon-core [--config PATH] migrate up [--module M [--to N]]
 mecon-core [--config PATH] migrate down --module M [--to N]   # one step down unless --to says otherwise
 mecon-core [--config PATH] bootstrap-admin | invite | recover | disable ...   # see Identity

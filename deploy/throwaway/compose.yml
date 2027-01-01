@@ -1,0 +1,127 @@
+# The throwaway stack: every service of a Deployment on one host, built from this checkout, with made-up accounts and
+# one simulated device. For tests and journeys only, never for people's data. Everything it keeps is in named volumes that
+# `make throwaway-down` deletes. Bring-up, teardown and what it cannot show: deploy/throwaway/README.md.
+#
+# `init` runs once and makes every key, certificate, login and config file, each service's own on a volume of its own.
+# Only the Reader's https port is published, on loopback.
+name: mecon-throwaway
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  mem_limit: 512m
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "2"}}
+
+x-core-image: &core-image
+  image: mecon-throwaway-core
+  build: {context: ../.., dockerfile: core/Dockerfile, target: runtime}
+
+x-check: &check {interval: 3s, timeout: 3s, start_period: 30s, retries: 20}
+
+services:
+  init:
+    <<: [*hardened, *core-image]
+    user: "0:0"
+    # Root only to give each volume to the user its service runs as; no network.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    entrypoint: [python, /throwaway/init.py, --chown, --origin, "https://localhost:${THROWAWAY_PORT:-8443}"]
+    command: []
+    healthcheck: {disable: true}
+    volumes:
+      - ./scripts:/throwaway:ro
+      - core-data:/data
+      - core-files:/stack/core
+      - facade-files:/stack/facade
+      - coverage-files:/stack/coverage
+      - broker-files:/stack/broker
+      - reader-files:/stack/reader
+      - device-files:/stack/device
+
+  broker:
+    <<: *hardened
+    image: eclipse-mosquitto:2.0.22@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279
+    user: "1883:1883"
+    command: [mosquitto, -c, /stack/broker/mosquitto.conf]
+    depends_on: {init: {condition: service_completed_successfully}}
+    volumes: ["broker-files:/stack/broker:ro"]
+
+  core:
+    <<: [*hardened, *core-image]
+    environment: &core-env
+      MECON_CORE_CONFIG: /stack/core/config.toml
+      MECON_TEST_STACK: "1"  # lets `mecon-core token mint` run; set in no other compose file (core/README.md)
+    depends_on:
+      init: {condition: service_completed_successfully}
+      broker: {condition: service_started}
+    healthcheck: *check
+    volumes: ["./scripts:/throwaway:ro", "core-files:/stack/core:ro", "core-data:/data"]
+
+  facade:
+    <<: *hardened
+    image: mecon-throwaway-facade
+    build: {context: ../.., dockerfile: reader-backend/Dockerfile.facade, target: runtime}
+    environment:
+      MECON_READER_ORIGIN: "https://localhost:${THROWAWAY_PORT:-8443}"
+      MECON_READER_CORE_URL: http://core:8080
+      MECON_READER_SERVICE_TOKEN_FILE: /stack/facade/service-token
+    depends_on: {core: {condition: service_healthy}}
+    healthcheck: *check
+    volumes: ["facade-files:/stack/facade:ro"]
+
+  coverage:
+    <<: *hardened
+    image: mecon-throwaway-coverage
+    build: {context: ../.., dockerfile: coverage/Dockerfile, target: runtime}
+    environment: {MECON_COVERAGE_CONFIG: /stack/coverage/config.json}
+    depends_on: {core: {condition: service_healthy}}
+    healthcheck: *check
+    volumes: ["coverage-files:/stack/coverage:ro", "core-data:/core-data:ro", "coverage-data:/data"]
+
+  reader:
+    <<: *hardened
+    image: mecon-throwaway-reader
+    build: {context: ../.., dockerfile: reader/Dockerfile, target: runtime}
+    ports: ["127.0.0.1:${THROWAWAY_PORT:-8443}:8443"]
+    depends_on:
+      facade: {condition: service_healthy}
+      coverage: {condition: service_healthy}
+    tmpfs: ["/tmp:size=16m,mode=1777", "/data:size=16m,mode=1777", "/config:size=16m,mode=1777"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "reader-files:/stack/reader:ro"]
+
+  device:
+    <<: [*hardened, *core-image]
+    entrypoint: [python, /throwaway/device.py, /stack/device]
+    command: []
+    depends_on:
+      init: {condition: service_completed_successfully}
+      broker: {condition: service_started}
+    healthcheck: {disable: true}
+    volumes: ["./scripts:/throwaway:ro", "device-files:/stack/device:ro"]
+
+  # Run by scripts/seed_throwaway.sh, beside the serving core and on its files.
+  seed:
+    <<: [*hardened, *core-image]
+    profiles: [seed]
+    entrypoint: [python, /throwaway/seed.py]
+    command: []
+    environment: *core-env
+    healthcheck: {disable: true}
+    volumes:
+      - ./scripts:/throwaway:ro
+      - core-files:/stack/core:ro
+      - core-data:/data
+      - device-files:/stack/device
+
+volumes:
+  core-data:
+  coverage-data:
+  core-files:
+  facade-files:
+  coverage-files:
+  broker-files:
+  reader-files:
+  device-files:

@@ -93,7 +93,7 @@ CONTRACT_READS = {
     "contracts/endpoint-discovery/v1/": ["tests/test_federation_discovery.py", "tests/test_endpoint_exchange.py"],
     "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
                                          "tests/test_devices_reads_cases.py", "tests/test_fleet_reads.py",
-                                         "tests/test_fleet_reads_cases.py"],
+                                         "tests/test_fleet_reads_cases.py", "tests/test_jobs_dm_args.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
     "contracts/fleet-receivers/v1/": ["tests/test_fleet_receivers_cases.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
@@ -140,6 +140,7 @@ SIGNER_TESTS = ("tests/test_jobs_signer.py",)
 DISC_TESTS = ("tests/test_federation_discovery.py",)
 EXCH_TESTS = ("tests/test_endpoint_exchange.py",)
 RT_TESTS = ("tests/test_federation_rotation.py",)
+BK_TESTS = ("tests/test_backup.py", "tests/test_federation_rootseal.py", "tests/test_federation_handover.py")
 HO_TESTS = ("tests/test_federation_handover.py",)
 BA_TESTS = ("tests/test_broker_admin.py",)
 BO_TESTS = ("tests/test_broker_ops.py", "tests/test_broker_admin.py", "tests/test_broker_removal.py")
@@ -157,6 +158,8 @@ RETENTION_TESTS = ("tests/test_retention_settings.py",)
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 USE_TESTS = ("tests/test_custody_use.py", "tests/test_custody_use_cases.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
+
+HISTORY_TESTS = ("tests/test_history.py",)
 
 MUTANTS = [
     # ---- the migration guard: a changed step ----
@@ -675,6 +678,33 @@ MUTANTS = [
     ("g6", "a cursor that does not decode reads the first page", "devices/http.py",
      [("        except access.InvalidCursor:\n            return 422, access.INVALID_CURSOR\n",
        "        except access.InvalidCursor:\n            after = \"\"\n")]),
+    # ---- the reads of an operator's token: jobs, enrolments and the broker status ----
+    ("or1", "the broker status opens to an agent token without the admin area", "access.py",
+     [('source="core",\n               area="admin"),', 'source="core",\n               area="fleet"),')]),
+    ("or2", "an account that is no Instance Admin reads the broker status", "access.py",
+     [('        granted = row.allow & ({"instance_admin"} if who.instance_admin else set())\n', '        granted = row.allow\n')]),
+    ("or3", "a token bound to one fleet reads the whole Deployment's broker status", "access.py",
+     [('    if grant.fleet_id is not None and row.resource == "instance":\n', '    if False:\n')]),
+    ("or4", "a fleet-bound token reads a job of another fleet", "jobs/dm_http.py",
+     [('jobs.job(c, allowed.account_id, body["job_id"], scope(allowed))', 'jobs.job(c, allowed.account_id, body["job_id"])')]),
+    ("or5", "a fleet-bound token lists the jobs of every fleet", "jobs/dm_http.py",
+     [('body.get("device_id"), scope(allowed))', 'body.get("device_id"))')]),
+    ("or6", "a fleet-bound token reads another fleet's enrolment job", "devices/enrolment.py",
+     [('actor not in (en["created_by"], en["enrolee_id"]) \\\n                or (fleet_scope is not None and en["fleet_id"] != fleet_scope):', 'actor not in (en["created_by"], en["enrolee_id"]):')]),
+    ("or7", "a fleet-bound token lists the enrolments of every fleet", "devices/http.py",
+     [('enrolments.listing(c, allowed.account_id, now, scope(allowed))', 'enrolments.listing(c, allowed.account_id, now)')]),
+    ("or8", "every member of a fleet lists all its enrolments", "devices/enrolment.py",
+     [('"(p.principal = \'fleet_owner\' OR e.enrolee_id = ?)))', '"(p.principal IS NOT NULL OR e.enrolee_id = ?)))')]),
+    ("or9", "reading the jobs opens a job store, which ends the broker worker's leases", "jobs/dm.py",
+     [('        if self.read_only:\n            return\n', '')]),
+    ("or10", "a device last heard before the present session reads online", "jobs/broker_status.py",
+     [(' and row["live_at"] >= since:', ':')]),
+    ("or11", "a broker that cannot be reached reads unknown", "jobs/broker.py",
+     [('            if broker not in self.attached:\n                self.unreachable.add(broker)\n', '            pass\n')]),
+    ("or12", "a broker whose session ended keeps reading as reported now", "jobs/broker_status.py",
+     [('"last_report_at": now if up else ended.get(url.name)', '"last_report_at": now')]),
+    ("or13", "a device behind a broker that is not attached reads offline", "jobs/broker_status.py",
+     [('            if since is None:\n                seen["unknown"] += 1\n            elif', '            if')]),
     ("lv1", "a device whose status went silent still reads online", "devices/store.py",
      [('return "online" if held["online"] else "stale"', 'return "online"')]),
     ("lv2", "a revoked or lost device can read online", "devices/store.py",
@@ -855,6 +885,15 @@ MUTANTS = [
     ("at15", "a caller that is an agent token may mint, list and revoke", "tokens/http.py",
      [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
        '    if body.get("bearer_presented") is True:\n')]),
+    ("at73", "token mint runs under any value of the test stack's flag", "tokens/commands.py",
+     [('    return env.get(TEST_STACK_ENV) == "1"\n', '    return bool(env.get(TEST_STACK_ENV))\n')],
+     ("tests/test_token_mint_command.py",)),
+    ("at74", "token mint runs with the test stack's flag unset", "tokens/commands.py",
+     [('    return env.get(TEST_STACK_ENV) == "1"\n', '    return env.get(TEST_STACK_ENV, "1") == "1"\n')],
+     ("tests/test_token_mint_command.py",)),
+    ("at75", "the command line does not check the test stack's flag before token mint", "cli.py",
+     [('    if args.command == "token" and not tokens_api.commands.test_stack(os.environ):\n', '    if False:\n')],
+     ("tests/test_token_mint_command.py",)),
     ("at16", "the bearer refusal comes after the session check, not first", "access.py",
      [("        if before is not None:\n            early = before(body, ref)\n            if early is not None:\n"
        "                return _json(*early)\n", ""),
@@ -1560,6 +1599,42 @@ MUTANTS = [
            '    return "current"\n')]),
         ("rt27", "the start refusal does not name a waiting rotation", "app.py",
          [('        if e.code == "root_not_held":\n', "        if False:\n")]),
+        ("rt28", "a rotation signs the catalogue's link with the new root", "federation/rotation.py",
+         [("discovery.sign_link(old_root, new_root.public_key)", "discovery.sign_link(new_root, new_root.public_key)")]),
+        ("rt29", "the links come newest first", "federation/rotation.py",
+         [('USING (epoch) ORDER BY epoch")', 'USING (epoch) ORDER BY epoch DESC")')]),
+        ("rt30", "the start does not hand the stored links to the catalogue", "app.py",
+         [("links=links)", "links=[])")]),
+        ("rt31", "a link that does not leave the file's root is added", "federation/discovery.py",
+         [('        if step["from"] == root:\n', "        if True:\n")]),
+        ("rt32", "a continued catalogue keeps its version", "federation/discovery.py",
+         [("        version += len(new)\n", "        pass\n")]),
+        ("rt33", "a continued catalogue keeps the replaced root as its root_key", "federation/discovery.py",
+         [('return {**spec, "root_key": root, "root_chain"', 'return {**spec, "root_chain"')]),
+        ("rt34", "a stored link can be changed", "federation/migrations.py",
+         [("BEFORE UPDATE ON federation_root_links", "BEFORE UPDATE OF epoch ON federation_root_links")]),
+        ("rt35", "a boolean version is continued as a number", "federation/discovery.py",
+         [("    if new and type(version) is int:\n", "    if new and isinstance(version, int):\n")]),
+    ]],
+    # ---- the backup as one set (Issue #12): its own tests only ----
+    *[(mid, desc, f, edits, BK_TESTS) for mid, desc, f, edits in [
+        ("bs1", "a Deployment without [deployment] is backed up with no root", "service.py",
+         [('        if row is not None and not row["id_given"]:\n', "        if False:\n")]),
+        ("bs2", "an imported Deployment without [deployment] makes no backup", "service.py",
+         [('        if row is not None and not row["id_given"]:\n', "        if row is not None:\n")]),
+        ("bs3", "the set's digest leaves out the sealed root", "backup.py",
+         [('            _write_new(seal + ".sha256", sums[-1].encode("ascii"))\n',
+           '            _write_new(seal + ".sha256", sums.pop().encode("ascii"))\n')]),
+        ("bs4", "the check of a set does not compare the digests", "backup.py",
+         [("        if sha256_file(os.path.join(path, name)) != digest:\n", "        if False:\n")]),
+        ("bs5", "the check of a set takes a file it does not name", "backup.py",
+         [("    if present != set(sums):\n", "    if not present >= set(sums):\n")]),
+        ("bs6", "the check of a set does not miss a file", "backup.py",
+         [("    if present != set(sums):\n", "    if not present <= set(sums):\n")]),
+        ("bs7", "a file named twice takes the last digest", "backup.py",
+         [("        if m is None or m.group(2) in sums:\n", "        if m is None:\n")]),
+        ("bs8", "a set that names no file passes", "backup.py",
+         [('    if not sums:\n        raise CheckFailed(f"{SUMS_FILE} names', '    if False:\n        raise CheckFailed(f"{SUMS_FILE} names')]),
     ]],
     # ---- taking over a running Deployment by rotation (Issue #17): its own tests only ----
     *[(mid, desc, f, edits, HO_TESTS) for mid, desc, f, edits in [
@@ -2433,6 +2508,44 @@ MUTANTS = [
         ("im19", "the import info is joined with another separator than the reference's", "custody/hpke.py",
          [('    return b"|".join((IMPORT_INFO_DOMAIN,', '    return b"\\x01".join((IMPORT_INFO_DOMAIN,')]),
     ]],
+    # message history: the scope of the conversation reads, the read mark and the signalled cap
+    ("mh1", "the history ignores the caller's device scope: a user the device was taken from still reads it",
+     "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "c.holder_id = ? AND (1 OR c.device_id IN ({devices}))"')], HISTORY_TESTS),
+    ("mh2", "the history ignores the holder: a new holder reads the former one's conversations",
+     "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "(1 OR c.holder_id = ?) AND c.device_id IN ({devices})"')], HISTORY_TESTS),
+    ("mh3", "another user's conversation is in the page and by id: no scope at all", "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "(1 OR c.holder_id = ? AND c.device_id IN ({devices}))"')], HISTORY_TESTS),
+    ("mh4", "a conversation by id is not held to the id", "messaging/history.py",
+     [('AND c.conversation_id = ?",\n', 'AND (1 OR c.conversation_id = ?)",\n')], HISTORY_TESTS),
+    ("mh5", "a message is recorded as held by whoever held the device first", "messaging/history.py",
+     [('"AND principal = \'assigned_user\'", (device_id,)', '"AND principal = \'fleet_owner\'", (device_id,)')],
+     HISTORY_TESTS),
+    ("mh6", "another account's read mark applies", "messaging/history.py",
+     [('WHERE conversation_id = ? AND account_id = ?",\n', 'WHERE conversation_id = ? AND (1 OR account_id = ?)",\n')],
+     HISTORY_TESTS),
+    ("mh7", "the initial read mark is ignored", "messaging/history.py",
+     [('above, newest_initial = (0, 0) if mark is None', 'above, newest_initial = (0, 1) if mark is None')],
+     HISTORY_TESTS),
+    ("mh8", "a capped count is not signalled", "messaging/history.py",
+     [('return min(count, UNREAD_CAP), count > UNREAD_CAP', 'return min(count, UNREAD_CAP), False')], HISTORY_TESTS),
+    ("mh9", "up_to may be a message of another conversation", "messaging/history.py",
+     [('WHERE message_id = ? AND conversation_id = ?",\n', 'WHERE message_id = ? AND (1 OR conversation_id = ?)",\n')],
+     HISTORY_TESTS),
+    ("mh10", "the read mark goes back", "messaging/history.py",
+     [('"WHERE excluded.up_to_seq > messaging_read_marks.up_to_seq",', '"WHERE 1",')], HISTORY_TESTS),
+    ("mh11", "a message list's cursor is accepted in another conversation", "messaging/history_http.py",
+     [('name = f"{MESSAGES}:{found.conversation_id}"', 'name = MESSAGES')], HISTORY_TESTS),
+    ("mh12", "the mark is moved on a conversation the caller may not read", "messaging/history_http.py",
+     [('            found = visible(c, allowed, body["conversation_id"])\n            if found is None:\n'
+       '                return 404, access.NOT_FOUND\n            if not history.mark_read(c, allowed.account_id, '
+       'found.conversation_id, body["up_to"]):\n',
+       '            if not history.mark_read(c, allowed.account_id, body["conversation_id"], body["up_to"]):\n')],
+     HISTORY_TESTS),
     # ---- identity custody, Issue #135: the use port and the end of custody: its own tests only ----
     *[(mid, desc, f, edits, USE_TESTS) for mid, desc, f, edits in [
         ('cu1', 'a use after the end is not refused as ended', 'custody/use.py',

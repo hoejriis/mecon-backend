@@ -1563,6 +1563,16 @@ export class Backend {
     if (!live && given !== null && given !== undefined) bad.push('the enrolee\'s read carries a nonce after the enrolment stopped being open');
     return bad;
   }
+  /** What must hold of every list of enrolments: no nonce of any, and exactly the enrolments a single read answers `actor`. */
+  enrolmentListProblems(actor, body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a list of enrolments carries a binding nonce');
+    const want = [...this.enrolments.keys()].filter((id) => this.getEnrolment(actor, id).status === 200);
+    const got = body.enrolments.map((x) => x.enrolment_id);
+    if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`the enrolments of ${actor} are ${got.join(', ')}, not ${want.join(', ')}`);
+    return bad;
+  }
   /** What must hold of every list of fleets: only fleets the caller owns, each once, and no private literal. */
   fleetListProblems(actor, body) {
     const bad = [];
@@ -1678,6 +1688,13 @@ export class Backend {
     if (!en || !(en.created_by === actor || this.allowed('enrolment.read', held))) return this.fail('not_found');
     if (!held.has('enrolee')) return this.ok(200, this.enrolmentState(en));
     return this.ok(200, { ...this.enrolmentState(en), binding_nonce: this.nonceServed(en) ? en.nonce : null });
+  }
+  /** Every enrolment `getEnrolment` answers to the caller, oldest first, and no nonce in any of them, the enrolee's own included. */
+  listEnrolments(actor) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    this.sweepJobs();
+    const readable = (en) => en.created_by === actor || this.allowed('enrolment.read', this.enrolmentHeld(actor, en));
+    return this.ok(200, { enrolments: [...this.enrolments.values()].filter(readable).map((en) => this.enrolmentState(en)) });
   }
   /**
    * The accounts of a fleet, for choosing the assignee of an enrolment or an assignment: its enabled owners and members, each as

@@ -68,6 +68,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -77,11 +78,13 @@ from .. import access
 from ..custody import api as custody_api
 from ..devices import api as devices_api
 from ..tokens import api as tokens_api
+from . import dm_args, scrub
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
 from .store import JobStore, Settings
 
+LOG = logging.getLogger("mecon_core.jobs.dm")
 PREVIEW_TTL_S = 300
 JOB_TTL_S = 604800
 JOB_BASE = 1_000_000_000
@@ -167,14 +170,21 @@ def store_seq(dm_id: object) -> int | None:
     return int(m.group(1)) - JOB_BASE if m is not None and int(m.group(1)) > JOB_BASE else None
 
 
+def _shown(job: dict) -> dict:
+    """An enrolment's job with the arguments the table lets a read show; an answer that is no job stays as it is."""
+    return {**job, "args": dm_args.public_args(job["operation"], job["args"])} if "args" in job else job
+
+
 @dataclass
 class DeviceJobs:
     """The device-management job operations of one peer. ``peer_id`` names the peer that owns these jobs;
     ``enrolments``, when given, makes an enrolment's job readable, listed and cancellable beside them; ``clock``
-    defaults to the identity module's (set by the routes)."""
+    defaults to the identity module's (set by the routes). With ``read_only`` it reads what is stored and opens no job
+    store: opening one is a boot, which ends the leases of the broker worker's, and that worker's store expires jobs."""
     peer_id: str
     enrolments: object | None = None
     clock: Clock | None = None
+    read_only: bool = False
     _store: JobStore | None = field(default=None, init=False, repr=False)
 
     # ---- the store on the writer's connection ---------------------------------------------------------------------
@@ -203,7 +213,10 @@ class DeviceJobs:
         """The store's expiry and abandon deadline, then the audit of each end the store made on its own (an expiry,
         a refusal on authority), once. Run in a savepoint: when the audit cannot be written the operation goes on
         without it, and it is tried again."""
+        if self.read_only:
+            return
         self.store(c).tick()
+        scrub.scrub_previews(c, now)  # a preview that expired unused, or was consumed, keeps no write-only value
         c.execute("SAVEPOINT dm_sweep")
         try:
             rows = c.execute(
@@ -283,17 +296,17 @@ class DeviceJobs:
         facts = self._facts(c, device_id, now)
         self._ended(op, facts)
         self._available(c, op, device_id, facts)
+        args = {k: v for k, v in body.items() if k != "operation"}
+        if not dm_args.check(op, args):
+            raise Refused("invalid_value")
         if op not in SERVED:
             raise Refused("not_enabled")
-        args: dict = {}
         if op == OFFER:
             args, change = self._offer_change(c, device_id, body, now)
         elif op == WITHDRAW:
             args, change = self._withdrawal(c, device_id, body, now)
         elif op == MOVE:
             args, change = self._move_change(c, ref, device_id, body, facts["fleet"], now)
-        elif set(body) != {"operation"}:
-            raise Refused("invalid_value")
         elif op in NO_JOB:  # nothing else open keeps a device's credentials from ending
             change = self._lifecycle_change(NO_JOB[op], facts)
         else:
@@ -455,9 +468,11 @@ class DeviceJobs:
             code = out.get("error", {}).get("code")
             raise Refused({"not_found": "not_found", "conflict": "idempotency_conflict"}.get(code, "unsupported"))
         job_seq = int(out["job_id"].split("_")[1])
+        LOG.info("%s of %s made as %s with %s", op, device_id, job_id(job_seq), dm_args.public_args(op, json.loads(args)))
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
         self._use(c, seq)
+        scrub.scrub_preview_args(c, seq)  # the job holds its own copy, until it closes
         audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,
                                 job_id=job_id(job_seq))
         new_rev = devices_api.bump_revision(c, device_id, now)
@@ -549,7 +564,7 @@ class DeviceJobs:
                 "created_at": created, "updated_at": updated, "expires_at": expires, "peer_id": self.peer_id,
                 "caller_id": caller,
                 "outcome": None if reason is None else {"reason": reason, "device_status": status, "at": ended},
-                "cancel_requested_at": cancel_at, "args": json.loads(args)}
+                "cancel_requested_at": cancel_at, "args": dm_args.public_args(op, json.loads(args))}
         facts = devices_api.device_facts(c, device, self.now())
         if facts is not None and caller in facts["owners"]:
             view["reboot"] = {"phase": _PHASE.get(state, "not_confirmed")}
@@ -557,38 +572,43 @@ class DeviceJobs:
             view["result_withheld"] = True
         return view
 
-    def _own(self, c: sqlite3.Connection, actor: str, dm_id: object) -> int | None:
+    def _own(self, c: sqlite3.Connection, actor: str, dm_id: object, fleet_scope: str | None = None) -> int | None:
         seq = store_seq(dm_id)
         if seq is None:
             return None
         row = c.execute("SELECT 1 FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.seq = ? AND "
-                        "j.caller = ?", (seq, actor)).fetchone()
+                        "j.caller = ? AND (? IS NULL OR d.fleet_id = ?)",
+                        (seq, actor, fleet_scope, fleet_scope)).fetchone()
         return seq if row is not None else None
 
-    def job(self, c: sqlite3.Connection, actor: str, dm_id: str) -> tuple[int, dict]:
-        """``getJob``: a job the caller made, or an enrolment's the caller opened or is named by. Any other job, a
-        malformed id and a missing one are ``not_found``."""
+    def job(self, c: sqlite3.Connection, actor: str, dm_id: str, fleet_scope: str | None = None) -> tuple[int, dict]:
+        """``getJob``: a job the caller made, or an enrolment's the caller opened or is named by; with ``fleet_scope``
+        (an agent token's fleet), of that fleet only. Any other job, a malformed id and a missing one are
+        ``not_found``."""
         now = self.now()
         self.sweep(c, now)
-        seq = self._own(c, actor, dm_id)
+        seq = self._own(c, actor, dm_id, fleet_scope)
         if seq is not None:
             return 200, self.view(c, seq)
         if store_seq(dm_id) is None and self.enrolments is not None:
-            found = self.enrolments.job(c, actor, dm_id, now)
+            found = self.enrolments.job(c, actor, dm_id, now, fleet_scope)
             if found is not None:
-                return 200, found
+                return 200, _shown(found)
         raise Refused("not_found")
 
-    def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None) -> tuple[int, dict]:
-        """``listJobs``: exactly the caller's own jobs (and their enrolments'), for one device when it is named,
-        oldest first."""
+    def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None,
+             fleet_scope: str | None = None) -> tuple[int, dict]:
+        """``listJobs``: exactly the caller's own jobs (and their enrolments'), for one device when it is named and of
+        one fleet with ``fleet_scope``, oldest first."""
         now = self.now()
         self.sweep(c, now)
         out = [(r[1], r[0], self.view(c, r[0])) for r in c.execute(
             "SELECT j.seq, j.created_at FROM jobs_jobs j JOIN jobs_dm_jobs d ON d.job_seq = j.seq WHERE j.caller = ? "
-            "AND (? IS NULL OR j.device = ?) ORDER BY j.seq", (actor, device_id, device_id))]
+            "AND (? IS NULL OR j.device = ?) AND (? IS NULL OR d.fleet_id = ?) ORDER BY j.seq",
+            (actor, device_id, device_id, fleet_scope, fleet_scope))]
         if self.enrolments is not None:
-            out += [(v["created_at"], JOB_BASE * 2, v) for v in self.enrolments.jobs(c, actor, now, device_id)]
+            out += [(v["created_at"], JOB_BASE * 2, _shown(v))
+                    for v in self.enrolments.jobs(c, actor, now, device_id, fleet_scope)]
         out.sort(key=lambda t: (t[0], t[1]))
         return 200, {"jobs": [t[2] for t in out]}
 
@@ -602,7 +622,8 @@ class DeviceJobs:
         seq = self._own(c, actor, dm_id)
         if seq is None:
             if store_seq(dm_id) is None and self.enrolments is not None:
-                return self.enrolments.cancel_job(c, actor, dm_id, now)
+                status, answer = self.enrolments.cancel_job(c, actor, dm_id, now)
+                return status, _shown(answer)
             raise Refused("not_found")
         device, state, cancel_at, fleet = c.execute(
             "SELECT j.device, j.state, j.cancel_requested_at, d.fleet_id FROM jobs_jobs j "

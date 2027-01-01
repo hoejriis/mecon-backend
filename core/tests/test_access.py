@@ -114,7 +114,7 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
     assert t["events.read"].allow == {"self"} and t["events.read"].resource == "account"
 
 
-READER_ROWS = {"devices.list", "events.read", "events.device_status"}
+READER_ROWS = {"devices.list", "events.read", "events.device_status", "messaging.read", "messaging.mark_read"}
 
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.
@@ -137,6 +137,8 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# The Admin API's broker status: the Instance Admin's, and an agent token's with the ``admin`` area.
+BROKER_ROWS = {"brokers.read"}
 # The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
 INSTANCE_ROWS = {"instance_events.read"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
@@ -150,7 +152,8 @@ LEASE_ROWS = {"leases.issue", "leases.keys"}
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS | INSTANCE_ROWS | SETTINGS_ROWS
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS | BROKER_ROWS
+              | INSTANCE_ROWS | SETTINGS_ROWS
               | LEASE_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
@@ -160,6 +163,12 @@ def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailabl
     assert outcome(conn, world["ref"]["alice"], "devices.list", world["dev_a"]) == ("allowed", {"assigned_user"})
     assert outcome(conn, world["ref"]["nora"], "devices.list", world["dev_a"]) == ("forbidden", None)
     assert outcome(conn, world["ref"]["root"], "events.device_status", world["dev_a"]) == ("forbidden", None)
+
+
+def test_an_instance_row_is_the_instance_admins_alone(conn, world):
+    for who in ("alice", "nora", "carol"):
+        assert outcome(conn, world["ref"][who], "brokers.read") == ("forbidden", None), who
+    assert outcome(conn, world["ref"]["root"], "brokers.read") == ("allowed", {"instance_admin"})
 
 
 def test_a_table_with_an_unknown_principal_or_kind_is_refused_at_import():

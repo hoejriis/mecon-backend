@@ -31,6 +31,8 @@ ROUTES = {
     ("/reader/login/approve", "POST", "sign_in"), ("/reader/login/confirm", "POST", "sign_in"),
     ("/reader/devices/list", "POST", "list"), ("/reader/events/read", "POST", "events"),
     ("/reader/logout", "POST", "logout"),
+    ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
+    ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -49,6 +51,8 @@ ROUTES = {
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
     ("/device-management/offers/list", "POST", "fleet_reads"),
+    ("/device-management/jobs/read", "POST", "job_reads"), ("/device-management/jobs/list", "POST", "job_reads"),
+    ("/jobs/brokers/status", "POST", "job_reads"),
 }
 
 
@@ -212,7 +216,9 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    assert len(canaries) == 3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)  # a source's id, credential id, value; a push token
+    # a source's id, credential id, value; a push token; a planted conversation's id, title and text
+    assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
+                             + 3 * len(w.history))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -234,8 +240,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory", "offers.list", "sources.read", "sources.write", "leases.issue",
-                    "leases.keys", "retention.read", "retention.write"}
+                    "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list", "jobs.read", "brokers.read",
+                    "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",
+                    "retention.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]
@@ -245,6 +252,9 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if row.source == "device-management":  # the fleet reads: an owner's, and no content
             assert not row.content, name
             assert not row.allow & {"fleet_member", "instance_admin"}, name
+            continue
+        if row.resource == "instance":  # the Deployment's own status: the Instance Admin's, and no content
+            assert not row.content and row.allow == {"instance_admin"}, name
             continue
         assert not row.allow & {"fleet_owner", "fleet_member", "instance_admin"}, name
         assert row.allow <= {"assigned_user", "self"}, name

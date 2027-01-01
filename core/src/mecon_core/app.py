@@ -371,6 +371,32 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 LOG.error("broker login removal failed", exc_info=True)
             await asyncio.sleep(broker_retry_s())
 
+    retirements: set[asyncio.Task] = set()  # held until they end: the loop keeps only a weak reference to a task
+
+    async def retire_broker_login(device_id: str, actor: str) -> None:
+        """One removal attempt for a device whose credentials ended. A broker that is down leaves the login
+        ``removal_pending`` for the periodic retry; so does a core that is not the writer, for the one that is."""
+        now, loop = int(core.clock()), asyncio.get_running_loop()
+        try:
+            state = await run_in_threadpool(
+                devices_api.broker_retire_login,
+                lambda fn: asyncio.run_coroutine_threadsafe(identity.read(fn), loop).result(),
+                lambda fn: asyncio.run_coroutine_threadsafe(identity.write(fn), loop).result(),
+                enrolments.broker_enrolment, device_id, now, actor)
+            LOG.info("broker login of %s: %s", device_id, state)
+        except devices_api.DevicesRefused as e:
+            LOG.warning("broker login of %s stays removal_pending: %s", device_id, e)
+        except Exception:  # noqa: BLE001 - the change has committed; the login stays pending
+            LOG.error("broker login of %s: removal failed", device_id, exc_info=True)
+
+    def device_ended(device_id: str, actor: str) -> None:
+        """A removal, a revocation or a report of loss has committed: its broker login goes now, not at the next
+        retry. The answer does not wait for the broker."""
+        if enrolments is not None and enrolments.broker_enrolment is not None:
+            task = asyncio.create_task(retire_broker_login(device_id, actor))
+            retirements.add(task)
+            task.add_done_callback(retirements.discard)
+
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
         tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
@@ -393,7 +419,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             stop_removals.set()
             if broker is not None:
                 await run_in_threadpool(broker.stop)
-            for t in tasks:
+            for t in [*tasks, *retirements]:
                 t.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await t
@@ -419,7 +445,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         if enrolments is not None:
             routes += devices_api.enrolment_routes(identity, enrolments)
         if device_jobs is not None:
-            routes += jobs_api.dm_routes(identity, device_jobs)
+            routes += jobs_api.dm_routes(identity, device_jobs, device_ended)
         if custody is not None:
             routes += custody_api.routes(identity, custody)
         if ring is not None:

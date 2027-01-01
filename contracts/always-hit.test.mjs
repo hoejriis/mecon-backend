@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { entrySpans, listSpan } from './scripts/lib/select-changed.mjs';
 import { diffSince, firstHit, hitScripts } from './scripts/lib/always-hit.mjs';
 
@@ -97,4 +98,30 @@ test('every mutation script\'s list either reads cleanly, with unique ids, or is
   }
   for (const f of ['mutation-device-management.mjs', 'mutation-broker-proxy.mjs', 'mutation-settings-scopes.mjs', 'mutation-admin-api.mjs']) assert.ok(spared.includes(f), f);
   for (const f of ['mutation-identity-custody.mjs', 'mutation-join-recovery.mjs', 'mutation-reader-writes.mjs']) assert.ok(!spared.includes(f), f);
+});
+
+// A merge-train candidate (Issue #583): the changed-lines job samples these scripts, so none is planned whole.
+const HITS = ['contracts/reader-chat-send-check.test.mjs', DM];
+
+test('on a candidate a script\'s always file plans no whole set', () => {
+  assert.deepEqual(hitScripts(HITS, DIR, null, true), []);
+  assert.deepEqual(hitScripts(HITS, DIR), ['mutation-device-management.mjs', 'mutation-reader-chat-send.mjs']);
+});
+
+test('on a candidate a shared helper still runs the selector\'s own set whole', () => {
+  assert.deepEqual(hitScripts([...HITS, 'contracts/scripts/lib/run-tests.mjs'], DIR, null, true), ['mutation-select-changed.mjs']);
+});
+
+test('the plan job\'s command routes by event and ref', () => {
+  const plan = (GITHUB_EVENT_NAME, GITHUB_REF) => {
+    const r = spawnSync('node', [`${DIR}/lib/always-hit.mjs`, '--scripts'], {
+      encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME, GITHUB_REF, BASE: '', CHANGED: HITS.join('\n') },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const whole = 'mutation-device-management.mjs mutation-reader-chat-send.mjs';
+  assert.equal(plan('push', 'refs/heads/train/7'), '');
+  assert.equal(plan('push', 'refs/heads/main'), whole);
+  assert.equal(plan('pull_request', 'refs/pull/1/head'), whole);
 });

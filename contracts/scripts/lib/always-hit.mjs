@@ -14,6 +14,10 @@
  *     the changed-lines job for the rest. The lib's unit tests run in the contracts job; the nightly run and a
  *     full-ci label still run every set whole.
  *
+ * On a merge-train candidate (a push to `train/*`, Issue #583) --scripts names no script for its `always` files: the
+ * changed-lines job runs them, where a selection of every mutant is a capped sample (select-changed.mjs). Only the
+ * selector's own set, on a change under scripts/lib, and `all` (an unreadable list) still run whole there.
+ *
  * Changed paths are read from the CHANGED environment variable, one repository path per line. With BASE set to a
  * commit, the changed lines are read from `git diff --unified=0 BASE HEAD`; without it a script's own file counts as a
  * hit wherever it changed. Run from the repository root. A script with no readable `always` list counts as a hit, so an
@@ -21,7 +25,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { changedEntries, parseDiff } from './select-changed.mjs';
+import { changedEntries, isCandidate, parseDiff } from './select-changed.mjs';
 
 const DIR = 'contracts/scripts';
 // This planner runs only in the plan job: no mutant runs against it and no script selects with it, so a change to
@@ -53,12 +57,13 @@ const counts = (p, script, dir, diff) => {
 
 // The scripts whose whole set a change selects: 'all' when a list cannot be read (an unknown case runs everything),
 // else the sorted names of the scripts whose own always list holds a changed path that counts, and the selector's own
-// set when shared code in scripts/lib changed. `diff` is Map<path, ranges> from parseDiff, or none.
-export function hitScripts(changed, dir = DIR, diff = null) {
+// set when shared code in scripts/lib changed. `diff` is Map<path, ranges> from parseDiff, or none. With `candidate`
+// the always lists add nothing (they are still read, so an unreadable one stays 'all').
+export function hitScripts(changed, dir = DIR, diff = null, candidate = false) {
   const { byScript, unreadable } = alwaysByScript(dir);
   if (unreadable) return 'all';
   const hit = new Set();
-  for (const [script, paths] of byScript) if (changed.some((p) => paths.has(p) && counts(p, script, dir, diff))) hit.add(script);
+  if (!candidate) for (const [script, paths] of byScript) if (changed.some((p) => paths.has(p) && counts(p, script, dir, diff))) hit.add(script);
   if (changed.some((p) => isLib(p, dir)) && byScript.has(SELECTOR_SET)) hit.add(SELECTOR_SET);
   return [...hit].sort();
 }
@@ -84,7 +89,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const changed = (process.env.CHANGED || '').split('\n').filter(Boolean);
   const diff = diffSince(process.env.BASE?.trim());
   if (process.argv.includes('--scripts')) {
-    const hit = hitScripts(changed, DIR, diff);
+    const hit = hitScripts(changed, DIR, diff, isCandidate(process.env));
     const line = hit === 'all' ? 'all' : hit.join(' ');
     if (line) console.log(line);
   } else {

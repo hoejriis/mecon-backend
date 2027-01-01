@@ -1281,9 +1281,20 @@ test('the validator refuses a case that is claimed to cover what it does not', (
   refuses((read, write) => { const f = read('cases/reads.json'); f.cases = f.cases.filter((c) => c.id !== 'rd-08'); write('cases/reads.json', f); }, /no case asserts the ignored answer (wrong_result|unknown_event|not_dispatched)/, 'ignored answers no case shows');
 });
 
+test('a draft bump of the document needs no change to the other files, and an answer of another version is refused', () => {
+  const bumped = withCopy((read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, readFileSync(p, 'utf8').replace(/version: 1\.0\.0-draft\.\d+/, 'version: 1.0.0-draft.999')); });
+  assert.equal(bumped.failures, 0, bumped.messages);
+  const orig = Backend.prototype.capabilities;
+  Backend.prototype.capabilities = function capabilities(...a) { const r = orig.apply(this, a); return r.body ? { ...r, body: { ...r.body, contract: 'mecon-device-management/1.0.0-draft.1' } } : r; };
+  try {
+    const m = replayCase(findCase(doc('discovery'), 'cap-01'), buildContext());
+    assert.ok(m.some((x) => /the answer names mecon-device-management\/1\.0\.0-draft\.1, the document is/.test(x)), JSON.stringify(m.slice(0, 2)));
+  } finally { Backend.prototype.capabilities = orig; }
+});
+
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')), /version 1\.0\.0-draft\.20 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-', 'version: 2.0.0-')), /is not of the reference's major 1/, 'another major version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1310,7 +1321,7 @@ test('the validator refuses a document that differs from the reference', () => {
 
 test('the validator refuses a profile that differs from the reference', () => {
   const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
-  refuses(prof((p) => { p.version = '1.0.0'; }), /profile\.json version/, 'version');
+  refuses(prof((p) => { p.version = '2'; }), /profile\.json version/, 'version');
   refuses(prof((p) => { p.principals.push('x'); }), /principals differ/, 'principals');
   refuses(prof((p) => { p.job_states.pop(); }), /job_states differ/, 'job states');
   refuses(prof((p) => { p.transitions.running.push('accepted'); }), /transitions differ/, 'transitions');
@@ -1361,8 +1372,8 @@ test('the validator refuses an example, a fixture and a README that is not what 
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`fixtures/device.json`', 'fixtures/device.json')); }, /does not reference fixtures\/device\.json/, 'a README that omits a file');
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`dc-placement`', 'dc-placement')); }, /does not state the decision dc-placement/, 'a README that omits a decision');
   refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('## Open choices for the owner', '## Choices')); }, /no "Open choices for the owner" section/, 'a README with no open choices section');
-  refuses((read, write) => { const f = read('cases/world.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/world.json', f); }, /cases\/world\.json names/, 'a world of another contract');
-  refuses((read, write) => { const f = read('cases/access.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/access.json', f); }, /cases\/access\.json names/, 'a case file of another contract');
+  refuses((read, write) => { const f = read('cases/world.json'); f.contract = 'mecon-device-management/9'; write('cases/world.json', f); }, /cases\/world\.json names/, 'a world of another contract');
+  refuses((read, write) => { const f = read('cases/access.json'); f.contract = 'mecon-device-management/9'; write('cases/access.json', f); }, /cases\/access\.json names/, 'a case file of another contract');
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].id = 'acc-02'; write('cases/access.json', f); }, /id repeats/, 'a case id used twice');
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].extra = 1; write('cases/access.json', f); }, /cases\/access\.json:/, 'a case file the schema refuses');
 });

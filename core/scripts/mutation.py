@@ -92,7 +92,8 @@ ALWAYS = ["core/scripts/mutation_cov.py",
 CONTRACT_READS = {
     "contracts/endpoint-discovery/v1/": ["tests/test_federation_discovery.py", "tests/test_endpoint_exchange.py"],
     "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
-                                         "tests/test_devices_reads_cases.py", "tests/test_fleet_reads_cases.py"],
+                                         "tests/test_devices_reads_cases.py", "tests/test_fleet_reads.py",
+                                         "tests/test_fleet_reads_cases.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
     "contracts/fleet-receivers/v1/": ["tests/test_fleet_receivers_cases.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],
@@ -429,8 +430,9 @@ MUTANTS = [
        "        SELECT 'authorization_changed', NULL, 'account', OLD.account_id, 0 WHERE 0;")]),
     ("v20", "a store-written audit entry (fleet, role, device) is not written", "devices/store.py",
      [('    cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "\n'
-       '                       "enrolment_id, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
-       '                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id))\n'
+       '                       "enrolment_id, job_id, preview_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
+       '                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,\n'
+       '                        preview_id))\n'
        '    return int(cur.lastrowid)\n',
        "    return 0\n")]),
     ("v21", "a command's change and its audit entry are not one transaction", "devices/commands.py",
@@ -452,12 +454,12 @@ MUTANTS = [
        "WHEN 0 AND EXISTS (SELECT 1 FROM devices_assignments a JOIN")]),
     # ---- devices: the views ----
     ("v28", "the principals view counts an ended assignment", "devices/migrations.py",
-     [("     WHERE a.ended_at IS NULL AND acc.state = 'active'\n", "     WHERE acc.state = 'active'\n")]),
+     [("     WHERE a.ended_at IS NULL AND acc.state = 'active' AND d.removed_at IS NULL\n", "     WHERE acc.state = 'active' AND d.removed_at IS NULL\n")]),
     ("v29", "the principals view gives assigned_user to an account that is not active", "devices/migrations.py",
-     [("     WHERE a.ended_at IS NULL AND acc.state = 'active'\n", "     WHERE a.ended_at IS NULL\n")]),
+     [("     WHERE a.ended_at IS NULL AND acc.state = 'active' AND d.removed_at IS NULL\n", "     WHERE a.ended_at IS NULL AND d.removed_at IS NULL\n")]),
     ("v30", "the principals view gives assigned_user to the fleet's owners", "devices/migrations.py",
-     [("    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role\n",
-       "    SELECT r.account_id, d.device_id, d.fleet_id, "
+     [("AND d.removed_at IS NULL\n    UNION ALL\n    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role\n",
+       "AND d.removed_at IS NULL\n    UNION ALL\n    SELECT r.account_id, d.device_id, d.fleet_id, "
        "CASE r.role WHEN 'owner' THEN 'assigned_user' ELSE 'fleet_member' END\n")]),
     # ---- module dependencies and the check ----
     ("v31", "a module goes down under a module that depends on it", "service.py",
@@ -627,14 +629,14 @@ MUTANTS = [
     ("g1", "the list scope moved from SQL to a Python filter after the page is read", "devices/store.py",
      [('    return conn.execute(\n'
        '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
+       '        f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",\n'
        '        (*scope_params, after, n)).fetchall()\n',
        '    keep = {r[0] for r in conn.execute(scope_sql, scope_params)}\n'
        '    return [r for r in conn.execute(\n'
        '        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "\n'
-       '        "WHERE d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)) if r[0] in keep]\n')]),
+       '        "WHERE d.removed_at IS NULL AND d.device_id > ? ORDER BY d.device_id LIMIT ?", (after, n)) if r[0] in keep]\n')]),
     ("g2", "the list ignores its scope", "devices/store.py",
-     [('f"WHERE d.device_id IN ({scope_sql}) AND d.device_id > ?', 'f"WHERE (1 OR d.device_id IN ({scope_sql})) AND d.device_id > ?')]),
+     [('f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ?', 'f"WHERE d.removed_at IS NULL AND (1 OR d.device_id IN ({scope_sql})) AND d.device_id > ?')]),
     ("g3", "listDevices does not go through the resolver (a plain route)", "devices/http.py",
      [('    return [access.core_operation(identity, PATH, LIST, capability="devices.list", request=page_request,\n'
        '                                  answer=answer)]\n',
@@ -1320,7 +1322,7 @@ MUTANTS = [
     # ---- the device reads (contracts/device-management/v1: getDevice, listFleetDevices): its own tests only ----
     *[(mid, desc, f, edits, READS_TESTS) for mid, desc, f, edits in [
         ("dr1", "the inventory page is not filtered by fleet (another fleet's devices are on it)", "devices/store.py",
-         [("WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?", "WHERE (fleet_id = ? OR 1) AND device_id > ? ORDER BY device_id LIMIT ?")]),
+         [("WHERE fleet_id = ? AND removed_at IS NULL AND device_id > ?", "WHERE (fleet_id = ? OR 1) AND removed_at IS NULL AND device_id > ?")]),
         ("dr2", "a member of the fleet may read its inventory", "access.py",
          [('_dm("fleet.inventory", "fleet", "fleet_owner"),', '_dm("fleet.inventory", "fleet", "fleet_owner", "fleet_member"),')]),
         ("dr3", "a member of the fleet may read a device that is not theirs", "access.py",
@@ -1335,7 +1337,7 @@ MUTANTS = [
         ("dr7", "a device whose credentials are revoked or lost is shown online", "devices/reads.py",
          [('    online = facts["online"] and facts["lifecycle"] == "active"\n', '    online = facts["online"]\n')]),
         ("dr8", "a page starts at its cursor's device, so it is on two pages", "devices/store.py",
-         [("WHERE fleet_id = ? AND device_id > ? ORDER BY device_id LIMIT ?", "WHERE fleet_id = ? AND device_id >= ? ORDER BY device_id LIMIT ?")]),
+         [("WHERE fleet_id = ? AND removed_at IS NULL AND device_id > ?", "WHERE fleet_id = ? AND removed_at IS NULL AND device_id >= ?")]),
         ("dr9", "an Instance Admin who does not own the fleet may read its inventory", "access.py",
          [('_dm("fleet.inventory", "fleet", "fleet_owner"),', '_dm("fleet.inventory", "fleet", "fleet_owner", "instance_admin"),')]),
         ("dr10", "a limit of 0 is accepted", "devices/reads.py",
@@ -1998,6 +2000,10 @@ MUTANTS = [
          [('        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id")})', '        "SELECT i.node_key FROM devices_identities i JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.lifecycle = \'active\'")})')]),
         ('frx10', 'an answer over the byte bound is sent', 'fleet_receivers.py',
          [('        if len(body) > devices_api.RECEIVERS_MAX_BYTES:', '        if False:')]),
+        ('frx11', 'a removed device stays in own', 'devices/receivers.py',
+         [('        "WHERE d.removed_at IS NULL AND d.fleet_id IN', '        "WHERE d.fleet_id IN')]),
+        ('frx12', 'a removed device leaves fleeted', 'devices/receivers.py',
+         [('JOIN devices_devices d ON d.device_id = i.device_id")})', 'JOIN devices_devices d ON d.device_id = i.device_id "\n        "WHERE d.removed_at IS NULL")})')]),
     ]],
     # ---- the fleet reads (listFleets, listFleetAccounts, getCapabilities): who sees which fleets and accounts, the
     # ---- capabilities as the caller's allowlist and what the device supports, the refusals and the request ----
@@ -2105,7 +2111,7 @@ MUTANTS = [
         ('fr51', 'a request with an unknown member is accepted', 'fleets/reads.py',
          [('not set(b) <= {"caller", *required, *optional}', 'False')]),
         ('fr52', "a device whose credentials are revoked is not counted in its fleet", 'devices/fleet_reads.py',
-         [('(SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id)', "(SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id AND d.lifecycle = 'active')")]),
+         [('(SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id AND d.removed_at IS NULL)', "(SELECT count(*) FROM devices_devices d WHERE d.fleet_id = f.fleet_id AND d.lifecycle = 'active')")]),
         ('fr53', "an enrolled device's advertised capabilities are not read", 'devices/fleet_reads.py',
          [('frozenset(c for c in caps if isinstance(c, str)) if isinstance(caps, list) else frozenset(),', 'frozenset(),')]),
         ('fr54', "an enrolled device's reported version is not read", 'devices/fleet_reads.py',

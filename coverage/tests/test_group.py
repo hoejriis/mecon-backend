@@ -1,7 +1,7 @@
 """Group commit (section 4.1): requests close together share one durable write; the first to join wins an
 identifier; a failed write fails every request in the group and stores nothing; a bad item fails no other request."""
 import asyncio
-import time
+import selectors
 
 import httpx
 import pytest
@@ -61,13 +61,43 @@ def test_a_failed_group_write_fails_every_request_and_stores_nothing(store):
     assert run(g.submit([rec(1)])) == ["accepted"]
 
 
+class VirtualTimeLoop(asyncio.SelectorEventLoop):
+    """An event loop whose clock moves only when the loop would wait for a timer, and then by exactly that wait. A test
+    on it measures what the code waits for, and never how slow the machine is."""
+
+    def __init__(self):
+        loop, self.now = self, 0.0
+
+        class Selector(selectors.DefaultSelector):
+            def select(self, timeout=None):
+                if timeout is None:  # no timer is set: only a real event can wake the loop
+                    return super().select(None)
+                events = super().select(0)
+                if not events:
+                    loop.now += max(0.0, timeout)
+                return events
+
+        super().__init__(Selector())
+
+    def time(self):
+        return self.now
+
+
+def run_timed(coro):
+    """The result of ``coro`` and the seconds it waited, on a virtual clock."""
+    with asyncio.Runner(loop_factory=VirtualTimeLoop) as runner:
+        return runner.run(coro), runner.get_loop().time()
+
+
+@pytest.mark.parametrize("linger_s", [0.15, 1.0])
+def test_a_request_alone_waits_out_the_linger_and_no_longer(store, linger_s):
+    out, waited = run_timed(GroupCommitter(store, linger_s=linger_s).submit([rec(1)]))
+    assert out == ["accepted"] and waited == pytest.approx(linger_s)
+
+
 def test_the_linger_is_bounded_by_one_second(store):
     with pytest.raises(ValueError):
         GroupCommitter(store, linger_s=1.01)
-    g = GroupCommitter(store, linger_s=0.15)
-    t = time.monotonic()
-    assert run(g.submit([rec(1)])) == ["accepted"]
-    assert 0.1 <= time.monotonic() - t < 1.0
 
 
 def test_a_full_group_is_written_at_once(store):
@@ -76,11 +106,10 @@ def test_a_full_group_is_written_at_once(store):
     async def go():
         return await asyncio.gather(g.submit([rec(1), rec(2)]), g.submit([rec(3), rec(4)]))
 
-    t = time.monotonic()
-    a, b = run(go())
+    (a, b), waited = run_timed(go())
     assert a == ["accepted"] * 2 and b == ["accepted"] * 2
     assert g.groups_written == 2  # 4 items do not fit in one group of 3
-    assert time.monotonic() - t < 1.0 + 0.5  # the first write did not wait out the linger
+    assert waited == pytest.approx(1.0)  # the second group's linger alone: the first write did not wait
 
 
 def test_without_a_linger_requests_arriving_during_a_write_share_the_next_one(store):
@@ -159,13 +188,11 @@ def test_a_group_that_fills_while_lingering_is_written_at_once(store):
     g = GroupCommitter(store, linger_s=1.0, max_items=3)
 
     async def go():
-        t = time.monotonic()
         first = asyncio.ensure_future(g.submit([rec(1)]))
         await asyncio.sleep(0.05)  # the writer is lingering with 1 of 3 items
         second = asyncio.ensure_future(g.submit([rec(2), rec(3)]))  # now full
-        out = await asyncio.gather(first, second)
-        return out, time.monotonic() - t
+        return await asyncio.gather(first, second)
 
-    (a, b), took = run(go())
+    (a, b), waited = run_timed(go())
     assert a == ["accepted"] and b == ["accepted", "accepted"]
-    assert g.groups_written == 1 and took < 0.5
+    assert g.groups_written == 1 and waited == pytest.approx(0.05)  # the pause above, and nothing of the linger

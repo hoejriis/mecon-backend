@@ -15,6 +15,11 @@ jobs (mutation, end-to-end, image builds, app tests, measurements) only when eve
   5. the commit statuses of that head commit for this workflow ("<workflow> / ...") are all success (or skipped);
      when none can be attributed to the workflow, the head commit's combined state must be success.
 
+A merge made by the merge train (a `Train-Candidate: <sha>` line in its message, the last one counting, Issue #594) is judged by its
+candidate instead, which ran the full set on main plus the batch: the candidate's `gate` is success, and HEAD's tree is
+the candidate's (the batch's last member), or main already holds, after HEAD, a commit of the same batch whose tree is
+the candidate's, with every commit between them from that batch.
+
 Anything else, any missing field and any error means full=true: today's behaviour. Standard library only.
 Writes full=true|false to $GITHUB_OUTPUT (and prints the reason); always exits 0.
 """
@@ -26,6 +31,7 @@ import sys
 import urllib.request
 
 TITLE_PR = re.compile(r"\(#(\d+)\)\s*$")
+TRAIN_CANDIDATE = re.compile(r"^Train-Candidate:\s*([0-9a-f]{40})\s*$", re.M)
 SHA = re.compile(r"^[0-9a-f]{40}$")
 OK_STATES = {"success", "skipped"}
 PAGE = 50
@@ -56,6 +62,9 @@ def _decide(event, ref, repo, sha, workflow, git, api):
     if len(parents) != 2:
         raise Doubt("HEAD is not a single-parent (squash) commit")
     parent = parents[1]
+    candidate = _candidate_of(git, "HEAD")
+    if candidate:
+        return _decide_train(head, candidate, repo, git, api)
     m = TITLE_PR.search(git("log", "-1", "--format=%s", "HEAD").strip())
     if not m:
         raise Doubt("no pull request number in the commit title")
@@ -91,6 +100,43 @@ def _decide(event, ref, repo, sha, workflow, git, api):
         raise Doubt(f"no statuses attributable to {workflow!r}; combined state of {pr_head[:12]} is {combined!r}")
     return False, (f"pull request #{n} head {pr_head[:12]} has the same tree as HEAD on base {parent[:12]}, "
                    "combined state success: gate subset only")
+
+
+def _candidate_of(git, rev):
+    """The last `Train-Candidate` trailer of `rev`'s message, or None."""
+    found = TRAIN_CANDIDATE.findall(git("log", "-1", "--format=%B", rev))
+    return found[-1] if found else None
+
+
+def _decide_train(head, candidate, repo, git, api):
+    gate = _latest_states(api, repo, candidate).get("gate")
+    if gate != "success":
+        raise Doubt(f"train candidate {candidate[:12]} gate is {gate!r}, not success")
+    # The tree comes from git: the forge commit API reports the commit's own sha as its tree sha.
+    # The candidate's train branch is gone by now, but the forge still serves the commit by sha.
+    try:
+        git("cat-file", "-e", f"{candidate}^{{commit}}")
+    except Exception:
+        try:
+            git("fetch", "--no-tags", "--depth=1", "origin", candidate)
+            git("cat-file", "-e", f"{candidate}^{{commit}}")
+        except Exception:
+            raise Doubt(f"train candidate {candidate[:12]} cannot be fetched") from None
+    tree = git("rev-parse", f"{candidate}^{{tree}}").strip()
+    if not SHA.match(tree):
+        raise Doubt(f"train candidate {candidate[:12]} has no readable tree")
+    if git("rev-parse", "HEAD^{tree}").strip() == tree:
+        return False, f"train candidate {candidate[:12]} (gate success) has HEAD's tree: gate subset only"
+    # An earlier member of the batch: the batch's last member, whose tree is the candidate's, must already be on main.
+    git("fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    later = git("rev-list", "--reverse", "--ancestry-path", "HEAD..refs/remotes/origin/main").split()
+    for rev in later:
+        if _candidate_of(git, rev) != candidate:
+            raise Doubt(f"{rev[:12]} on main after HEAD is not from train candidate {candidate[:12]}")
+        if git("rev-parse", f"{rev}^{{tree}}").strip() == tree:
+            return False, (f"train candidate {candidate[:12]} (gate success) has the tree of {rev[:12]}, the batch's "
+                           "last member after HEAD: gate subset only")
+    raise Doubt(f"no commit of train candidate {candidate[:12]} with its tree is on main after HEAD yet")
 
 
 def _have_commit(git, sha, n):

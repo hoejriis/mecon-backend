@@ -95,6 +95,9 @@ scripts:
       - group: message-history-scope
         ids: [mh1-mh12]
         reason: "authority: message text is read only by the account that holds the device and held it then; read marks are per account and conversation; a capped unread count is signalled"
+      - group: send-attempts
+        ids: [sa1-sa21]
+        reason: "authority and irreversible: one attempt and one job per caller and client_attempt_id, sends only as the caller's own identity on a device they hold, attempts read by their maker, and the order of the refusals"
       - group: operator-reads
         ids: [or1-or13]
         reason: "authority: jobs, enrolments and the broker status open to one token area each, within the token's fleet, and state no reachability that was not seen"

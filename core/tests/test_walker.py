@@ -7,16 +7,41 @@ import json
 
 import pytest
 from starlette.routing import Route
+from starlette.testclient import TestClient
 
 from boundary import UNSCOPED_ROUTES
-from identity_helpers import rig  # noqa: F401
+from helpers import make_cfg
+from identity_helpers import BASE_URL, ORIGIN, Clock, Recorder, Rig, key_file, token_file
 from isolation_world import CALLERS, World, leaked
 from mecon_core import access
+from mecon_core.app import create_app
+from mecon_core.config import IdentityConfig
+from mecon_core.identity import api as identity_api
+from mecon_core.service import Core
+from send_world import ports
 from walker import UNSCOPED, Walker, classify, describe, prepare
 
 
 @pytest.fixture
-def w(rig):  # noqa: F811
+def rig(tmp_path):
+    """``identity_helpers.rig`` with the send ports, so the send routes are served and walked."""
+    clock = Clock()
+    core = Core(make_cfg(tmp_path), clock=clock).open()
+    path, token = token_file(tmp_path)
+    cfg = IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path,
+                         hmac_key_file=key_file(tmp_path))
+    mailer, send_ports = Recorder(), ports()
+    ident = identity_api.Identity(core, cfg, mailer=mailer, clock=clock, sweep_s=3600)
+    app = create_app(core, close_on_shutdown=False, identity=ident, sends=send_ports)
+    with TestClient(app) as client:
+        r = Rig(core, ident, client, token, clock, mailer)
+        r.sends = send_ports
+        yield r
+    core.close()
+
+
+@pytest.fixture
+def w(rig):
     world = World(rig)
     prepare(world)
     yield world
@@ -33,6 +58,7 @@ ROUTES = {
     ("/reader/logout", "POST", "logout"),
     ("/reader/conversations/list", "POST", "history"), ("/reader/conversations/get", "POST", "history"),
     ("/reader/conversations/mark-read", "POST", "history"), ("/reader/messages/list", "POST", "history"),
+    ("/reader/send-attempts/create", "POST", "sends"), ("/reader/send-attempts/get", "POST", "sends"),
     ("/reader/endpoint-discovery/catalogue", "POST", "discovery"), ("/reader/endpoint-discovery/identity", "POST", "discovery"),
     ("/reader/endpoint-discovery/exchange", "POST", "discovery"), ("/reader/endpoint-discovery/grant", "POST", "grant"),
     ("/tokens/mint", "POST", "tokens"), ("/tokens/list", "POST", "tokens"), ("/tokens/revoke", "POST", "tokens"),
@@ -216,9 +242,10 @@ def test_a_leak_inside_a_cursor_or_an_account_id_is_caught(w):
 
 def test_the_canaries_are_distinct_and_each_belongs_to_one_caller_or_no_one(w):
     canaries = w.canaries()
-    # a source's id, credential id, value; a push token; a planted conversation's id, title and text
+    # a source's id, credential id, value; a push token; a planted conversation's id, title and text; a planted send
+    # attempt's id, identity, target and client id
     assert len(canaries) == (3 * len(CALLERS) + 2 * len(w.dev) + 3 * len(w.coverage) + len(w.native)
-                             + 3 * len(w.history))
+                             + 3 * len(w.history) + 4 * len(w.attempts))
     assert canaries[w.label["n"]] is None and canaries[w.label["s"]] is None
     assert canaries[w.label["r"]] == "dora" and canaries[w.dev["a"]] == "alice"
     for who in CALLERS:
@@ -242,7 +269,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list", "jobs.read", "brokers.read",
                     "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",
-                    "retention.write"}
+                    "retention.write", "messaging.send", "messaging.send_read"}
     caps.add("events.device_status")  # what readEvents reads for its device rows
     for name in caps:
         row = access.CAPABILITIES[name]

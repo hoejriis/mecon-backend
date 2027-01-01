@@ -6,6 +6,9 @@
 - ``history_routes``: reader-core ``listConversations``, ``getConversation``, ``markConversationRead`` and
   ``listMessages``, scoped to the devices the caller holds now.
 - ``record_message``: one message into the history, in the caller's write transaction (the way messages get in).
+- ``send_routes``: reader-core ``createSendAttempt`` and ``getSendAttempt``, served with the two ports of
+  ``SendPorts`` (``SendDirectory``, ``SendPacketPort``).
+- ``record_send_status``: move a send attempt along its state machine, in the caller's write transaction.
 - ``prune``: drop the rows older than the retention (7 days), never the newest one.
 """
 from __future__ import annotations
@@ -15,8 +18,14 @@ from .history import record_message
 from .history_http import routes as history_routes
 from .http import routes
 from .migrations import STEPS
+from .send_http import routes as send_routes
+from .send_ports import (OutgoingSend, RadioBudget, SenderIdentity, SendDirectory, SendPacketPort, SendPorts,
+                         SendTarget)
+from .sends import record_status as record_send_status
 from .store import RETENTION_S, append, prune
 
 MODULE = ModuleSpec("messaging", STEPS)
 
-__all__ = ["MODULE", "routes", "history_routes", "append", "record_message", "prune", "RETENTION_S"]
+__all__ = ["MODULE", "routes", "history_routes", "append", "record_message", "prune", "RETENTION_S",
+           "send_routes", "record_send_status", "SendPorts", "SendDirectory", "SendPacketPort", "SenderIdentity",
+           "SendTarget", "RadioBudget", "OutgoingSend"]

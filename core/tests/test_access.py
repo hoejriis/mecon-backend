@@ -137,6 +137,8 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# Sends (reader-core "Sends"): as an identity the caller's own device carries.
+SEND_ROWS = {"messaging.send", "messaging.send_read"}
 # The Admin API's broker status: the Instance Admin's, and an agent token's with the ``admin`` area.
 BROKER_ROWS = {"brokers.read"}
 # The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
@@ -154,7 +156,7 @@ def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailabl
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
               | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS | BROKER_ROWS
               | INSTANCE_ROWS | SETTINGS_ROWS
-              | LEASE_ROWS)
+              | LEASE_ROWS | SEND_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

@@ -44,6 +44,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from ..db import after_commit, empty_wal_after_commit, transaction
 from . import dispatch, dm_args, scrub
@@ -341,6 +342,17 @@ def _load(conn: sqlite3.Connection, seq: int) -> _Job | None:
     return _Job(seq, caller, device, json.loads(command), key, state, created, updated, expires, cancel_at,
                 bool(halted), bool(need), bool(read_wanted), bool(retried), claimed_by, lease_until, lease_boot,
                 reason, status, outcome_at, None if via is None else via[0], attempts, controls, events)
+
+
+def create_job(conn: sqlite3.Connection, caller: str, body: object, idempotency_key: str, *, clock: Clock,
+               authority: Authority, settings: Settings = DEFAULTS) -> Answer:
+    """One create inside the caller's transaction, for a producer that is not the deliverer: no boot (opening a
+    ``JobStore`` voids every lease the worker holds), no sweep and nothing signed."""
+    store = SimpleNamespace(conn=conn, clock=clock, authority=authority, signer=None, settings=settings, reach=None,
+                            routes=ROUTE_DEFAULTS)
+    with _unit(conn):
+        response = _Tx(store).create(caller, body, idempotency_key)
+    return Answer(response, reason=response.pop("_reason", None))
 
 
 class _Tx:

@@ -1,7 +1,7 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the access tokens contract. Run by gen-access-tokens.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, SESSION_LOOKUP_VERSION } from '../../access-tokens-reference.mjs';
+import { CONTRACT_VERSION, SESSION_LOOKUP_MAJOR } from '../../access-tokens-reference.mjs';
 
 const T0 = WORLD.now;
 const DAY = 86400;
@@ -473,7 +473,7 @@ const shared = file('shared', [
 ]);
 
 const lookupCases = file('lookup', [
-  c('lookup-01', `Session lookup ${SESSION_LOOKUP_VERSION}: an agent token is a Caller with credential agent_token, its token as session_ref, and every area outside the token forbidden`, ['at-lookup-agent'], [
+  c('lookup-01', `Session lookup, major ${SESSION_LOOKUP_MAJOR}: an agent token is a Caller with credential agent_token, its token as session_ref, and every area outside the token forbidden`, ['at-lookup-agent'], [
     mint('u-admin', agentBody(['devices', 'events'], 'read'), e(201), 't1'),
     lookup('$t1', 'read', e(200, null, { body: { user_id: 'u-admin', session_ref: 'tok-1', role: 'instance_admin', break_glass: false, display_name: 'Admin (synthetic)', capabilities: READ_ALL, credential: 'agent_token' } })),
     lookup('$t1', 'stream', e(200, null, { body: { credential: 'agent_token' } })),

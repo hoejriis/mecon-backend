@@ -1,5 +1,6 @@
 // Validates the Reader API conformance cases (contracts/reader-api/v1/cases) against the OpenAPI document they
-// test: each file matches cases.schema.json and names the document's version; every world and action exists
+// test: each file matches cases.schema.json and names the document's version (the major alone for the
+// contracts of MAJOR_ONLY in validate-common.mjs); every world and action exists
 // with its arguments; every request names a real operation with exactly its path parameters, only its query
 // parameters (its required ones included) and its required headers; a request body matches the operation's request schema unless the case
 // marks it `invalid`, in which case it must fail (an operation without a request body takes one only so marked);
@@ -12,6 +13,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { checkAbsent, checkSpans } from './absent-check.mjs';
+import { pinnedVersion } from './validate-common.mjs';
 
 const VAR = /\$\{([a-z][a-z0-9_]*)\}/g;
 const PLACEHOLDER = 'synthetic_capture';
@@ -24,8 +26,7 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
   const doc = parse(readFileSync(join(dir, 'openapi.yaml'), 'utf8'));
   const casesDir = join(dir, 'cases');
   const readJson = (f) => JSON.parse(readFileSync(join(casesDir, f), 'utf8'));
-  // Reader API case files name the major version only, so that a draft bump changes openapi.yaml alone.
-  const contract = `${name}/${name === 'mecon-reader-api' ? String(doc.info.version).split('.')[0] : doc.info.version}`;
+  const contract = `${name}/${pinnedVersion(name, doc.info.version)}`;
 
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);

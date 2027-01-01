@@ -70,7 +70,7 @@ def lifecycle(conn, how: str, device_id: str, actor: str, now: int = T0) -> None
     jobs = dm.DeviceJobs("peer-a", clock=lambda: now)
     s = session_for(conn, actor)
     ref = access.CallerRef(s["user_id"], s["session_ref"])
-    _, preview = tx(conn, lambda c: jobs.preview(c, actor, device_id, {"operation": OPERATIONS[how]}))
+    _, preview = tx(conn, lambda c: jobs.preview(c, ref, actor, device_id, {"operation": OPERATIONS[how]}))
     status, _ = tx(conn, lambda c: jobs.apply(c, ref, actor, preview["preview_id"], secrets.token_hex(8),
                                               preview["confirm_token"]))
     assert status == 202

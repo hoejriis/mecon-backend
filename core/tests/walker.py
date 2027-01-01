@@ -55,7 +55,7 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
                          "listSources", "createSource", "runAction",  # the sources: the Instance Admin's alone
                          "getRetention", "previewChanges", "applyChanges"})  # and so the retention
 # Each route that is not a core_operation, by its path.
-UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
+UNSCOPED = {"/healthz": "health", "/readyz": "health", "/version": "health", "/reader/health": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
             "/reader/login/confirm": "sign_in", "/reader/logout": "logout",
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",

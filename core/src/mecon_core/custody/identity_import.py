@@ -214,8 +214,8 @@ def _store(custody: "Custody", conn: sqlite3.Connection, row: _Row, plain: bytes
     device = row.device_id or "imported-" + hashlib.sha256(row.public).hexdigest()[:16]
     identity_id = f"idn_{secrets.token_hex(16)}"
     conn.execute("INSERT INTO custody_records (identity_id, device_id, user_id, assignment_event_id, "
-                 "assignment_lamport, may_send, state, created_at, state_changed_at) "
-                 "VALUES (?, ?, 'imported', ?, ?, 1, 'pending', ?, ?)",
-                 (identity_id, device, f"import:{n}", LAMPORT_BASE + n, now, now))
+                 "assignment_lamport, may_send, state, created_at, state_changed_at, instance_id) "
+                 "VALUES (?, ?, 'imported', ?, ?, 1, 'pending', ?, ?, ?)",
+                 (identity_id, device, f"import:{n}", LAMPORT_BASE + n, now, now, custody.instance_id))
     custody.hold(conn, identity_id, row.public_text, plain, None, now)
     return identity_id

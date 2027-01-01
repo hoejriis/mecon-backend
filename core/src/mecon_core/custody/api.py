@@ -5,6 +5,11 @@
 - ``Custody``: this peer's custody (``service``): ``open_identity_job``, ``accept_export``, ``status``, ``record``,
   ``audit``, and the KEK's ``kek_init``, ``kek_state``, ``rotate_kek`` and ``destroy_kek``; ``Accepted``, ``Refused``,
   ``Status``, ``Rotation`` and ``CustodyRefused`` are what they answer or raise. ``KekDir`` is the KEK directory.
+- ``UsePort``: the only way another module (messaging) uses a copy (``use``): ``identity_of``, ``decrypt``
+  and ``encrypt``. It answers the operation's result (``Plaintext``, ``Sealed``) or
+  ``UseRefused`` (one of ``USE_REFUSALS``), never a key.
+- ``end_for_device``: the end of a device's custody, in the caller's write transaction, for the jobs module's removal,
+  revocation and report of loss. An assignment's end needs no call: the schema ends custody with it.
 - ``routes``: the acceptance of an export and the status read, served when the app is given a ``Custody``.
 - ``load``: a ``Custody`` from the config's ``[custody]``, ``[deployment]`` and ``[endpoints]`` (the instance key).
 """
@@ -18,9 +23,11 @@ from .http import routes
 from . import identity_import, kek
 from .kek import KekDir
 from .migrations import STEPS
-from .service import (EXPORT_REFUSALS, LIMITS, STATES, Accepted, Custody, CustodyRefused, Refused, Rotation, Status)
+from .service import (EXPORT_REFUSALS, LIMITS, STATES, Accepted, Custody, CustodyRefused, Refused, Rotation, Status,
+                      end_for_device)
+from .use import USE_REFUSALS, Plaintext, Sealed, UsePort, UseRefused
 
-MODULE = ModuleSpec("custody", STEPS)
+MODULE = ModuleSpec("custody", STEPS, depends_on=("devices",))
 
 
 def load(cfg: Config) -> Custody | None:
@@ -35,4 +42,5 @@ def load(cfg: Config) -> Custody | None:
 
 
 __all__ = ["MODULE", "Custody", "KekDir", "Accepted", "Refused", "Status", "Rotation", "CustodyRefused", "routes",
-           "load", "kek", "identity_import", "CONTRACT", "parse_export", "EXPORT_REFUSALS", "LIMITS", "STATES", "ConfigError"]
+           "load", "kek", "identity_import", "CONTRACT", "parse_export", "EXPORT_REFUSALS", "LIMITS", "STATES", "ConfigError",
+           "UsePort", "UseRefused", "Plaintext", "Sealed", "USE_REFUSALS", "end_for_device"]

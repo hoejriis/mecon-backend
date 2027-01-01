@@ -120,7 +120,7 @@ def test_no_log_call_uses_a_field_name_that_is_refused_or_taken():
 
 @pytest.mark.parametrize("module,options,first", [
     ("mecon_reader_backend", ["--core-url", "http://core.invalid:9", "--token-file", "t"],
-     "core http://core.invalid:9: HTTP session lookup, reader core and token adapters"),
+     "mecon-reader-facade dev, commit unknown, built unknown"),
     ("mecon_reader_backend.public_map", ["--store", "s.sqlite", "--eligibility-file", "e.toml"],
      "public map feed off (both operations answer 404; --enabled switches it on); store opened read-only"),
 ])

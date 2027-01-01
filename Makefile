@@ -11,6 +11,8 @@
 #   make check                 all components; keeps going, lists the failures at the end, exits non-zero if any failed
 #   make check-<component>     one component: core capture coverage processing connector reader-backend reader contracts
 #   make format-check          ruff format --check on the Python components (not part of check)
+#   make throwaway-up          build and start the throwaway stack with seed data (deploy/throwaway/README.md; needs Docker)
+#   make throwaway-down        delete it: containers, volumes, network, built images and the files it wrote
 #   make help                  this text
 
 PYTHON ?= python3.12
@@ -26,7 +28,7 @@ CORE_TEST_WORKERS ?= 2
 CONNECTOR_TEST_WORKERS ?= 2
 COMPONENTS := $(PY_COMPONENTS) reader contracts
 
-.PHONY: help check format-check $(addprefix check-,$(COMPONENTS)) ruff-setup
+.PHONY: help check format-check throwaway-up throwaway-down $(addprefix check-,$(COMPONENTS)) ruff-setup
 
 help:
 	@awk 'NR==1,/^PYTHON/ { if ($$0 !~ /^PYTHON/) { sub(/^# ?/, ""); print } }' Makefile
@@ -132,3 +134,15 @@ contracts/.pydeps/.ok: scripts/requirements-compose-check.lock
 
 contracts/node_modules/.package-lock.json: contracts/package-lock.json
 	cd contracts && npm ci --ignore-scripts
+
+# The throwaway stack (deploy/throwaway/README.md).
+THROWAWAY := docker compose -f deploy/throwaway/compose.yml --profile seed
+throwaway-up:
+	$(THROWAWAY) build
+	docker compose -f deploy/throwaway/compose.yml up -d --wait --wait-timeout 180 broker core facade coverage reader device
+	scripts/seed_throwaway.sh
+
+throwaway-down:
+	$(THROWAWAY) down --volumes --remove-orphans
+	docker image rm -f mecon-throwaway-core mecon-throwaway-facade mecon-throwaway-coverage mecon-throwaway-reader
+	rm -rf deploy/throwaway/out

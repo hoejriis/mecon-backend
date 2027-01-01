@@ -5,7 +5,7 @@
 // what a Backend sees of a switch is the broker/v1 behaviour, unchanged. Everything is in memory, synchronous and
 // deterministic: time moves one second per tick and delays carry no jitter.
 
-import { FakeDevice } from './broker-reference.mjs';
+import { FakeDevice } from '../broker-reference.mjs';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 export const SERVICE = '_secure-mqtt._tcp';

@@ -206,7 +206,7 @@ flowchart LR
   COV --> CORE
 ```
 
-Boxes marked draft contracts have published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md)) and no implementation. The core is the part that moves last ([migration status](MIGRATION_STATUS.md)).
+Boxes marked draft contracts have published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/archive/proxy/v1/README.md)) and no implementation. The core is the part that moves last ([migration status](MIGRATION_STATUS.md)).
 
 ### Public and internal routes
 

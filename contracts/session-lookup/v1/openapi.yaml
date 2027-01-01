@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.13
+  version: 1.0.0-draft.14
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -371,6 +371,10 @@ components:
               allOf:
                 - $ref: '#/components/schemas/Capability'
               description: 'Optional (draft 13). The Reader API''s `capabilities.push_native` (Reader API draft 28): `available` when the core serves the native push token routes (the core''s `registerNativePush` and `deregisterNativePush`). The facade serves `PUT` and `DELETE /push/native` only for a session whose lookup says `available`, and reports the value in `GET /session` exactly as sent; a core that does not send it is valid, the facade then omits it, and the routes answer 404 `not_found` after the session. A token is bound to a browser or app session, so for an agent token it is `forbidden`.'
+            assignment_offers:
+              allOf:
+                - $ref: '#/components/schemas/Capability'
+              description: 'Optional (draft 14). The Reader API''s `capabilities.assignment_offers` (Reader API draft 16): `available` when the core serves device assignment offers (reader-core `listAssignmentOffers`, `acceptAssignmentOffer` and `declineAssignmentOffer`). The facade serves the three routes only for a session whose lookup says `available`, and reports the value in `GET /session` exactly as sent; a core that does not send it is valid, the facade then omits it, and the routes answer 404 `not_found` after the session. An answer to an offer is a person''s own act, so for an agent token it is `forbidden`. A facade that knows only an earlier draft refuses a `Caller` with a member it does not know, so a core sends this one only to a facade of draft 14 or later.'
             reports:
               allOf:
                 - $ref: '#/components/schemas/Capability'

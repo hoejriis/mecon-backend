@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateBrokerDiscovery, replayCase } from './validate-broker-discovery.mjs';
 import { isLocalAddress, verifyCert, evaluateAdvert, FakeSelector, PARAMS, SERVICE } from './broker-discovery-reference.mjs';
-import { FakeBroker } from './broker-reference.mjs';
+import { FakeBroker } from '../broker-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -24,7 +24,7 @@ const withCopy = (edit) => {
   const messages = [];
   const e = console.error;
   try {
-    cpSync('broker-discovery/v1', dir, { recursive: true });
+    cpSync('archive/broker-discovery/v1', dir, { recursive: true });
     edit((p) => JSON.parse(readFileSync(join(dir, p), 'utf8')), (p, v) => writeFileSync(join(dir, p), `${JSON.stringify(v)}\n`), dir);
     console.error = (...a) => messages.push(a.join(' '));
     const l = console.log;
@@ -83,7 +83,7 @@ test('the advertisement filter names each reason', () => {
 });
 
 test('delays double to their caps and the failback hold-down doubles per unstable connection to its cap', () => {
-  const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
+  const world = JSON.parse(readFileSync('archive/broker-discovery/v1/fixtures/world.json', 'utf8'));
   const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
   const brokers = Object.fromEntries(world.brokers.map((n) => [n, new FakeBroker(n, world, config)]));
   const sel = new FakeSelector({ device: 'dev1', lan: null, brokers: ['cloud', 'proxy'] }, world, brokers);
@@ -97,7 +97,7 @@ test('delays double to their caps and the failback hold-down doubles per unstabl
 });
 
 test('an anchor change follows the management rules', () => {
-  const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
+  const world = JSON.parse(readFileSync('archive/broker-discovery/v1/fixtures/world.json', 'utf8'));
   const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
   const brokers = Object.fromEntries(world.brokers.map((n) => [n, new FakeBroker(n, world, config)]));
   const lan = { name: world.lan_name, site: world.site, anchors: ['ca-home'] };
@@ -124,7 +124,7 @@ test('an anchor change follows the management rules', () => {
 });
 
 test('delays never shrink while failures continue, stay between their base and cap, and the hold-down is bounded', () => {
-  const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
+  const world = JSON.parse(readFileSync('archive/broker-discovery/v1/fixtures/world.json', 'utf8'));
   const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
   const brokers = Object.fromEntries(world.brokers.map((n) => [n, new FakeBroker(n, world, config)]));
   const sel = new FakeSelector({ device: 'dev1', lan: null, brokers: ['cloud', 'proxy'] }, world, brokers);
@@ -137,7 +137,7 @@ test('delays never shrink while failures continue, stay between their base and c
 });
 
 test('a case that expects the wrong thing, or asserts nothing, fails the replay', () => {
-  const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
+  const world = JSON.parse(readFileSync('archive/broker-discovery/v1/fixtures/world.json', 'utf8'));
   const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
   const base = { id: 'x-01', title: 't', rules: ['choice-order'], setup: { device: 'dev1', lan: null, brokers: ['cloud', 'proxy'] } };
   assert.deepEqual(replayCase({ ...base, steps: [{ do: 'advance', s: 1, expect: { active: 'cloud' } }, { do: 'check', expect: { active: 'cloud' } }] }, world, config), []);

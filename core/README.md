@@ -104,7 +104,12 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 
 Each module has numbered steps 1..n, each with an `up` and a `down` script. Each step runs in its own transaction and
 is recorded in its file's `schema_migrations` table: module, version, checksum and time. The checksum is a sha256
-over the version and both scripts.
+over the version and both scripts (and a step's rebuild mark, when set).
+
+A step that rebuilds a table (SQLite's table rebuild: a new table, the rows copied by column name, the old one dropped,
+the new one renamed, its indexes and triggers made again) is marked `Step(rebuild=True)`. The runner turns
+`foreign_keys` off and `legacy_alter_table` on before that step's transaction and back on and off after it, and refuses
+the step, rolling it back, when `PRAGMA foreign_key_check` finds any row. Jobs step 5 is one.
 
 A start (and every `migrate`) is refused, with the reason, when:
 
@@ -1154,6 +1159,16 @@ handed.
   outcome, a change to an attempt's bytes, request id or job number, a delivery count that goes down, a job number
   that does not increase for its device, a third attempt, and a handover recorded as refused before transmission
   that is not the attempt's latest or comes after a transport acceptance or a device answer.
+- **A request with no job number.** `deployment.authority_update` (the Deployment's authority set and any root rotation
+  statements, for a device that holds a record) is one plain request the authority key already signed. Only
+  `JobStore.create_backend_job` makes it: no route calls it, and the user-facing create, the dispatcher's create and the
+  device-management preview refuse it. The caller gives a builder for the request text (`federation.api`'s
+  `authority_update_request`, over `statements_from` for the device's epoch and key); the store stores exactly that text
+  as the attempt's bytes under the request id it chose, with no job number, never through the `Signer`, and hands the
+  same bytes over on each re-delivery, over a `direct` or `reader_bridge` route only. Its answer correlates by request id
+  and op, and the same answer twice is recorded once. A `failed` answer, or a refusal after more than one delivery, ends
+  the job `unknown`: the device may have applied the set. The core does not record a device's authority epoch or key: the
+  caller gives them. The schema (jobs step 5) lets an attempt's and a request's job number be NULL for this op alone.
 - **The catalogue.** The device dispatch catalogue's ops and argument schemas are carried in
   `mecon_core/jobs/catalogue.py`, since the image has no `contracts/` tree; a test fails when it differs from the
   contract's file.

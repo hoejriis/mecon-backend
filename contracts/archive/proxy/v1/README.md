@@ -91,7 +91,7 @@ By public path and method, never by excluding a prefix. Each entry below is chec
 | `POST /api/coverage/v1/observations` | coverage-ingestion/v1 | upload |
 | `POST /api/coverage/v1/forward/meshmapper` | coverage-ingestion/v1 | upload |
 
-The two coverage routes are the upload routes of [`coverage-ingestion/v1`](../../coverage-ingestion/v1/README.md). The compatibility route is called by an unmodified third-party app that can send only an `X-API-Key` header, so that header passes unchanged like `Authorization`, and it is never logged. The same contract's federation catch-up route is internal to a Deployment's peers and is **never** forwarded.
+The two coverage routes are the upload routes of [`coverage-ingestion/v1`](../../../coverage-ingestion/v1/README.md). The compatibility route is called by an unmodified third-party app that can send only an `X-API-Key` header, so that header passes unchanged like `Authorization`, and it is never logged. The same contract's federation catch-up route is internal to a Deployment's peers and is **never** forwarded.
 
 **Never forwarded:** the session lookup and reader-core routes (internal calls on a deployment's private network, gated by a service token), and every internal management route. They are refused with `404 not_found` like any path outside the allowlist. `routes.json` lists the internal operations only so the validator can prove the allowlist never matches one and the cases refuse each; the Proxy cannot rely on that list, because the deployer chooses the internal base path.
 

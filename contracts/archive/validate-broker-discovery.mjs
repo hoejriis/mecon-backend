@@ -10,9 +10,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { FakeBroker, FakeBackend } from './broker-reference.mjs';
+import { FakeBroker, FakeBackend } from '../broker-reference.mjs';
 import { FakeSelector, PARAMS, CONTRACT_VERSION } from './broker-discovery-reference.mjs';
-import { subset } from './validate-broker.mjs';
+import { subset } from '../validate-broker.mjs';
 
 const ACTION_ONLY = new Set(['withdraw', 'net', 'flap', 'swap_cert', 'device_ack']);
 const SWITCH_KINDS = ['initial', 'failover', 'failback', 'reconnect'];
@@ -105,11 +105,11 @@ const scan = (name, text, fail) => {
   if (/Bearer (?!<token>)[A-Za-z0-9._~-]{8,}/.test(text)) fail(`${name}: contains a literal token`);
 };
 
-export function validateBrokerDiscovery(dir = 'broker-discovery/v1', brokerDir = 'broker/v1') {
+export function validateBrokerDiscovery(dir = 'archive/broker-discovery/v1', brokerDir = 'broker/v1') {
   let checked = 0;
   let failures = 0;
   const fail = (m) => { failures++; console.error('FAIL', `broker-discovery/v1: ${m}`); };
-  const ok = (m) => { checked++; console.log('ok  ', `broker-discovery/v1/${m}`); };
+  const ok = (m) => { checked++; console.log('ok  ', `archive/broker-discovery/v1/${m}`); };
   const readJson = (p) => JSON.parse(readFileSync(join(dir, p), 'utf8'));
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);

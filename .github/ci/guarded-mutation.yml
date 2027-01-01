@@ -33,7 +33,7 @@
 #     and authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch
 #     (irreversible device operations), reader-native (coverage credentials), reader-offers (device assignment authority),
 #     public-map (irreversible publication of positions).
-#   not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
+#   not nightly: broker, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
 #     reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
 # The connector's nightly run covers connector and connector-hold; connector-deploy runs in the install-test job.
 # Flow lists and double-quoted strings only, so scripts/guarded_mutation.py can read this with the standard library.

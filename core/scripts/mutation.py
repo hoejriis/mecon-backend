@@ -159,6 +159,8 @@ IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.p
 USE_TESTS = ("tests/test_custody_use.py", "tests/test_custody_use_cases.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
+HISTORY_TESTS = ("tests/test_history.py",)
+
 MUTANTS = [
     # ---- the migration guard: a changed step ----
     ("c1", "an applied step whose checksum changed is accepted", "migrations.py",
@@ -2506,6 +2508,44 @@ MUTANTS = [
         ("im19", "the import info is joined with another separator than the reference's", "custody/hpke.py",
          [('    return b"|".join((IMPORT_INFO_DOMAIN,', '    return b"\\x01".join((IMPORT_INFO_DOMAIN,')]),
     ]],
+    # message history: the scope of the conversation reads, the read mark and the signalled cap
+    ("mh1", "the history ignores the caller's device scope: a user the device was taken from still reads it",
+     "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "c.holder_id = ? AND (1 OR c.device_id IN ({devices}))"')], HISTORY_TESTS),
+    ("mh2", "the history ignores the holder: a new holder reads the former one's conversations",
+     "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "(1 OR c.holder_id = ?) AND c.device_id IN ({devices})"')], HISTORY_TESTS),
+    ("mh3", "another user's conversation is in the page and by id: no scope at all", "messaging/history.py",
+     [('_VISIBLE = "c.holder_id = ? AND c.device_id IN ({devices})"',
+       '_VISIBLE = "(1 OR c.holder_id = ? AND c.device_id IN ({devices}))"')], HISTORY_TESTS),
+    ("mh4", "a conversation by id is not held to the id", "messaging/history.py",
+     [('AND c.conversation_id = ?",\n', 'AND (1 OR c.conversation_id = ?)",\n')], HISTORY_TESTS),
+    ("mh5", "a message is recorded as held by whoever held the device first", "messaging/history.py",
+     [('"AND principal = \'assigned_user\'", (device_id,)', '"AND principal = \'fleet_owner\'", (device_id,)')],
+     HISTORY_TESTS),
+    ("mh6", "another account's read mark applies", "messaging/history.py",
+     [('WHERE conversation_id = ? AND account_id = ?",\n', 'WHERE conversation_id = ? AND (1 OR account_id = ?)",\n')],
+     HISTORY_TESTS),
+    ("mh7", "the initial read mark is ignored", "messaging/history.py",
+     [('above, newest_initial = (0, 0) if mark is None', 'above, newest_initial = (0, 1) if mark is None')],
+     HISTORY_TESTS),
+    ("mh8", "a capped count is not signalled", "messaging/history.py",
+     [('return min(count, UNREAD_CAP), count > UNREAD_CAP', 'return min(count, UNREAD_CAP), False')], HISTORY_TESTS),
+    ("mh9", "up_to may be a message of another conversation", "messaging/history.py",
+     [('WHERE message_id = ? AND conversation_id = ?",\n', 'WHERE message_id = ? AND (1 OR conversation_id = ?)",\n')],
+     HISTORY_TESTS),
+    ("mh10", "the read mark goes back", "messaging/history.py",
+     [('"WHERE excluded.up_to_seq > messaging_read_marks.up_to_seq",', '"WHERE 1",')], HISTORY_TESTS),
+    ("mh11", "a message list's cursor is accepted in another conversation", "messaging/history_http.py",
+     [('name = f"{MESSAGES}:{found.conversation_id}"', 'name = MESSAGES')], HISTORY_TESTS),
+    ("mh12", "the mark is moved on a conversation the caller may not read", "messaging/history_http.py",
+     [('            found = visible(c, allowed, body["conversation_id"])\n            if found is None:\n'
+       '                return 404, access.NOT_FOUND\n            if not history.mark_read(c, allowed.account_id, '
+       'found.conversation_id, body["up_to"]):\n',
+       '            if not history.mark_read(c, allowed.account_id, body["conversation_id"], body["up_to"]):\n')],
+     HISTORY_TESTS),
     # ---- identity custody, Issue #135: the use port and the end of custody: its own tests only ----
     *[(mid, desc, f, edits, USE_TESTS) for mid, desc, f, edits in [
         ('cu1', 'a use after the end is not refused as ended', 'custody/use.py',

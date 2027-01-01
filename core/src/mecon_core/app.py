@@ -493,6 +493,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += devices_api.routes(identity, cursors)
         routes += devices_api.read_routes(identity)
         routes += messaging_api.routes(identity)
+        routes += messaging_api.history_routes(identity, cursors)
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
         routes += observations_api.routes(identity)

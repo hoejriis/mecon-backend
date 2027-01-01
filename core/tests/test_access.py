@@ -114,7 +114,7 @@ def test_the_reader_rows_allow_the_assignee_and_the_caller_only():
     assert t["events.read"].allow == {"self"} and t["events.read"].resource == "account"
 
 
-READER_ROWS = {"devices.list", "events.read", "events.device_status"}
+READER_ROWS = {"devices.list", "events.read", "events.device_status", "messaging.read", "messaging.mark_read"}
 
 
 # The caller's own token management (contracts/access-tokens/v1), served beside the reader rows.

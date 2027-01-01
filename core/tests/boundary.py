@@ -1,4 +1,4 @@
-"""The module boundary rule (core/README.md, "Modules"), checked from the source by ``test_boundary.py``.
+"""The module boundary rule (core/README.md, "Modules"), checked from the source by the boundary tests.
 
 Inside ``mecon_core``, a module (``messaging``, ``identity``, ``devices``, ``observations``, ``federation``,
 ``operations``, ``tokens``, ``jobs``, ``coverage_sources``, ``custody``, ``leases``) may import anything of its own, but of another module only

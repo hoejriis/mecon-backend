@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { validateDeviceDispatch, checkRouteRun } from './validate-device-dispatch.mjs';
-import { replayRoutes } from './device-dispatch-reference.mjs';
+import { replayRoutes, replayDispatch, correlates, classify, CATALOGUE, CONTRACT_VERSION, validateCommand } from './device-dispatch-reference.mjs';
 
 const M = JSON.parse(readFileSync('device-dispatch/v1/fixtures/M-routes.json', 'utf8'));
 const quiet = (fn) => {
@@ -146,4 +146,63 @@ test('the bytes, request id and job number never change', () => {
 
 test('nothing_ran only after an answer that proves it', () => {
   assert.match(edited(1, (steps) => { steps[3].expect.jobs.job_1.ended = 'nothing_ran'; }), /ended nothing_ran without a device answer that proves it/);
+});
+
+// ---- the un-numbered op deployment.authority_update (README section 1.1) ----
+
+const I = JSON.parse(readFileSync('device-dispatch/v1/fixtures/I-dispositions.json', 'utf8'));
+const UPD = 'deployment.authority_update';
+const unnumbered = I.setup.attempts.find((a) => a.job_number === null);
+const answer = (o = {}) => ({ signed_by: 'dev_1', request_id: unnumbered.request_id, op: UPD, status: 'ok', ...o });
+/** The dispositions of the un-numbered attempt after signing it and the given results, one per second. */
+const afterResults = (...results) => {
+  const steps = [{ step: 'sign', t: 0, request_id: unnumbered.request_id }, ...results.map((result, i) => ({ step: 'result', t: i + 1, result }))];
+  const got = replayDispatch(I.setup, steps);
+  return { last: got.at(-1), applied: got.slice(1).map((g) => g.applied) };
+};
+
+test('the draft is 1.0.0-draft.4 and the op is unsigned, un-numbered, internal and never relayed', () => {
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
+  const o = CATALOGUE.ops.find((x) => x.op === UPD);
+  assert.deepEqual([o.numbered, o.signed, o.internal, o.relay, o.routes], [false, false, true, false, ['direct', 'reader_bridge']]);
+  assert.equal(validateCommand(unnumbered.command, 'companion', 'caller').reason, 'internal_op');
+  assert.equal(validateCommand(unnumbered.command, 'companion', 'backend').valid, true);
+});
+
+test('an un-numbered op\'s answer is matched by request id and op, and by nothing less', () => {
+  assert.equal(correlates(unnumbered, answer()), true);
+  assert.equal(correlates(unnumbered, answer({ op: 'status.get' })), false, 'the right id with another op');
+  assert.equal(correlates(unnumbered, { ...answer(), op: undefined }), false, 'no op');
+  assert.equal(correlates(unnumbered, answer({ job_number: 5 })), false, 'a job number it never had');
+  assert.equal(correlates(unnumbered, answer({ signed_by: 'dev_2' })), false);
+  assert.equal(correlates(unnumbered, answer({ request_id: 'rq-9' })), false);
+  const { applied } = afterResults(answer({ op: 'status.get', state: 'accepted' }));
+  assert.deepEqual(applied, [false]);
+});
+
+test('the same answer applied twice is recorded once, and a refusal ends it', () => {
+  const r = afterResults(answer(), answer({ status: 'refused', error: 'bad_authority_set' }));
+  assert.deepEqual(r.applied, [true, false]);
+  assert.equal(r.last.attempts[unnumbered.request_id].device_answered.status, 'ok');
+  const twice = afterResults(answer(), answer());
+  assert.deepEqual(twice.applied, [true, false]);
+  assert.deepEqual(afterResults(answer({ status: 'busy' }), answer()).applied, [true, true], 'a plain busy leaves the request standing');
+});
+
+test('the answer to the un-numbered op has no state, and its status decides whatever its code', () => {
+  assert.equal(classify(answer(), unnumbered.command).kind, 'final_success');
+  assert.equal(classify(answer({ state: 'applied' }), unnumbered.command), null);
+  assert.equal(classify(answer({ error: 'storage' }), unnumbered.command), null, 'an ok with an error');
+  for (const [status, error, kind] of [['refused', 'untrusted_authority_key', 'nothing_ran'], ['refused', 'enrolled-unsigned', 'nothing_ran'],
+    ['invalid', 'bad-args', 'nothing_ran'], ['busy', 'rate-limited', 'busy'], ['failed', 'storage', 'unknown_state'], ['failed', 'result-expired', 'unknown_state']]) {
+    assert.equal(classify(answer({ status, error }), unnumbered.command).kind, kind, `${status} ${error}`);
+  }
+});
+
+test('a refusal of the un-numbered op after a second delivery proves nothing: an earlier one may have been applied', () => {
+  const refused = answer({ status: 'refused', error: 'untrusted_authority_key' });
+  assert.equal(classify(refused, unnumbered.command, 1).kind, 'nothing_ran');
+  assert.equal(classify(refused, unnumbered.command, 2).kind, 'unknown_state');
+  assert.equal(classify(answer(), unnumbered.command, 2).kind, 'final_success');
+  assert.equal(classify(answer({ status: 'busy', error: 'rate-limited' }), unnumbered.command, 2).kind, 'busy');
 });

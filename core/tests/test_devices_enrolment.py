@@ -316,3 +316,27 @@ def test_the_jobs_ports_read_the_enrolled_id_and_open_answers_with_the_enrolled_
     assert v.open(device, MADE_UP.result({**ok, "ev": "logs"}).encode()) is None  # an event is not opened
     w.conn.execute("UPDATE devices_devices SET lifecycle = 'revoked' WHERE device_id = ?", (device,))
     assert DeviceTopicIds(read).topic_ids() == {}
+
+
+def test_the_verifier_opens_the_answer_to_the_un_numbered_op_by_its_op_and_never_without_one(w):
+    device = w.enrol(MADE_UP, FW_UID)
+    v = DeviceVerifier(lambda fn: fn(w.conn))
+    op = "deployment.authority_update"
+    ok = {"v": 1, "id": "rq-4", "status": "ok", "op": op, "usig_boot": 3, "usig_seq": 10}
+    assert v.open(device, MADE_UP.result(ok).encode()) == {"signed_by": device, "request_id": "rq-4", "status": "ok",
+                                                          "op": op}
+    # As the firmware answers: its Deployment record, whose state is not a job's (deployment.authority_update.result.json).
+    record = {"state": "provisioned", "authority_epoch": 2, "authority_revision": 2, "duplicate": True}
+    assert v.open(device, MADE_UP.result({**ok, "result": record}).encode()) == {
+        "signed_by": device, "request_id": "rq-4", "status": "ok", "op": op}
+    refused = {"v": 1, "id": "rq-5", "status": "refused", "error": "bad_authority_set", "op": op, "usig_boot": 3,
+               "usig_seq": 11}
+    assert v.open(device, MADE_UP.result(refused).encode()) == {"signed_by": device, "request_id": "rq-5",
+                                                               "status": "refused", "op": op,
+                                                               "error": "bad_authority_set"}
+    for members in ({**ok, "op": "status.get"},          # no job id and not an un-numbered op
+                    {k: x for k, x in ok.items() if k != "op"},
+                    {**ok, "job_id": 4},                 # a numbered answer needs its state, which this one lacks
+                    {**ok, "job_id": 0}):
+        assert v.open(device, MADE_UP.result(members).encode()) is None, members
+    assert v.open(device, NODE.result(ok).encode()) is None  # another key

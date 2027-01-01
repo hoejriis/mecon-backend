@@ -94,8 +94,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - **Files.** The modules share one file, `<data_dir>/core.sqlite3`. A module may declare its own file instead
   (`ModuleSpec(file=...)`), which gets its own `schema_migrations` table and its own writer. No transaction spans two
   files. No module declares its own file yet.
-- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` and a busy timeout
-  (`busy_timeout_ms`, 5000 by default).
+- **Settings.** Every connection uses `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON` (a
+  removed value is overwritten in the file) and a busy timeout (`busy_timeout_ms`, 5000 by default).
 - **Writers.** Each file has one writer: one write connection on its own thread, behind a bounded queue
   (`writer_queue`, 1000 jobs by default). A job runs inside one `BEGIN IMMEDIATE` ... `COMMIT`, and its caller gets
   the answer only after the commit has returned. When the queue is full, a new job is refused at once and nothing of
@@ -160,6 +160,9 @@ foreign key, an index and a trigger.
   Deployment, for which no seal can be made at all: it is copied without one.
   `mecon-core deployment open-sealed-root <backup> <recovery file>` checks that the seal opens (the passphrase is asked
   at the terminal) and prints the root's public key only. The backups `migrate` takes first carry no seal.
+- **Write-only arguments of an open job are in a backup.** A job that has not ended holds its write-only values (they
+  are still to be delivered), and the copy carries them as the file does; a job that has ended carries none (see
+  [Device-management operations and write-only arguments](#device-management-operations-and-write-only-arguments)).
 - `mecon-core restore-check <file>` checks a copy without changing it:
   - the sha256 file, when there is one, must match;
   - a scratch copy must pass the full integrity check;
@@ -1703,6 +1706,46 @@ mints a session, so every rule has a test that fails when it is broken and a mut
   device and gateway, a device or a gateway moved to another fleet between two deliveries, a gateway of another fleet,
   a blocked device halting re-delivery, the presence rule, and one job from create through signing, delivery and the
   device's answer. `scripts/mutation-jobs.py` breaks the ports and the presence rule one at a time too.
+
+### Device-management operations and write-only arguments
+
+`jobs.dm` serves the contract's job routes over the job store (`previews/create`, `previews/apply`, `jobs/read`,
+`jobs/list` and `jobs/cancel`, under `/device-management`). Every argument of every operation is classified in one
+table, `jobs.dm_args.ARGUMENTS`: **plain**, or **write-only** (a console line, and the value of a broker credential or a
+Wi-Fi secret in a change of settings). The table is closed by default:
+
+- A request names only operations and arguments the table holds. Any other member is `invalid_value`, and nothing is
+  kept. A change of settings names 1 to 16 distinct keys of the catalogue; a secret is never one of them.
+- A read (an apply's answer and its replay, `getJob`, `listJobs`, `cancelJob`, the store's own view of a job) shows
+  plain arguments and leaves a write-only one out: the member is omitted, so not even its length is shown (the contract
+  names no marker; the audit names ids, and a console line's length in a member of its own). An argument the table does
+  not name is left out of a read as well, and the signed bytes of a command that holds a write-only argument are not
+  shown.
+- No log line carries a write-only value; the apply's log line names the job with its plain arguments only.
+
+`tests/test_jobs_dm_args.py` walks the table against `contracts/device-management/v1/openapi.yaml` (every operation of
+its requests and every job operation, each argument, each member marked secret), so a change of the contract or of the
+table that leaves them apart fails there. No operation that takes a write-only argument is carried yet.
+
+**Storage.** An open job holds its write-only values, because they are to be delivered: in its command and request
+body, its arguments, the signed bytes of its attempts and requests, and its preview's arguments until the apply. When
+the job reaches any terminal state (`succeeded`, `failed`, `refused`, `cancelled`, `expired`, `unknown`), the same
+transaction that ends it removes them from every one of those columns: the command, request body and arguments are
+rewritten with the write-only members left out (plain arguments stay), and signed bytes that carried them become the
+text `redacted`. The apply's first answer, the state, the outcome, the attempts' numbers and deliveries and the plain
+arguments stay, so a replay of the apply still answers the first body. A preview that expires unused, or is consumed
+by an apply, loses its arguments at the next operation (`jobs_dm_previews.scrubbed` marks it). When a job store is
+opened, the same removal runs for every job already terminal and every preview already consumed or expired, so a
+database written before the rule is cleaned at its next start; it can be repeated. Step 6 of the jobs migrations lets
+a closed job's copies shrink and nothing else. The removal reaches the files as well: `secure_delete` overwrites the
+freed bytes, and after the commit the write-ahead log, which keeps earlier versions of a page, is moved into the file
+and cut to nothing. While a reader still uses the log it stays, and the next transaction of the writer tries again. The audit holds ids only, an apply's answer is the masked view, and a
+control (`job.get`, `job.cancel`) names a job number: no other table ever held a value.
+
+**A backup of an open job carries its write-only values.** The online backup copies the file as it is, so a job that
+has not ended is in the copy with its arguments, as it is in the database (same mode, `0600`). They are not stripped,
+because a restored copy has to deliver the job it held, and a command without its argument is a different command.
+Every job that ended before the backup was taken is in it without them.
 
 ## Importing the Backend export
 

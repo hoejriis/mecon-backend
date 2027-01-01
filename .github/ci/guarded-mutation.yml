@@ -340,6 +340,12 @@ scripts:
       - group: dm-schema-guards
         ids: [dm-s*]
         reason: "immutability: a consumed preview, its token, an apply's first answer, a job's operation and its audit mark never change back"
+      - group: dm-write-only-arguments
+        ids: [dm-w*]
+        reason: "secret handling: a write-only argument is never returned by a read, kept out of the log, and an unclassified argument is refused, not shown"
+      - group: dm-write-only-removal
+        ids: [dm-k*]
+        reason: "secret handling and destructive: a write-only value is removed from every stored copy when its job closes or its preview ends, an open job keeps it for delivery, a plain argument and the first answer stay"
       - group: authority-update-outcome
         ids: [au3, au4, au14, au22, au24-au28]
         reason: "irreversible device operations: an answer that proves nothing is never read as nothing ran, and one of another op, request or device is not applied"

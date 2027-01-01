@@ -93,7 +93,7 @@ CONTRACT_READS = {
     "contracts/endpoint-discovery/v1/": ["tests/test_federation_discovery.py", "tests/test_endpoint_exchange.py"],
     "contracts/device-management/v1/": ["tests/test_access.py", "tests/test_devices_enrolment_cases.py",
                                          "tests/test_devices_reads_cases.py", "tests/test_fleet_reads.py",
-                                         "tests/test_fleet_reads_cases.py"],
+                                         "tests/test_fleet_reads_cases.py", "tests/test_jobs_dm_args.py"],
     "contracts/broker/v1/": ["tests/test_broker_admin.py"],
     "contracts/fleet-receivers/v1/": ["tests/test_fleet_receivers_cases.py"],
     "contracts/access-tokens/v1/": ["tests/test_tokens_cases.py"],

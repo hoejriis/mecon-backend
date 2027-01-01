@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -68,11 +69,13 @@ from .. import access
 from ..custody import api as custody_api
 from ..devices import api as devices_api
 from ..tokens import api as tokens_api
+from . import dm_args, scrub
 from .catalogue import OPS
 from .device_ports import DeviceAuthority
 from .ports import Clock, wall_clock
 from .store import JobStore, Settings
 
+LOG = logging.getLogger("mecon_core.jobs.dm")
 PREVIEW_TTL_S = 300
 JOB_TTL_S = 604800
 JOB_BASE = 1_000_000_000
@@ -157,6 +160,11 @@ def store_seq(dm_id: object) -> int | None:
     return int(m.group(1)) - JOB_BASE if m is not None and int(m.group(1)) > JOB_BASE else None
 
 
+def _shown(job: dict) -> dict:
+    """An enrolment's job with the arguments the table lets a read show; an answer that is no job stays as it is."""
+    return {**job, "args": dm_args.public_args(job["operation"], job["args"])} if "args" in job else job
+
+
 @dataclass
 class DeviceJobs:
     """The device-management job operations of one peer. ``peer_id`` names the peer that owns these jobs;
@@ -198,6 +206,7 @@ class DeviceJobs:
         if self.read_only:
             return
         self.store(c).tick()
+        scrub.scrub_previews(c, now)  # a preview that expired unused, or was consumed, keeps no write-only value
         c.execute("SAVEPOINT dm_sweep")
         try:
             rows = c.execute(
@@ -276,15 +285,15 @@ class DeviceJobs:
         facts = self._facts(c, device_id, now)
         self._ended(op, facts)
         self._available(c, op, device_id, facts)
+        args = {k: v for k, v in body.items() if k != "operation"}
+        if not dm_args.check(op, args):
+            raise Refused("invalid_value")
         if op not in SERVED:
             raise Refused("not_enabled")
-        args: dict = {}
         if op == OFFER:
             args, change = self._offer_change(c, device_id, body, now)
         elif op == WITHDRAW:
             args, change = self._withdrawal(c, device_id, body, now)
-        elif set(body) != {"operation"}:
-            raise Refused("invalid_value")
         elif op in NO_JOB:  # nothing else open keeps a device's credentials from ending
             change = self._lifecycle_change(NO_JOB[op], facts)
         else:
@@ -417,9 +426,11 @@ class DeviceJobs:
             code = out.get("error", {}).get("code")
             raise Refused({"not_found": "not_found", "conflict": "idempotency_conflict"}.get(code, "unsupported"))
         job_seq = int(out["job_id"].split("_")[1])
+        LOG.info("%s of %s made as %s with %s", op, device_id, job_id(job_seq), dm_args.public_args(op, json.loads(args)))
         c.execute("INSERT INTO jobs_dm_jobs (job_seq, operation, fleet_id, preview_seq, args) VALUES (?, ?, ?, ?, ?)",
                   (job_seq, op, facts["fleet"], seq, args))
         self._use(c, seq)
+        scrub.scrub_preview_args(c, seq)  # the job holds its own copy, until it closes
         audit_seq = self._audit(c, now, actor, "reboot_requested", fleet_id=facts["fleet"], device_id=device_id,
                                 job_id=job_id(job_seq))
         new_rev = devices_api.bump_revision(c, device_id, now)
@@ -493,7 +504,7 @@ class DeviceJobs:
                 "created_at": created, "updated_at": updated, "expires_at": expires, "peer_id": self.peer_id,
                 "caller_id": caller,
                 "outcome": None if reason is None else {"reason": reason, "device_status": status, "at": ended},
-                "cancel_requested_at": cancel_at, "args": json.loads(args)}
+                "cancel_requested_at": cancel_at, "args": dm_args.public_args(op, json.loads(args))}
         facts = devices_api.device_facts(c, device, self.now())
         if facts is not None and caller in facts["owners"]:
             view["reboot"] = {"phase": _PHASE.get(state, "not_confirmed")}
@@ -522,7 +533,7 @@ class DeviceJobs:
         if store_seq(dm_id) is None and self.enrolments is not None:
             found = self.enrolments.job(c, actor, dm_id, now, fleet_scope)
             if found is not None:
-                return 200, found
+                return 200, _shown(found)
         raise Refused("not_found")
 
     def jobs(self, c: sqlite3.Connection, actor: str, device_id: object = None,
@@ -536,8 +547,8 @@ class DeviceJobs:
             "AND (? IS NULL OR j.device = ?) AND (? IS NULL OR d.fleet_id = ?) ORDER BY j.seq",
             (actor, device_id, device_id, fleet_scope, fleet_scope))]
         if self.enrolments is not None:
-            out += [(v["created_at"], JOB_BASE * 2, v) for v in self.enrolments.jobs(c, actor, now, device_id,
-                                                                                       fleet_scope)]
+            out += [(v["created_at"], JOB_BASE * 2, _shown(v))
+                    for v in self.enrolments.jobs(c, actor, now, device_id, fleet_scope)]
         out.sort(key=lambda t: (t[0], t[1]))
         return 200, {"jobs": [t[2] for t in out]}
 
@@ -551,7 +562,8 @@ class DeviceJobs:
         seq = self._own(c, actor, dm_id)
         if seq is None:
             if store_seq(dm_id) is None and self.enrolments is not None:
-                return self.enrolments.cancel_job(c, actor, dm_id, now)
+                status, answer = self.enrolments.cancel_job(c, actor, dm_id, now)
+                return status, _shown(answer)
             raise Refused("not_found")
         device, state, cancel_at, fleet = c.execute(
             "SELECT j.device, j.state, j.cancel_requested_at, d.fleet_id FROM jobs_jobs j "

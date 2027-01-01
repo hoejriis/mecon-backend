@@ -43,6 +43,14 @@ the schema holds the rule that it is NULL exactly for that op: a numbered op's r
 un-numbered op's never does. The two tables are rebuilt (SQLite's table rebuild, ``Step.rebuild``): every row is
 copied by column name, and each table's index and triggers are made again as before. Going down rebuilds the tables with
 the NOT NULL back, so it is refused (the copy fails, and the step rolls back) while any such request exists.
+
+Step 6: write-only values leave the store when their job closes (``jobs.scrub``). The schema lets a closed job's stored
+copies shrink and nothing else:
+
+- An attempt's or a request's signed bytes may become ``redacted``, and a request's command may shrink, only once its
+  job is terminal; every other fixed column of an attempt and a request stays fixed.
+- A job's arguments may shrink only once the job is terminal; a preview's arguments may only shrink; every other fixed
+  column of both stays fixed. A preview carries a ``scrubbed`` mark of its own.
 """
 from __future__ import annotations
 
@@ -627,4 +635,93 @@ DROP TRIGGER jobs_attempt_number_fits_its_op;
     rebuild=True,
 )
 
-STEPS = STEPS + (STEP_5,)
+
+_ENDED = f"(SELECT state FROM jobs_jobs WHERE seq = OLD.job_seq) IN ({_TERMINAL})"
+
+STEP_6 = Step(
+    6,
+    up=f"""
+DROP TRIGGER jobs_attempt_is_fixed;
+CREATE TRIGGER jobs_attempt_is_fixed BEFORE UPDATE ON jobs_attempts
+WHEN (NEW.bytes IS NOT OLD.bytes AND NOT (NEW.bytes = 'redacted' AND {_ENDED}))
+  OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number
+  OR NEW.job_seq IS NOT OLD.job_seq OR NEW.device IS NOT OLD.device OR NEW.signed_at IS NOT OLD.signed_at
+  OR NEW.deliveries < OLD.deliveries OR (OLD.nothing_ran = 1 AND NEW.nothing_ran = 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_attempt_is_fixed');
+END;
+DROP TRIGGER jobs_request_is_fixed;
+CREATE TRIGGER jobs_request_is_fixed BEFORE UPDATE ON jobs_requests
+WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.device IS NOT OLD.device
+  OR (NEW.command IS NOT OLD.command
+      AND NOT (length(NEW.command) < length(OLD.command) AND OLD.job_seq IS NOT NULL AND {_ENDED}))
+  OR NEW.via IS NOT OLD.via OR NEW.job_number IS NOT OLD.job_number OR NEW.plain_read IS NOT OLD.plain_read
+  OR NEW.owner IS NOT OLD.owner OR NEW.job_seq IS NOT OLD.job_seq
+  OR (OLD.bytes IS NOT NULL AND (NEW.signed_at IS NOT OLD.signed_at
+      OR (NEW.bytes IS NOT OLD.bytes AND NOT (NEW.bytes = 'redacted' AND OLD.job_seq IS NOT NULL AND {_ENDED}))))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_request_is_fixed');
+END;
+DROP TRIGGER jobs_dm_preview_is_fixed;
+CREATE TRIGGER jobs_dm_preview_is_fixed BEFORE UPDATE OF actor, device_id, operation, rev, change, created_at,
+    expires_at, token ON jobs_dm_previews
+BEGIN
+    SELECT RAISE(ABORT, 'preview_fixed');
+END;
+CREATE TRIGGER jobs_dm_preview_args_only_shrink BEFORE UPDATE OF args ON jobs_dm_previews
+WHEN NEW.args IS NOT OLD.args AND length(NEW.args) >= length(OLD.args)
+BEGIN
+    SELECT RAISE(ABORT, 'preview_fixed');
+END;
+DROP TRIGGER jobs_dm_job_is_fixed;
+CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, operation, fleet_id, preview_seq ON jobs_dm_jobs
+BEGIN
+    SELECT RAISE(ABORT, 'job_fixed');
+END;
+CREATE TRIGGER jobs_dm_job_args_shrink_when_ended BEFORE UPDATE OF args ON jobs_dm_jobs
+WHEN NEW.args IS NOT OLD.args
+ AND (length(NEW.args) >= length(OLD.args)
+      OR (SELECT state FROM jobs_jobs WHERE seq = OLD.job_seq) NOT IN ({_TERMINAL}))
+BEGIN
+    SELECT RAISE(ABORT, 'job_fixed');
+END;
+ALTER TABLE jobs_dm_previews ADD COLUMN scrubbed INTEGER NOT NULL DEFAULT 0 CHECK (scrubbed IN (0, 1));
+CREATE INDEX jobs_dm_previews_unscrubbed ON jobs_dm_previews (expires_at) WHERE scrubbed = 0;
+""",
+    down="""
+DROP INDEX jobs_dm_previews_unscrubbed;
+ALTER TABLE jobs_dm_previews DROP COLUMN scrubbed;
+DROP TRIGGER jobs_dm_job_args_shrink_when_ended;
+DROP TRIGGER jobs_dm_job_is_fixed;
+CREATE TRIGGER jobs_dm_job_is_fixed BEFORE UPDATE OF job_seq, operation, fleet_id, preview_seq, args ON jobs_dm_jobs
+BEGIN
+    SELECT RAISE(ABORT, 'job_fixed');
+END;
+DROP TRIGGER jobs_dm_preview_args_only_shrink;
+DROP TRIGGER jobs_dm_preview_is_fixed;
+CREATE TRIGGER jobs_dm_preview_is_fixed BEFORE UPDATE OF actor, device_id, operation, args, rev, change, created_at,
+    expires_at, token ON jobs_dm_previews
+BEGIN
+    SELECT RAISE(ABORT, 'preview_fixed');
+END;
+DROP TRIGGER jobs_request_is_fixed;
+CREATE TRIGGER jobs_request_is_fixed BEFORE UPDATE ON jobs_requests
+WHEN NEW.request_seq IS NOT OLD.request_seq OR NEW.device IS NOT OLD.device OR NEW.command IS NOT OLD.command
+  OR NEW.via IS NOT OLD.via OR NEW.job_number IS NOT OLD.job_number OR NEW.plain_read IS NOT OLD.plain_read
+  OR NEW.owner IS NOT OLD.owner OR NEW.job_seq IS NOT OLD.job_seq
+  OR (OLD.bytes IS NOT NULL AND (NEW.bytes IS NOT OLD.bytes OR NEW.signed_at IS NOT OLD.signed_at))
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_request_is_fixed');
+END;
+DROP TRIGGER jobs_attempt_is_fixed;
+CREATE TRIGGER jobs_attempt_is_fixed BEFORE UPDATE ON jobs_attempts
+WHEN NEW.bytes IS NOT OLD.bytes OR NEW.request_seq IS NOT OLD.request_seq OR NEW.job_number IS NOT OLD.job_number
+  OR NEW.job_seq IS NOT OLD.job_seq OR NEW.device IS NOT OLD.device OR NEW.signed_at IS NOT OLD.signed_at
+  OR NEW.deliveries < OLD.deliveries OR (OLD.nothing_ran = 1 AND NEW.nothing_ran = 0)
+BEGIN
+    SELECT RAISE(ABORT, 'jobs_attempt_is_fixed');
+END;
+""",
+)
+
+STEPS = STEPS + (STEP_5, STEP_6)

@@ -106,7 +106,8 @@ def register(conn: sqlite3.Connection, account_id: str, session_ref: str, body: 
     conn.execute("INSERT INTO identity_native_push (account_id, session_id, platform, app_id, environment, token, "
                  "registered_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                  (account_id, sid, *install, b["token"], now))
-    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"])
+    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"],
+             extra={"platform": b["platform"], "app": b["app_id"], "environment": b["environment"]})
     return (200 if had or held is not None else 201), _answer(b, now)
 
 
@@ -116,7 +117,8 @@ def deregister(conn: sqlite3.Connection, account_id: str, body: object) -> tuple
     n = conn.execute("DELETE FROM identity_native_push WHERE account_id = ? AND platform = ? AND app_id = ? "
                      "AND environment = ? AND token = ?",
                      (account_id, b["platform"], b["app_id"], b["environment"], b["token"])).rowcount
-    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n)
+    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n,
+             extra={"platform": b["platform"], "app": b["app_id"], "environment": b["environment"], "removed": n})
     return 200, {}
 
 

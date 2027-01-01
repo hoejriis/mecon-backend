@@ -84,4 +84,22 @@ DROP TRIGGER observations_audit_no_update;
 DROP TABLE observations_audit;
 """,
     ),
+    # Step 3: the keys that replay a ``runAction`` on a source (``source.pause``, ``source.resume``), scoped to the actor
+    # like a registration's, each with the first answer.
+    Step(
+        3,
+        up="""
+CREATE TABLE observations_action_keys (
+    actor_id     TEXT    NOT NULL,
+    key          TEXT    NOT NULL CHECK (length(key) BETWEEN 1 AND 64),
+    request_hash TEXT    NOT NULL CHECK (length(request_hash) = 64),
+    answer       TEXT    NOT NULL,
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (actor_id, key)
+);
+""",
+        down="""
+DROP TABLE observations_action_keys;
+""",
+    ),
 )

@@ -104,6 +104,28 @@ test('text is counted in UTF-8 bytes', () => {
   assert.equal(textBytes('é'.repeat(47)), 94);
 });
 
+test('a held attempt is answered before anything that changed since: sending off, the identity or the target gone', () => {
+  const w = world();
+  const sent = w.send('att_1', 'x');
+  assert.equal(sent.status, 201);
+  const ident = w.idn('alice_id');
+  const again = () => w.send('att_1', 'x', { identity: ident });
+  const same = (r) => assert.deepEqual([r.status, r.body.id], [200, sent.body.id]);
+  w.b.action('set-switch', { switch: 'sending', value: 'off' });
+  same(again());
+  assert.equal(w.send('att_1', 'changed', { identity: ident }).body.code, 'conflict');
+  assert.equal(w.send('att_2', 'x', { identity: ident }).body.code, 'sending_disabled');
+  w.b.action('set-switch', { switch: 'sending', value: 'on' });
+  const alice = w.b.user('alice');
+  const before = alice.identities;
+  alice.identities = before.filter((n) => n !== 'alice_id');
+  try {
+    same(again());
+    assert.equal(w.send('att_2', 'x', { identity: ident }).status, 404);
+  } finally { alice.identities = before; }
+  assert.equal(w.b.radio.length, 1); // nothing was transmitted again
+});
+
 test('a budget is the native payload less its three overheads, for every identity, kind and scope of the world', () => {
   let n = 0;
   for (const ident of Object.values(WORLD.identities)) {
@@ -290,7 +312,7 @@ test('identities: one is primary, only authorized identities send, and the refus
   assert.equal(w.b.radio.length, 1);
 });
 
-test('refusals of a send are checked in order: validation, sending switch, visibility, key, authorization, scope, budget', () => {
+test('refusals of a send are checked in order: validation, key, visibility, sending switch, authorization, scope, budget', () => {
   const w = world();
   assert.equal(w.send('att_1', '').status, 422);
   w.b.action('set-switch', { switch: 'sending', value: 'off' });

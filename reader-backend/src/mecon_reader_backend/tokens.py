@@ -25,7 +25,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .app import Refusal, error_response
-from .bodies import scalar_values_only
+from .bodies import BodyTooLarge, read_body, scalar_values_only
 from .ports import Caller, CoreError, TokenCore
 
 log = logging.getLogger("mecon_reader_backend.tokens")
@@ -88,11 +88,10 @@ def token_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core
             raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
 
     async def mint_body(request: Request) -> dict[str, Any]:
-        raw = bytearray()
-        async for chunk in request.stream():
-            raw.extend(chunk)
-            if len(raw) > MAX_BODY:
-                raise Refusal(422, "invalid_value", "the request is too large")
+        try:
+            raw = await read_body(request, MAX_BODY)
+        except BodyTooLarge:  # this contract's own bound and answer
+            raise Refusal(422, "invalid_value", "the request is too large") from None
         try:
             body = scalar_values_only(json.loads(raw))
         except (ValueError, UnicodeDecodeError, RecursionError):
@@ -109,7 +108,8 @@ def token_routes(authenticate: Callable[[Request, str], Awaitable[Caller]], core
             except Refusal as r:
                 return error_response(rid, r)
             except Exception as exc:  # noqa: BLE001 - only the class: a body here may hold a secret
-                log.warning("unhandled error in %s: %s", op, type(exc).__name__)
+                log.warning("unhandled error in %s: %s", op, type(exc).__name__,
+                            extra={"operation": op, "request_id": rid, "error": type(exc).__name__})
                 return error_response(rid, Refusal(503, "unavailable", "internal error", retryable=True))
             resp.headers["Cache-Control"] = "no-store"
             return resp

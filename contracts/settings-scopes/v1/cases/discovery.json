@@ -1,5 +1,5 @@
 {
- "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "contract": "mecon-settings-scopes/1.0.0-draft.2",
  "synthetic": true,
  "group": "discovery",
  "cases": [
@@ -17,7 +17,7 @@
      "expect": {
       "status": 200,
       "body": {
-       "contract": "mecon-settings-scopes/1.0.0-draft.1",
+       "contract": "mecon-settings-scopes/1.0.0-draft.2",
        "caller": {
         "user_id": "u-user-1",
         "is_admin": false,

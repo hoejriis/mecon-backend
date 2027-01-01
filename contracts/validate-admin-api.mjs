@@ -90,7 +90,7 @@ export function replayCase(c, ctx) {
         case 'getBackup': r = d.getBackup(st.actor); break;
         case 'getRetention': r = d.getRetention(st.actor); break;
         case 'getFederationStatus': r = d.getFederationStatus(st.actor); break;
-        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor); break;
+        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor, st.token); break;
         case 'getProxyStatus': r = d.getProxyStatus(st.actor); break;
         case 'readEvents': r = d.readEvents(st.actor, st.query ?? {}, st.token); break;
         default: errors.push(`${where}: unknown operation`); return;

@@ -617,6 +617,7 @@ const infra = file('infra', [
   ]),
 ]);
 
+const OPS = { areas: ['admin'], fleet_id: null };
 const status = file('status', [
   c('sta-01', 'The federation status shows each peer, the Backend instance of the inventory that is it, its authorization age and whether it is isolated', ['ad-fed-status', 'ad-isolated-accepts', 'ad-peer-node'], [
     list('getFederationStatus', A, e(200, null, {
@@ -662,8 +663,8 @@ const status = file('status', [
     list('getBrokerStatus', A, e(200, null, {
       ids: ['node-3', 'node-4'],
       items: {
-        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 } },
-        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 } },
+        'node-3': { label: 'Broker primary', role: 'primary', connectivity: 'connected', health: 'ok', last_report_at: 999990, devices: { online: 3, unknown: 1, offline: 2 }, connected_since: 990000, subscriptions: 18 },
+        'node-4': { role: 'secondary', connectivity: 'unreachable', health: 'down', devices: { online: 0, unknown: 0, offline: 5 }, connected_since: null, subscriptions: 0 },
       },
     })),
   ]),
@@ -673,6 +674,14 @@ const status = file('status', [
     list('getProxyStatus', A, e(200, null, { items: { 'node-6': { health: 'down', tunnel: 'unregistered', routes: 0 } } })),
     world('node', { id: 'node-6', set: { connectivity: 'unknown' } }),
     list('getProxyStatus', A, e(200, null, { items: { 'node-6': { health: 'unknown' } } })),
+  ]),
+  c('sta-07', 'An agent token reads the broker status with the admin area and no fleet, and only while its account is an Instance Admin', ['ad-agent-tokens', 'ad-broker-status'], [
+    call('getBrokerStatus', A, { token: OPS }, e(200, null, { ids: ['node-3', 'node-4'] })),
+    call('getBrokerStatus', A, { token: { areas: ['devices', 'messaging', 'send', 'events', 'observations', 'fleet'], fleet_id: null } }, e(403, 'forbidden')),
+    call('getBrokerStatus', A, { token: { areas: ['admin'], fleet_id: 'fl-a' } }, e(403, 'forbidden')),
+    call('getBrokerStatus', 'u-owner-a', { token: OPS }, e(403, 'forbidden')),
+    world('user', { id: 'u-admin2', set: { admin: false } }),
+    call('getBrokerStatus', 'u-admin2', { token: OPS }, e(403, 'forbidden')),
   ]),
 ]);
 
@@ -1014,7 +1023,6 @@ const backup = file('backup', [
   ]),
 ]);
 
-const OPS = { areas: ['admin'], fleet_id: null };
 const at = (service, ts, more = {}) => ({ service, ts, ...more });
 const eventCases = file('events', [
   c('evt-01', 'An Instance Admin reads the last log events of both services in order, with where each service stands', ['ad-events'], [

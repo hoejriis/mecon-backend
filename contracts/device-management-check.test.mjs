@@ -73,10 +73,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 287 cases', () => {
+test('the Device Management API contract validates, with 288 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 287);
+  assert.equal(r.cases, 288);
   assert.ok(r.cases >= 40);
 });
 
@@ -1315,7 +1315,7 @@ test('the validator refuses a document that differs from the reference', () => {
   refuses(yaml((t) => t.replace('enum: [enrolment.create, enrolment.complete,', 'enum: [enrolment.complete,')), /operations differ/, 'operations');
   refuses(yaml((t) => t.replace('enum: [device.enrol, device.assign,', 'enum: [device.assign,')), /job operations differ/, 'job operations');
   refuses(yaml((t) => t.replace("        '401': { $ref: '#/components/responses/Unauthenticated' }\n        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:", "        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:")), /no 401 declared/, 'no 401');
-  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments/{enrolment_id}:", "\n  /enrolments/{enrolment_id}:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
+  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments:", "\n  /enrolments:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
   refuses(yaml((t) => `${t}\n`.replace("'422': { $ref: '#/components/responses/Unprocessable' }\n        '501'", "'422': { $ref: '#/components/responses/Unprocessable' }\n        '418': { $ref: '#/components/responses/Unprocessable' }\n        '501'")), /declares 418 and no case produces it/, 'a declared status no case produces');
 });
 
@@ -1517,11 +1517,28 @@ test('a Backend that keeps no membership apart from assignment counts as members
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-1' }).status, 201);
 });
 
-test('the case files are what the README says: two hundred and eighty-seven cases, in seventeen files', () => {
+test('the replay checks every list of enrolments itself: a nonce in it, one the caller may not read, and one left out are each named', () => {
+  const orig = Backend.prototype.listEnrolments;
+  const c = structuredClone(findCase(doc('enrol'), 'enr-39'));
+  // The expectations of the case are dropped, so that what is found is found by the check and not by a comparison.
+  c.steps = c.steps.map((st) => (st.do === 'enrolments' && st.expect.status === 200 ? { ...st, expect: { status: 200 } } : st));
+  const found = (list) => {
+    Backend.prototype.listEnrolments = list;
+    try { return replayCase(c, buildContext()).join('\n'); } finally { Backend.prototype.listEnrolments = orig; }
+  };
+  assert.equal(found(orig), '');
+  const all = (view) => function listEnrolments(actor) { return this.session(actor) ? this.ok(200, { enrolments: [...this.enrolments.values()].map((en) => view(this, en)) }) : this.fail('unauthenticated'); };
+  assert.match(found(all((w, en) => w.enrolmentState(en))), /the enrolments of u-owner-a are enr-1, enr-2, enr-3, not enr-1, enr-2/);
+  assert.match(found(function listEnrolments(actor) { const r = orig.call(this, actor); return r.status === 200 ? this.ok(200, { enrolments: r.body.enrolments.slice(1) }) : r; }), /the enrolments of u-owner-a are enr-2, not enr-1, enr-2/);
+  // A nonce under a name the schema lets through is still a nonce.
+  assert.match(found(function listEnrolments(actor) { const r = orig.call(this, actor); return r.status === 200 ? this.ok(200, { enrolments: r.body.enrolments.map((e) => ({ ...e, device_refusal: this.enrolments.get(e.enrolment_id).nonce })) }) : r; }), /a list of enrolments carries a binding nonce/);
+});
+
+test('the case files are what the README says: two hundred and eighty-eight cases, in seventeen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 17);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 287);
-  assert.equal(ctx.files['enrol.json'].cases.length, 38);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 288);
+  assert.equal(ctx.files['enrol.json'].cases.length, 39);
   assert.equal(ctx.files['health.json'].cases.length, 17);
   assert.equal(ctx.files['offers.json'].cases.length, 27);
   assert.equal(ctx.files['update.json'].cases.length, 21);

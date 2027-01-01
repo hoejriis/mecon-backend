@@ -70,7 +70,7 @@ WORLD = json.loads((CASES / "world.json").read_text("utf-8"))["world"]
 ALL = json.loads((CASES / "enrol.json").read_text("utf-8"))["cases"]
 PEER = "peer-a"
 JOB_ID = re.compile(r"job-[0-9]+")
-SERVED = {"enrol": "create", "enrolment": "read", "bind": "bind", "confirm": "confirm"}
+SERVED = {"enrol": "create", "enrolment": "read", "enrolments": "list", "bind": "bind", "confirm": "confirm"}
 JOB_STEPS = {"preview", "apply", "job", "jobs", "cancel", "offers"}
 SKIPPED_STEPS = {"device", "audit", "capabilities", "peek"}
 HARNESS_STEPS = {"tick", "world", "sweep"}  # the clock, the world and the core's sweeps: no route, run by the adapter
@@ -354,12 +354,15 @@ class Adapter:
             body.update({"fleet_id": st["fleet"], "request": st.get("body")})
             if "idem" in st:
                 body["idempotency_key"] = st["idem"]
-        else:
+        elif kind != "list":
             body["enrolment_id"] = self.core_id(st["enrolment"])
             if kind in ("bind", "confirm"):
                 body["request"] = st.get("body")
         r = self.rig.post(f"/device-management/enrolments/{kind}", body)
-        return r.status_code, r.json()
+        out = r.json()
+        if kind == "list" and r.status_code == 200:  # less the enrolments this adapter seeded the world's devices with
+            out["enrolments"] = [e for e in out["enrolments"] if not e["enrolment_id"].startswith("enr-seed-")]
+        return r.status_code, out
 
     def world_step(self, st) -> None:
         op, now = st["op"], self.now()
@@ -487,6 +490,8 @@ def replay(rig, case) -> tuple[list[str], int, int]:
                 ran += 1
                 if st["do"] == "enrolment" and status == 200:
                     bad += [f"{where}: {m}" for m in a.read_problems(st.get("actor"), out)]
+                if st["do"] == "enrolments" and "binding_nonce" in json.dumps(out):
+                    bad.append(f"{where}: a list of enrolments carries a nonce")
             elif st["do"] == "tick":
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
@@ -511,7 +516,7 @@ def test_the_contracts_enrolment_case_against_the_core(rig, case):
 
 
 def test_every_enrolment_case_is_replayed_or_named():
-    assert len(ALL) == 38
+    assert len(ALL) == 39
     assert set(SKIPPED_CASES) <= {c["id"] for c in ALL}
     kinds = {st["do"] for c in ALL for st in c["steps"]}
     assert kinds <= set(SERVED) | JOB_STEPS | SKIPPED_STEPS | HARNESS_STEPS

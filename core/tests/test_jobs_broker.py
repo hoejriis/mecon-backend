@@ -588,6 +588,9 @@ def test_a_session_whose_paho_thread_ends_during_the_stop_is_still_lost_and_retr
         def lost(self, name):
             self.lost_names.append(name)
 
+        def failed(self, name):
+            pass
+
     cfg, transport = broker_cfg(tmp_path), Transport()
     link = PahoLink(BrokerUrl("127.0.0.1:1", "127.0.0.1", 1, False, False), cfg, transport, retry_s=3600)
     link._client, link._up, link._session = Client(), True, 7

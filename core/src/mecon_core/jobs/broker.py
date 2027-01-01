@@ -53,6 +53,7 @@ UNKNOWN_FOR_S = 600  # 2 x 300 s from the receipt of a retained online (rule pre
 SEEN_MAX = 100_000  # envelopes remembered for the duplicate rule, and request ids for the no-resend rule
 REQ_QOS = 0
 SUB_QOS = 1
+SUB_KINDS = ("resp", "status", "ev/+")  # the topics subscribed for each device
 
 
 class LinkDown(Exception):
@@ -122,6 +123,8 @@ class BrokerTransport:
         self.early: dict[str, set[int]] = {}  # mids the link reported taken before publish returned
         self.seen = _Bounded()
         self.counts: dict[str, int] = {}
+        self.unreachable: set[str] = set()  # brokers whose last attempt or session ended
+        self.last_attached: dict[str, int] = {}  # broker -> when its last session ended
 
     def count(self, what: str) -> None:
         self.counts[what] = self.counts.get(what, 0) + 1
@@ -147,7 +150,7 @@ class BrokerTransport:
         with self.lock:
             todo = [(d, t) for d, t in self.topic_of.items() if d not in self.subscribed.setdefault(broker, set())]
         for device, t in todo:
-            for kind in ("resp", "status", "ev/+"):  # per device: no wildcard device level
+            for kind in SUB_KINDS:  # per device: no wildcard device level
                 self.links[broker].subscribe(f"mecon/{t}/{kind}", SUB_QOS)
             with self.lock:
                 self.subscribed[broker].add(device)
@@ -157,6 +160,7 @@ class BrokerTransport:
     def connected(self, broker: str) -> None:
         with self.lock:
             self.attached[broker] = int(self.clock())
+            self.unreachable.discard(broker)
             self.subscribed[broker] = set()
             self.early[broker] = set()
         self.log.info("broker %s attached", broker, extra={"broker": broker})
@@ -166,7 +170,9 @@ class BrokerTransport:
         """The session ended. Its subscriptions are gone, so every sighting on it ends; a publish it had not taken yet
         is uncertain and is never sent again."""
         with self.lock:
-            self.attached.pop(broker, None)
+            if self.attached.pop(broker, None) is not None:
+                self.last_attached[broker] = int(self.clock())
+            self.unreachable.add(broker)
             self.subscribed.pop(broker, None)
             self.early.pop(broker, None)
             for key in [k for k in self.retained if k[1] == broker]:
@@ -182,6 +188,12 @@ class BrokerTransport:
         self.log.warning("broker %s lost", broker, extra={"broker": broker})
         if self.sink is not None:
             self.sink.broker_lost(broker, devices)
+
+    def failed(self, broker: str) -> None:
+        """An attempt to attach did not succeed; the link tries again."""
+        with self.lock:
+            if broker not in self.attached:
+                self.unreachable.add(broker)
 
     def published(self, broker: str, mid: int) -> None:
         with self.lock:

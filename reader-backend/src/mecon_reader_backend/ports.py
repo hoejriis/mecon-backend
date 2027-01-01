@@ -432,6 +432,15 @@ class ReceptionStore(Protocol):
 # ---- access tokens (contracts/access-tokens/v1) ----
 
 @runtime_checkable
+class OperatorReadsCore(Protocol):
+    """The core's five reads for an operator's tool (`operator_reads.ROUTES`), for a browser session or an agent token."""
+
+    async def read(self, op: str, caller: Caller, args: dict[str, str]) -> dict[str, Any]:
+        """The answer of `op` as its contract writes it. A refusal raises CoreError: `session_ended`, `forbidden`,
+        `not_found`, `rate_limited` (with `retry_after_s`) or `core_unavailable`."""
+        ...
+
+
 class TokenCore(Protocol):
     """The core's three access-token operations, which the facade calls for a browser session only.
 

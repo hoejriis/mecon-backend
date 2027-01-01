@@ -162,6 +162,9 @@ def enrolment_routes(identity, enrolments) -> list[Route]:
         return await run(lambda c, now: enrolments.read(c, allowed.account_id, body["enrolment_id"], now,
                                                         scope(allowed)))
 
+    async def listing(allowed, body):
+        return await run(lambda c, now: enrolments.listing(c, allowed.account_id, now, scope(allowed)))
+
     async def bind(allowed, body):
         return await run(lambda c, now: enrolments.bind(c, allowed.account_id, body["enrolment_id"], body["request"],
                                                         now, scope(allowed)))
@@ -182,6 +185,8 @@ def enrolment_routes(identity, enrolments) -> list[Route]:
            resource=lambda b: b["fleet_id"], before=_no_key, refuse=_refused),
         op(identity, f"{DM}/enrolments/read", "getEnrolment", capability="enrolment.read",
            request=_envelope("enrolment_id"), answer=read, refuse=_refused),
+        op(identity, f"{DM}/enrolments/list", "listEnrolments", capability="enrolment.read",
+           request=_envelope(), answer=listing, refuse=_refused),
         op(identity, f"{DM}/enrolments/bind", "bindEnrolment", capability="enrolment.complete",
            request=_envelope("enrolment_id", "request"), answer=bind, refuse=_refused),
         op(identity, f"{DM}/enrolments/confirm", "confirmEnrolment", capability="enrolment.complete",

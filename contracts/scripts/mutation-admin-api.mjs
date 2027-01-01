@@ -190,6 +190,12 @@ const MUTANTS = [
   M('s23', 'the Proxy status shows the wrong tunnel', R, "tunnel: n.tunnel, routes: n.routes };", "tunnel: 'registered', routes: n.routes };"),
   M('s24', 'the Proxy status shows no routes', R, "tunnel: n.tunnel, routes: n.routes };", "tunnel: n.tunnel, routes: 0 };"),
   M('s25', 'the Proxy status shows the health of another node', R, "return { id, label: n.label, connectivity: n.connectivity, health: this.nodeHealth(n), last_report_at: n.last_report_at, tunnel:", "return { id, label: n.label, connectivity: n.connectivity, health: 'ok', last_report_at: n.last_report_at, tunnel:"),
+  M('s27', 'the broker status shares the drop counts', R, "{ drops: { ...this.brokerDrops } }", "{ drops: this.brokerDrops }"),
+  M('s40', 'a token without the admin area reads the broker status', R, "(!token.areas.includes(TOKEN_AREAS.getBrokerStatus) || token.fleet_id !== null)", "token.fleet_id !== null"),
+  M('s41', 'a token that names a fleet reads the broker status', R, "(!token.areas.includes(TOKEN_AREAS.getBrokerStatus) || token.fleet_id !== null)", "!token.areas.includes(TOKEN_AREAS.getBrokerStatus)"),
+  M('s42', 'the broker status needs another area', R, "{ getBrokerStatus: 'admin',", "{ getBrokerStatus: 'fleet',"),
+  M('s28', 'the broker status states drops nobody counted', R, "...(this.brokerDrops ? { drops: { ...this.brokerDrops } } : {})", "drops: { ...this.brokerDrops }"),
+  M('s29', 'the broker status states no session', R, "...(connected_since !== undefined ? { connected_since } : {})", "...{}"),
   M('s26', 'the broker status shows the health of another node', R, "return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: this.nodeHealth(n),", "return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: 'ok',"),
 
   // the audit
@@ -447,7 +453,7 @@ const MUTANTS = [
   M('ev1', 'an account that is not an Instance Admin reads the events', R, "  readEvents(actor, query = {}, token = undefined) {\n    const g = this.gate(actor);\n    if (g) return g;", "  readEvents(actor, query = {}, token = undefined) {\n    const g = this.gate(actor);\n    if (g?.status === 401) return g;"),
   M('ev2', 'a token that names a fleet reads the whole instance', R, "    if (token !== undefined && token.fleet_id !== null) return this.fail('forbidden');\n", ''),
   M('ev3', 'a token is answered while the core is down', R, "    if (token !== undefined && !this.log.core.up) return this.fail('unavailable');\n", ''),
-  M('ev4', 'the token needs another area', R, "export const TOKEN_AREAS = { readEvents: 'admin' };", "export const TOKEN_AREAS = { readEvents: 'events' };"),
+  M('ev4', 'the token needs another area', R, "readEvents: 'admin' };", "readEvents: 'events' };"),
   M('ev5', 'an event later than the other service has answered for is shown', R, ".filter((e) => e.ts <= cut).sort(", ".sort("),
   M('ev6', 'two events at one time are split', R, "      events = events.filter((e) => e.ts <= cut);\n", "      events = events.slice(0, size);\n"),
   M('ev7', 'a full page is read on from the end of the log', R, "      cut = events[size - 1].ts;\n", "      void cut;\n"),

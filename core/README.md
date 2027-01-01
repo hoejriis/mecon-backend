@@ -20,9 +20,9 @@ yet.
 
 ## Modules
 
-The core is one process with ten modules, each a subpackage of `mecon_core`:
-`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources`, `jobs` and
-`custody`.
+The core is one process with eleven modules, each a subpackage of `mecon_core`:
+`messaging`, `identity`, `devices`, `observations`, `federation`, `operations`, `tokens`, `coverage_sources`, `jobs`,
+`custody` and `leases`.
 
 - Each module has one public interface, `mecon_core.<module>.api`, and its own migration steps in
   `mecon_core.<module>.migrations`.
@@ -35,7 +35,8 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
   too, against the names the modules' steps create.
 - `operations` holds the instance record and the import map of `import-backend` (see
   [Importing the Backend export](#importing-the-backend-export)). Its `instance_id` (`ins_` and 32 hex digits) is created at the first start
-  and kept across restarts.
+  and kept across restarts. It also holds the Admin API state's one revision, which every change made through the
+  Admin API raises, and the numbering of its actions (`act-<n>`, never given twice); neither ever goes down.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
   [Native push tokens](#native-push-tokens)).
@@ -58,15 +59,30 @@ The core is one process with ten modules, each a subpackage of `mecon_core`:
 - `custody` holds the custody record of each identity, its copy wrapped under a key-encryption key, the key
   generations, the identity jobs and the custody audit log (see [Identity custody](#identity-custody)). It depends on no
   other module's tables: the devices facts it needs come through `devices.api`.
+- `leases` holds the public half of each key that signs offline leases, never a lease or a private key (see
+  [Offline leases](#offline-leases)). It depends on no other module's tables.
 - `observations` holds the public observation sources the Instance Admin registers (step 1): a unique name, a contact
   kept only on opt-in, the state `active`, `paused` or `retired` (retiring is final, and a retired source keeps its
   name while its marker lasts), and the keys that replay a registration, scoped to the actor that sent them. Its store
   states a source's health (`ok`, `stale` after more than 3600 seconds without a sighting, `unknown`, `inactive`). Its
   audit log (step 2) records each registration, pause, resume and retirement by action, subject and actor, never a
-  value, and is never changed. Two core operations serve it to the facade: `POST /observations/sources/list`
-  (`listSources`) and `POST /observations/sources/create` (`createSource`), behind the `sources.read` and
-  `sources.write` capabilities. Their resource is the instance: only an account whose Instance Admin flag is set on
+  value, and is never changed. Three core operations serve it to the facade: `POST /observations/sources/list`
+  (`listSources`), `POST /observations/sources/create` (`createSource`) and `POST /observations/sources/action`
+  (`runAction` for `source.pause` and `source.resume`; `source.retire` is `preview_required`), behind the
+  `sources.read` and `sources.write` capabilities. A registration and an action each raise the Admin API revision,
+  and an action answers its action id, audit entry id and that revision; its `Idempotency-Key` replays the first
+  answer marked `replayed`. Their resource is the instance: only an account whose Instance Admin flag is set on
   the call reaches them, any other (a Fleet Owner included) is 403 `forbidden`, and no agent token reaches them.
+- `operations` holds the Deployment's retention settings (step 4): `retention.observations_days` and
+  `retention.coverage_days`. Until an administrator sets one it is the contract's default, 90 days for observations and
+  365 for coverage, and its `source` says so. **Nothing reads them yet: `capture`, `processing` and `coverage` still
+  delete by their own configuration, so a value set here changes no deletion** (Issue #143, later parts). Three core operations serve them to the facade, with the same Instance Admin check as the sources
+  (`retention.read`, `retention.write`): `POST /operations/retention` (admin-api `getRetention`: configured, effective,
+  which is never above 365, and `source`), `POST /operations/settings/preview` (settings-scopes `previewChanges`) and
+  `POST /operations/settings/apply` (`applyChanges`). Lowering a value needs the confirmation token of its preview. A
+  preview is good for 300 seconds, for one apply, and until any retention setting changes; its token is kept only as a
+  hash. Each applied change writes one audit entry with key names and never a value. The other writable keys of the
+  contract's deployment scope answer 501 `not_enabled`. A change here does not move the Admin API revision.
 
 ## Storage
 
@@ -168,6 +184,12 @@ level = "info"                # debug, info, warn or error
   (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
   `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
   named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
+- **The last log events.** `serve` also keeps its newest events from info up in memory (`[log] ring_events`, 2000 by
+  default, at most 20000), and `POST /admin/events` answers them to the facade for an Instance Admin, or its agent token
+  with the area `admin` and no fleet. They are the lines above without tracebacks (only the exception's class), with a
+  message cut to 500 characters, and without any library's lines. An event is kept only when `[log] level` lets it be
+  written. A device's presence is logged when it changes between online and offline, and a job at each state it enters,
+  once the change is committed. A device that goes silent writes no line: nothing arrives that says so.
 - A secret is named only by the path of a file holding it, in a key ending in `_file`, never by value. A test checks
   that no config key could take a secret's value.
 - The optional `[identity]` table turns sign-in on (see [Identity](#identity)). Without it the core serves no identity
@@ -192,6 +214,9 @@ level = "info"                # debug, info, warn or error
   `[identity]`. Without it the enrolment routes answer 404.
 - The optional `[custody]` table (`kek_dir`) turns identity custody on (see [Identity custody](#identity-custody)). It
   needs `[endpoints]` (the instance key) and `[deployment]`, and `kek_dir` must not be inside `data_dir`.
+
+- The optional `[leases]` table (`signing_key_file`) issues offline leases (see [Offline leases](#offline-leases)). It
+  needs `[identity]`. Without it both lease operations answer 404.
 
 ## Health
 
@@ -976,6 +1001,33 @@ reports it `available` (`forbidden` to an agent token).
 - **The token is never shown.** It is stored in clear (the sender reads it back) and is in no answer, no log line (the
   two log lines name the platform, `app_id` and `environment` only) and no audit entry.
 
+## Offline leases
+
+The core signs the lease that lets a disconnected Reader go on for at most 7 days (Reader API, "Offline lease";
+reader-core `createLease` and `listLeaseKeys`). `[leases] signing_key_file` names the key and turns it on.
+
+    POST /reader/leases/create   createLease     {caller}
+    POST /reader/leases/keys     listLeaseKeys   {caller}
+
+- **What a lease says.** The core decides every field in one read, and a request can ask for nothing (422). It names the
+  devices assigned to the caller that are not revoked or lost, the identities those devices carry with what each may
+  do, and the caller's channels. It lasts 7 days, the contract's maximum.
+- **Identities, channels and the send switch come through a port** (`leases.api.Directory`), because the core does not
+  hold them yet (Issue #541). Until a directory is wired, a lease names the devices and **permits nothing**, so there is
+  no reason to turn `[leases]` on before then.
+- **Who gets one.** A live session of an active account, checked again in the read that builds the lease. An agent token
+  gets neither a lease nor the keys (404).
+- **A lease already issued cannot be ended.** A session that ends, a device taken away or a disabled account gets no new
+  lease; the old one runs out by its own time, at most 7 days later. Only revoking its key voids it sooner, and only at
+  a Reader that comes online and fetches the keys. The core stores no lease.
+- **The key.** `mecon-core leases keygen FILE` makes it (mode 600, never replaced). It must not be another key's file.
+  To replace it, name a new file and restart: the old key is listed as `retired` for 7 more days and then dropped.
+- **Revoking.** `mecon-core leases revoke-key KEY_ID` takes effect at once in the running core: the key is no longer
+  listed and signs nothing, and it can never come back. Every lease it signed is void. Then name a new file and restart.
+- **When it cannot sign** (the file is missing or unusable, or the key is revoked) the core still starts and logs why.
+  `createLease` answers 503 `lease_signing_unavailable`, and the keys are still listed. The same answer is given for a
+  lease over the contract's 16,384 characters (more than about 250 channels).
+
 ## Jobs
 
 The `jobs` module is the authoritative job store of `contracts/job-lifecycle/v1`: one caller's request that one
@@ -1624,6 +1676,7 @@ mecon-core [--config PATH] deployment rotate-root
 mecon-core [--config PATH] deployment finish-rotation
 mecon-core deployment open-sealed-root BACKUP RECOVERY_FILE
 mecon-core [--config PATH] custody kek-init | kek-rotate | kek-destroy N | kek-status | job DEVICE | accept FILE | import-key-new | import FILE | import-key-destroy | status DEVICE | audit   # see Identity custody
+mecon-core [--config PATH] leases keygen FILE | keys | revoke-key KEY_ID   # see Offline leases
 ```
 
 Exit status: 0 done, 1 refused or failed (the reason is on stderr), 2 usage. Versions are per module, so `--to` needs
@@ -1657,6 +1710,7 @@ MUTATION_TESTS=tests/test_jobs_signer.py python scripts/mutation.py sg1 sg2 sg3 
 python scripts/mutation.py da1 da2 da3   # the Deployment authority's mutants da1 to da22, against their own tests
 python scripts/mutation.py bi1 bi2 bi3   # the Backend import's mutants bi1 to bi31, against tests/test_backend_import.py
 python scripts/mutation.py ic1 ic2 ic3   # identity custody: the copy at rest and the KEK (ic1 to ic20); the export (ie1 to ie41); the import of sealed identity secrets (im1 to im18)
+python scripts/mutation.py ol1 ol2 ol3   # the offline leases' mutants ol1 to ol15, against their own tests
 ```
 
 A mutant may name its own test files (the enrolment mutants do), and then runs only those.

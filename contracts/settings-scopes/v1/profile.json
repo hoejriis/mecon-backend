@@ -1,6 +1,6 @@
 {
  "contract": "mecon-settings-scopes",
- "version": "1.0.0-draft.1",
+ "version": "1.0.0-draft.2",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database.",
  "builds_on": {
   "reader_api": "reader-api/v1",
@@ -674,7 +674,7 @@
    "read_only": false,
    "confirm": "decrease",
    "held_on_device": false,
-   "default": 365,
+   "default": 90,
    "min": 1
   },
   {
@@ -1144,7 +1144,7 @@
   },
   {
    "id": "ss-retention-fixed",
-   "text": "The retention of a disabled account's data is fixed by the architecture decisions and is shown, read-only. Retention by data class is an Instance Admin's setting, and lowering one is confirmed."
+   "text": "The retention of a disabled account's data is fixed by the architecture decisions and is shown, read-only. Retention by data class is an Instance Admin's setting, and lowering one is confirmed. Until one is set, observations are kept 90 days and coverage 365."
   },
   {
    "id": "ss-peer-receive",
@@ -1317,7 +1317,7 @@
  ],
  "not_established": [
   "Anything about a real Backend, a real database, a real device or a real clock: the reference has none of them. A device acknowledgement is a step of a case.",
-  "The numeric values: the preview and invitation lifetimes, the retention defaults (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.",
+  "The numeric values: the preview and invitation lifetimes, the default of the coverage retention (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.",
   "The catalogue is the settings the design documents name. A setting they do not name is not in it, and the keys of a fleet's template, Wi-Fi library, broker profiles, alert thresholds and outage synchronization are not yet fields.",
   "The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (all in the Admin API contract, `admin-api/v1`).",
   "Application of a fleet's defaults to its devices and every device action (Device Management API).",
@@ -1365,7 +1365,15 @@
    "date": "2026-12-03",
    "question": "What are the default, the lowest and the highest retention of each data class?",
    "answer": "Keep placeholders",
-   "effect": "As drafted: 365 days, a lowest of 1 day and no highest, as reference values."
+   "effect": "As drafted: 365 days, a lowest of 1 day and no highest, as reference values. The default of the observation retention was replaced on 2026-12-29 (`dd-retention-observations-default`)."
+  },
+  {
+   "by": "owner",
+   "id": "dd-retention-observations-default",
+   "date": "2026-12-29",
+   "question": "Until an administrator sets a value, which window applies to observations?",
+   "answer": "Keep 90 days",
+   "effect": "The default of `retention.observations_days` is 90 days, the window the capture and processing services already keep. The default of `retention.coverage_days` stays 365."
   },
   {
    "by": "coder",

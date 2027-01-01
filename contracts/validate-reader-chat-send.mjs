@@ -101,7 +101,7 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
   const ok = (m) => { checked++; console.log('ok  ', m); };
   const doc = parse(readFileSync(join(dir, 'openapi.yaml'), 'utf8'));
   const read = (f) => JSON.parse(readFileSync(join(dir, 'cases', f), 'utf8'));
-  if (`mecon-reader-api/${doc.info.version}` !== CONTRACT_VERSION) fail(`the reference models ${CONTRACT_VERSION}, the document is mecon-reader-api/${doc.info.version}`);
+  if (`mecon-reader-api/${String(doc.info.version).split('.')[0]}` !== CONTRACT_VERSION) fail(`the reference models ${CONTRACT_VERSION}, the document is mecon-reader-api/${doc.info.version}`);
   const worlds = read('worlds.json');
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);

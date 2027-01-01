@@ -118,6 +118,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   `ruff.toml` alone therefore starts `scaffolding`, `capture` and the gate, not every workflow.
   `scripts/test_trigger_paths.py` pins these lists. A mutation script's `always` list may still name a scaffolding file:
   when that component runs for its own change too, the selection still widens.
+- A pull request's Reader unit test step runs only the test files whose imports reach a changed file, plus every test
+  that reads files from disk (`reader/scripts/select-tests.ts`); the log says `N of M test files`. It runs them all
+  when the packages, a configuration, the test setup or an unknown file changed, when a source was deleted, when no
+  test reaches the change, and with the `full-ci` label. Main, the nightly and manual runs always run them all.
 - Cheap jobs run first: lint, typecheck, unit tests and build. The mutation shards and end-to-end tests need them
   to be green.
 - One run per pull request head. Every workflow's concurrency group is keyed on the pull request ref with
@@ -142,36 +146,39 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     there, the head commit's combined state must be success).
 - Anything else, including any missing field or error, runs the full set: the heavy jobs (end-to-end, image builds)
   as well.
-- A push to `main` never runs the separate mutation jobs (the shards of `CI`, `core`, `reader-backend`, `contracts`
-  and `connector`, and their selection jobs), not even when `main` moved under the pull request. The pull request
-  ran the mutants on its changed lines and the nightly runs the guarded sets, so the mutation aggregates pass with
-  their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
-  unchanged.
-- Each set of mutation shards has no `if` of its own and needs one small go job (`mutation-go`, `jobs-mutation-go`,
-  `mutation-changed-go`, `reader-mutation-go`) that carries the condition. The forge hands every job with an `if` to a
+- A push to `main` never runs mutants: not the separate mutation jobs (the shards of `CI`, `core`, `reader-backend`,
+  `contracts` and `connector`, and their selection jobs), and not the mutation steps that capture, coverage and
+  processing run inside their test job, not even when `main` moved under the pull request. The nightly runs the guarded
+  sets, so the mutation aggregates pass with their shards skipped.
+- Each set of mutation shards, and each job that runs a whole set, has no `if` of its own and needs one small go job
+  (its name ends in `-go`) that carries the condition. The forge hands every job with an `if` to a
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
   push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
-  for runners. In core the go jobs ask the `test` job's plan instead. Reader-backend has none: its two mutation jobs
-  keep their `if`. The shards never need `scope`, which a manual run skips and which would skip the shards there;
+  for runners. In core and reader-backend the go jobs ask the `test` job's plan instead. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
 - The go jobs and the mutation aggregates (`mutation-all` in core and contracts, `reader-mutation`) run on the `short`
   runners, as the `scope` jobs do, so they do not wait in the shards' queue (Issue #479). `short` has little room: a job
   there takes seconds, and `scripts/test_ci_gate.py` (`ShortRunners`) lists every one by name.
+  `mutation-report` works in nightly and manual runs only, on a long runner; in every other run it waits for a `short`
+  runner to be skipped. So does `reader-mutation-select` on a push to `main`, where it never works.
 
 ## The merge train
 
 - A push to a `train/*` branch is a merge-train candidate: `main` as it was when the batch was built, with the batch's
   pull requests squashed on top. Every component workflow and `gate` run on it, like on a push to `main` that moved
-  under its pull request: the full set, with the mutants on the lines the batch changes. Each candidate run has its own
-  concurrency group and is never cancelled. It posts the same `gate` and `verdict/<component>` contexts as any run,
-  which is how the train reads the batch's verdict.
+  under its pull request: the full set of tests and builds, and while the nightly-only mutation trial runs, no mutants
+  (below). Each candidate run has its own concurrency group and is never cancelled. It posts the same `gate` and
+  `verdict/<component>` contexts as any run, which is how the train reads the batch's verdict.
 - The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
   message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
   with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
 - While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
   build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
-  does not ask for the `mutation` label. The candidate runs the mutants once per batch instead. With the variable off,
-  pull requests run as described above.
+  does not ask for the `mutation` label. With the variable off, pull requests run as described above.
+- The nightly-only mutation trial, two weeks long: a candidate's scope answers `full=true` and `mutation=false`, so it
+  runs the tests and builds and no mutation job starts, and the verdicts carry `mutation=na`. The nightly runs on `main`
+  (below) keep the guarded sets; their results stay advisory. At the end of the trial the faults that reached `main` and
+  whether a mutant would have caught each decide the mutants' place.
 
 ## Nightly runs
 

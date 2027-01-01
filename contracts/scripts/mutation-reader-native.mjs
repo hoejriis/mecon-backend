@@ -149,7 +149,7 @@ const MUTANTS = [
   m('u18', 'the validator ignores a reference that models another version', V, ['!== CONTRACT_VERSION) fail(`the reference models', '!== CONTRACT_VERSION && false) fail(`the reference models']),
   m('u19', 'the validator does not require the accepted upload', V, ["if (!uploads.has(null)) fail(", 'if (false) fail(']),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.28', 'version: 1.0.0-draft.29']),
+  m('d1', 'the document major version is not the one the cases name', API, ['  version: 1.0.0-', '  version: 2.0.0-']),
   m('d2', 'a credential may carry any member', API, ['      required: [id, kind, created_at, expires_at, state, revoked_at]\n      additionalProperties: false\n', '      required: [id, kind, created_at, expires_at, state, revoked_at]\n']),
   m('d3', 'the issuing answer need not carry the value', API, ['          required: [id, kind, created_at, expires_at, value]\n', '          required: [id, kind, created_at, expires_at]\n']),
   m('d4', 'a replay may carry any member', API, ["      required: [source_id, credential]\n      additionalProperties: false\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }", "      required: [source_id, credential]\n      properties:\n        source_id: { $ref: '#/components/schemas/CoverageSourceId' }\n        credential: { $ref: '#/components/schemas/CoverageCredential' }"]),

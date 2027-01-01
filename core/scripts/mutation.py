@@ -144,9 +144,13 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
+EVENT_TESTS = ("tests/test_events.py",)
 LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
+LEASE_TESTS = ("tests/test_leases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
+SOURCES_TESTS = ("tests/test_observation_sources.py", "tests/test_observation_sources_routes.py")
+RETENTION_TESTS = ("tests/test_retention_settings.py",)
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -539,6 +543,56 @@ MUTANTS = [
        '               write=True, area="observations")')], SOURCES_ACCESS_TESTS),
     ("z32", "the sources routes answer a forbidden caller with the resolver's 404", "observations/http.py",
      [('    if r.reason == "forbidden":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
+    # the public observation sources' audit log: every change writes its entry, and an entry is never changed or removed
+    ("os1", "a registration writes no audit entry", "observations/sources.py",
+     [('    audit(conn, now, actor_id, "source_created", source_id)\n', '')], SOURCES_TESTS),
+    ("os2", "an audit entry can be changed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_update BEFORE UPDATE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never changed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os3", "an audit entry can be removed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_delete BEFORE DELETE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never removed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os4", "a pause or a resume writes no audit entry", "observations/sources.py",
+     [('"audit_id": audit(conn, now, actor_id, _AUDITED[action], target)', '"audit_id": "aud-0"')], SOURCES_TESTS),
+    # the Deployment's retention settings: a shortening is confirmed, by its own fresh preview, and audited
+    ("rs1", "a shortening needs no confirmation", "operations/settings.py",
+     [('"requires_confirmation": after < before,', '"requires_confirmation": False,')], RETENTION_TESTS),
+    ("rs2", "an apply without the token goes through", "operations/settings.py",
+     [('        raise Refusal("confirmation_required")\n', '        return\n')], RETENTION_TESTS),
+    ("rs3", "any token confirms", "operations/settings.py",
+     [('not hmac.compare_digest(_token_hash(token), token_hash)', 'False')], RETENTION_TESTS),
+    ("rs4", "a preview can be applied at its expiry time", "operations/settings.py",
+     [('    if now >= expires_at:\n', '    if now > expires_at:\n')], RETENTION_TESTS),
+    ("rs5", "a stale preview is applied", "operations/settings.py",
+     [('    if subject_rev(conn) != rev:\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs6", "a used preview is applied again under a new key", "operations/settings.py",
+     [('    if consumed_at is not None:\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs7", "another administrator's preview is applied", "operations/settings.py",
+     [('"FROM operations_settings_previews WHERE seq = ? AND actor_id = ?", (seq, actor_id))',
+       '"FROM operations_settings_previews WHERE seq = ?", (seq,))')], RETENTION_TESTS),
+    ("rs8", "a retention of zero days is accepted", "operations/settings.py",
+     [('MIN_DAYS = 1\n', 'MIN_DAYS = 0\n')], RETENTION_TESTS),
+    ("rs9", "a change writes no audit entry", "operations/settings.py",
+     [('        audit_id = audit(conn, now, actor_id, changed, seq)\n', '        audit_id = "aud-1"\n')], RETENTION_TESTS),
+    ("rs10", "a settings audit entry can be changed", "operations/migrations.py",
+     [("    SELECT RAISE(ABORT, 'a settings audit entry is never changed');\n", "    SELECT 1;\n")], RETENTION_TESTS),
+    ("rs11", "a settings audit entry can be removed", "operations/migrations.py",
+     [("    SELECT RAISE(ABORT, 'a settings audit entry is never removed');\n", "    SELECT 1;\n")], RETENTION_TESTS),
+    ("rs12", "the retention routes answer a forbidden caller with the resolver's 404", "operations/http.py",
+     [('    if r.reason == "forbidden":\n', '    if False:\n')], RETENTION_TESTS),
+    ("rs13", "an agent token with the observations area reaches retention.write", "access.py",
+     [('Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True)',
+       'Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",\n'
+       '               write=True, area="observations")')], RETENTION_TESTS),
+    ("rs14", "the effective retention is not capped", "operations/settings.py",
+     [('"effective": min(value, MAX_DAYS)', '"effective": value')], RETENTION_TESTS),
+    ("rs15", "observations nobody set a retention for are said to be kept 365 days", "operations/settings.py",
+     [('"retention.observations_days": 90', '"retention.observations_days": 365')], RETENTION_TESTS),
+    ("rs16", "a default retention is said to be an administrator's", "operations/settings.py",
+     [('"default" if override(conn, key) is None else "override"', '"override"')], RETENTION_TESTS),
+    ("rs17", "an administrator's retention is said to be the default", "operations/settings.py",
+     [('"default" if override(conn, key) is None else "override"', '"default"')], RETENTION_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),
@@ -908,6 +962,39 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")], TOKENS_TESTS),
+    # ---- offline leases: what a lease grants and to whom, and the life of its signing key: their own tests ----
+    *[(mid, desc, f, edits, LEASE_TESTS) for mid, desc, f, edits in [
+        ("ol1", "a device whose assignment has ended is on the lease", "devices/api.py",
+         [("a.account_id = ? AND a.ended_at IS NULL AND d.lifecycle", "a.account_id = ? AND d.lifecycle")]),
+        ("ol2", "a revoked or lost device is on the lease", "devices/api.py",
+         [("a.ended_at IS NULL AND d.lifecycle = 'active' ORDER BY d.device_id\",\n        (account_id,))]", "a.ended_at IS NULL ORDER BY d.device_id\",\n        (account_id,))]")]),
+        ("ol3", "a device anyone holds is on the lease", "devices/api.py",
+         [("WHERE a.account_id = ? AND a.ended_at IS NULL AND d.lifecycle", "WHERE ? IS NOT NULL AND a.ended_at IS NULL AND d.lifecycle")]),
+        ("ol4", "an identity on a device the caller does not hold is on the lease", "leases/issue.py",
+         [("for i in self.directory.identities(conn, account_id) if i.device_id in devices}", "for i in self.directory.identities(conn, account_id)}")]),
+        ("ol5", "sending switched off still grants the send operations", "leases/issue.py",
+         [("if sending and i.can_send", "if i.can_send")]),
+        ("ol6", "an identity that may not send is granted the send operations", "leases/issue.py",
+         [("if sending and i.can_send", "if sending")]),
+        ("ol7", "a lease lasts 8 days", "leases/issue.py",
+         [("expires_at = iso(now + LIFETIME_S)", "expires_at = iso(now + LIFETIME_S + 86400)")]),
+        ("ol8", "the signature lacks its own prefix", "leases/issue.py",
+         [("key.private.sign(SIGN_PREFIX + body)", "key.private.sign(body)")]),
+        ("ol9", "a revoked key still signs", "leases/issue.py",
+         [("if key is None or not signs(conn, key.key_id):", "if key is None:")]),
+        ("ol10", "a revoked key is still listed", "leases/store.py",
+         [('if k[2] == "active" or (k[2] == "retired" and', 'if k[2] == "active" or (k[2] != "active" and')]),
+        ("ol11", "a session that ends after the check still gets a lease", "leases/http.py",
+         [("is None:\n                raise access.Refused(\"session_ended\")", "is None and False:\n                raise access.Refused(\"session_ended\")")]),
+        ("ol12", "an agent token with the devices area gets a lease", "access.py",
+         [('Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core")', 'Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core", area="devices")')]),
+        ("ol13", "a request with more than the caller is answered", "leases/http.py",
+         [('set(b) != {"caller"}', '"caller" not in b')]),
+        ("ol14", "another key's file may sign leases", "config.py",
+         [("if os.path.abspath(path) in {", "if False and os.path.abspath(path) in {")]),
+        ("ol15", "a revoked row can be changed or deleted", "leases/migrations.py",
+         [("BEFORE UPDATE ON leases_keys WHEN OLD.state = 'revoked'", "BEFORE UPDATE ON leases_keys WHEN 0"), ("BEFORE DELETE ON leases_keys WHEN OLD.state = 'revoked'", "BEFORE DELETE ON leases_keys WHEN 0")]),
+    ]],
     # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
     *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
         ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",
@@ -1855,6 +1942,36 @@ MUTANTS = [
          [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
         ("lg8", "the configured level is not used", "cli.py",
          [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
+    ]],
+    # ---- the last log events (logring.py, the same file in the facade; events.py): who may read them, what is kept out,
+    # ---- that a line about a change waits for its commit, and that reading on misses and repeats nothing ----
+    *[(mid, desc, f, edits, EVENT_TESTS) for mid, desc, f, edits in [
+        ("er1", "an account that is not an Instance Admin reads the instance's events", "access.py",
+         [('row.allow & ({"instance_admin"} if who.instance_admin else set())', 'row.allow & {"instance_admin"}')]),
+        ("er2", "a token that names a fleet reads the whole instance", "access.py",
+         [('    if grant.fleet_id is not None and row.resource == "instance":\n', "    if False:\n")]),
+        ("er3", "a token with another area reads the events", "access.py",
+         [('source="core", area="admin"),', 'source="core", area="events"),')]),
+        ("er4", "the text of an exception is kept", "logring.py",
+         [("record.exc_info[0].__name__", "str(record.exc_info[1])")]),
+        ("er5", "a field named like a credential is kept with its value", "logring.py",
+         [("_plain(_value(name, value))", "_plain(value)")]),
+        ("er6", "every library's lines are kept", "logring.py",
+         [("    logger = logging.getLogger(package)\n", "    logger = logging.getLogger()\n")]),
+        ("er7", "a value JSON cannot carry stays, and fails every answer that holds its event", "logring.py",
+         [("    if isinstance(value, float) and not math.isfinite(value):", "    if False:")]),
+        ("er8", "a line about a change is written before the change is committed", "db.py",
+         [("    _after.setdefault(id(conn), []).append(fn)\n", "    fn()\n")]),
+        ("er9", "an event may be stamped at or before a time already answered for", "logring.py",
+         [("max(to_us(record.created), self._last + 1)", "to_us(record.created)")]),
+        ("er10", "a full page counts as complete to the end of the log", "logring.py",
+         [('                through = to_us(out[-1]["ts"])  # type: ignore[arg-type]\n', "")]),
+        ("er11", "dropped events are not said to be missing", "logring.py",
+         [("            self._held_from = self._events[0][0] + 1", "            _ = self._events[0][0] + 1")]),
+        ("er12", "a device's repeated status is logged each time", "jobs/worker.py",
+         [('if outcome == "recorded" and (before is None or before["online"] != online):', 'if outcome == "recorded":')]),
+        ("er13", "a message of any length is kept", "logring.py",
+         [('msg if len(msg) <= MAX_MSG else msg[:MAX_MSG] + "..."', "msg")]),
     ]],
     # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
     # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----

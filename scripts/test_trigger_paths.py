@@ -179,6 +179,43 @@ class LiveContracts(unittest.TestCase):
         self.assertGreaterEqual(seen, 60)
 
 
+class Documentation(unittest.TestCase):
+    """Issue #387: a change that touches only Markdown or docs/ starts no workflow. The `contracts` workflow is the one
+    exception, for a document under contracts/: its checks read the READMEs there (Issue #399)."""
+
+    def filters(self):
+        """(workflow file, event) -> path list, for every `paths:` filter of every workflow."""
+        out = {}
+        for name in sorted(os.listdir(WF)):
+            with open(os.path.join(WF, name), encoding="utf-8") as f:
+                text = f.read()
+            found = re.findall(r"^  (pull_request|push):\n(?:    (?!paths:).*\n)*?    paths: \[(.*)\]$", text, re.M)
+            self.assertEqual(len(found), len(re.findall(r"^\s+paths(?:-ignore)?:", text, re.M)), f"{name}: unread filter")
+            for event, body in found:
+                out[name, event] = [p.strip().strip("'") for p in body.split(",")]
+        return out
+
+    def test_documentation_alone_starts_no_workflow(self):
+        filters = self.filters()
+        files = {fname for _w, fname, _j, _a in g.COMPONENTS.values()} | {"core-image.yml", "images.yml"}
+        self.assertLessEqual({(f, "pull_request") for f in files}, set(filters))
+        docs = ["README.md", "docs/X.md", "docs/diagram.svg", "connector/README.md", "core/README.md",
+                "core/src/mecon_core/NOTES.md", "reader/src/ble/README.md", "contracts/README.md",
+                "contracts/broker/v1/README.md"]
+        for key, pats in filters.items():
+            compiled = g.compile_paths(pats)
+            for doc in docs:
+                if key[0] == "contracts.yml" and doc.startswith("contracts/"):
+                    continue
+                self.assertFalse(g.path_matches(doc, compiled), (key, doc))
+
+    def test_a_contract_readme_starts_contracts_and_nothing_else(self):
+        filters = self.filters()
+        started = {key for key, pats in filters.items()
+                   if g.path_matches("contracts/broker/v1/README.md", g.compile_paths(pats))}
+        self.assertEqual(started, {("contracts.yml", "pull_request"), ("contracts.yml", "push")})
+
+
 class Scaffolding(unittest.TestCase):
     """Issue #342: a scaffolding change runs the scaffolding workflow and one representative component, not all."""
 

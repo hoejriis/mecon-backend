@@ -13,7 +13,7 @@ name: core-image
 # without a daemon on the core process, in core.yml's test job. A deployed instance is checked by scripts/smoke.sh.
 on:
   pull_request:
-    paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore']
+    paths: ['core/Dockerfile', 'core/requirements.lock', 'core/pyproject.toml', 'core/src/**', 'scripts/image_tar_check.py', 'scripts/test_image_tar_check.py', '.github/workflows/core-image.yml', '.dockerignore', '!**/*.md', '!docs/**']
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']

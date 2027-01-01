@@ -146,6 +146,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
     Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
                write=True),
+    # The Deployment's retention (admin-api getRetention; settings-scopes previewChanges and applyChanges on its two
+    # keys): the Instance Admin's alone, by the same check. No area: no agent token reaches it.
+    Capability("retention.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
     _dm("enrolment.complete", "enrolment", "enrolee"),

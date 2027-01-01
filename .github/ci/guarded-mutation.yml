@@ -149,6 +149,9 @@ scripts:
       - group: native-push-tokens
         ids: [np1-np12]
         reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"
+      - group: custody-use-and-end
+        ids: [cu1-cu13, cu15-cu22]
+        reason: "security and irreversible: who may use a delegated identity key and how, no key out of the port, and the end of custody with its wipe and audit"
       - group: migration-rebuild
         ids: [rb1-rb5]
         reason: "immutability: a table rebuild that breaks a foreign key is refused with nothing changed, and never runs inside an open transaction or leaves the checks off"

@@ -36,6 +36,11 @@
 - ``device_identity`` and ``topic_ids``: an enrolled device's own id on the broker topics (32 lowercase hex) and its
   node key, read now, for the jobs module's ``DeviceIds`` and ``Verifier``; ``open_signed_result``: a device's signed
   result opened with a node key (``proofs``).
+- ``end_credentials`` and ``lifecycle_after``: a Fleet Owner's removal, revocation or report of loss of a device (its
+  assignment ends, its lifecycle changes, its broker login is marked for removal, a removal takes it out of its fleet;
+  one audit entry), in the caller's write transaction, for the jobs module's device-management operations. A removed
+  device is in no read of this module: ``device_record``, ``device_facts``, ``fleet_devices``, the reads and the
+  principals views leave it out.
 - ``device_capabilities`` (what the device advertised in the hello it enrolled with, or nothing), ``device_revision``
   and ``bump_revision`` (the device's revision, which every assignment and every Backend change to it raises), and
   ``record_audit`` (one audit entry, ids only, in the caller's transaction): for the jobs module's
@@ -73,8 +78,9 @@ from .migrations import STEPS
 from .store import (DEVICE_ROLES, FLEET_ROLES, IMPORT_DEVICE_ROLES, NAME_MAX, PRESENCE_STALE_S, DevicesRefused,
                     assignment_skip, audit as record_audit, broker_login_of, bump_revision,
                     capabilities as device_capabilities, clean_name, device_exists, device_facts,
-                    devices_without_broker_login, fleets_without_owner, import_assignment, import_device, import_fleet,
-                    import_revoke, import_role, live_assignment, live_holder, presence, record_broker_login,
+                    devices_without_broker_login, end_credentials, fleets_without_owner, import_assignment, import_device, import_fleet,
+                    import_revoke, import_role, lifecycle_after, live_assignment, live_holder, presence,
+                    record_broker_login,
                     record_presence, revision as device_revision)
 from .store import role_of as fleet_role
 from .store import fleet_exists as _fleet_exists
@@ -96,8 +102,10 @@ def record_device_status(conn: sqlite3.Connection, device_id: str, now: int) -> 
 
 
 def device_record(conn: sqlite3.Connection, device_id: str) -> tuple[str, str] | None:
-    """(fleet id, lifecycle) of the device as the table holds it now, or None when there is no such device."""
-    row = conn.execute("SELECT fleet_id, lifecycle FROM devices_devices WHERE device_id = ?", (device_id,)).fetchone()
+    """(fleet id, lifecycle) of the device as the table holds it now, or None when there is no such device (a device
+    removed from its fleet is none)."""
+    row = conn.execute("SELECT fleet_id, lifecycle FROM devices_devices WHERE device_id = ? AND removed_at IS NULL",
+                       (device_id,)).fetchone()
     return None if row is None else (row[0], row[1])
 
 
@@ -106,9 +114,9 @@ def fleet_exists(conn: sqlite3.Connection, fleet_id: str) -> bool:
 
 
 def fleet_devices(conn: sqlite3.Connection, fleet_id: str) -> list[str]:
-    """The ids of the fleet's devices now, every lifecycle included."""
-    return [r[0] for r in conn.execute("SELECT device_id FROM devices_devices WHERE fleet_id = ? ORDER BY device_id",
-                                       (fleet_id,))]
+    """The ids of the fleet's devices now, every lifecycle included, a removed device not."""
+    return [r[0] for r in conn.execute("SELECT device_id FROM devices_devices WHERE fleet_id = ? "
+                                       "AND removed_at IS NULL ORDER BY device_id", (fleet_id,))]
 
 
 def device_identity(conn: sqlite3.Connection, device_id: str) -> dict | None:
@@ -149,4 +157,5 @@ __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversO
            "IMPORT_DEVICE_ROLES", "assignment_skip", "clean_name", "fleet_role", "import_fleet", "import_role",
            "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
            "fleet_accounts", "owned_fleets", "fleets_without_owner", "live_assignment", "device_capabilities",
-           "device_revision", "bump_revision", "record_audit", "usable_devices"]
+           "device_revision", "bump_revision", "record_audit", "end_credentials", "lifecycle_after",
+           "usable_devices"]

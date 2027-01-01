@@ -33,7 +33,7 @@
 #     and authority), endpoint-discovery (signature and trust), cross-peer-sends (irreversible sends), device-dispatch
 #     (irreversible device operations), reader-native (coverage credentials), reader-offers (device assignment authority),
 #     public-map (irreversible publication of positions).
-#   not nightly: broker-proxy, broker-discovery, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
+#   not nightly: broker, fleet-receivers, coverage-ingestion, reader-chat-send, reader-writes,
 #     reader-push, reader-cases, select-changed (transport, plumbing and API shape; the Backend enforces authority again).
 # The connector's nightly run covers connector and connector-hold; connector-deploy runs in the install-test job.
 # Flow lists and double-quoted strings only, so scripts/guarded_mutation.py can read this with the standard library.
@@ -92,12 +92,15 @@ scripts:
       - group: list-and-event-scope
         ids: [g2-g4, g7-g8, lv1-lv4, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
+      - group: operator-reads
+        ids: [or1-or13]
+        reason: "authority: jobs, enrolments and the broker status open to one token area each, within the token's fleet, and state no reachability that was not seen"
       - group: isolation-walk
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"
       - group: tokens
-        ids: [at2, at4, at6-at8, at10-at42, at62-at67, at47-at50, at53-at55, at57-at58, at60-at61]
-        reason: "auth: token lifetimes, caps, hash-only storage, live checks, areas, fleet bound, revocation and every cascade"
+        ids: [at2, at4, at6-at8, at10-at42, at62-at67, at47-at50, at53-at55, at57-at58, at60-at61, at73-at75]
+        reason: "auth: the throwaway stack's token mint refused without its flag; token lifetimes, caps, hash-only storage, live checks, areas, fleet bound, revocation and every cascade"
       - group: coverage-credentials-and-consent
         ids: [cs1, cs3-cs12, cs17-cs18, cs14]
         reason: "auth and destructive: credential hashed, rotate and revoke, disable retires sources and withdraws consent with deletion"
@@ -450,6 +453,9 @@ scripts:
       - group: token-routes
         ids: [tk1-tk4, tk10, tk12-tk17, ht1, ht4]
         reason: "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens"
+      - group: operator-reads
+        ids: [or1-or11]
+        reason: "authority: each of the operator's reads opens to one token area, and an answer of the core is checked before use"
       - group: exchange-session
         ids: [xg1-xg2, xg10, xg12-xg14, xg18, xg23, xg26-xg29, xg32-xg38]
         reason: "auth: cross-instance grant exchange to a session (Origin, Secure cookie, lifetime, replay, exchanged-session limits)"

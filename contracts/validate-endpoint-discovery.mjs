@@ -247,10 +247,10 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (JSON.stringify(profile.web_preference) !== JSON.stringify(WEB_KINDS)) fail('profile.json web_preference differs from the reference');
   if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail('profile.json preference differs from the reference order');
   for (const r of profile.routes) if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(`route ${r.id} is outside client_routes`);
-  for (const key of ['reader_api', 'session_lookup', 'reader_core', 'proxy']) {
+  for (const key of ['reader_api', 'session_lookup', 'reader_core']) {
     const [name, ver] = profile.builds_on[key].split('/');
-    const dirName = { reader_api: 'reader-api', session_lookup: 'session-lookup', reader_core: 'reader-core', proxy: 'proxy' }[key];
-    const file = key === 'proxy' ? join('proxy/v1/contract.json') : join(dirName, 'v1/openapi.yaml');
+    const dirName = { reader_api: 'reader-api', session_lookup: 'session-lookup', reader_core: 'reader-core' }[key];
+    const file = join(dirName, 'v1/openapi.yaml');
     const text = readFileSync(file, 'utf8');
     // A contract of MAJOR_ONLY is pinned by major version (its draft number is read from its document), another by full version.
     const carried = MAJOR_ONLY.has(name) ? ver === majorOf(parse(text).info.version) : text.includes(ver);

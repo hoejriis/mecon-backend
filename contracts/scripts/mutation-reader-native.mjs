@@ -162,7 +162,6 @@ const MUTANTS = [
   m('d11', 'a source may be of any scope', API, ['        scope: { type: string, const: user }', '        scope: { type: string, enum: [user, fleet, global] }']),
   m('d12', 'a creation may name any member', API, ['      type: object\n      additionalProperties: false\n      properties:\n        label:', '      type: object\n      properties:\n        label:']),
   m('d13', 'a credential may be of another kind', API, ['        kind: { type: string, const: native }\n        created_at: { $ref: \'#/components/schemas/Timestamp\' }\n        expires_at:\n          type: [string, \'null\']\n          format: date-time\n          description: When the credential stops', '        kind: { type: string }\n        created_at: { $ref: \'#/components/schemas/Timestamp\' }\n        expires_at:\n          type: [string, \'null\']\n          format: date-time\n          description: When the credential stops']),
-  m('d14', 'the Proxy does not forward the rotation', 'proxy/v1/routes.json', ['reader-api.rotateCoverageCredential', 'reader-api.rotateCoverageCredentialX']),
   m('d15', 'the source list takes a CSRF token', API, ["      operationId: listCoverageSources\n", "      operationId: listCoverageSources\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n"]),
   m('d16', 'the error codes omit source_retired', API, ['rate_limited, source_retired, consent_not_recorded,', 'rate_limited, consent_not_recorded,']),
   // the world and the cases

@@ -626,15 +626,6 @@ test('the published document: every operation, its tag, its guards and the capab
   assert.ok(doc.components.schemas.Error.properties.code.examples.includes('source_retired') && doc.components.schemas.Error.properties.code.examples.includes('consent_not_recorded'));
 });
 
-test('the Proxy allowlist forwards every operation of the section as a rest route', () => {
-  const routes = JSON.parse(readFileSync('proxy/v1/routes.json', 'utf8'));
-  for (const id of NATIVE_OPERATIONS) {
-    const r = routes.allowlist.find((x) => x.id === `reader-api.${id}`);
-    assert.ok(r, id);
-    assert.deepEqual([r.contract, r.kind, r.body], ['reader-api/v1', 'rest', 'rest']);
-  }
-});
-
 // ---- the validator
 test('the validator refuses a case file that names another version, a case that is not met and a request that expects no status', () => {
   assert.ok(withCopy((d) => editCases(d, (x) => { x.contract = 'mecon-reader-api/2'; })).out.some((l) => l.includes('native.json names')));

@@ -6,8 +6,9 @@
   default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). The reader core gets the service token read
   from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
   given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke), `HttpCoverageCore` (the core's
-  native coverage credential operations), `HttpNativePushCore` (its native push token operations) and `HttpEventCore` (its
-  last log events) use the core URL and the reader core's token. Every option also reads an environment variable (named in `--help`).
+  native coverage credential operations), `HttpNativePushCore` (its native push token operations), `HttpEventCore` (its
+  last log events) and `HttpOperatorReads` (its job, enrolment and broker status reads) use the core URL and the reader
+  core's token. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -122,6 +123,7 @@ def build(args: argparse.Namespace):
     from .http_coverage import HttpCoverageCore
     from .http_events import HttpEventCore
     from .http_nativepush import HttpNativePushCore
+    from .http_operator_reads import HttpOperatorReads
     from .http_tokens import HttpTokenCore
 
     lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.lookup_token_file or args.token_file,
@@ -138,8 +140,10 @@ def build(args: argparse.Namespace):
     coverage = HttpCoverageCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     events = HttpEventCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     native_push = HttpNativePushCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    operator_reads = HttpOperatorReads(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     return create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage,
-                      native_push_core=native_push, event_core=events, log_ring=ring), lookup, core
+                      native_push_core=native_push, operator_reads_core=operator_reads, event_core=events,
+                      log_ring=ring), lookup, core
 
 
 def main(argv: list[str] | None = None) -> int:

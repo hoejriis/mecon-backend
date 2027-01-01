@@ -464,10 +464,11 @@ and the offer of a device to an account from the device-management API (see [Enr
 ### Enrolment
 
 `devices.enrolment` serves the enrolment of contracts/device-management/v1 (`createEnrolment`, `bindEnrolment`,
-`confirmEnrolment`, `getEnrolment`, and `cancelJob` for an enrolment's job), as core operations the facade calls:
+`confirmEnrolment`, `getEnrolment`, `listEnrolments`, and `cancelJob` for an enrolment's job), as core operations the facade calls:
 
     POST /device-management/enrolments/create   {caller, fleet_id, idempotency_key, request}
     POST /device-management/enrolments/read     {caller, enrolment_id}
+    POST /device-management/enrolments/list     {caller}
     POST /device-management/enrolments/bind     {caller, enrolment_id, request}
     POST /device-management/enrolments/confirm  {caller, enrolment_id, request}
     POST /device-management/enrolments/cancel   {caller, job_id}
@@ -526,11 +527,10 @@ broker_ca = "..."                   # and broker_ca (base64 DER, at most 1920 ch
   topics), `DeviceVerifier` (a `resp` envelope opened with the device's enrolled key) and the `Reach` port's
   `node_key`.
 - **Not in this slice:** contests of a device id another key claims (the claim is refused and nothing is opened),
-  the local unlock secret, the federated assignment event, the job reads (`getJob`, `listJobs`) of an enrolment's job
-  (it lives on the enrolment's row).
-- **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 35 enrolment cases (`cases/enrol.json`)
-  through the routes: 34 cases and 248 operation steps; `enr-33` (the unlock secret) is skipped, and so are the steps
-  of operations this core does not serve (the job reads, `readAudit`, capabilities, previews and the
+  the local unlock secret, the federated assignment event.
+- **Tests.** `tests/test_devices_enrolment_cases.py` replays the contract's 39 enrolment cases (`cases/enrol.json`)
+  through the routes, all but one; `enr-33` (the unlock secret) is skipped, and so are the steps
+  of operations the replay does not map (`readAudit`, capabilities, a device's read and the
   reference's own peeks). `tests/test_devices_enrolment.py` checks the firmware's public vectors, the schema's
   guarantees below the code and the jobs ports. `tests/test_enrolment_enabled.py` checks the `[enrolment]` table, that
   the routes answer 404 without it, a made-up device enrolled end to end (open, bind, confirm) through an app built from
@@ -720,7 +720,8 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
   the session-lookup area an agent token must hold to use it (none for `tokens.manage`: no token reaches it) and
   whether it writes. The three reader rows, `tokens.manage` (the caller's own account) and the three enrolment rows
   (`enrolment.create`, `enrolment.complete`, `enrolment.read`) and the two device-read rows (`device.read`,
-  `fleet.inventory`) are served; no other device-management row is.
+  `fleet.inventory`) are served, and `jobs.read` and `brokers.read` (this core's own rows); no other device-management row
+  is.
 - **`authorize(conn, caller, capability, resource_id)`**, on every call, in this order:
   1. the session: it must exist, belong to `user_id`, be neither ended nor expired, and its account must be
      `active`. Read from the tables each time, so a session that ended after the facade's lookup is refused
@@ -797,6 +798,33 @@ checked first, in that order, as reader-core says.
 - A reassignment (an unassignment, then an assignment) sends `authorization_changed` to the former and to the new
   assignee, written by the assignment triggers, and to nobody else. The core ends no session for it: scope is read
   from the tables on every call.
+
+### An operator's reads
+
+What a tool with an agent token (or a session) reads of the Deployment's work, each a `core_operation` with one area:
+
+    POST /device-management/jobs/list         {caller, device_id?}     listJobs         fleet
+    POST /device-management/jobs/read         {caller, job_id}         getJob           fleet
+    POST /device-management/enrolments/list   {caller}                 listEnrolments   fleet
+    POST /device-management/enrolments/read   {caller, enrolment_id}   getEnrolment     fleet
+    POST /jobs/brokers/status                 {caller}                 getBrokerStatus  admin
+
+- **The area.** A token without the route's area is `forbidden`, whatever else it holds; `admin` does not stand in for
+  `fleet`. A token that names a fleet reads the jobs and enrolments of that fleet only, and never the broker status.
+- **Jobs.** The caller's own jobs and those of the enrolments the caller opened or is named by. Every core serves the two
+  reads, over what is stored: they open no job store, because opening one is a boot that ends the leases of the broker
+  worker's. The previews, the apply and the cancel are still served only to an app given a `DeviceJobs`, which no
+  configuration does. A job written straight to the job store, not through a preview, has no caller's record and is in no
+  list.
+- **Enrolments.** `listEnrolments` lists exactly what `getEnrolment` answers the caller, oldest first, with no nonce in it.
+  Both need the `[enrolment]` table.
+- **The broker status** (contracts/admin-api/v1, `jobs.broker_status`; capability `brokers.read`, an Instance Admin's
+  alone) is what this core's own broker sessions say: each broker of `[broker]` as `broker-1` (the primary), `broker-2`
+  and so on, with its `host:port` as the label, whether a session is up, when it began, how many topics it is subscribed
+  to, how many devices are online on it, unknown and offline, and the messages dropped since the start by reason. A core
+  without `[broker]` lists none. It holds no login, credential or device id.
+- **Tests.** `tests/test_token_reads.py`: every route against every area, the fleet bound, the nonce, the job store left
+  alone, and each figure of the status.
 
 ### Fleet reads
 
@@ -957,6 +985,10 @@ of token, each minted by a person at a browser session, never by a token.
   `invalid_expiry`, and a rate limit outside 1 to 600 a minute is 422 `invalid_value`: refused, never clamped.
 - **The secret** is `mtk_` and 256 random bits in hex, returned once by the mint. Only its sha256 is stored; the
   database refuses any other value in that column. A list shows the token's record, never its secret or hash.
+- **On a throwaway test stack only**, `mecon-core token mint --account ADMIN --area AREA` mints an agent token with no
+  browser session and prints its secret. It is refused, before the config or the data directory is read, unless the
+  process runs with `MECON_TEST_STACK=1`; only [`deploy/throwaway`](../deploy/throwaway/README.md) sets that
+  (`scripts/test_throwaway_flag.py` fails on any other file that names it). Who may mint, the binding, the lifetime and the audit entry are the mint's own.
 - **The list and the revoke by id are the minter's only**, whoever the caller is, an Instance Admin and a fleet owner
   included. Anyone else's token id is 404 `not_found`, like one that does not exist, and the token is untouched. An
   owner or an Instance Admin cuts off another person's device token through the device or the person (the

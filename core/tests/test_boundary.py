@@ -140,7 +140,10 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/reader/endpoint-discovery/grant": ("issueEndpointGrant", "endpoints.grant"),
                       "/device-management/fleets/list": ("listFleets", "fleets.list"),
                       "/device-management/fleets/accounts": ("listFleetAccounts", "fleet.accounts"),
-                      "/device-management/capabilities": ("getCapabilities", "device.read")}
+                      "/device-management/capabilities": ("getCapabilities", "device.read"),
+                      "/device-management/jobs/read": ("getJob", "jobs.read"),
+                      "/device-management/jobs/list": ("listJobs", "jobs.read"),
+                      "/jobs/brokers/status": ("getBrokerStatus", "brokers.read")}
 
 
 def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811

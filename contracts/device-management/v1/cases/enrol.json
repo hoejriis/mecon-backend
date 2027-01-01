@@ -7453,6 +7453,247 @@
      }
     }
    ]
+  },
+  {
+   "id": "enr-39",
+   "title": "The enrolments a caller may read are listed, oldest first, and no nonce with them: the opener and every owner of the fleet see its enrolments, the account an enrolment names sees that one while it is of the fleet, and another fleet's owner, an Instance Admin and a member none names see none of them",
+   "rules": [
+    "dm-enrol-list",
+    "dm-enrol-read",
+    "dm-co-equal"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrolments",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": []
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e60",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-e61",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-e62",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-3"
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-1"
+        },
+        {
+         "enrolment_id": "enr-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-1"
+        },
+        {
+         "enrolment_id": "enr-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": []
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": []
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": []
+      }
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 900
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-1",
+         "state": "expired"
+        },
+        {
+         "enrolment_id": "enr-2",
+         "state": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "enrolments",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolments": [
+        {
+         "enrolment_id": "enr-1"
+        },
+        {
+         "enrolment_id": "enr-2"
+        }
+       ]
+      }
+     }
+    }
+   ]
   }
  ]
 }

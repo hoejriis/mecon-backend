@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.4",
+ "contract": "mecon-admin-api/1.0.0-draft.5",
  "synthetic": true,
  "group": "status",
  "cases": [
@@ -286,7 +286,9 @@
          "online": 3,
          "unknown": 1,
          "offline": 2
-        }
+        },
+        "connected_since": 990000,
+        "subscriptions": 18
        },
        "node-4": {
         "role": "secondary",
@@ -296,7 +298,9 @@
          "online": 0,
          "unknown": 0,
          "offline": 5
-        }
+        },
+        "connected_since": null,
+        "subscriptions": 0
        }
       }
      }
@@ -375,6 +379,107 @@
         "health": "unknown"
        }
       }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-07",
+   "title": "An agent token reads the broker status with the admin area and no fleet, and only while its account is an Instance Admin",
+   "rules": [
+    "ad-agent-tokens",
+    "ad-broker-status"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 200,
+      "ids": [
+       "node-3",
+       "node-4"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "devices",
+       "messaging",
+       "send",
+       "events",
+       "observations",
+       "fleet"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": "fl-a"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-owner-a",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "change": "user",
+     "id": "u-admin2",
+     "set": {
+      "admin": false
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin2",
+     "token": {
+      "areas": [
+       "admin"
+      ],
+      "fleet_id": null
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
      }
     }
    ]

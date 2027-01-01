@@ -11,7 +11,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { parse } from 'yaml';
 import { FakeProxy, CONTRACT_VERSION, ALLOWED_LOG_FIELDS, matchTemplate, reconnectDelay, jittered } from './proxy-reference.mjs';
-import { subset } from './validate-broker.mjs';
+import { subset } from '../validate-broker.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sample = (t) => t.replace(/\{[^}]+\}/g, 'x1');
@@ -123,11 +123,11 @@ const scan = (name, text, fail) => {
   if (/Bearer (?!<token>)[A-Za-z0-9._~-]{8,}/.test(text)) fail(`${name}: contains a literal token`);
 };
 
-export function validateProxy(dir = 'proxy/v1') {
+export function validateProxy(dir = 'archive/proxy/v1') {
   let checked = 0;
   let failures = 0;
   const fail = (m) => { failures++; console.error('FAIL', `proxy/v1: ${m}`); };
-  const ok = (m) => { checked++; console.log('ok  ', `proxy/v1/${m}`); };
+  const ok = (m) => { checked++; console.log('ok  ', `archive/proxy/v1/${m}`); };
   const readJson = (p) => JSON.parse(readFileSync(join(dir, p), 'utf8'));
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);

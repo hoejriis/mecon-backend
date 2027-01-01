@@ -8,6 +8,7 @@
 // no message or secret literal appears in the audit, an event, a preview, a stored answer or an answer). Every rule, every error
 // code, every operation, every declared status, every action and every audit action must be asserted by a case. Called from
 // validate.mjs.
+import { isContract } from './scripts/lib/contract-dir.mjs';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +90,7 @@ export function replayCase(c, ctx) {
         case 'getBackup': r = d.getBackup(st.actor); break;
         case 'getRetention': r = d.getRetention(st.actor); break;
         case 'getFederationStatus': r = d.getFederationStatus(st.actor); break;
-        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor); break;
+        case 'getBrokerStatus': r = d.getBrokerStatus(st.actor, st.token); break;
         case 'getProxyStatus': r = d.getProxyStatus(st.actor); break;
         case 'readEvents': r = d.readEvents(st.actor, st.query ?? {}, st.token); break;
         default: errors.push(`${where}: unknown operation`); return;
@@ -325,7 +326,7 @@ export function validateAdminApi(dir = DIR, { write = false } = {}) {
   if (!same(profile.parameters, parameters)) fail('profile.json parameters differ from the reference');
   for (const m of contractProblems({ ACTIONS: profile.actions, NODE_ACTION_KINDS: profile.node_action_kinds, FLEET_FIELD: profile.fleet_fields, ROUTES: profile.routes, ADMIN_FLEET_READ: profile.admin_fleet_read, AUDIT_ACTIONS: profile.audit_actions })) fail(`contract: profile.json: ${m}`);
   for (const m of contractProblems()) fail(`contract: reference: ${m}`);
-  for (const [k, v] of Object.entries(profile.builds_on)) if (!existsSync(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
+  for (const [k, v] of Object.entries(profile.builds_on)) if (!isContract(v)) fail(`builds_on.${k}: ${v} is not a contract directory`);
   if (!profile.builds_on.settings_scopes) fail('profile.json does not build on the settings contract');
   const ruleIds = new Set();
   for (const r of profile.rules) { if (ruleIds.has(r.id)) fail(`rule id repeats: ${r.id}`); ruleIds.add(r.id); }

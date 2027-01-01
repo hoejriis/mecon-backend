@@ -119,7 +119,7 @@ Read answers are cached for at most `lookup_cache_s` (5 s), never past the calle
 
 An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/README.md)) lets a tool use the API as the Instance Admin who minted it, within the token's areas and its `read` or `write` access. The facade judges none of that: it passes the token to the session lookup, and the core answers and scopes every later call.
 
-- **Where.** Every route that takes a session accepts `Authorization: Bearer <token>` instead of the cookie: the Reader API's session routes, reads, writes and the event stream, and the observation routes, the stream's re-resolution included. The login routes, `/health` and the token routes do not (the token routes refuse it, below).
+- **Where.** Every route that takes a session accepts `Authorization: Bearer <token>` instead of the cookie: the Reader API's session routes, reads, writes and the event stream, and the observation routes, the stream's re-resolution included. The operator's reads (below) take one too. The login routes, `/health` and the token routes do not (the token routes refuse it, below).
 - **The header.** The scheme is `Bearer`, in any case, then one or more spaces and one RFC 6750 token (`[A-Za-z0-9._~+/-]+=*`). A header whose scheme is `Bearer` but which is not exactly that, or two `Authorization` headers when one is a bearer, is 401 `unauthenticated` with no lookup. A header of another scheme is not a bearer and is ignored, as before.
 - **One credential.** A request that carries both the session cookie and a bearer is refused 401 `unauthenticated` with no lookup and no change to the cookie, so the credential a request acts with is never ambiguous.
 - **The lookup** gets the token as `credential`, `credential_kind: agent_token`, the request's Origin and Sec-Fetch-Site as received, and never a CSRF token: a bearer is not an ambient credential, so there is no Origin or CSRF check for it. The answer must be a Caller with `credential: agent_token` (anything else fails closed, 503).
@@ -130,9 +130,25 @@ An agent token ([`contracts/access-tokens/v1`](../contracts/access-tokens/v1/REA
 - **Revocation.** A revoked agent token arrives on the revocation feed with its id as `session_ref`. A stream open on it gets `session_revoked` and closes, as a session's does; nothing of it is cached to drop.
 - **Logs.** The token is never logged: the facade's log lines name an operation and an exception's class, never a header or a credential (a test captures every log line).
 
+### The operator's reads
+
+Five reads of two other contracts, for a tool that watches a Deployment, in [`operator_reads.py`](src/mecon_reader_backend/operator_reads.py). `create_app(lookup, core, config, operator_reads_core=)` mounts them; without the port they do not exist.
+
+| Route | Operation | Area |
+|---|---|---|
+| `GET /api/device-management/v1/jobs` (`?device_id=`) | `listJobs` | `fleet` |
+| `GET /api/device-management/v1/jobs/{job_id}` | `getJob` | `fleet` |
+| `GET /api/device-management/v1/enrolments` | `listEnrolments` | `fleet` |
+| `GET /api/device-management/v1/enrolments/{enrolment_id}` | `getEnrolment` | `fleet` |
+| `GET /api/admin/v1/status/brokers` | `getBrokerStatus` | `admin` |
+
+- **One area each.** An agent token without the route's area is 403 `forbidden` before the core is asked, and the core checks it again; no other area stands in for it. A browser session has no areas: the core decides what it sees.
+- **What is seen** is the core's answer: the account's own jobs, the enrolments it may read, and the broker status for an Instance Admin alone (403 `forbidden` to anyone else).
+- **The adapter** ([`http_operator_reads.py`](src/mecon_reader_backend/http_operator_reads.py), `HttpOperatorReads`) uses the core URL and the reader core's service token. Each 200 is checked against the contract's own schema ([`operator_read_schemas.py`](src/mecon_reader_backend/operator_read_schemas.py), generated) before it is passed on; anything else it cannot read is 503 `unavailable`, a core that does not serve the route included (one with no enrolment configured serves no enrolment route).
+- **Reads only.** No preview, apply, cancel or enrolment is served here, and no other route of the two contracts. A device's `reachability` and `last_seen` are in the Reader API's `GET /devices`.
 ### The last log events
 
-`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), the one operation of it served here), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
+`GET /api/admin/v1/events` (`readEvents` of [`contracts/admin-api/v1`](../contracts/admin-api/v1/README.md), served here beside `getBrokerStatus`), in [`admin_events.py`](src/mecon_reader_backend/admin_events.py), answers the newest log events of the core and of this facade as one list, optionally `since` a time, for one `device` or for one `request_id`. Its area is `admin`: an Instance Admin reads it with a session, or with an agent token that has the area and names no fleet.
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" "https://reader.example.org/api/admin/v1/events?device=$DEVICE_ID&limit=50"
@@ -272,6 +288,7 @@ python -m pytest -q                 # Reader API, observation, session lookup, r
 python scripts/mutation.py          # mutants on the facade's own rules (the agent token's bearer path and the token routes included), the observation scope filters, the HTTP lookup, core and token adapters, the fake core's scoping and idempotency and the public map feed (its eligibility file, its fleet membership from the core and its off switch too); every one must be killed
 python scripts/mutation.py --all-tests c1   # every mutant runs its whole old selection (default: only the tests that reach its lines, then the old selection if it survives; MUTATION_ALL_TESTS=1 too)
 PYTHONPATH=src python -m mecon_reader_backend --world ../contracts/reader-api/v1/cases/worlds.json --port 8787 --origin http://127.0.0.1:8787
+python scripts/operator_read_schemas.py  # after a change to contracts/device-management/v1 or contracts/admin-api/v1: the same for the operator's reads
 python scripts/reader_core_schemas.py  # after a change to contracts/reader-core/v1/openapi.yaml: the adapter's copy of its schemas
 ```
 

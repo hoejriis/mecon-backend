@@ -3,3 +3,6 @@
 node_modules/
 reader/vitest.log
 contracts/npm-test.log
+# What the throwaway stack writes for its tests (a session cookie, an agent token).
+deploy/throwaway/out/
+deploy/throwaway/scripts/__pycache__/

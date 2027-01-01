@@ -3,6 +3,7 @@ a signed-in caller. Internal, behind the service token, never on the Proxy allow
 
     POST /observations/sources/list    listSources    {caller}
     POST /observations/sources/create  createSource   {caller, key, body}
+    POST /observations/sources/action  runAction      {caller, key, body}   (source.pause, source.resume)
 
 ``key`` is the request's ``Idempotency-Key`` as sent (null when absent) and ``body`` its JSON body as sent (null when it
 is not JSON). An answer is the admin-api's own body with its status (200, 201), or ``{code, retryable}`` with the
@@ -64,6 +65,14 @@ def routes(identity) -> list[Route]:
         except sources.Refusal as r:
             return error(r.code)
 
+    async def action(allowed: access.Allowed, body: dict) -> tuple[int, dict]:
+        now = identity.now()
+        try:
+            return 200, await identity.write(
+                lambda c: sources.run_action(c, allowed.account_id, body.get("key"), body.get("body"), now))
+        except sources.Refusal as r:
+            return error(r.code)
+
     def op(path, name, capability, request, answer):
         return access.core_operation(identity, path, name, capability=capability, request=request, answer=answer,
                                      refuse=refused)
@@ -71,4 +80,5 @@ def routes(identity) -> list[Route]:
     return [
         op("/observations/sources/list", "listSources", READ, _request(), listing),
         op("/observations/sources/create", "createSource", WRITE, _request("key", "body"), create),
+        op("/observations/sources/action", "runAction", WRITE, _request("key", "body"), action),
     ]

@@ -57,7 +57,7 @@ export const WORLD = {
     'peer-c': { state: 'active', last_converged_at: 990000 },
   },
   backup: { enabled: true, interval_hours: 24, last_run_at: 900000, last_result: 'succeeded', running: false, offhost_set: true },
-  retention: { observations_days: 365, coverage_days: 365 },
+  retention: { observations_days: null, coverage_days: null },
   log: {
     core: {
       up: true, started_at: 990000, held_from: 990000, through: 1000000,

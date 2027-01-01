@@ -162,7 +162,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.3');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.4');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
@@ -752,7 +752,7 @@ test('the stable parts of a view: an account, a source, a node and a backup', ()
   assert.deepEqual(w.getBackup(A).body, { enabled: true, interval_hours: 24, last_run_at: 900000, last_result: 'succeeded', running: false, next_due_at: 986400, offhost_credential: { state: 'set' } });
   w.adjust('backup', undefined, { enabled: false, offhost_set: false });
   assert.deepEqual([w.getBackup(A).body.next_due_at, w.getBackup(A).body.offhost_credential], [null, { state: 'unset' }]);
-  assert.deepEqual(w.getRetention(A).body, { observations_days: { configured: 365, effective: 365 }, coverage_days: { configured: 365, effective: 365 }, disabled_account_days: 30, marker_days: 30, max_days: 365 });
+  assert.deepEqual(w.getRetention(A).body, { observations_days: { configured: 90, effective: 90, source: 'default' }, coverage_days: { configured: 365, effective: 365, source: 'default' }, disabled_account_days: 30, marker_days: 30, max_days: 365 });
   assert.deepEqual(w.getBrokerStatus(A).body.brokers.map((b) => b.id), ['node-3', 'node-4']);
   assert.deepEqual(w.getProxyStatus(A).body.proxies.map((b) => [b.id, b.tunnel, b.routes]), [['node-6', 'registered', 6]]);
   assert.deepEqual(w.getCapabilities(A).body.limits, { preview_ttl_s: 300, page_default: 50, page_max: 100 });

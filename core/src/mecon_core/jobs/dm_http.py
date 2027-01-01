@@ -62,7 +62,7 @@ def _no_key(body: dict, ref: access.CallerRef) -> tuple[int, dict] | None:
 
 def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], None] | None = None) -> list[Route]:
     """``device_ended(device_id, account_id)`` is called once a removal, a revocation or a report of loss has committed
-    (never for a replay or a refusal): the app then retires the device's broker login. It must not block or raise."""
+    (never for a replay, a refusal or a change that ends no credentials): the app then retires the device's broker login. It must not block or raise."""
     if jobs.clock is None:
         jobs.clock = identity.now
 
@@ -82,8 +82,9 @@ def dm_routes(identity, jobs: DeviceJobs, device_ended: Callable[[str, str], Non
         def fn(c):
             status, answer = jobs.apply(c, ref, allowed.account_id, body["preview_id"], body["idempotency_key"],
                                         body.get("confirm_token"))
-            if status == 202 and answer["job"] is None:
-                ended.append(jobs.device_of(c, body["preview_id"]))
+            device_id = jobs.ended_device(c, body["preview_id"]) if status == 202 else None
+            if device_id is not None:
+                ended.append(device_id)
             return status, answer
 
         out = await run(fn)

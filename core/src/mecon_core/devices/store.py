@@ -102,12 +102,14 @@ def _name(value: str) -> str:
 
 def audit(conn: sqlite3.Connection, now: int, actor: str, action: str, *, fleet_id: str | None = None,
           device_id: str | None = None, account_id: str | None = None, assignment_id: str | None = None,
-          enrolment_id: str | None = None, job_id: str | None = None, preview_id: str | None = None) -> int:
+          enrolment_id: str | None = None, job_id: str | None = None, preview_id: str | None = None,
+          offer_id: str | None = None, replaced_by_offer_id: str | None = None) -> int:
     """One audit entry, ids and the time only, in the caller's transaction. Returns its ``seq``."""
     cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "
-                       "enrolment_id, job_id, preview_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       "enrolment_id, job_id, preview_id, offer_id, replaced_by_offer_id) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,
-                        preview_id))
+                        preview_id, offer_id, replaced_by_offer_id))
     return int(cur.lastrowid)
 
 
@@ -323,7 +325,7 @@ def end_credentials(conn: sqlite3.Connection, device_id: str, change: str, now: 
 # -- the audit log ---------------------------------------------------------------------------------------------------
 
 _AUDIT_COLS = ("seq", "at", "actor", "action", "fleet_id", "device_id", "account_id", "assignment_id",
-               "enrolment_id", "job_id", "preview_id")
+               "enrolment_id", "job_id", "preview_id", "offer_id", "replaced_by_offer_id")
 
 
 def audit_entries(conn: sqlite3.Connection, *, fleet_id: str | None = None,

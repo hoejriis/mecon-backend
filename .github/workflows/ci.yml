@@ -43,6 +43,7 @@ jobs:
       statuses: read
       pull-requests: read
     outputs:
+      base: ${{ steps.scope.outputs.base }}
       inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
@@ -69,11 +70,17 @@ jobs:
           MERGE_TRAIN: ${{ vars.MERGE_TRAIN }}
         run: |
           if [ "$EVENT" = pull_request ]; then
+            # where the pull request branched off: the unit test selection diffs against it (empty: every test runs)
+            echo "base=$(git merge-base "${PR_BASE:-NOBASE}" "$HEAD_SHA")" >> "$GITHUB_OUTPUT"
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/ci.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
             # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
-            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            # candidate runs the full set (owner, 2026-12-29) and, for now, no mutants (below).
             if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate runs the full set of tests and builds and no mutants: mutants run nightly only
+            # (owner, 2027-01-01, for two weeks to about 2027-01-15).
+            printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py ci.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
@@ -121,6 +128,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: reader/package-lock.json
+      # A pull request runs the unit test files that reach its changes (docs/CI.md); main, the nightly, a manual run and
+      # a pull request labelled full-ci run them all. An empty READER_TESTS means all.
+      - name: Which unit tests run
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && !needs.scope.outputs.inherited_tests
+        env:
+          TEST_BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          make -C .. reader/node_modules/.package-lock.json
+          if [ -n "$TEST_BASE" ]; then git fetch --no-tags --depth=1 origin "$TEST_BASE" || true; fi
+          node scripts/select-tests.ts || echo "no selection: every unit test runs"
       - name: Guarded list, typecheck, lint, unit tests, build and the bench-code check
         if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
@@ -356,10 +373,11 @@ jobs:
             echo "mutation shards do not run on main"; exit 0
           fi
           if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
-            # No `mutation` label, or one without an approval of this head: the mutation jobs are skipped on purpose. The verdict
+            # Skipped on purpose: a merge-train candidate runs no mutants while they run nightly only (its verdict carries
+            # mutation=na), and a pull request without the `mutation` label, or one without an approval of this head,
             # carries mutation=off or mutation=early, so the gate stays red.
             test "${{ needs.reader-mutation-shard.result }}" = skipped
-            echo "mutation not run: the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
+            echo "mutation not run: a train candidate runs none, and on a pull request the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
           fi
           case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
           if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then

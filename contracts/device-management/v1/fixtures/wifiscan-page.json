@@ -1,0 +1,40 @@
+{
+ "device_id": "dev-6",
+ "fresh": false,
+ "from": 16,
+ "networks": [
+  {
+   "ssid": "synthetic-net-8",
+   "bssid": "02:00:00:00:00:08",
+   "channel": 9,
+   "rssi": -46,
+   "auth": "wep",
+   "profile": null
+  },
+  {
+   "ssid": "synthetic-net-11",
+   "bssid": "02:00:00:00:00:0b",
+   "channel": 12,
+   "rssi": -47,
+   "auth": "wpa3",
+   "profile": null
+  },
+  {
+   "ssid": "synthetic-net-14",
+   "bssid": "02:00:00:00:00:0e",
+   "channel": 2,
+   "rssi": -48,
+   "auth": "open",
+   "profile": null
+  },
+  {
+   "ssid": "synthetic-net-17",
+   "bssid": "02:00:00:00:00:11",
+   "channel": 5,
+   "rssi": -49,
+   "auth": "wpa2",
+   "profile": null
+  }
+ ],
+ "next": null
+}

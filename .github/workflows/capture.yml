@@ -68,8 +68,12 @@ jobs:
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/capture.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
             # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
-            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            # candidate runs the full set (owner, 2026-12-29) and, for now, no mutants (below).
             if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = push ] && [ "${GITHUB_REF#refs/heads/train/}" != "$GITHUB_REF" ]; then
+            # A merge-train candidate runs the full set of tests and builds and no mutants: mutants run nightly only
+            # (owner, 2027-01-01, for two weeks to about 2027-01-15).
+            printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py capture.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
@@ -159,7 +163,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
         # helper ('scripts/mutation_select.py'), the tests, their fixtures or the pytest configuration.
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push') && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -200,7 +204,7 @@ jobs:
           ids=$(python3 scripts/guarded_mutation.py ids capture --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (receive-only, capture and buffer rules)
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'
+        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
         # The nightly run is advisory. The forge refuses an expression in a step's continue-on-error (only a job's may
         # carry one), so the run itself turns a scheduled failure into a warning.
         env:

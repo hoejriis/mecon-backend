@@ -5,9 +5,13 @@ import sqlite3
 
 from ..migrations import ModuleSpec
 from . import store
+from .http import routes
 from .migrations import STEPS
 
 MODULE = ModuleSpec("operations", STEPS)
+
+__all__ = ["MODULE", "routes", "ensure_instance", "read_instance", "import_lookup", "import_record", "admin_rev",
+           "admin_change", "new_action_id"]
 
 
 def ensure_instance(conn: sqlite3.Connection, now: int) -> dict:

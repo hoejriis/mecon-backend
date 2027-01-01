@@ -300,7 +300,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     ``enrolments`` (the Deployment's record and this peer's id) serves the enrolment routes beside the identity
     routes; it defaults to the one ``[enrolment]`` configures (none without it: the routes answer 404). ``device_jobs`` serves
     the device-management job operations (preview, apply, read, list and cancel) beside them; nothing configures one
-    yet. ``discovery`` defaults
+    yet, and without one the two reads are served alone. ``discovery`` defaults
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
@@ -503,6 +503,11 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             routes += devices_api.enrolment_routes(identity, enrolments)
         if device_jobs is not None:
             routes += jobs_api.dm_routes(identity, device_jobs, device_ended)
+        else:  # the reads alone, over what is stored
+            routes += jobs_api.job_read_routes(identity, jobs_api.DeviceJobs(
+                enrolments.peer_id if enrolments is not None else core.instance["instance_id"], enrolments,
+                read_only=True))
+        routes += jobs_api.broker_status_routes(identity, broker)
         if custody is not None:
             routes += custody_api.routes(identity, custody)
         if ring is not None:

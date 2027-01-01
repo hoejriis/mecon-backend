@@ -95,6 +95,9 @@ scripts:
       - group: message-history-scope
         ids: [mh1-mh12]
         reason: "authority: message text is read only by the account that holds the device and held it then; read marks are per account and conversation; a capped unread count is signalled"
+      - group: operator-reads
+        ids: [or1-or13]
+        reason: "authority: jobs, enrolments and the broker status open to one token area each, within the token's fleet, and state no reachability that was not seen"
       - group: isolation-walk
         ids: [y1-y19]
         reason: "authority: isolation suite and route walker (a leak, an oracle, a former holder still seeing a device)"
@@ -447,6 +450,9 @@ scripts:
       - group: token-routes
         ids: [tk1-tk4, tk10, tk12-tk17, ht1, ht4]
         reason: "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens"
+      - group: operator-reads
+        ids: [or1-or11]
+        reason: "authority: each of the operator's reads opens to one token area, and an answer of the core is checked before use"
       - group: exchange-session
         ids: [xg1-xg2, xg10, xg12-xg14, xg18, xg23, xg26-xg29, xg32-xg38]
         reason: "auth: cross-instance grant exchange to a session (Origin, Secure cookie, lifetime, replay, exchanged-session limits)"

@@ -23,6 +23,7 @@ const releases = (actor, id, expect) => ({ do: 'releases', actor, device: id, ex
 let enrolKeys = 0;
 const enrol = (actor, fleet, body, expect, idem) => ({ do: 'enrol', actor, fleet, body, ...(idem === null ? {} : { idem: idem ?? `k-e${++enrolKeys}` }), expect });
 const getEnrol = (actor, enr, expect) => ({ do: 'enrolment', actor, enrolment: enr, expect });
+const enrolList = (actor, ...ids) => ({ do: 'enrolments', actor, expect: e(200, null, { body: { enrolments: ids.map((enrolment_id) => ({ enrolment_id })) } }) });
 const accounts = (actor, fleet, expect) => ({ do: 'accounts', actor, fleet, expect });
 /** A bind body may be made for its enrolment: the device signs that enrolment's nonce. */
 const bind = (actor, enr, body, expect) => ({ do: 'bind', actor, enrolment: enr, body: typeof body === 'function' ? body(enr) : body, expect });
@@ -679,6 +680,25 @@ const enrolment = file('enrol', [
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0064', { role: 'repeater', capabilities: FULL_HELLO }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', provisioning: { before: [{ step: 1, kind: 'broker_profile' }, { step: 2, kind: 'ca_anchor' }] } } })),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0064'), e(200, null, { body: { state: 'completed', device_id: 'dev-101', device_refusal: null } })),
   ]),
+  c('enr-39', 'The enrolments a caller may read are listed, oldest first, and no nonce with them: the opener and every owner of the fleet see its enrolments, the account an enrolment names sees that one while it is of the fleet, and another fleet\'s owner, an Instance Admin and a member none names see none of them', ['dm-enrol-list', 'dm-enrol-read', 'dm-co-equal'], [
+    enrolList('u-owner-a'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201, null, { body: { enrolment_id: 'enr-1' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-2' } })),
+    enrol('u-owner-b', 'fl-b', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-3' } })),
+    enrolList('u-owner-a', 'enr-1', 'enr-2'),
+    enrolList('u-owner-a2', 'enr-1', 'enr-2'),
+    enrolList('u-user-4', 'enr-1'),
+    enrolList('u-owner-b', 'enr-3'),
+    enrolList('u-user-1'),
+    enrolList('u-admin'),
+    enrolList('u-outsider'),
+    { do: 'enrolments', actor: null, expect: e(401, 'unauthenticated') },
+    { do: 'enrolments', actor: 'u-gone', expect: e(401, 'unauthenticated') },
+    tick(900),
+    { do: 'enrolments', actor: 'u-owner-a', expect: e(200, null, { body: { enrolments: [{ enrolment_id: 'enr-1', state: 'expired' }, { enrolment_id: 'enr-2', state: 'expired' }] } }) },
+    world('fleet', DEMOTE_A),
+    enrolList('u-owner-a', 'enr-1', 'enr-2'),
+  ], COOWNERS),
 ]);
 
 const assign = file('assign', [

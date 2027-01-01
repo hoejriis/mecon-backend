@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
-    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
-    today, except `readEvents`, which the Reader facade serves. For the rest there is only a reference model in
+    Machine-readable form of the contract in `README.md`. Target specification: the public core and its Reader API
+    facade serve `getBrokerStatus` and `readEvents`, and every other operation exists only as a reference model in
     `contracts/` that replays the conformance cases.
 
     Every route needs the `instance_admin` principal of the settings and fleet scopes contract and nothing else: an
@@ -14,7 +14,8 @@ info:
     their name, their owners and their sharing state, which is all of a fleet the settings contract lets an Admin read, and
     no route here reads or writes anything else of a fleet, a device or a message. No answer carries message content, a
     key, or the value of a credential. Authentication is the Reader API's session cookie and CSRF token; both are
-    unchanged and are not repeated here. `readEvents` alone also takes an agent token, with the area `admin`.
+    unchanged and are not repeated here. `readEvents` and `getBrokerStatus` alone also
+    take an agent token, with the area `admin`.
 
     Invitations are the settings contract's (`createInvitation` for a Deployment account, `listInvitations`,
     `revokeInvitation`); an account that accepts one is the account `listAccounts` then shows. The settings of the
@@ -485,6 +486,7 @@ paths:
       summary: The brokers and how many devices each sees online, unknown and offline
       security:
         - sessionCookie: []
+        - agentToken: []
       responses:
         '200':
           description: 'The brokers.'
@@ -1000,6 +1002,25 @@ components:
                   online: { type: integer, minimum: 0 }
                   unknown: { type: integer, minimum: 0 }
                   offline: { type: integer, minimum: 0 }
+              connected_since:
+                type: [integer, 'null']
+                minimum: 0
+                description: 'When the Backend''s present session with the broker began; null while there is none. Left out by a Backend that does not know it.'
+              subscriptions: { type: integer, minimum: 0, description: 'The topics the Backend is subscribed to in its present session. Left out by a Backend that does not know it.' }
+        drops:
+          type: object
+          description: 'The messages the Backend dropped, over all brokers since it started, by reason. Left out by a Backend that does not count them.'
+          required: [unknown_device, bad_topic, bad_status, retained_envelope, unverified, duplicate, uncertain, bad_device_id]
+          additionalProperties: false
+          properties:
+            unknown_device: { type: integer, minimum: 0, description: 'On a topic of a device the Backend does not administer.' }
+            bad_topic: { type: integer, minimum: 0, description: 'On a topic of a device, but not one a device answers on.' }
+            bad_status: { type: integer, minimum: 0, description: 'A status that is not one.' }
+            retained_envelope: { type: integer, minimum: 0, description: 'A response the broker had retained.' }
+            unverified: { type: integer, minimum: 0, description: 'A response whose signature did not verify.' }
+            duplicate: { type: integer, minimum: 0, description: 'A response that had already been taken.' }
+            uncertain: { type: integer, minimum: 0, description: 'A request whose publish outcome is unknown; it is never sent again.' }
+            bad_device_id: { type: integer, minimum: 0, description: 'A device whose id cannot stand in a topic, so none was subscribed for it.' }
     ProxyStatus:
       type: object
       required: [proxies]

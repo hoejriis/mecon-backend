@@ -24,7 +24,7 @@ from starlette.routing import Route
 from .bodies import MAX_BODY_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore, NativePushCore)
+                    SessionLookup, TokenCore, CoverageCore, NativePushCore, OperatorReadsCore)
 from .logring import Ring
 from .sessions import SessionResolver
 from .sse import event_stream
@@ -309,12 +309,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
                token_core: TokenCore | None = None,
+               operator_reads_core: OperatorReadsCore | None = None,
                coverage_core: CoverageCore | None = None,
                native_push_core: NativePushCore | None = None,
                event_core: EventCore | None = None, log_ring: Ring | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
     the access-token routes of contracts/access-tokens/v1; given an event core and this process's log ring, readEvents of
-    contracts/admin-api/v1."""
+    contracts/admin-api/v1. `operator_reads_core` mounts the job, enrolment and broker status reads
+    (`operator_reads.py`)."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -1089,6 +1091,12 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
     token_end = len(routes)
+
+    if operator_reads_core is not None:
+        from . import operator_reads
+
+        routes += operator_reads.operator_read_routes(authenticate, operator_reads_core,
+                                                      core_timeout_s=cfg.core_timeout_s)
     if (event_core is None) != (log_ring is None):
         raise ValueError("the log events need both: an EventCore and this process's log ring")
     if event_core is not None and log_ring is not None:

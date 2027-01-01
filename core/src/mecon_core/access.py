@@ -144,6 +144,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api getBrokerStatus: the brokers this core is attached to, the Instance Admin's alone. The resource is the
+    # instance: only the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area,
+    # and one that names a fleet is refused: the status is of the whole Deployment.
+    Capability("brokers.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               area="admin"),
     # admin-api readEvents: the core's own last log events, the Instance Admin's alone. The resource is the instance: only
     # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
     Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,

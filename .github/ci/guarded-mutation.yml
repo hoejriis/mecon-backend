@@ -44,6 +44,9 @@ scripts:
     path: core/scripts/mutation.py
     kind: python
     guarded:
+      - group: reader-health-token
+        ids: [vh1]
+        reason: "auth: reader-core's getHealth is refused without the service token"
       - group: sessions
         ids: [a1-a6]
         reason: "auth: expired, revoked, unknown and disabled-account sessions, session end on admin change"
@@ -235,6 +238,9 @@ scripts:
         ids: [bi10, bi16, bi20, bi26-bi27]
         reason: "test accounts, non-Companion skip, address in a refusal text, schema block, audit summary; selection and reporting of the one-time import"
     not_guarded:
+      - group: reader-health-status
+        ids: [vh2-vh3]
+        reason: "health display: degraded and 503 of getHealth; its token check (vh1) is guarded"
       - group: log-events-detail
         ids: [er7-er13]
         reason: "paging, bounds, gaps and repeats of the in-memory log events; availability and ordering, no authority"
@@ -521,6 +527,9 @@ scripts:
         ids: [hl13, hl17, hl19, hl22]
         reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
     not_guarded:
+      - group: health-build
+        ids: [vf1]
+        reason: "health display: which commit the health answer names as the facade's own"
       - group: log-events-merge
         ids: [ae5-ae9]
         reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"

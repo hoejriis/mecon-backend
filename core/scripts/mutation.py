@@ -225,6 +225,14 @@ MUTANTS = [
     # ---- the health probe cap and the file modes ----
     ("h1", "/healthz commits a probe on every request (no cap)", "app.py",
      [("            if last[\"at\"] is None or monotonic() - last[\"at\"] >= interval:", "            if True:")]),
+    # ---- reader-core's getHealth ----
+    ("vh1", "GET /reader/health answers without the service token", "app.py",
+     [('        if not identity.service_token_ok(request.headers.get("authorization")):\n            return JSONResponse(access.SERVICE_UNAUTHORIZED',
+       '        if False:\n            return JSONResponse(access.SERVICE_UNAUTHORIZED')]),
+    ("vh2", "GET /reader/health is ok while /readyz is not ready", "app.py",
+     [('status = "degraded" if await not_ready() else "ok"', 'status = "ok"')]),
+    ("vh3", "GET /reader/health is 200 when the core cannot write", "app.py",
+     [("        if not await writes_ok():\n            return unavailable()\n        status =", "        status =")]),
     ("m1", "the process does not set its umask", "service.py",
      [("    os.umask(0o077)\n", "    pass\n")]),
     ("m2", "an existing directory is not tightened to 0700", "service.py",

@@ -19,7 +19,8 @@ def good():
         "/": (200, "<html><script src=a.js></script></html>", 0),
         "/sw.js": (200, "self.x=1", 0),
         "/version.json": (200, json.dumps({"commit": SHA}), 0),
-        P + "/health": (200, json.dumps({"status": "ok", "commit": None}), 0),
+        P + "/health": (200, json.dumps({"status": "ok", "commit": None, "facade_commit": SHA}), 0),
+        "/version": (200, json.dumps({"service": "x", "version": "1.2.3", "commit": SHA, "built_at": None}), 0),
         P + "/session": (401, "{}", 0),
         "/healthz": (200, "ok", 0),
         "/readyz": (200, "ok", 0),
@@ -108,6 +109,31 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(self.run_smoke("--commit", SHA[:8], self.url).returncode, 0)
         self.assert_fail(self.run_smoke("--commit", SHA + "0", self.url), "reader-version")
 
+    def test_4b_with_a_commit_each_service_must_report_it(self):
+        r = self.run_smoke("--commit", SHA, self.url)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "smoke: ok (15 checks)")
+        for check in ("reader-backend-version", "core-version", "coverage-version"):
+            self.assertIn(f"ok {check}\n", r.stdout)
+        self.run_smoke(self.url)
+        self.assertEqual(self.hits.count("/version"), 2)  # asked only with --commit
+
+    def test_4c_a_service_of_another_commit_or_of_none_fails(self):
+        for check, var, path, member in (("core-version", "SMOKE_CORE_URL", "/version", "commit"),
+                                         ("coverage-version", "SMOKE_COVERAGE_URL", "/version", "commit"),
+                                         ("reader-backend-version", "SMOKE_READER_BACKEND_URL", P + "/health", "facade_commit")):
+            args = ("--no-reader", "--commit", SHA[:10])
+            for value in ("f" * 40, SHA[:9], "", None):
+                with self.subTest(check=check, value=value):
+                    self.routes[path] = (200, json.dumps({"status": "ok", "commit": SHA, member: value}), 0)
+                    self.assert_fail(self.run_smoke(*args, env={var: self.url}, all_components=False), check)
+            self.routes[path] = (200, json.dumps({"status": "ok"}), 0)  # an older service
+            self.assert_fail(self.run_smoke(*args, env={var: self.url}, all_components=False), check)
+            self.routes.update(good())
+            self.assertEqual(self.run_smoke(*args, env={var: self.url}, all_components=False).returncode, 0)
+        self.routes["/version"] = (404, "", 0)
+        self.assert_fail(self.run_smoke(*args, env={"SMOKE_CORE_URL": self.url}, all_components=False), "core-version")
+
     def test_5_version_not_json(self):
         self.routes["/version.json"] = (200, "not json", 0)
         self.assert_fail(self.run_smoke(self.url), "reader-version")
@@ -193,7 +219,7 @@ class SmokeTest(unittest.TestCase):
         os.chmod(wrapper, 0o755)
         r = self.run_smoke(self.url, "--commit", SHA, env={"SMOKE_CURL": wrapper})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("smoke: ok (12 checks)", r.stdout)
+        self.assertIn("smoke: ok (15 checks)", r.stdout)
 
     def test_13b_commit_shorter_than_seven_is_a_usage_error(self):
         r = self.run_smoke(self.url, "--commit", "abcdef")

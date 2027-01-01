@@ -169,10 +169,13 @@ or, reading the core's records (name exactly one authority):
 `log_level` (`debug`, `info`, `warn` or `error`; default `info`) is optional: the log is one JSON object per line on stderr.
 
 With no such file, one that cannot be read, one with an unknown key, or one that names no `authority_file`, no coverage
-route exists: every request is 404, `/healthz` answers 503 with the reason, and nothing is stored. Naming both
+route exists: every upload is 404, `/healthz` answers 503 with the reason, and nothing is stored. Naming both
 `authority_file` and `core_database` is refused, and so is a `core_database` with no `deployment_id` (the core keeps no
 Deployment id of its own) or a `deployment_id` with an `authority_file` (the file names its own).
 `python -m mecon_coverage --check-config` prints `on`, or `off:` and the reason.
+
+On or off, `GET /version` answers `{"service": "mecon-coverage", "version", "commit", "built_at"}` without a credential,
+from `VERSION`, `REVISION` and `BUILT_AT`, which the image build sets (`null` for a run from source).
 
 **The core's records** (`coreauthority.py`). The service opens the core's SQLite file **read only** (the volume the
 core writes, mounted read-only, with `query_only` on) and asks one view, `coverage_sources_v_authority`, the module's

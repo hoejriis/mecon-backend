@@ -125,8 +125,16 @@ STATUSES = ("ok", "refused", "invalid", "unknown-op", "unsupported-version", "bu
 FROM_RESULT = ("state", "mark", "epoch", "outcome", "duty_held", "rf_count", "data")
 
 
+def _live_identity(c: sqlite3.Connection, device: str) -> dict | None:
+    """What a device proved at its enrolment, while its credentials are accepted: nothing a revoked, lost or removed
+    device says is opened."""
+    record = devices_api.device_record(c, device)
+    return devices_api.device_identity(c, device) if record is not None and record[1] == "active" else None
+
+
 class DeviceVerifier:
-    """``Verifier`` from the devices module: a ``resp`` envelope opened with the device's own enrolled node key."""
+    """``Verifier`` from the devices module: a ``resp`` envelope opened with the device's own enrolled node key, while
+    the device's credentials are accepted (nothing a revoked, lost or removed device says is opened)."""
 
     def __init__(self, read: Read) -> None:
         self.read = read
@@ -136,7 +144,7 @@ class DeviceVerifier:
             raw = payload.decode("utf-8")
         except (UnicodeDecodeError, AttributeError):
             return None
-        ident = self.read(lambda c: devices_api.device_identity(c, device))
+        ident = self.read(lambda c: _live_identity(c, device))
         if not isinstance(ident, dict):
             return None
         env = devices_api.open_signed_result(raw, ident["node_key"])

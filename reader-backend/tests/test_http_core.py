@@ -27,7 +27,7 @@ from mecon_reader_backend.http_lookup import HttpSessionLookup, parse_date_time
 from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginApproval, LoginConfirmed, LoginPoll, Page,
                                         SendResult,
                                         Subscribed)
-from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, VERSION
+from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, MAJOR_VERSION
 from core_replay import ADAPTER, CoreReplay
 from stub_core import respond, serve
 from stub_reader_core import CORE, StubReaderCore, world_from_core_description
@@ -154,7 +154,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.20"
+    assert MAJOR_VERSION == CORE.openapi["info"]["version"].split(".")[0] == "1"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])

@@ -148,7 +148,9 @@ jobs:
   # Decides whether this run is a full one. Runs on the short lane; the runner has node and python.
   # full=true: nightly (guarded scripts only), manual, a pull request labelled full-ci, or no usable base commit (every mutant runs, sharded),
   #   with scripts=all; or a change to some scripts' always files: only those scripts run whole (scripts lists them), sharded, and the
-  #   changed-lines job covers the rest against `base`.
+  #   changed-lines job covers the rest against `base`. Not on a merge-train candidate (a push to train/*, Issue #583):
+  #   there those scripts stay in the changed-lines job, which samples them; only the selector's own set (a change under
+  #   scripts/lib) and scripts=all still run whole. always-hit.mjs decides this from GITHUB_EVENT_NAME and GITHUB_REF.
   # full=false: one job runs every script on the changed lines only, against `base`.
   plan:
     runs-on: short

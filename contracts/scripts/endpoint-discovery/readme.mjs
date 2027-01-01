@@ -186,7 +186,7 @@ An event cursor belongs to the user and the instance, not the origin. The client
 
 ## What the existing contracts keep
 
-The versions this contract builds on are \`builds_on\` in \`profile.json\`. The Reader API is pinned there by major version (\`${P.builds_on.reader_api}\`); its draft number is read from \`info.version\` in \`../../reader-api/v1/openapi.yaml\`.
+The versions this contract builds on are \`builds_on\` in \`profile.json\`. The Reader API, the session lookup and reader-core are pinned there by major version (\`${P.builds_on.reader_api}\`, \`${P.builds_on.session_lookup}\`, \`${P.builds_on.reader_core}\`); the draft number of each is read from \`info.version\` in \`../../reader-api/v1/openapi.yaml\`.
 
 ${['reader_api', 'session_lookup', 'reader_core', 'internal_routes'].map((k) => `- **${k.replace('_', ' ').replace('_', '-')}.** ${P.unchanged[k]}`).join('\n')}
 

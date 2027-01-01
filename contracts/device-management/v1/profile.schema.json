@@ -175,7 +175,7 @@
     },
     "version": {
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"
+      "pattern": "^\\d+$"
     },
     "status": {
       "type": "string"

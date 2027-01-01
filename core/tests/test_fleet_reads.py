@@ -546,3 +546,17 @@ def test_an_agent_token_narrows_each_read_to_its_area_and_its_fleet(w):
     assert via(pinned, CAPS, device_id=w.dev["c"])[0] == 404
     assert via(nothing, CAPS)[0] == 403
     assert via(nothing, LIST) == (200, {"items": []})  # the list of an account the token may not read: told none
+
+
+def test_the_capabilities_answer_states_the_device_management_documents_own_version():
+    """The core states its contract on the wire as `mecon-device-management/<info.version>`. The cases name only the major,
+    so this is the one place that ties the stated draft to the document: a draft bump of the document fails here until the
+    core states the new draft too."""
+    import pathlib
+    import re
+
+    from mecon_core.fleets import reads
+
+    doc = pathlib.Path(__file__).resolve().parents[2] / "contracts/device-management/v1/openapi.yaml"
+    version = re.search(r"^  version: (\S+)$", doc.read_text("utf-8"), re.M).group(1)
+    assert reads.CONTRACT == f"mecon-device-management/{version}"

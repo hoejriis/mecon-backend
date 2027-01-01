@@ -35,14 +35,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 # component -> (workflow name as the forge shows it in status contexts, workflow file, verdict job, extra gating jobs).
-# The verdict job must post `verdict/<component>` with tests>0. Extra jobs (the `if: always()` mutation aggregates,
-# which always run and each end with an `evaluate` step) gate by their own status: red, pending or not yet reported
-# holds the gate. Advisory jobs are not listed: images, connector mutation and VM jobs, nightly and manual sets, release.
+# The verdict job must post `verdict/<component>` with tests>0. Extra jobs (the mutation aggregates, or the mutation jobs
+# of reader-backend and connector, each ending with an `evaluate` step) gate by their own status: red, pending or not yet reported
+# holds the gate. Advisory jobs are not listed: images, connector VM jobs, nightly and manual sets, release.
 COMPONENTS = {
     "reader": ("CI", "ci.yml", "reader", ["reader-mutation"]),
     "reader-backend": ("reader-backend", "reader-backend.yml", "test", ["mutation-1", "mutation-2"]),
     "core": ("core", "core.yml", "test", ["mutation-all"]),
-    "connector": ("connector", "connector.yml", "test", []),
+    "connector": ("connector", "connector.yml", "test", ["mutation-1", "mutation-2", "mutation-3", "mutation-4"]),
     "contracts": ("contracts", "contracts.yml", "validate", ["mutation-all"]),
     "capture": ("capture", "capture.yml", "test", []),
     "coverage": ("coverage", "coverage.yml", "test", []),

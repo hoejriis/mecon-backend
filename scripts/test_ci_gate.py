@@ -74,7 +74,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(g.decide({"core"}, st)[0], "fail")
 
     def test_advisory_red_stays_green(self):
-        st = {**ok("connector"), "connector / measure (pull_request)": ("failure", ""),
+        st = {"verdict/connector": ("success", "tests=5 await=none"), "connector / measure (pull_request)": ("failure", ""),
               "connector / install-test (pull_request)": ("error", ""),
               "images / publish (push)": ("failure", ""), "release / release (push)": ("failure", "")}
         self.assertEqual(g.decide({"connector"}, st)[0], "pass")
@@ -501,7 +501,7 @@ class Evaluate(unittest.TestCase):
         import contextlib
         import io
         from unittest import mock
-        f = forge_with_plan("connector")
+        f = forge_with_plan("capture")
         with tempfile.TemporaryDirectory() as d:
             log = os.path.join(d, "log")
             with open(log, "w", encoding="utf-8") as fh:
@@ -510,23 +510,23 @@ class Evaluate(unittest.TestCase):
                                         ("success", "success", "success"), ("failure", "failure", "failure")):
                 with mock.patch.object(g, "make_api", lambda *_: f), mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
                         contextlib.redirect_stdout(io.StringIO()):
-                    g.main(["verdict", "--component", "connector", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
-                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/connector"][0], verdict, word)
+                    g.main(["verdict", "--component", "capture", "--state", word, "--api", "u", "--repo", "o/r", "--sha", "s", "--log", log])
+                self.assertEqual(g.latest_statuses(f, "o/r", "s")["verdict/capture"][0], verdict, word)
                 self.assertEqual(f.gate(), gate, word)
 
     def test_start_of_job_evaluation_turns_a_green_gate_pending(self):
         # Issue #226: a green verdict job is re-run; its first step evaluates with itself pending, so the old verdict
         # stops counting at once, before the forge's own pending row is read by anyone.
-        f = forge_with_plan("connector")
-        f.put("verdict/connector", "success", "tests=9")
-        f.put("connector / test (pull_request)", "success")
+        f = forge_with_plan("capture")
+        f.put("verdict/capture", "success", "tests=9")
+        f.put("capture / test (pull_request)", "success")
         g.evaluate_and_post(f, "o/r", "s")
         self.assertEqual(f.gate(), "success")
-        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "pending"))
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "pending"))
         self.assertEqual(f.gate(), "pending")
         # the re-run ends: its verdict step counts itself finished and the gate follows that run's result
-        f.put("verdict/connector", "failure", "tests=0")
-        g.evaluate_and_post(f, "o/r", "s", ("connector", "test", "failure"))
+        f.put("verdict/capture", "failure", "tests=0")
+        g.evaluate_and_post(f, "o/r", "s", ("capture", "test", "failure"))
         self.assertEqual(f.gate(), "failure")
 
     def test_every_verdict_job_starts_with_the_pending_evaluation(self):
@@ -579,8 +579,8 @@ class Evaluate(unittest.TestCase):
     def test_verdict_command_counts_its_own_running_job_as_finished(self):
         # The verdict step runs inside the job, whose native status is still pending; a component with no aggregate
         # job would otherwise never get a final gate.
-        f = forge_with_plan("connector")
-        f.put("connector / test (pull_request)", "pending")
+        f = forge_with_plan("capture")
+        f.put("capture / test (pull_request)", "pending")
         old = g.make_api
         g.make_api = lambda base, tok: f
         os.environ["GH_TOKEN"] = "x"
@@ -588,15 +588,15 @@ class Evaluate(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 xml = os.path.join(d, "r.xml")
                 open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
-                rc = g.main(["verdict", "--component", "connector", "--state", "success", "--api", "u", "--repo", "o/r",
+                rc = g.main(["verdict", "--component", "capture", "--state", "success", "--api", "u", "--repo", "o/r",
                              "--sha", "s", "--junit", xml])
                 self.assertEqual(rc, 0)
                 self.assertEqual(f.gate(), "success")
                 # a failed job's verdict step posts a red gate the same way
-                f2 = forge_with_plan("connector")
-                f2.put("connector / test (pull_request)", "pending")
+                f2 = forge_with_plan("capture")
+                f2.put("capture / test (pull_request)", "pending")
                 g.make_api = lambda base, tok: f2
-                g.main(["verdict", "--component", "connector", "--state", "failure", "--api", "u", "--repo", "o/r",
+                g.main(["verdict", "--component", "capture", "--state", "failure", "--api", "u", "--repo", "o/r",
                         "--sha", "s", "--junit", xml])
                 self.assertEqual(f2.gate(), "failure")
         finally:
@@ -1000,6 +1000,66 @@ class OneJobReaderBackend(unittest.TestCase):
                 self.assertEqual(g.decide({"reader-backend"}, {**rows, **new, **old})[0], want, (before, state))
 
 
+class ConnectorShards(unittest.TestCase):
+    """Issue #554: the connector's test verdict names its mutation shards, and each shard ends with an evaluation."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(WF, "connector.yml"), encoding="utf-8") as f:
+            cls.jobs = Scope._jobs(f.read())
+        cls.names = [f"mutation-{n}" for n in re.search(r"(?m)^        shard: \[(.*)\]$", cls.jobs["mutation"]).group(1).split(", ")]
+
+    def _gate(self, verdict="tests=686 mutation=on await=mutation-1,mutation-2,mutation-3,mutation-4 inherited", **shards):
+        """The verdict on rows as the forge lists them, newest first. shards: one="success", ..., in the order of the names."""
+        rows = {f"connector / {name} (pull_request)": (s, "") for name, s in zip(self.names, shards.values()) if s}
+        return g.decide({"connector"}, {**rows, "connector / test (pull_request)": ("success", ""), "verdict/connector": ("success", verdict)})[0]
+
+    def test_the_gate_waits_for_every_shard_and_one_red_shard_is_red(self):
+        green = {"one": "success", "two": "success", "three": "success", "four": "success"}
+        self.assertEqual(self._gate(), "wait")  # pull request 471: no shard had reported, and the gate was green
+        self.assertEqual(self._gate(**dict.fromkeys(green, "pending")), "wait")
+        self.assertEqual(self._gate(**green), "pass")
+        for name in green:
+            self.assertEqual(self._gate(**{**green, name: "pending"}), "wait", name)
+            self.assertEqual(self._gate(**{**green, name: "failure"}), "fail", name)
+            self.assertEqual(self._gate(**{**dict.fromkeys(green, "pending"), name: "failure"}), "fail", name)
+
+    def test_a_verdict_that_names_none_waits_for_none_and_an_old_one_for_all(self):
+        self.assertEqual(self._gate("tests=686 mutation=na await=none"), "pass")
+        self.assertEqual(self._gate("tests=686 mutation=on"), "wait")
+        self.assertEqual(g.COMPONENTS["connector"][3], self.names)
+
+    def test_the_verdict_names_the_shards_exactly_when_the_go_job_starts_them(self):
+        block = self.jobs["test"].split("      - name: Post the test verdict", 1)[1]
+        body = re.search(r"(?m)^        run: \|\n((?:          .*\n|\n)+)", block).group(1)
+        shell = "".join(line[10:] for line in body.splitlines(True))
+        shell = re.sub(r"\$\{\{.*?\}\}", "x", shell).replace("python3 scripts/ci_gate.py", "printf '%s\\n'")
+        all_ = ",".join(self.names)
+        go = re.search(r"(?m)^    if:(.*)$", self.jobs["mutation-go"]).group(1)
+        for part in ("needs.scope.outputs.full != 'false'", "needs.scope.outputs.mutation != 'false'",
+                     "!(github.event_name == 'push' && github.ref == 'refs/heads/main')"):
+            self.assertIn(part, go)
+        pr, main, train = "refs/pull/1/head", "refs/heads/main", "refs/heads/train/1"
+        for event, ref, full, mutation, want in (
+                ("pull_request", pr, "", "true", all_), ("pull_request", pr, "", "", all_),  # no answer: the shards run
+                ("pull_request", pr, "", "false", ""), ("pull_request", pr, "false", "false", ""),
+                ("push", main, "true", "", ""), ("push", main, "false", "", ""), ("push", train, "true", "", all_),
+                ("workflow_dispatch", pr, "", "", all_), ("schedule", main, "", "", "")):
+            env = {"EVENT": event, "GITHUB_REF": ref, "FULL": full, "MUTATION": mutation, "PATH": os.environ["PATH"]}
+            out = subprocess.run(["bash", "-e", "-c", shell], env=env, check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(out[out.index("--await") + 1], want, (event, ref, full, mutation))
+
+    def test_each_shard_has_its_own_name_and_ends_with_an_evaluation(self):
+        job = self.jobs["mutation"]
+        self.assertRegex(job, r"(?m)^    name: mutation-\$\{\{ matrix\.shard \}\}(  #.*)?$")
+        self.assertIn(f"MUTATION_SHARD: ${{{{ matrix.shard }}}}/{len(self.names)}\n", job)
+        self.assertIn('--job "mutation-${{ matrix.shard }}" --out', job)  # the nightly report finds the outcome by this name
+        self.assertRegex(job, r"(?m)^      statuses: write$")
+        last = re.split(r"(?m)^(?=      - )", job)[-1]
+        self.assertIn('evaluate --component connector --job "mutation-${{ matrix.shard }}" --state "${{ job.status }}"', last)
+        self.assertIn("if: always() && github.event_name != 'schedule'\n", last)
+
+
 class MutationLabel(unittest.TestCase):
     """Issue #338: a pull request's mutation jobs run only with the `mutation` (or `full-ci`) label; a skipped job
     reports success, so the verdict carries `mutation=on|off|na` and the gate reads it."""
@@ -1193,7 +1253,7 @@ class MutationLabel(unittest.TestCase):
         self.assertEqual(Scope._run_scope(Scope(), ["capture/src/a.py"]), (0, "run=true\n"))
 
     def test_verdict_command_posts_the_marker(self):
-        f = forge_with_plan("connector")
+        f = forge_with_plan("capture")
         old = g.make_api
         g.make_api = lambda base, tok: f
         os.environ["GH_TOKEN"] = "x"
@@ -1201,17 +1261,17 @@ class MutationLabel(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 xml = os.path.join(d, "r.xml")
                 open(xml, "w").write('<testsuite tests="7" skipped="0"/>')
-                f.put("connector / test (pull_request)", "pending")
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "off", "--api", "u",
+                f.put("capture / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "off", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
                 self.assertIn(self.REASON, [r for r in f.rows if r["context"] == "gate"][-1]["description"])
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "early", "--api", "u",
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "early", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "failure")
-                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/connector"][-1]["description"])
-                f.put("connector / test (pull_request)", "pending")
-                g.main(["verdict", "--component", "connector", "--state", "success", "--mutation", "on", "--api", "u",
+                self.assertIn("mutation=early", [r for r in f.rows if r["context"] == "verdict/capture"][-1]["description"])
+                f.put("capture / test (pull_request)", "pending")
+                g.main(["verdict", "--component", "capture", "--state", "success", "--mutation", "on", "--api", "u",
                         "--repo", "o/r", "--sha", "s", "--junit", xml])
                 self.assertEqual(f.gate(), "success")
         finally:

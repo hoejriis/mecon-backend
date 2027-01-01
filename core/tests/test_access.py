@@ -123,6 +123,8 @@ TOKEN_ROWS = {"tokens.manage"}
 # the device-management rows this core serves.
 ENROLMENT_ROWS = {"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory"}
 FLEET_READ_ROWS = {"fleets.list", "fleet.accounts", "device.read"}
+# A device's removal, revocation and report of loss (``jobs.dm``): rows of the profile, served now.
+LIFECYCLE_ROWS = {"device.remove", "device.revoke", "device.report_lost"}
 # The device-management operations that make and manage jobs (``jobs.dm``): a change of a device a Fleet Owner previews
 # and applies, and the caller's own jobs. Rows of this core's own, beside the profile's.
 JOB_ROWS = {"device.change", "jobs.read", "jobs.cancel"}
@@ -146,7 +148,7 @@ LEASE_ROWS = {"leases.issue", "leases.keys"}
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | INSTANCE_ROWS | SETTINGS_ROWS | LEASE_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | INSTANCE_ROWS | SETTINGS_ROWS | LEASE_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

@@ -37,6 +37,17 @@ Step 3: enrolment (contracts/device-management/v1, "Enrolment and the first Comp
   and a state: ``created``; ``removal_pending`` once the device is revoked or removed and its login is to be
   deleted from the broker; ``removed`` when it is gone). A device with no ``created`` row has no login on record: the
   broker administration sweep counts it, and ``broker ensure-client`` repairs it.
+
+Step 5: a Fleet Owner's removal of a device (contracts/device-management/v1, "Lifecycle").
+- ``devices_devices.removed_at``: when the device was removed from its fleet, or NULL. A removed device is in no fleet
+  and in no answer: the principals view and every read of the module leave it out, so no principal reaches it. Its
+  row (and with it its identity, so that its node key is never enrolled again, and its assignment history) stays;
+  ``fleet_id`` then names the fleet it left, which nothing reads. A removed device's credentials are revoked at the
+  same time (``lifecycle`` is ``revoked``, or ``lost`` when it was reported lost).
+  The down step drops the column, so a removed device is then shown in the fleet it left, still ``revoked`` or
+  ``lost``: its credentials do not come back.
+- ``devices_audit.preview_id``: the preview a Fleet Owner confirmed, on the entry of a removal, a revocation or a report
+  of loss.
 """
 from __future__ import annotations
 
@@ -379,6 +390,39 @@ CREATE TABLE devices_broker_logins (
 """,
         down="""
 DROP TABLE devices_broker_logins;
+""",
+    ),
+    Step(
+        5,
+        up="""
+ALTER TABLE devices_devices ADD COLUMN removed_at INTEGER;
+ALTER TABLE devices_audit ADD COLUMN preview_id TEXT;
+DROP VIEW devices_v_principals;
+CREATE VIEW devices_v_principals AS
+    SELECT a.account_id, a.device_id, d.fleet_id, 'assigned_user' AS principal
+      FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+      JOIN identity_accounts acc ON acc.account_id = a.account_id
+     WHERE a.ended_at IS NULL AND acc.state = 'active' AND d.removed_at IS NULL
+    UNION ALL
+    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role
+      FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+      JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active' AND d.removed_at IS NULL;
+""",
+        down="""
+DROP VIEW devices_v_principals;
+CREATE VIEW devices_v_principals AS
+    SELECT a.account_id, a.device_id, d.fleet_id, 'assigned_user' AS principal
+      FROM devices_assignments a JOIN devices_devices d ON d.device_id = a.device_id
+      JOIN identity_accounts acc ON acc.account_id = a.account_id
+     WHERE a.ended_at IS NULL AND acc.state = 'active'
+    UNION ALL
+    SELECT r.account_id, d.device_id, d.fleet_id, 'fleet_' || r.role
+      FROM devices_fleet_roles r JOIN devices_devices d ON d.fleet_id = r.fleet_id
+      JOIN identity_accounts acc ON acc.account_id = r.account_id
+     WHERE acc.state = 'active';
+ALTER TABLE devices_audit DROP COLUMN preview_id;
+ALTER TABLE devices_devices DROP COLUMN removed_at;
 """,
     ),
 )

@@ -67,7 +67,7 @@ const editCases = (dir, fn) => {
 const dropCase = (id) => (dir) => editCases(dir, (d) => { d.cases = d.cases.filter((c) => c.id !== id); });
 
 test('the shipped offer cases pass against the reference and name the document version', () => {
-  assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
+  assert.equal(`mecon-reader-api/${String(doc.info.version).split('.')[0]}`, CONTRACT_VERSION);
   const cases = JSON.parse(readFileSync(`${DIR}/cases/offers.json`, 'utf8'));
   assert.equal(cases.contract, CONTRACT_VERSION);
   assert.equal(cases.group, 'offers');
@@ -366,8 +366,8 @@ test('the validator fails a case the reference does not meet, and a case file of
   const r = withCopy((dir) => editCases(dir, (d) => { d.cases.find((c) => c.id === 'offers-08').steps.find((s) => s.expect?.body?.['/code'] === 'offer_expired').expect.body['/code'] = 'offer_answered'; }));
   assert.ok(r.failures > 0);
   assert.ok(r.out.some((l) => l.includes('offers-08')), r.out.join('\n'));
-  const v = withCopy((dir) => editCases(dir, (d) => { d.contract = 'mecon-reader-api/1.0.0-draft.15'; }));
-  assert.ok(v.out.some((l) => l.includes('offers.json names mecon-reader-api/1.0.0-draft.15')), v.out.join('\n'));
+  const v = withCopy((dir) => editCases(dir, (d) => { d.contract = 'mecon-reader-api/2'; }));
+  assert.ok(v.out.some((l) => l.includes('offers.json names mecon-reader-api/2')), v.out.join('\n'));
 });
 
 test('the validator requires each refusal, the write refusals, each action and the switch to be exercised', () => {

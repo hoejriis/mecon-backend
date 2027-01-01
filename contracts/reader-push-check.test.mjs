@@ -53,7 +53,7 @@ const world = (opts) => {
 };
 
 test('the shipped push cases pass against the reference and name the document version', () => {
-  assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
+  assert.equal(`mecon-reader-api/${String(doc.info.version).split('.')[0]}`, CONTRACT_VERSION);
   const cases = JSON.parse(readFileSync(`${DIR}/cases/push.json`, 'utf8'));
   assert.equal(cases.contract, CONTRACT_VERSION);
   assert.ok(cases.cases.length >= MIN_CASES);

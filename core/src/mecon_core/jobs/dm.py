@@ -27,9 +27,9 @@ every answer. One audit entry names the actor, the fleet, the device, the assign
 cannot be written refuses the whole change (``unavailable``). After a revocation only a removal and a report of loss
 are previewed; after a report of loss, only a removal; anything else is ``device_revoked``. A replay of one of the
 three is answered with the first answer before the device is looked at, since the change ended what the later checks
-look at (``dm-order``). This core holds no contest of a device id yet, so the cascade ends none. The
-device's pending offer is withdrawn in the same transaction (``dm-offer-one-pending``). **Known gap:** the custody of the device's identity key (``ic-follows-assignment``,
-contracts/identity-custody/v1) does not end here yet; Issue #135 ends it in this transaction and on an unassignment.
+look at (``dm-order``). This core holds no contest of a device id yet, so the cascade ends none. The custody of the
+device's identity key ends in the same transaction, naming the change (``ic-follows-assignment``,
+contracts/identity-custody/v1), and the device's pending offer is withdrawn in it (``dm-offer-one-pending``).
 
 **An offer** (``device.offer``, contracts/device-management/v1 ``dm-offer``) is refused where an assignment would be, at the
 preview and again at the apply (``devices.offers.check``). The preview names the expiry it would have and the pending
@@ -74,6 +74,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from .. import access
+from ..custody import api as custody_api
 from ..devices import api as devices_api
 from ..tokens import api as tokens_api
 from .catalogue import OPS
@@ -97,6 +98,8 @@ OFFER = "device.offer"
 WITHDRAW = "device.offer_withdraw"
 MOVE = "device.move"
 SERVED = (*CARRIED, *NO_JOB, OFFER, WITHDRAW, MOVE)
+# How the custody of the device's identity key ends with each change (contracts/identity-custody/v1, ``ended_by``).
+CUSTODY_END = {"remove": "remove", "revoke": "revoke", "lost": "report_lost"}
 # Why a device token ends: a removal retires the device, a revocation or a report of loss revokes its enrolment.
 TOKEN_END = {"remove": "device_retired", "revoke": "enrolment_revoked", "lost": "enrolment_revoked"}
 # A change that has not ended keeps another from being previewed on the same device (``device_busy``).
@@ -476,7 +479,8 @@ class DeviceJobs:
     def _end_credentials(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, change: str, device_id: str,
                          now: int) -> tuple[int, dict]:
         """The apply of a removal, a revocation or a report of loss, in the apply's transaction: the device's open
-        jobs and tokens end, then the device's own change (its assignment, lifecycle, login, pending offer and the entries), then the
+        jobs, tokens and identity key custody end, then the device's own change (its assignment, lifecycle, login, pending
+        offer and the entries), then the
         preview is used and the answer is kept under the key. A database that refuses any of it (the audit
         included) refuses the whole change: nothing is kept."""
         try:
@@ -488,6 +492,8 @@ class DeviceJobs:
                                 job_id=job_id(job_seq))
                     c.execute("UPDATE jobs_dm_jobs SET audited = 1 WHERE job_seq = ?", (job_seq,))
             tokens_api.end_for_device(c, device_id, TOKEN_END[change], actor, now)
+            # Before the device's change, which ends the assignment: custody ends here naming this change.
+            custody_api.end_for_device(c, device_id, CUSTODY_END[change], actor, now)
             done = devices_api.end_credentials(c, device_id, change, now, actor, f"prv-{seq}")
             body = self._applied(c, actor, seq, idem, done, now)
         except devices_api.DevicesRefused as e:

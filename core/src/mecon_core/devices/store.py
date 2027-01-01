@@ -383,7 +383,9 @@ def devices_page(conn: sqlite3.Connection, scope_sql: str, scope_params: tuple, 
     """Up to ``n`` devices after the key ``after``, in key order, of those the scope subquery names: scoped in this
     query, never filtered afterwards, so a page is full whenever more devices in scope exist."""
     return conn.execute(
-        "SELECT d.device_id, d.role, d.label, d.updated_at FROM devices_devices d "
+        "SELECT d.device_id, d.role, d.label, d.updated_at, d.lifecycle, i.device_id IS NOT NULL, e.hello "
+        "FROM devices_devices d LEFT JOIN devices_identities i ON i.device_id = d.device_id "
+        "LEFT JOIN devices_enrolments e ON e.enrolment_id = i.enrolment_id "
         f"WHERE d.removed_at IS NULL AND d.device_id IN ({scope_sql}) AND d.device_id > ? ORDER BY d.device_id LIMIT ?",
         (*scope_params, after, n)).fetchall()
 
@@ -459,6 +461,30 @@ def presence(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:
         return None
     return {"online": online_now(conn, device_id, now), "said_online": row[0] == 1, "source": row[1],
             "broker": row[2], "live_at": row[3]}
+
+
+def reachability(held: dict | None, lifecycle: str) -> str:
+    """The Reader API's word for a held presence (``presence``): ``unknown`` when no live status was ever received,
+    ``stale`` when the last one said online and no longer counts, else what it said. A device whose credentials are not
+    accepted is ``offline`` once heard, as it is never online."""
+    if held is None:
+        return "unknown"
+    if not held["said_online"] or lifecycle != "active":
+        return "offline"
+    return "online" if held["online"] else "stale"
+
+
+def said_version(hello: str | None) -> str | None:
+    """The firmware version of a ``hello`` as the device reported it when it enrolled, or None when it named none."""
+    version = json.loads(hello).get("firmware_version") if hello else None
+    return version if isinstance(version, str) and version else None
+
+
+def enrolled_hello(conn: sqlite3.Connection, device_id: str) -> str | None:
+    """What the device said of itself at its enrolment (its ``hello``, as JSON), or None for one not enrolled."""
+    row = conn.execute("SELECT e.hello FROM devices_identities i JOIN devices_enrolments e ON e.enrolment_id = "
+                       "i.enrolment_id WHERE i.device_id = ?", (device_id,)).fetchone()
+    return None if row is None else row[0]
 
 
 def device_facts(conn: sqlite3.Connection, device_id: str, now: int) -> dict | None:

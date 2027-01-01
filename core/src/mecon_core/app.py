@@ -5,8 +5,14 @@
   read. The body is ``{"status": "ok"}``, or 503 ``core_unavailable`` when a probe cannot be written.
 - ``GET /readyz``: every module's migrations at head, the start's integrity check passed, and every writer queue
   under its bound. 200 ``{"status": "ready"}``, or 503 with short reasons that name no module and no queue.
+- ``GET /version``: the running build (``version.build_info``): service, version, commit and build time.
 
-The detail (instance id, versions) is behind the local operator command ``mecon-core status``, not on the routes.
+The rest of the detail (instance id, schema versions) is behind the local operator command ``mecon-core status``, not on
+the routes.
+
+With ``[identity]`` configured, reader-core's ``getHealth`` (``GET /reader/health``) answers behind the service token:
+``ok`` or ``degraded`` with the build's commit, from the same probe and checks as the two routes above, and 503
+``core_unavailable`` when the probe cannot be written.
 
 With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
 session lookup and its revocation feed, and the reader-core session operations, all behind the service token; and
@@ -16,6 +22,9 @@ access-tokens operations ``mintToken``, ``listTokens`` and ``revokeToken`` (``to
 ``[leases]`` configured, the two offline lease operations (``leases``), and the two
 native push token operations (``identity.nativepush``), each declared through ``access.core_operation``. The event log is pruned to its retention, and expired agent tokens are put on the
 revocation feed, once per sweep interval.
+
+With ``[native_push]`` enabled, the content-free APNs sender (``identity.api.PushSender``) runs beside the routes. A key
+file that fails its checks refuses the start. Without it, or with ``enabled = false``, nothing is queued or sent.
 
 With ``[broker]`` configured, the jobs module's broker worker (``jobs.api.BrokerService``) is started with the app and
 stopped before the files close. It needs the device-request ``Envelopes``, built from ``[signer]`` (the manager key that
@@ -68,6 +77,7 @@ from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .observations import api as observations_api
+from .operations import api as operations_api
 from .custody import api as custody_api
 from .devices import api as devices_api
 from .fleets import reads as fleet_reads
@@ -83,6 +93,7 @@ from .logring import Ring
 from .messaging import api as messaging_api
 from .service import Core, write_probe
 from .tokens import api as tokens_api
+from .version import build_info, version_route
 
 LOG = logging.getLogger("mecon_core.app")
 
@@ -223,6 +234,28 @@ def build_discovery(core: Core) -> "federation_api.Discovery | None":
         raise StartRefused(f"[endpoints] refused: {e}") from None
 
 
+def build_native_push(core: Core, identity: "identity_api.Identity | None") -> "identity_api.PushSender | None":
+    """The native push sender when ``[native_push]`` is enabled, else None; either way the switch is written where a push
+    is queued. Refuses the start (``StartRefused``) on a key file that fails its checks, or the identity module behind its
+    head; the reason never carries a key, an id or a path."""
+    cfg = core.cfg.native_push
+    if identity is None:
+        return None
+    if identity_api.MODULE.name in core.at_head_missing():
+        if cfg is not None:
+            raise StartRefused("[native_push] needs the identity module at its head")
+        return None
+    try:
+        key = identity_api.load_apns_key(cfg) if cfg is not None else None
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+    core.writers[identity_api.MODULE.file].call(
+        lambda c: identity_api.set_native_push_switch(c, cfg is not None), timeout=60)
+    if cfg is None:
+        return None
+    return identity_api.PushSender(identity, identity_api.ApnsClient(key, core.clock), cfg.app_ids)
+
+
 def build_custody(core: Core) -> "custody_api.Custody | None":
     """This peer's identity custody when ``[custody]`` is configured, else None. Refuses the start (``StartRefused``)
     on an instance key file that fails its custody checks, or the custody module behind its head; the reason never
@@ -259,6 +292,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                device_jobs: "jobs_api.DeviceJobs | None" = None,
                discovery: "federation_api.Discovery | None" = None,
                custody: "custody_api.Custody | None" = None,
+               push_sender: "identity_api.PushSender | None" = None,
                ring: Ring | None = None,
                hold_recheck_s: float = jobs_api.HOLD_RECHECK_S) -> Starlette:
     """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it); ``broker`` to the one
@@ -270,6 +304,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     to the one ``[endpoints]`` configures (none without it). With ``[broker_admin]`` configured, a completed enrolment
     has its broker login and role created through the broker administration port (``device_password(device_uid,
     node_key)`` supplies the login's password; the port writes only on the core that holds ``writer = true``). ``custody`` defaults to the one ``[custody]`` configures (none without it): the export acceptance and the custody status routes.
+    ``push_sender`` defaults to the one ``[native_push]`` configures (none without it, or switched off).
     ``ring`` is the process's log ring: with it, the core serves its last log events (``events``).
     ``hold_recheck_s`` is how often an open ``/gateway/ws`` socket's
     token is checked again."""
@@ -290,13 +325,17 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             enrolments.broker_enrolment = devices_api.DeviceEnrolment(admin, device_password)
     if custody is None:
         custody = build_custody(core)
+    if push_sender is None:
+        push_sender = build_native_push(core, identity)
     if identity is not None and identity.leases is None:
         identity.leases = build_leases(core)
     interval = core.cfg.health_probe_interval_s
+    build = build_info()
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
 
-    async def healthz(request: Request) -> JSONResponse:
+    async def writes_ok() -> bool:
+        """The last write probe's outcome; a new probe at most once per interval."""
         async with probe_lock:
             if last["at"] is None or monotonic() - last["at"] >= interval:
                 now = int(core.clock())
@@ -307,12 +346,14 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 except Exception:  # a probe not taken (CoreUnavailable) or not committed (SQLite error, timeout)
                     last["ok"] = False
                 last["at"] = monotonic()
-            ok = last["ok"]
-        if not ok:
+            return last["ok"]
+
+    async def healthz(request: Request) -> JSONResponse:
+        if not await writes_ok():
             return unavailable()
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
-    async def readyz(request: Request) -> JSONResponse:
+    async def not_ready() -> list[str]:
         reasons = []
         behind = await run_in_threadpool(core.at_head_missing)
         if behind:
@@ -321,10 +362,23 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
             reasons.append("integrity check not passed")
         if core.full_queues():
             reasons.append("writer queue full")
+        return reasons
+
+    async def readyz(request: Request) -> JSONResponse:
+        reasons = await not_ready()
         if reasons:
             return JSONResponse({"status": "not_ready", "reasons": reasons}, status_code=503,
                                 headers={"Cache-Control": "no-store"})
         return JSONResponse({"status": "ready"}, headers={"Cache-Control": "no-store"})
+
+    async def reader_health(request: Request) -> JSONResponse:
+        """reader-core's ``getHealth``. It takes no caller, so it is not a ``core_operation``."""
+        if not identity.service_token_ok(request.headers.get("authorization")):
+            return JSONResponse(access.SERVICE_UNAUTHORIZED, status_code=401, headers={"Cache-Control": "no-store"})
+        if not await writes_ok():
+            return unavailable()
+        status = "degraded" if await not_ready() else "ok"
+        return JSONResponse({"status": status, "commit": build["commit"]}, headers={"Cache-Control": "no-store"})
 
     async def on_unavailable(request: Request, exc: Exception) -> JSONResponse:
         return unavailable()
@@ -400,6 +454,8 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     async def lifespan(app: Starlette):
         tasks = [asyncio.create_task(identity.sweeper()), asyncio.create_task(prune_events())] \
             if identity is not None else []
+        if push_sender is not None:
+            tasks.append(asyncio.create_task(push_sender.run()))
         if broker is not None:
             await run_in_threadpool(broker.start)
         if identity is not None and enrolments is not None and enrolments.broker_enrolment is not None:
@@ -426,8 +482,10 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
                 await run_in_threadpool(core.close)
                 LOG.info("mecon-core stopped: writers drained, files closed")
 
-    routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
+    routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"]),
+              version_route(build)]
     if identity is not None:
+        routes.append(Route("/reader/health", reader_health, methods=["GET"]))
         cursors = access.Cursors.from_file(identity.cfg.hmac_key_file)
         routes += identity_api.routes(identity)
         routes += devices_api.routes(identity, cursors)
@@ -436,6 +494,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
         routes += observations_api.routes(identity)
+        routes += operations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
         routes += leases_api.routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)
@@ -468,4 +527,5 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
     app.state.authority = authority
     app.state.discovery = discovery
     app.state.custody = custody
+    app.state.push_sender = push_sender
     return app

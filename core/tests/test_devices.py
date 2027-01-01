@@ -408,12 +408,15 @@ def test_the_devices_step_goes_down_and_up_again_to_the_same_schema(tmp_path):
     conn = migrated(path)
     devices = next(m for m in MODULES if m.name == "devices")
     tokens = next(m for m in MODULES if m.name == "tokens")  # it depends on devices: down first, up last
+    custody = next(m for m in MODULES if m.name == "custody")  # so does custody (its trigger on the assignments)
     first = schema(path)
+    M.down(conn, custody, 0)
     M.down(conn, tokens, 0)
     M.down(conn, devices, 0)
     assert not [r for r in schema(path) if r[1].startswith("devices_")]
     M.up(conn, devices)
     M.up(conn, tokens)
+    M.up(conn, custody)
     assert schema(path) == first
     conn.close()
 
@@ -426,8 +429,8 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     for module in ("identity", "messaging"):
         with pytest.raises(M.MigrationRefused, match=f"devices.* depends on {module}"):
             core.migrate_down(module, to=0)
-    assert core.schema_versions()["identity"] == 3
-    with pytest.raises(M.MigrationRefused, match="tokens depends on devices"):
+    assert core.schema_versions()["identity"] == 4
+    with pytest.raises(M.MigrationRefused, match="tokens, custody depends on devices"):
         core.migrate_down("devices", to=0)
     core.migrate_down("devices")  # step 7 (a move's entry) only: nothing depends on it
     assert core.schema_versions()["devices"] == 6
@@ -442,14 +445,15 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     core.migrate_down("devices")  # step 2 (presence) only: nothing depends on it
     assert core.schema_versions()["devices"] == 1
     core.migrate_down("tokens")
+    core.migrate_down("custody", to=0)
     core.migrate_down("devices")
     with pytest.raises(M.MigrationRefused, match="coverage_sources depends on identity"):
         core.migrate_down("identity", to=0)
     core.migrate_down("coverage_sources")
     core.migrate_down("identity", to=0)
     assert core.schema_versions() == {"messaging": 2, "identity": 0, "devices": 0, "observations": 3,
-                                      "federation": 3, "operations": 3, "tokens": 0, "jobs": 4,
-                                      "coverage_sources": 0, "custody": 3, "leases": 1}
+                                      "federation": 3, "operations": 4, "tokens": 0, "jobs": 5,
+                                      "coverage_sources": 0, "custody": 0, "leases": 1}
     with pytest.raises(M.MigrationRefused, match="devices depends on identity, which is at step 0"):
         core.migrate_up("devices")
     core.migrate_up()

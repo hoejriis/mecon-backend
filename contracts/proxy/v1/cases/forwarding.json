@@ -608,6 +608,37 @@
     {
      "do": "request",
      "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/diagnostics",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "x-request-id": "123e4567-e89b-42d3-a456-426614174000"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.submitDiagnostics",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/diagnostics",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "x-request-id": "123e4567-e89b-42d3-a456-426614174000"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
      "method": "GET",
      "target": "/api/reader/v1/assignment-offers",
      "headers": {

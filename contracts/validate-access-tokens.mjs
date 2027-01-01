@@ -14,9 +14,10 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  TokenService, mergeWorld, sha256, CONTRACT_VERSION, SESSION_LOOKUP_VERSION, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS,
+  TokenService, mergeWorld, sha256, CONTRACT_VERSION, SESSION_LOOKUP_MAJOR, CLASSES, CLASS_LIFETIMES, EXPIRY_FLOOR_S, AREAS, ACCESS,
   RATE_DEFAULT_PER_MIN, RATE_CAP_PER_MIN, LAST_USED_GRANULARITY_S, SECRET_BITS, SECRET_PATTERN, LABEL_MAX, REVOKE_REASONS, REDACTED_REASONS, AUDIT_ACTIONS, ERRORS,
 } from './access-tokens-reference.mjs';
+import { majorOf } from './validate-common.mjs';
 
 const DIR = 'access-tokens/v1';
 /** True when `want` is contained in `have`: objects by key, arrays by length and element, scalars exactly. */
@@ -268,24 +269,24 @@ export function validateAccessTokens(dir = DIR, { write = false } = {}) {
   for (const [name, o] of Object.entries(ops)) if (!o.op.responses['403']) fail(`${name}: no 403 declared (token_cannot_mint)`);
   ok(`openapi.yaml (${Object.keys(ops).length} operations; codes, classes, areas, reasons, audit actions and the bounds of each class equal the reference's)`);
 
-  // the session lookup draft this contract presents its agent tokens through
+  // the session lookup major this contract presents its agent tokens through; what it needs of the document is checked member by member
   if (!lookupDoc) fail('session-lookup/v1/openapi.yaml is not beside this contract');
   else {
-    if (lookupDoc.info.version !== SESSION_LOOKUP_VERSION) fail(`session-lookup/v1 is ${lookupDoc.info.version}, this contract presents agent tokens through ${SESSION_LOOKUP_VERSION}`);
+    if (majorOf(lookupDoc.info.version) !== SESSION_LOOKUP_MAJOR) fail(`session-lookup/v1 is ${lookupDoc.info.version}, this contract presents agent tokens through major ${SESSION_LOOKUP_MAJOR}`);
     const L = lookupDoc.components.schemas;
     if (!same(L.LookupRequest.properties.credential_kind?.enum, ['cookie', 'agent_token']) || L.LookupRequest.properties.credential_kind?.default !== 'cookie') fail('session-lookup LookupRequest has no credential_kind of cookie (default) and agent_token');
     if (!same(L.Caller.properties.credential?.enum, ['session', 'agent_token']) || L.Caller.required.includes('credential')) fail('session-lookup Caller has no optional credential of session and agent_token');
     if (!L.Denied.properties.reason.enum.includes('out_of_scope')) fail('session-lookup Denied has no out_of_scope');
     if (!same(Object.keys(L.Caller.properties.capabilities.properties).filter((a) => AREAS.includes(a)), AREAS)) fail('an area of this contract is not a capability of the session lookup');
     if (!/\|\s*`out_of_scope`\s*\|/.test(lookupDoc.info.description)) fail('session-lookup has no row for out_of_scope in its facade table');
-    ok(`session-lookup/v1 ${SESSION_LOOKUP_VERSION} (credential_kind, credential, out_of_scope and the areas)`);
+    ok(`session-lookup/v1 major ${SESSION_LOOKUP_MAJOR} (credential_kind, credential, out_of_scope and the areas)`);
   }
 
   // the profile
   const profile = readJson('profile.json');
   if (!ajv.compile(readJson('profile.schema.json'))(profile)) { fail('profile.json does not match profile.schema.json'); return { checked, failures, cases: 0 }; }
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
-  if (profile.session_lookup_version !== SESSION_LOOKUP_VERSION) fail('profile.json session lookup version differs from the reference');
+  if (profile.session_lookup_major !== SESSION_LOOKUP_MAJOR) fail('profile.json session lookup major differs from the reference');
   if (!same(profile.classes.map((x) => [x.class, x.default_s, x.cap_s]), CLASSES.map((cls) => [cls, CLASS_LIFETIMES[cls].default_s, CLASS_LIFETIMES[cls].cap_s]))) fail('profile.json classes differ from the reference');
   for (const x of profile.classes) if (x.default_s > x.cap_s || x.default_s < EXPIRY_FLOOR_S) fail(`profile.json: the default of ${x.class} is outside its bounds`);
   if (!same(profile.areas, AREAS) || !same(profile.access, ACCESS)) fail('profile.json areas or access differ from the reference');

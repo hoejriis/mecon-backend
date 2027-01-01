@@ -4,11 +4,11 @@ than the reference does.
 
 The cases are the contract's own (``cases/access.json``, ``fleets.json``, ``discovery.json``), read in place and
 started from ``cases/world.json`` as ``test_devices_enrolment_cases`` does (the adapter is that file's). Only the steps
-``device`` and ``inventory`` are replayed; every other step of those cases is another operation, not served here, and
-is skipped. This core holds a device's fleet, role, lifecycle, assignee and the last live status it received, and was
-never told a device's hardware, firmware version, name, battery, uptime, packets, health or update: the reference's
-world has them, so a case's expectation of them is not compared (``COVERED`` names what is), except that an expected
-null is: a fact never reported is null, never an estimate. ``test_what_the_core_was_never_told_is_null`` and
+``device`` and ``inventory`` are replayed, up to a later ``hello`` (this core reads one only at the enrolment); every other step of those cases is another operation, not served here, and
+is skipped. This core holds a device's fleet, role, lifecycle, assignee, what it said of itself when it enrolled
+(hardware, firmware version, capabilities) and the last live status it received, and was never told a device's name,
+battery, uptime, packets, health or update: the reference's world has them, so a case's expectation of them is not
+compared (``COVERED`` names what is). ``test_what_the_core_was_never_told_is_null`` and
 ``test_the_view_is_its_contract_members_and_nothing_else`` hold those two sides.
 """
 from __future__ import annotations
@@ -17,11 +17,12 @@ import json
 
 import pytest
 
-from devices_helpers import tx
+from devices_helpers import enrolled, tx
 from mecon_core.devices import store as dstore
 from test_devices_enrolment_cases import CASES, WORLD, Adapter, merge, rig, subset  # noqa: F401 (rig: a fixture)
 
-COVERED = {"items", "next_cursor", "device_id", "fleet_id", "role", "assigned_user_id", "lifecycle", "online"}
+COVERED = {"items", "next_cursor", "device_id", "fleet_id", "role", "assigned_user_id", "lifecycle", "online",
+           "hardware", "firmware_version", "reported"}
 CASE_IDS = {"acc-01", "acc-02", "acc-03", "acc-04", "inv-01", "inv-02", "inv-03", "inv-04", "inv-05", "inv-06",
             "inv-07", "inv-08", "inv-09", "cap-05"}
 SERVED = {"device": "/device-management/devices/read", "inventory": "/device-management/fleets/devices"}
@@ -34,20 +35,28 @@ VIEW = ITEM - {"name", "last_heard_at", "battery", "uptime", "packets"}
 
 
 def covered(want):
-    """The part of an expectation this core can answer: its own members, and a null firmware version."""
+    """The part of an expectation this core can answer: its own members."""
     if isinstance(want, list):
         return [covered(w) for w in want]
     if not isinstance(want, dict):
         return want
-    return {k: covered(v) for k, v in want.items() if k in COVERED or (k == "firmware_version" and v is None)}
+    return {k: covered(v) for k, v in want.items() if k in COVERED}
 
 
 class Reads(Adapter):
     def _seed(self) -> None:
         super()._seed()
         for did, d in self.world["devices"].items():
+            self._said(did, d)
             if d.get("online"):  # the world's device that is online has sent a live status now
                 tx(self.c, lambda c, i=did: dstore.record_presence(c, i, True, "device", "b1", self.now()))
+
+    def _said(self, did: str, d: dict) -> None:
+        """What the world's device said of itself, where this core holds it: the hello of its enrolment."""
+        said = {"hardware": d["hardware"], "capabilities": d.get("capabilities", [])}
+        if d.get("firmware") is not None:
+            said["firmware_version"] = d["firmware"]
+        self.c.execute("UPDATE devices_enrolments SET hello = ? WHERE device_id = ?", (json.dumps(said), did))
 
     def world_step(self, st) -> None:
         if st["op"] == "device" and "fleet" in st["set"]:  # a move: the assignment ends first, as the contract's move does
@@ -93,6 +102,8 @@ def replay(rig, case) -> tuple[list[str], int]:
                 if "as" in st and status == 200:
                     vars_[st["as"]] = out["next_cursor"]
                 ran += 1
+            elif st["do"] == "hello":
+                break  # a later hello never reaches this core: what follows from one is not replayed
             elif st["do"] == "tick":
                 rig.clock.advance(st["seconds"])
             elif st["do"] == "world":
@@ -150,6 +161,21 @@ def test_what_the_core_was_never_told_is_null(rig):
         never = next(i for i in page["items"] if i["device_id"] == "dev-never")
         assert never["last_heard_at"] is None and never["name"] is None and never["battery"] is None
         assert never["uptime"] is None and never["packets"] is None and never["firmware_version"] is None
+    finally:
+        a.c.close()
+
+
+def test_what_the_device_said_when_it_enrolled_is_shown_as_reported(rig):
+    a = _seeded(rig)
+    try:
+        a.c.execute("INSERT INTO devices_devices (device_id, fleet_id, role, label, created_at, updated_at) "
+                    "VALUES ('dev-said', 'fl-a', 'repeater', 'said', 12345, 12345)")
+        by = a.c.execute("SELECT account_id FROM identity_accounts LIMIT 1").fetchone()[0]
+        enrolled(a.c, "dev-said", ["health.read"], by)
+        status, d = _item(a, "u-owner-a", "dev-said")
+        assert status == 200 and (d["hardware"], d["firmware_version"]) == ("hw", "0.3.20")
+        assert d["reported"] == ["hardware", "firmware_version", "capabilities"]
+        assert "health.read" not in json.dumps(d)  # that it reported them, not what they are
     finally:
         a.c.close()
 

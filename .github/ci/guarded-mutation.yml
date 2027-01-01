@@ -87,7 +87,7 @@ scripts:
         ids: [w1-w4]
         reason: "authority: list and event cursors are MACed and bound to the account and the list"
       - group: list-and-event-scope
-        ids: [g2-g4, g7-g8, e1-e4, e12-e13, e8]
+        ids: [g2-g4, g7-g8, lv1-lv4, e1-e4, e12-e13, e8]
         reason: "authority: lists and the event feed scoped to the assignee in SQL and at read; pruning never deletes the newest row"
       - group: isolation-walk
         ids: [y1-y19]

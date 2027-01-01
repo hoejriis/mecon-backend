@@ -538,13 +538,14 @@ facade calls (`devices/reads.py`, always served beside `listDevices`):
   that does not exist: `not_found`. A relation without the right (a member of the fleet who is not the device's
   assignee, an Instance Admin who does not own the fleet): `forbidden`. An agent token needs the `fleet` area and, when
   it names a fleet, reads only that fleet. A Device User reads their own device and nothing of the fleet's list.
-- **What the core holds.** A device's fleet, role, lifecycle, record revision, assignee and the last live status it
-  received. These are answered as held: `presence` is online by the presence rule (a revoked or lost device is never
+- **What the core holds.** A device's fleet, role, lifecycle, record revision, assignee, what the device said of
+  itself when it enrolled and the last live status it received. These are answered as held: `hardware` and
+  `firmware_version` are the device's own unsigned words, each named in `reported` (with `capabilities`), and `presence` is online by the presence rule (a revoked or lost device is never
   online; `since` is the time of the last status held, since the core does not record when a state began, or the time
   the device's record was made when it never sent one) and `last_heard_at` is the time of that status, or null. What
-  the core was never told is null and never estimated: `firmware_version`, `health`, `update`, `name`, `battery`,
-  `uptime` and `packets`; `reported` is empty. `hardware` is the placeholder `unknown` (the contract requires a name)
-  and `needs_recovery` is `false`, `identity_sync` `none`. A device whose role is `room_server` or `unknown` is shown
+  the core was never told is null and never estimated: `health`, `update`, `name`, `battery`, `uptime` and `packets`. For a device that never
+  enrolled `reported` is empty, `firmware_version` null and `hardware` the placeholder `unknown` (the contract requires
+  a name). `needs_recovery` is `false`, `identity_sync` `none`. A device whose role is `room_server` or `unknown` is shown
   with that role, which the contract's `Role` does not list.
 - **Pages.** The inventory is in device id order (by code unit) after `cursor`, which is the last id of the page before;
   `limit` is 1 to 200 (50 by default). A `limit` or `cursor` out of bounds is 422 `invalid_value`, answered only to an
@@ -735,8 +736,12 @@ checked first, in that order, as reader-core says.
   on the last page. A cursor from another list or another account, or a changed one, is 422 `invalid`. A Fleet
   Owner lists only the devices assigned to them, an Instance Admin none they are not assigned. A reassignment applies
   from the next call; a cursor from before it is used only as a position inside the current scope, so it shows
-  nothing of a device the caller no longer holds. A device has no observations yet: `reachability` is `unknown`,
-  `capability_evidence` is empty, `battery_pct` is null and `observed_at` is when its record last changed.
+  nothing of a device the caller no longer holds. `reachability` and `last_seen` are the last live status the core
+  received for the device, read on the call: `online`; `stale` once a device that said online itself has been silent
+  for more than 600 seconds; `offline`; `unknown` (and a null `last_seen`) when no live status ever came. A revoked or
+  lost device is never online. `firmware_version` is what the device reported when it enrolled, or null, and
+  `enrolment_state` whether it did. The core is told no battery level: `battery_pct` is null, `capability_evidence`
+  empty, and `observed_at` is when the device's record last changed.
 - **`readEvents`** (`POST /reader/events/read`, capability `events.read`): the event log after a cursor, filtered
   in the read's query. A row reaches the caller when its audience is the caller's account (`authorization_changed`),
   or when it is a device's `device_status` (capability `events.device_status`) and the caller held the device both

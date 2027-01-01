@@ -142,11 +142,10 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
     there, the head commit's combined state must be success).
 - Anything else, including any missing field or error, runs the full set: the heavy jobs (end-to-end, image builds)
   as well.
-- A push to `main` never runs the separate mutation jobs (the shards of `CI`, `core`, `reader-backend`, `contracts`
-  and `connector`, and their selection jobs), not even when `main` moved under the pull request. The pull request
-  ran the mutants on its changed lines and the nightly runs the guarded sets, so the mutation aggregates pass with
-  their shards skipped. Capture, coverage and processing run their mutation checks inside their test job, which is
-  unchanged.
+- A push to `main` never runs mutants: not the separate mutation jobs (the shards of `CI`, `core`, `reader-backend`,
+  `contracts` and `connector`, and their selection jobs), and not the mutation steps that capture, coverage and
+  processing run inside their test job, not even when `main` moved under the pull request. The nightly runs the guarded
+  sets, so the mutation aggregates pass with their shards skipped.
 - Each set of mutation shards, and each job that runs a whole set, has no `if` of its own and needs one small go job
   (its name ends in `-go`) that carries the condition. The forge hands every job with an `if` to a
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
@@ -163,16 +162,19 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 
 - A push to a `train/*` branch is a merge-train candidate: `main` as it was when the batch was built, with the batch's
   pull requests squashed on top. Every component workflow and `gate` run on it, like on a push to `main` that moved
-  under its pull request: the full set, with the mutants on the lines the batch changes. Each candidate run has its own
-  concurrency group and is never cancelled. It posts the same `gate` and `verdict/<component>` contexts as any run,
-  which is how the train reads the batch's verdict.
+  under its pull request: the full set of tests and builds, and while the nightly-only mutation trial runs, no mutants
+  (below). Each candidate run has its own concurrency group and is never cancelled. It posts the same `gate` and
+  `verdict/<component>` contexts as any run, which is how the train reads the batch's verdict.
 - The candidate diffs against the `main` commit it was built on: the last `Train-Base: <sha>` line of its head commit's
   message, which the train appends, taken only if that commit is on `main` and under the candidate; else its merge base
   with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
 - While the repository variable `MERGE_TRAIN` is `on`, a pull request runs only the gate subset (lint, unit tests,
   build): its scope job answers `full=false` and `mutation=false`, and its verdicts carry `mutation=na`, so the gate
-  does not ask for the `mutation` label. The candidate runs the mutants once per batch instead. With the variable off,
-  pull requests run as described above.
+  does not ask for the `mutation` label. With the variable off, pull requests run as described above.
+- The nightly-only mutation trial, two weeks long: a candidate's scope answers `full=true` and `mutation=false`, so it
+  runs the tests and builds and no mutation job starts, and the verdicts carry `mutation=na`. The nightly runs on `main`
+  (below) keep the guarded sets; their results stay advisory. At the end of the trial the faults that reached `main` and
+  whether a mutant would have caught each decide the mutants' place.
 
 ## Nightly runs
 

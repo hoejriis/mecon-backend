@@ -8,8 +8,10 @@ from the tables on this call) and paged by device id: one row more than ``limit`
 and ``next_cursor`` holds the last id the caller was shown, signed for this list and this account. A cursor that is
 not this list's, not this caller's, or was changed is 422 ``invalid``, never the first page.
 
-A device has no observations yet (they come with enrolment, Issue #16): ``reachability`` is ``unknown``,
-``capability_evidence`` is empty, ``battery_pct`` is null and ``observed_at`` is the time its record last changed.
+``reachability`` and ``last_seen`` are the last live status the core holds for the device (``store.presence``), read on
+the call; ``firmware_version`` is what the device reported when it enrolled and ``enrolment_state`` whether it did. The
+core is told no battery level: ``battery_pct`` is null and ``capability_evidence`` empty. ``observed_at`` is the time
+the device's record last changed.
 """
 from __future__ import annotations
 
@@ -46,10 +48,13 @@ def page_request(b: object) -> dict:
     return b
 
 
-def device(row: tuple) -> dict:
-    device_id, role, label, updated_at = row
+def device(row: tuple, held: dict | None) -> dict:
+    device_id, role, label, updated_at, lifecycle, enrolled, hello = row
     return {"id": device_id, "role": role, "label": label, "capability_evidence": {}, "battery_pct": None,
-            "reachability": "unknown", "observed_at": iso(updated_at)}
+            "reachability": store.reachability(held, lifecycle),
+            "last_seen": None if held is None else iso(held["live_at"]),
+            "firmware_version": store.said_version(hello), "enrolment_state": "enrolled" if enrolled else "not_enrolled",
+            "observed_at": iso(updated_at)}
 
 
 def routes(identity, cursors: access.Cursors) -> list[Route]:
@@ -63,11 +68,11 @@ def routes(identity, cursors: access.Cursors) -> list[Route]:
 
         def read(c):
             s = access.scope(c, allowed)
-            return store.devices_page(c, s.sql, s.params, after, limit + 1)
+            return [(r, store.presence(c, r[0], now)) for r in store.devices_page(c, s.sql, s.params, after, limit + 1)]
         rows = await identity.read(read)
         shown = rows[:limit]
-        nxt = cursors.encode(allowed, LIST, shown[-1][0]) if len(rows) > limit else None
-        return 200, {"items": [device(r) for r in shown], "next_cursor": nxt, "as_of": iso(now)}
+        nxt = cursors.encode(allowed, LIST, shown[-1][0][0]) if len(rows) > limit else None
+        return 200, {"items": [device(*r) for r in shown], "next_cursor": nxt, "as_of": iso(now)}
 
     return [access.core_operation(identity, PATH, LIST, capability="devices.list", request=page_request,
                                   answer=answer)]

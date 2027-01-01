@@ -426,7 +426,7 @@ def test_identity_and_messaging_cannot_go_down_under_devices(tmp_path):
     for module in ("identity", "messaging"):
         with pytest.raises(M.MigrationRefused, match=f"devices.* depends on {module}"):
             core.migrate_down(module, to=0)
-    assert core.schema_versions()["identity"] == 3
+    assert core.schema_versions()["identity"] == 4
     with pytest.raises(M.MigrationRefused, match="tokens depends on devices"):
         core.migrate_down("devices", to=0)
     core.migrate_down("devices")  # step 5 (a device's removal) only: nothing depends on it

@@ -10,8 +10,9 @@ before every delivery (``dm-authority-recheck``).
 
 **What is carried.** ``device.reboot``: it is in the dispatch catalogue, signed by this Backend and delivered by
 the broker worker. And the changes that make no job: a Fleet Owner's removal, revocation and report of loss of
-a device (``NO_JOB``, below) and an offer of it to an account of the fleet (``OFFER``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
-settings, a move, the withdrawal of an offer, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
+a device (``NO_JOB``, below) an offer of it to an account of the fleet, and the withdrawal of
+one (``OFFER`` and ``WITHDRAW``, below). Every other operation of the contract's allowlist (an update, an assignment, a change of
+settings, a move, an offer to an address) is refused ``not_enabled`` once the caller's right and the device's lifecycle are decided:
 the core never accepts work it cannot carry. The three reads (health, diagnostics and logs) need dispatch ops the
 catalogue does not hold yet (device-management contract, "needs from other contracts"), so no read route is served.
 
@@ -35,7 +36,9 @@ contracts/identity-custody/v1). **Known gap:** a pending offer of the device is 
 preview and again at the apply (``devices.offers.check``). The preview names the expiry it would have and the pending
 offer it would withdraw; a pending offer made since makes it ``stale_preview``. The apply makes the offer, withdraws the
 older one and writes an entry for each, in one transaction. It answers ``job: null`` and the offer, and leaves the
-device's revision and its credentials as they are.
+device's revision and its credentials as they are. **A withdrawal** (``device.offer_withdraw``, ``dm-offer-withdraw``) is
+any Fleet Owner's, whoever made the offer. An offer that is not the device's is ``not_found``, and one no longer pending is
+``offer_expired``, ``offer_answered`` or ``offer_withdrawn``, at the preview and again at the apply.
 
 **A preview** writes only itself: no job, no audit entry. It names the device's revision, an expiry (300 s) and a
 confirmation token (128 bits from a CSPRNG, kept with the preview and compared in constant time). **An apply**
@@ -82,9 +85,10 @@ CARRIED = ("device.reboot",)
 # The changes that make no job: in force at the apply, with the answer ``job: null``. The change each is in the devices
 # module's ``end_credentials``.
 NO_JOB = {"device.remove": "remove", "device.revoke": "revoke", "device.report_lost": "lost"}
-# The other change that makes no job: it ends nothing of the device, so it is never in ``NO_JOB``.
+# The other changes that make no job: they end nothing of the device, so they are never in ``NO_JOB``.
 OFFER = "device.offer"
-SERVED = (*CARRIED, *NO_JOB, OFFER)
+WITHDRAW = "device.offer_withdraw"
+SERVED = (*CARRIED, *NO_JOB, OFFER, WITHDRAW)
 # How the custody of the device's identity key ends with each change (contracts/identity-custody/v1, ``ended_by``).
 CUSTODY_END = {"remove": "remove", "revoke": "revoke", "lost": "report_lost"}
 # Why a device token ends: a removal retires the device, a revocation or a report of loss revokes its enrolment.
@@ -109,6 +113,7 @@ STATUS = {
     "bad_request": 400, "unauthenticated": 401, "forbidden": 403, "not_found": 404, "preview_not_found": 404,
     "device_busy": 409, "not_cancellable": 409, "device_revoked": 409, "stale_preview": 409, "preview_expired": 409,
     "preview_consumed": 409, "device_assigned": 409, "assignment_limit": 409, "user_not_in_fleet": 422,
+    "offer_expired": 409, "offer_answered": 409, "offer_withdrawn": 409,
     "confirmation_invalid": 409, "idempotency_conflict": 409, "invalid_value": 422,
     "confirmation_required": 428, "unsupported": 501, "not_enabled": 501, "unavailable": 503,
 }
@@ -277,6 +282,8 @@ class DeviceJobs:
         args: dict = {}
         if op == OFFER:
             args, change = self._offer_change(c, device_id, body, now)
+        elif op == WITHDRAW:
+            args, change = self._withdrawal(c, device_id, body, now)
         elif set(body) != {"operation"}:
             raise Refused("invalid_value")
         elif op in NO_JOB:  # nothing else open keeps a device's credentials from ending
@@ -332,6 +339,22 @@ class DeviceJobs:
             "withdraws_offer_id": devices_api.pending_offer(c, device_id, now)}
 
     @staticmethod
+    def _open_offer(c: sqlite3.Connection, device_id: str, offer_id: str, now: int) -> str:
+        """The account offered the device by its pending offer ``offer_id``."""
+        try:
+            return devices_api.open_offer(c, device_id, offer_id, now)[1]
+        except devices_api.DevicesRefused as e:
+            raise Refused(e.code) from None
+
+    def _withdrawal(self, c: sqlite3.Connection, device_id: str, body: dict, now: int) -> tuple[dict, dict]:
+        """The arguments of a withdrawal and what it does, as its preview names it."""
+        offer_id = body.get("offer_id")
+        if set(body) != {"operation", "offer_id"} or not isinstance(offer_id, str) or _ID.fullmatch(offer_id) is None:
+            raise Refused("invalid_value")
+        return {"offer_id": offer_id}, {"offer_id": offer_id,
+                                        "offer_account_id": self._open_offer(c, device_id, offer_id, now)}
+
+    @staticmethod
     def ended_device(c: sqlite3.Connection, preview_id: str) -> str | None:
         """The device whose credentials the applied preview ended, or None when it ended none."""
         device_id, op = c.execute("SELECT device_id, operation FROM jobs_dm_previews WHERE seq = ?",
@@ -378,14 +401,16 @@ class DeviceJobs:
             self._may_offer(c, device_id, json.loads(args)["account_id"])
             if devices_api.pending_offer(c, device_id, now) not in (None, json.loads(change)["withdraws_offer_id"]):
                 raise Refused("stale_preview")
+        if op == WITHDRAW:
+            self._open_offer(c, device_id, json.loads(args)["offer_id"], now)
         if token is None:
             raise Refused("confirmation_required")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
             raise Refused("confirmation_invalid")
         if op in NO_JOB:
             return self._end_credentials(c, actor, seq, idem, NO_JOB[op], device_id, now)
-        if op == OFFER:
-            return self._offer(c, actor, seq, idem, json.loads(args), device_id, facts["fleet"], now)
+        if op in (OFFER, WITHDRAW):
+            return self._offer(c, actor, seq, idem, op, json.loads(args), device_id, facts["fleet"], now)
         answer = self.store(c).create(actor, {"device": device_id, "command": {"op": op, "args": json.loads(args)},
                                               "ttl_s": JOB_TTL_S}, f"dm-prv-{seq}")
         out = answer.response
@@ -434,13 +459,17 @@ class DeviceJobs:
             raise Refused("unavailable") from None
         return 202, json.loads(canon(body))  # the bytes a replay of the key answers
 
-    def _offer(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, args: dict, device_id: str, fleet: str,
-               now: int) -> tuple[int, dict]:
-        """The apply of an offer: the offer and the withdrawal of the older one with their entries, then the preview is
-        used and the answer is kept under the key. A database that refuses any of it keeps nothing."""
+    def _offer(self, c: sqlite3.Connection, actor: str, seq: int, idem: str, op: str, args: dict, device_id: str,
+               fleet: str, now: int) -> tuple[int, dict]:
+        """The apply of an offer (with the withdrawal of the older one) or of a withdrawal: the offer and the entries, then
+        the preview is used and the answer is kept under the key. A database that refuses any of it keeps nothing."""
         try:
-            offer, audit_seq = devices_api.make_offer(c, device_id, fleet, args["account_id"], args["expires_in_s"], now,
-                                                      actor, f"prv-{seq}")
+            if op == OFFER:
+                offer, audit_seq = devices_api.make_offer(c, device_id, fleet, args["account_id"], args["expires_in_s"],
+                                                          now, actor, f"prv-{seq}")
+            else:
+                offer, audit_seq = devices_api.withdraw_offer(c, device_id, fleet, args["offer_id"], now, actor,
+                                                              f"prv-{seq}")
             self._use(c, seq)
             body = {"preview_id": f"prv-{seq}", "device_rev": devices_api.device_revision(c, device_id),
                     "audit_id": f"aud-{audit_seq}", "job": None, "offer": offer}

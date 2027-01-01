@@ -45,8 +45,9 @@
   and ``bump_revision`` (the device's revision, which every assignment and every Backend change to it raises), and
   ``record_audit`` (one audit entry, ids only, in the caller's transaction): for the jobs module's
   device-management operations.
-- ``check_offer``, ``make_offer``, ``pending_offer`` and ``OFFER_TTL_*`` (``offers``): an offer of a device to an account,
-  for the jobs module's preview and apply of ``device.offer``; ``read_routes`` serves a device's offers
+- ``check_offer``, ``make_offer``, ``pending_offer``, ``open_offer``, ``withdraw_offer`` and ``OFFER_TTL_*`` (``offers``): an offer of a device to an account,
+  for the jobs module's preview and apply of ``device.offer`` and
+  ``device.offer_withdraw``; ``read_routes`` serves a device's offers
   (``listDeviceAssignmentOffers``).
 - ``Enrolments.job`` and ``Enrolments.jobs``: an enrolment's job, as ``getJob`` and ``listJobs`` read it.
 - ``usable_devices``: the active devices assigned to an account now, for the leases module.
@@ -76,7 +77,9 @@ from .offers import TTL_MAX_S as OFFER_TTL_MAX_S
 from .offers import TTL_MIN_S as OFFER_TTL_MIN_S
 from .offers import check as check_offer
 from .offers import make as make_offer
+from .offers import open_offer
 from .offers import pending as pending_offer
+from .offers import withdraw as withdraw_offer
 from .proofs import open_signed_result
 from .reads import read_routes
 from .receivers import MAX_ANSWER_BYTES as RECEIVERS_MAX_BYTES
@@ -167,5 +170,5 @@ __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversO
            "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
            "fleet_accounts", "owned_fleets", "fleets_without_owner", "live_assignment", "device_capabilities",
            "device_revision", "bump_revision", "record_audit", "end_credentials", "lifecycle_after",
-           "usable_devices", "check_offer", "make_offer", "pending_offer", "OFFER_TTL_DEFAULT_S",
-           "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S"]
+           "usable_devices", "check_offer", "make_offer", "pending_offer", "open_offer", "withdraw_offer",
+           "OFFER_TTL_DEFAULT_S", "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S"]

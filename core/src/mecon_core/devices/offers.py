@@ -15,10 +15,15 @@ their audit entries commit together or not at all.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from .store import SLOTS, DevicesRefused, audit, live_holder
 
+# The refusal for an offer that is no longer pending, by its state (``dm-offer-withdraw``).
+CLOSED = {"expired": "offer_expired", "accepted": "offer_answered", "declined": "offer_answered",
+          "withdrawn": "offer_withdrawn"}
+_OFFER_ID = re.compile(r"aoff-([1-9][0-9]{0,17})")
 TTL_DEFAULT_S = 604800
 TTL_MIN_S = 300
 TTL_MAX_S = 604800
@@ -77,6 +82,39 @@ def check(conn: sqlite3.Connection, device_id: str, account_id: str) -> None:
         raise DevicesRefused("assignment_limit")
 
 
+def open_offer(conn: sqlite3.Connection, device_id: str, wanted: str, now: int) -> tuple[int, str]:
+    """(number, account offered) of the device's offer ``wanted``, pending now. One that does not exist, or is another
+    device's, is ``not_found``; one that is no longer pending is refused by its state (``CLOSED``)."""
+    m = _OFFER_ID.fullmatch(wanted)
+    row = None if m is None else conn.execute(
+        "SELECT seq, account_id, state, expires_at FROM devices_offers WHERE seq = ? AND device_id = ?",
+        (int(m.group(1)), device_id)).fetchone()
+    if row is None:
+        raise DevicesRefused("not_found")
+    state = state_at(row[2], row[3], now)
+    if state != "pending":
+        raise DevicesRefused(CLOSED[state])
+    return row[0], row[1]
+
+
+def _withdraw(conn: sqlite3.Connection, seq: int, now: int) -> None:
+    conn.execute("UPDATE devices_offers SET state = 'withdrawn', withdrawn_at = ? WHERE seq = ?", (now, seq))
+
+
+def _read(conn: sqlite3.Connection, seq: int, now: int) -> dict:
+    return view(conn.execute(f"SELECT {_COLUMNS} FROM devices_offers WHERE seq = ?", (seq,)).fetchone(), now)
+
+
+def withdraw(conn: sqlite3.Connection, device_id: str, fleet_id: str, wanted: str, now: int, actor: str,
+             preview_id: str) -> tuple[dict, int]:
+    """Withdraw the device's pending offer ``wanted``, whoever made it. Returns the offer and its entry's number."""
+    seq, account_id = open_offer(conn, device_id, wanted, now)
+    _withdraw(conn, seq, now)
+    entry = audit(conn, now, actor, "offer_withdrawn", fleet_id=fleet_id, device_id=device_id, account_id=account_id,
+                  preview_id=preview_id, offer_id=offer_id(seq))
+    return _read(conn, seq, now), entry
+
+
 def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: str, ttl_s: int, now: int, actor: str,
          preview_id: str) -> tuple[dict, int]:
     """Make the offer, withdraw the device's older pending one, and write an entry for each. Returns the offer and the
@@ -85,7 +123,7 @@ def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: st
     conn.execute("UPDATE devices_offers SET state = 'expired' WHERE device_id = ? AND state = 'pending' "
                  "AND expires_at <= ?", (device_id, now))
     if older is not None:
-        conn.execute("UPDATE devices_offers SET state = 'withdrawn', withdrawn_at = ? WHERE seq = ?", (now, older[0]))
+        _withdraw(conn, older[0], now)
     seq = conn.execute("INSERT INTO devices_offers (device_id, account_id, offered_by, created_at, expires_at) "
                        "VALUES (?, ?, ?, ?, ?)", (device_id, account_id, actor, now, now + ttl_s)).lastrowid
     ids = {"fleet_id": fleet_id, "device_id": device_id, "preview_id": preview_id}
@@ -93,5 +131,4 @@ def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: st
     if older is not None:
         audit(conn, now, actor, "offer_withdrawn", account_id=older[1], offer_id=offer_id(older[0]),
               replaced_by_offer_id=offer_id(seq), **ids)
-    row = conn.execute(f"SELECT {_COLUMNS} FROM devices_offers WHERE seq = ?", (seq,)).fetchone()
-    return view(row, now), made
+    return _read(conn, seq, now), made

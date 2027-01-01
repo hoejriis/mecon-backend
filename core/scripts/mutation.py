@@ -149,6 +149,7 @@ LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_proces
 LEASE_TESTS = ("tests/test_leases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
+SOURCES_TESTS = ("tests/test_observation_sources.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -543,6 +544,17 @@ MUTANTS = [
        '               write=True, area="observations")')], SOURCES_ACCESS_TESTS),
     ("z32", "the sources routes answer a forbidden caller with the resolver's 404", "observations/http.py",
      [('    if r.reason == "forbidden":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
+    # the public observation sources' audit log: every change writes its entry, and an entry is never changed or removed
+    ("os1", "a registration writes no audit entry", "observations/sources.py",
+     [('    audit(conn, now, actor_id, "source_created", source_id)\n', '')], SOURCES_TESTS),
+    ("os2", "an audit entry can be changed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_update BEFORE UPDATE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never changed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os3", "an audit entry can be removed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_delete BEFORE DELETE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never removed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os4", "a pause or a resume writes no audit entry", "observations/sources.py",
+     [('"audit_id": audit(conn, now, actor_id, _AUDITED[action], target)', '"audit_id": "aud-0"')], SOURCES_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),

@@ -25,7 +25,7 @@ def test_a_fresh_directory_starts_at_head_with_an_instance(tmp_path):
         assert core.at_head_missing() == [] and core.integrity_ok
         assert core.instance["instance_id"].startswith("ins_") and len(core.instance["instance_id"]) == 36
         assert core.instance["created_at"] == 1_800_000_000
-        assert core.schema_versions()["operations"] == 2
+        assert core.schema_versions()["operations"] == 3
         assert not os.path.exists(core.cfg.backup_dir)  # nothing to keep before the first migration
     finally:
         core.close()
@@ -105,7 +105,7 @@ def test_a_changed_step_refuses_the_start(tmp_path):
 def test_a_newer_database_refuses_the_start(tmp_path):
     started(tmp_path).close()
     c = raw(core_path(tmp_path))
-    c.execute("INSERT INTO schema_migrations VALUES ('operations', 3, 'x', 0)")
+    c.execute("INSERT INTO schema_migrations VALUES ('operations', 4, 'x', 0)")
     c.close()
     with pytest.raises(M.MigrationRefused, match="newer than this code"):
         started(tmp_path)

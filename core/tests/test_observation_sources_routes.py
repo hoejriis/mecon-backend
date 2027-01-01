@@ -73,9 +73,30 @@ def test_an_agent_token_reaches_neither_route_even_the_instance_admins_with_writ
 
 
 def test_an_unknown_session_is_refused_before_anything_runs(w):
-    assert code(w.call(None, "list"))[0] == 403
-    assert code(w.create(None))[0] == 403
+    for r in (w.call(None, "list"), w.create(None),
+              w.call(None, "action", {"key": "a-1", "body": {"action": "source.pause", "target_id": "src_x"}})):
+        assert code(r) == (403, "session_ended")
     assert audit(w) == []
+
+
+def test_the_instance_admin_pauses_and_resumes_a_source_and_others_are_forbidden(w):
+    made = w.create().json()
+    act = {"action": "source.pause", "target_id": made["id"]}
+    for who in ("nora", "olga", "alice", "sam"):
+        assert code(w.call(who, "action", {"key": "a-1", "body": act})) == (403, "forbidden")
+    r = w.call("root", "action", {"key": "a-1", "body": act})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["action"], out["target_id"], out["result"], out["replayed"]) == ("source.pause", made["id"], "applied",
+                                                                                 False)
+    assert out["action_id"].startswith("act-") and out["audit_id"].startswith("aud-")
+    assert w.call("root", "list").json()["sources"][0]["state"] == "paused"
+    again = w.call("root", "action", {"key": "a-1", "body": act}).json()
+    assert again == {**out, "replayed": True}
+    assert code(w.call("root", "action", {"key": "a-2", "body": act})) == (409, "invalid_state")
+    assert code(w.call("root", "action", {"key": "a-3", "body": {"action": "source.retire",
+                                                                  "target_id": made["id"]}})) == (409, "preview_required")
+    assert [e["action"] for e in audit(w)] == ["source_created", "source_paused"]
 
 
 def test_the_store_refusals_pass_through_as_the_contracts_codes(w):

@@ -36,7 +36,8 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   too, against the names the modules' steps create.
 - `operations` holds the instance record and the import map of `import-backend` (see
   [Importing the Backend export](#importing-the-backend-export)). Its `instance_id` (`ins_` and 32 hex digits) is created at the first start
-  and kept across restarts.
+  and kept across restarts. It also holds the Admin API state's one revision, which every change made through the
+  Admin API raises, and the numbering of its actions (`act-<n>`, never given twice); neither ever goes down.
 - `identity` holds accounts, login requests, sessions, the revocation feed and its own key (see
   [Identity](#identity)), and, from step 3, the native push tokens bound to its sessions (see
   [Native push tokens](#native-push-tokens)), and, from step 4, when each account first signed in (see
@@ -68,9 +69,12 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
   name while its marker lasts), and the keys that replay a registration, scoped to the actor that sent them. Its store
   states a source's health (`ok`, `stale` after more than 3600 seconds without a sighting, `unknown`, `inactive`). Its
   audit log (step 2) records each registration, pause, resume and retirement by action, subject and actor, never a
-  value, and is never changed. Two core operations serve it to the facade: `POST /observations/sources/list`
-  (`listSources`) and `POST /observations/sources/create` (`createSource`), behind the `sources.read` and
-  `sources.write` capabilities. Their resource is the instance: only an account whose Instance Admin flag is set on
+  value, and is never changed. Three core operations serve it to the facade: `POST /observations/sources/list`
+  (`listSources`), `POST /observations/sources/create` (`createSource`) and `POST /observations/sources/action`
+  (`runAction` for `source.pause` and `source.resume`; `source.retire` is `preview_required`), behind the
+  `sources.read` and `sources.write` capabilities. A registration and an action each raise the Admin API revision,
+  and an action answers its action id, audit entry id and that revision; its `Idempotency-Key` replays the first
+  answer marked `replayed`. Their resource is the instance: only an account whose Instance Admin flag is set on
   the call reaches them, any other (a Fleet Owner included) is 403 `forbidden`, and no agent token reaches them.
 
 ## Storage

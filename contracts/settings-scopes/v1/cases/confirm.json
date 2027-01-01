@@ -1,5 +1,5 @@
 {
- "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "contract": "mecon-settings-scopes/1.0.0-draft.2",
  "synthetic": true,
  "group": "confirm",
  "cases": [
@@ -32,7 +32,7 @@
         {
          "key": "retention.observations_days",
          "effect": "set",
-         "before": 365,
+         "before": 90,
          "after": 30,
          "requires_confirmation": true,
          "delivery": "backend"
@@ -72,7 +72,7 @@
       "status": 200,
       "views": {
        "retention.observations_days": {
-        "value": 365,
+        "value": 90,
         "version": 0
        }
       }
@@ -216,12 +216,139 @@
          "key": "retention.observations_days",
          "effect": "reset",
          "before": 400,
-         "after": 365,
+         "after": 90,
          "requires_confirmation": true,
          "delivery": "backend",
          "reset": true
         }
        ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-08",
+   "title": "A retention nobody has set is the default, 90 days for observations and 365 for coverage: a longer one is a raise, and 365 days of observations is a change",
+   "rules": [
+    "ss-confirm",
+    "ss-retention-fixed"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "retention.observations_days": {
+        "value": 90,
+        "version": 0
+       },
+       "retention.coverage_days": {
+        "value": 365,
+        "version": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 200
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 89
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 365
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false,
+       "changes": [
+        {
+         "key": "retention.observations_days",
+         "effect": "set",
+         "before": 90,
+         "after": 365,
+         "requires_confirmation": false,
+         "delivery": "backend"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "retention.observations_days",
+         "result": "applied",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "retention.observations_days": {
+        "value": 365,
+        "version": 1
+       }
       }
      }
     }

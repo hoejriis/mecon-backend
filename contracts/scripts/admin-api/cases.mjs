@@ -988,12 +988,14 @@ const backup = file('backup', [
   c('bak-03', 'A backup may be started while the schedule is off', ['ad-backup'], [
     run(A, 'k-1', 'backup.run', DEP, e(200)),
   ], { backup: { enabled: false } }),
-  c('bak-04', 'The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods', ['ad-retention'], [
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 365, effective: 365 }, coverage_days: { configured: 365, effective: 365 }, disabled_account_days: 30, marker_days: 30, max_days: 365 } })),
+  c('bak-04', 'The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods, and says whether an administrator set it', ['ad-retention'], [
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 90, effective: 90, source: 'default' }, coverage_days: { configured: 365, effective: 365, source: 'default' }, disabled_account_days: 30, marker_days: 30, max_days: 365 } })),
     world('retention', { set: { observations_days: 1000, coverage_days: 100 } }),
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 1000, effective: 365 }, coverage_days: { configured: 100, effective: 100 } } })),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 1000, effective: 365, source: 'override' }, coverage_days: { configured: 100, effective: 100, source: 'override' } } })),
     world('retention', { set: { observations_days: 366, coverage_days: 364 } }),
-    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 366, effective: 365 }, coverage_days: { configured: 364, effective: 364 } } })),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 366, effective: 365, source: 'override' }, coverage_days: { configured: 364, effective: 364, source: 'override' } } })),
+    world('retention', { set: { observations_days: 90, coverage_days: null } }),
+    list('getRetention', A, e(200, null, { body: { observations_days: { configured: 90, effective: 90, source: 'override' }, coverage_days: { configured: 365, effective: 365, source: 'default' } } })),
   ]),
   c('bak-05', 'No route reads, stores or exports the recovery key or restores a backup', ['ad-recovery-key'], [
     route('GET', '/recovery', e(404, 'not_found'), A),

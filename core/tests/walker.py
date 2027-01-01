@@ -42,7 +42,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "listMessages": "history",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
-              "listSources": "sources", "createSource": "sources", "createLease": "leases",
+              "listSources": "sources", "createSource": "sources", "runAction": "sources", "createLease": "leases",
               "listLeaseKeys": "leases"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
@@ -53,7 +53,7 @@ ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "re
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
                          "listFleetAccounts", "getDevice", "listFleetDevices",
                          "getConversation", "markConversationRead", "listMessages",
-                         "listSources", "createSource"})  # the sources: the Instance Admin's alone
+                         "listSources", "createSource", "runAction"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -232,6 +232,9 @@ class Walker:
             # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.
             if route.operation == "createSource":
                 return [{"caller": ref, "key": f"walk-src-{who}", "body": {"name": f"walk source {who}"}}]
+            if route.operation == "runAction":  # pause the caller's own source (made by createSource), if any
+                made = self.state.get((who, "/observations/sources/create"), {}).get("id", "src_0000000000000000")
+                return [{"caller": ref, "key": f"walk-act-{who}", "body": {"action": "source.pause", "target_id": made}}]
             return [{"caller": ref}]
         if route.cls in ("leases", "logout"):
             return [{"caller": ref}]

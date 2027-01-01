@@ -627,6 +627,11 @@ export interface components {
         RetentionDays: {
             configured: number;
             effective: number;
+            /**
+             * @description Whether an administrator set it (override) or it is the default of the settings contract. While it is the default, a service configured with another window keeps its own.
+             * @enum {string}
+             */
+            source: "default" | "override";
         };
         Retention: {
             observations_days: components["schemas"]["RetentionDays"];

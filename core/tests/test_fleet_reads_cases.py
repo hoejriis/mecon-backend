@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -153,6 +154,15 @@ class Fleets(Adapter):
         return r.status_code, r.json()
 
 
+def undrafted(body):
+    """``body`` with its contract stamp written without the draft suffix, as the fixtures are (the contract validator's
+    ``undrafted``): a draft bump changes only the document. That the core states the document's own version on the wire is
+    pinned by ``test_fleet_reads.py``."""
+    if isinstance(body, dict) and isinstance(body.get("contract"), str):
+        return {**body, "contract": re.sub(r"-draft\.[0-9]+$", "", body["contract"])}
+    return body
+
+
 def problems(where: str, e: dict, status: int, out: dict) -> list[str]:
     case_id = where.split()[0]
     e = {**e, **{k: relaxed(case_id, e[k]) for k in ("features", "devices", "body") if k in e}}
@@ -165,7 +175,7 @@ def problems(where: str, e: dict, status: int, out: dict) -> list[str]:
         bad.append(f"{where}: code {out.get('code')}, expected {e['code']}")
     if "body" in e and "code" not in e and not subset(e["body"], out):
         bad.append(f"{where}: expected {json.dumps(e['body'])[:500]}, got {json.dumps(out)[:800]}")
-    if "fixture" in e and out != relaxed(case_id, json.loads((FIXTURES / f"{e['fixture']}.json").read_text("utf-8"))):
+    if "fixture" in e and undrafted(out) != relaxed(case_id, json.loads((FIXTURES / f"{e['fixture']}.json").read_text("utf-8"))):
         bad.append(f"{where}: the answer is not the fixture {e['fixture']}")
     if status == 200 and "device_ids" in e and [d["device_id"] for d in out["devices"]] != e["device_ids"]:
         bad.append(f"{where}: devices {[d['device_id'] for d in out['devices']]}, expected {e['device_ids']}")

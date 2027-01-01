@@ -6,10 +6,15 @@
 // job lifetime of the settings and fleet scopes contract, the audit with ids only, and the one federated fact (an assignment).
 // The validator replays every case against it; a future implementation replays the same case files through its own adapter.
 // Synthetic: no network, no database, no device, no real clock (the world has a counter of seconds that a case advances).
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.19';
+// The major version only: the draft number is stated in device-management/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = '1';
+/** The version an answer of the reference carries on the wire, read from the document. */
+const DOCUMENT_VERSION = parse(readFileSync(new URL('./device-management/v1/openapi.yaml', import.meta.url), 'utf8')).info.version;
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -574,6 +579,7 @@ export function provisioningProblems(p, capabilities = [MQTT_CAPABILITY]) {
 export class Backend {
   constructor(setup) {
     this.id = setup.deployment_id;
+    this.version = setup.version ?? DOCUMENT_VERSION;
     /** This peer's instance id. A Deployment of several peers is several of these over the same world. */
     this.instance = setup.instance ?? 'peer-a';
     this.lamport = 0;
@@ -1313,7 +1319,7 @@ export class Backend {
       }
     }
     const features = FEATURES.map((name) => (name === 'downgrade' && !this.features.downgrade ? { name, state: 'not_enabled', reason: REASONS.downgrade } : { name, state: 'available' }));
-    return this.ok(200, { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
+    return this.ok(200, { contract: `mecon-device-management/${this.version}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
   }
 
   /**

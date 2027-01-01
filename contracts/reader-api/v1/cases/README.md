@@ -4,7 +4,7 @@ Replayable cases for `../openapi.yaml`. A Backend that claims to serve the Reade
 
 What several peers of one Deployment do about the same send attempt (its identity across peers, which one transmits, a partition, compatibility) is the shared [cross-peer sends](../../../cross-peer-sends/v1/README.md) rule; the cases here describe one Backend and are unchanged by it.
 
-`contracts/validate.mjs` checks the cases against the document, so a case cannot expect a status, schema or header the document does not declare. Every operation has at least one case. The case files, `worlds.json` and `../packet-hash-vectors.json` name the contract by its major version only (`mecon-reader-api/1`); the full version, with its draft number, is read from `info.version` in [`../openapi.yaml`](../openapi.yaml) and stated nowhere else in these files or in the reference models. The replay itself belongs to each implementation's own test suite.
+`contracts/validate.mjs` checks the cases against the document, so a case cannot expect a status, schema or header the document does not declare. Every operation has at least one case. The case files, `worlds.json` and `../packet-hash-vectors.json` name the contract by its major version only (`mecon-reader-api/1`); the full version, with its draft number, is read from `info.version` in [`../openapi.yaml`](../openapi.yaml) and stated nowhere else in these files or in the reference models. The replay itself belongs to each implementation's own test suite. The case files of the session lookup, reader-core and device management name their contract the same way, by the major of their own document's `info.version`.
 
 ## Files
 

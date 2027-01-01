@@ -184,7 +184,7 @@ An event cursor belongs to the user and the instance, not the origin. The client
 
 ## What the existing contracts keep
 
-The versions this contract builds on are `builds_on` in `profile.json`. The Reader API is pinned there by major version (`mecon-reader-api/1`); its draft number is read from `info.version` in `../../reader-api/v1/openapi.yaml`.
+The versions this contract builds on are `builds_on` in `profile.json`. The Reader API, the session lookup and reader-core are pinned there by major version (`mecon-reader-api/1`, `mecon-session-lookup/1`, `mecon-reader-core/1`); the draft number of each is read from `info.version` in `../../reader-api/v1/openapi.yaml`.
 
 - **reader api.** Unchanged: no operation, schema or status is altered. The operations of this profile are new routes under their own prefixes. One additive item is listed under needs_from_other_contracts.
 - **session lookup.** Unchanged for every existing operation. A grant exchange creates an ordinary session; how a stale exchanged session is denied is listed under needs_from_other_contracts.

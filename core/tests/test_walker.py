@@ -50,6 +50,7 @@ ROUTES = {
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
+    ("/device-management/offers/list", "POST", "fleet_reads"),
 }
 
 
@@ -237,7 +238,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
                     "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
-                    "fleet.inventory", "messaging.read", "messaging.mark_read",
+                    "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list",
                     "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",
                     "retention.write"}
     caps.add("events.device_status")  # what readEvents reads for its device rows

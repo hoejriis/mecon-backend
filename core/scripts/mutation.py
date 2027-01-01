@@ -455,9 +455,10 @@ MUTANTS = [
        "        SELECT 'authorization_changed', NULL, 'account', OLD.account_id, 0 WHERE 0;")]),
     ("v20", "a store-written audit entry (fleet, role, device) is not written", "devices/store.py",
      [('    cur = conn.execute("INSERT INTO devices_audit (at, actor, action, fleet_id, device_id, account_id, assignment_id, "\n'
-       '                       "enrolment_id, job_id, preview_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
+       '                       "enrolment_id, job_id, preview_id, offer_id, replaced_by_offer_id) "\n'
+       '                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",\n'
        '                       (now, actor, action, fleet_id, device_id, account_id, assignment_id, enrolment_id, job_id,\n'
-       '                        preview_id))\n'
+       '                        preview_id, offer_id, replaced_by_offer_id))\n'
        '    return int(cur.lastrowid)\n',
        "    return 0\n")]),
     ("v21", "a command's change and its audit entry are not one transaction", "devices/commands.py",
@@ -856,6 +857,15 @@ MUTANTS = [
     ("at15", "a caller that is an agent token may mint, list and revoke", "tokens/http.py",
      [('    if body.get("bearer_presented") is True or store.is_token_ref(ref.session_ref):\n',
        '    if body.get("bearer_presented") is True:\n')]),
+    ("at73", "token mint runs under any value of the test stack's flag", "tokens/commands.py",
+     [('    return env.get(TEST_STACK_ENV) == "1"\n', '    return bool(env.get(TEST_STACK_ENV))\n')],
+     ("tests/test_token_mint_command.py",)),
+    ("at74", "token mint runs with the test stack's flag unset", "tokens/commands.py",
+     [('    return env.get(TEST_STACK_ENV) == "1"\n', '    return env.get(TEST_STACK_ENV, "1") == "1"\n')],
+     ("tests/test_token_mint_command.py",)),
+    ("at75", "the command line does not check the test stack's flag before token mint", "cli.py",
+     [('    if args.command == "token" and not tokens_api.commands.test_stack(os.environ):\n', '    if False:\n')],
+     ("tests/test_token_mint_command.py",)),
     ("at16", "the bearer refusal comes after the session check, not first", "access.py",
      [("        if before is not None:\n            early = before(body, ref)\n            if early is not None:\n"
        "                return _json(*early)\n", ""),

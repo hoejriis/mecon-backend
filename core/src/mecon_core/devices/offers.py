@@ -1,0 +1,97 @@
+"""Device assignment offers, the offering half (contracts/device-management/v1, ``dm-offer`` and its rules). Internal to
+the module; ``api`` exposes what the jobs module's preview and apply use, and ``reads`` serves the list.
+
+An offer names a device, the account it is offered to and the account that offers it. It is not a change of the device:
+it assigns nothing, makes no job and leaves the device's revision as it was. It is ``pending`` until it is answered,
+withdrawn or its time is up, and every other state is final (the schema's rule, devices step 6).
+
+**Expiry is the clock's.** A pending offer is ``expired`` once ``now >= expires_at``, in every read, with nothing run
+(``state_at``). Its row still says ``pending`` until the next offer for the device is made: the schema allows one
+``pending`` row per device, so ``make`` first writes ``expired`` on a row whose time is up. That writes no audit entry
+(``dm-offer-audit``).
+
+Every function takes a connection and runs in the caller's transaction, so an offer, the withdrawal of the older one and
+their audit entries commit together or not at all.
+"""
+from __future__ import annotations
+
+import sqlite3
+
+from .store import SLOTS, DevicesRefused, audit, live_holder
+
+TTL_DEFAULT_S = 604800
+TTL_MIN_S = 300
+TTL_MAX_S = 604800
+_COLUMNS = "seq, device_id, account_id, offered_by, state, created_at, expires_at, answered_at, withdrawn_at"
+
+
+def offer_id(seq: int) -> str:
+    return f"aoff-{seq}"
+
+
+def state_at(state: str, expires_at: int, now: int) -> str:
+    return "expired" if state == "pending" and now >= expires_at else state
+
+
+def view(row: tuple, now: int) -> dict:
+    """The offer as the owners of the fleet read it: ids, its state and its times (``DeviceAssignmentOffer``)."""
+    seq, device_id, account_id, offered_by, state, created_at, expires_at, answered_at, withdrawn_at = row
+    out = {"id": offer_id(seq), "device_id": device_id, "account_id": account_id, "offered_by": offered_by,
+           "state": state_at(state, expires_at, now), "created_at": created_at, "expires_at": expires_at}
+    if answered_at is not None:
+        out["answered_at"] = answered_at
+    if withdrawn_at is not None:
+        out["withdrawn_at"] = withdrawn_at
+    return out
+
+
+def of_device(conn: sqlite3.Connection, device_id: str, now: int) -> list[dict]:
+    """Every offer of the device, in every state, newest first."""
+    return [view(r, now) for r in conn.execute(
+        f"SELECT {_COLUMNS} FROM devices_offers WHERE device_id = ? ORDER BY seq DESC", (device_id,))]
+
+
+def _pending(conn: sqlite3.Connection, device_id: str, now: int) -> tuple[int, str] | None:
+    """(number, account offered) of the device's pending offer now, or None."""
+    return conn.execute("SELECT seq, account_id FROM devices_offers WHERE device_id = ? AND state = 'pending' "
+                        "AND expires_at > ?", (device_id, now)).fetchone()
+
+
+def pending(conn: sqlite3.Connection, device_id: str, now: int) -> str | None:
+    """The id of the device's pending offer now, or None."""
+    row = _pending(conn, device_id, now)
+    return None if row is None else offer_id(row[0])
+
+
+def check(conn: sqlite3.Connection, device_id: str, account_id: str) -> None:
+    """Refuse an offer where an assignment would be (``dm-offer-refusals``), as the records are now: the account is not
+    an active owner or member of the device's fleet, the device has an assignee, or the account holds five devices."""
+    if conn.execute("SELECT 1 FROM devices_devices d JOIN devices_v_fleet_principals p ON p.fleet_id = d.fleet_id "
+                    "WHERE d.device_id = ? AND p.account_id = ?", (device_id, account_id)).fetchone() is None:
+        raise DevicesRefused("user_not_in_fleet")
+    if live_holder(conn, device_id) is not None:
+        raise DevicesRefused("device_assigned")
+    held = conn.execute("SELECT count(*) FROM devices_assignments WHERE account_id = ? AND ended_at IS NULL",
+                        (account_id,)).fetchone()[0]
+    if held >= SLOTS:
+        raise DevicesRefused("assignment_limit")
+
+
+def make(conn: sqlite3.Connection, device_id: str, fleet_id: str, account_id: str, ttl_s: int, now: int, actor: str,
+         preview_id: str) -> tuple[dict, int]:
+    """Make the offer, withdraw the device's older pending one, and write an entry for each. Returns the offer and the
+    number of its ``offer_made`` entry."""
+    older = _pending(conn, device_id, now)
+    conn.execute("UPDATE devices_offers SET state = 'expired' WHERE device_id = ? AND state = 'pending' "
+                 "AND expires_at <= ?", (device_id, now))
+    if older is not None:
+        conn.execute("UPDATE devices_offers SET state = 'withdrawn', withdrawn_at = ? WHERE seq = ?", (now, older[0]))
+    seq = conn.execute("INSERT INTO devices_offers (device_id, account_id, offered_by, created_at, expires_at) "
+                       "VALUES (?, ?, ?, ?, ?)", (device_id, account_id, actor, now, now + ttl_s)).lastrowid
+    ids = {"fleet_id": fleet_id, "device_id": device_id, "preview_id": preview_id}
+    made = audit(conn, now, actor, "offer_made", account_id=account_id, offer_id=offer_id(seq), **ids)
+    if older is not None:
+        audit(conn, now, actor, "offer_withdrawn", account_id=older[1], offer_id=offer_id(older[0]),
+              replaced_by_offer_id=offer_id(seq), **ids)
+    row = conn.execute(f"SELECT {_COLUMNS} FROM devices_offers WHERE seq = ?", (seq,)).fetchone()
+    return view(row, now), made

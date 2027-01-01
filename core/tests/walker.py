@@ -42,6 +42,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "listMessages": "history",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "listDeviceAssignmentOffers": "fleet_reads",
               "listSources": "sources", "createSource": "sources", "runAction": "sources", "createLease": "leases",
               "listLeaseKeys": "leases",
               "getRetention": "retention", "previewChanges": "retention", "applyChanges": "retention"}
@@ -52,7 +53,7 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices",
+                         "listFleetAccounts", "getDevice", "listFleetDevices", "listDeviceAssignmentOffers",
                          "getConversation", "markConversationRead", "listMessages",
                          "listSources", "createSource", "runAction",  # the sources: the Instance Admin's alone
                          "getRetention", "previewChanges", "applyChanges"})  # and so the retention
@@ -227,7 +228,7 @@ class Walker:
                 return [{"caller": ref, "fleet_id": f} for f in (self.w.north, self.w.south)]
             if route.operation == "getCapabilities":
                 return [{"caller": ref}, *({"caller": ref, "device_id": d} for d in self.w.dev.values())]
-            if route.operation == "getDevice":
+            if route.operation in ("getDevice", "listDeviceAssignmentOffers"):
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
             return [{"caller": ref}]
         if route.cls == "sources":

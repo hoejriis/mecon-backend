@@ -15,6 +15,8 @@
 
 PYTHON ?= python3.12
 PYTEST_ARGS ?=
+# reader-backend's tests run on this many processes: a CI runner gives a job at most two CPUs (Issue #391).
+READER_BACKEND_TEST_WORKERS ?= 2
 RUFF := $(CURDIR)/.venv-ruff/bin/ruff
 
 PY_COMPONENTS := core capture coverage processing connector reader-backend
@@ -90,8 +92,8 @@ check-processing: ruff-setup processing/.venv/.ok
 
 check-reader-backend: ruff-setup reader-backend/.venv/.ok
 	$(call ruff_check,reader-backend)
-	cd reader-backend && .venv/bin/python -m pytest -q -ra $(PYTEST_ARGS) -m "not interop"
-	cd reader-backend && .venv/bin/python -m pytest -q -ra -m interop
+	cd reader-backend && .venv/bin/python -m pytest -q -ra -n $(READER_BACKEND_TEST_WORKERS) --dist worksteal $(PYTEST_ARGS) -m "not interop"
+	cd reader-backend && .venv/bin/python -m pytest -q -ra -n $(READER_BACKEND_TEST_WORKERS) --dist worksteal -m interop
 	python3 scripts/guarded_mutation.py check reader-backend
 
 check-connector: ruff-setup connector/.venv/.ok

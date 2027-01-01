@@ -68,6 +68,7 @@ from . import access
 from .config import ConfigError
 from .coverage_sources import api as coverage_sources_api
 from .observations import api as observations_api
+from .operations import api as operations_api
 from .custody import api as custody_api
 from .devices import api as devices_api
 from .fleets import reads as fleet_reads
@@ -410,6 +411,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += tokens_api.routes(identity)
         routes += coverage_sources_api.routes(identity)
         routes += observations_api.routes(identity)
+        routes += operations_api.routes(identity)
         routes += identity_api.native_push_routes(identity)
         routes += leases_api.routes(identity)
         routes += fleet_reads.read_routes(identity, enrolment=enrolments is not None)

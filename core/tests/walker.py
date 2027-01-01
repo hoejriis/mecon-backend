@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 
 from devices_helpers import tx
@@ -26,6 +27,7 @@ from identity_helpers import ORIGIN
 from isolation_world import CALLERS, World, leaked
 from mecon_core.coverage_sources import store as cstore
 from mecon_core.identity import nativepush as nstore
+from mecon_core.leases import api as lapi
 from mecon_core.messaging import store as mstore
 from mecon_core.tokens import store as tstore
 
@@ -37,7 +39,9 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
-              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads"}
+              "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
+              "listSources": "sources", "createSource": "sources", "createLease": "leases",
+              "listLeaseKeys": "leases"}
 # The scoped operations a core without its optional feature answers 404 to every caller, which the walk expects of them
 # (the walk's core has no [endpoints]): they are walked for leaks and for the refusal, not for a success.
 NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
@@ -45,7 +49,8 @@ NOT_CONFIGURED = frozenset({"issueEndpointGrant"})
 # needs a success from one caller, not from each. Every other scoped operation must answer every caller 200.
 ANY_SUCCESS = frozenset({"mintToken", "revokeToken", "createCoverageSource", "recordCoverageConsent",
                          "withdrawCoverageConsent", "rotateCoverageCredential", "revokeCoverageCredential",
-                         "listFleetAccounts", "getDevice", "listFleetDevices"})
+                         "listFleetAccounts", "getDevice", "listFleetDevices",
+                         "listSources", "createSource"})  # the sources: the Instance Admin's alone
 # Each route that is not a core_operation, by its path.
 UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "/lookup": "lookup",
             "/reader/login/start": "sign_in", "/reader/login/poll": "sign_in", "/reader/login/approve": "sign_in",
@@ -54,9 +59,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/revocations": "feed", "
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
 ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-         "logout")
+         "sources", "leases", "logout")
 CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "tokens", "coverage", "native_push", "grant", "fleet_reads",
-                           "logout"})
+                           "sources", "leases", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
 
@@ -211,7 +216,12 @@ class Walker:
             if route.operation == "getDevice":
                 return [{"caller": ref, "device_id": d} for d in self.w.dev.values()]
             return [{"caller": ref}]
-        if route.cls == "logout":
+        if route.cls == "sources":
+            # The admin-api public observation sources: the Instance Admin's alone, every other caller is forbidden.
+            if route.operation == "createSource":
+                return [{"caller": ref, "key": f"walk-src-{who}", "body": {"name": f"walk source {who}"}}]
+            return [{"caller": ref}]
+        if route.cls in ("leases", "logout"):
             return [{"caller": ref}]
         raise AssertionError(f"no requests for class {route.cls}")
 
@@ -296,6 +306,13 @@ class Walker:
         return rep
 
 
+def lapi_key(w: World) -> str:
+    """A made-up lease signing key file: the walk's core issues offline leases."""
+    path = os.path.join(w.rig.core.cfg.data_dir, "..", "lease-key")
+    lapi.generate_key_file(path)
+    return path
+
+
 def prepare(w: World) -> None:
     """The world as the walk sees it: a device status of every device (spares included), and a bridge token minted by
     each device's holder for it (``w.tokens``); then alice's dev_r moved to dora (which revokes alice's token for it:
@@ -303,6 +320,7 @@ def prepare(w: World) -> None:
     device and an older holder, and the token table holds device tokens of several people."""
     w.tokens = {}
     w.rig.identity.coverage_sources = True  # the capability is on; each caller has a source with its credential
+    w.rig.identity.leases = tx(w.c, lapi.load, lapi_key(w), int(w.rig.clock()))
     w.coverage = {}
     w.native = {}  # each caller's registered push token (a canary)
     for who in CALLERS:

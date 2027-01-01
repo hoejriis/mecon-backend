@@ -16,6 +16,10 @@ import logging
 import os
 import sys
 
+from .jsonlog import LEVELS, configure
+
+log = logging.getLogger("mecon_reader_backend.public_map")
+
 TRUE = frozenset({"1", "true", "yes", "on"})
 FALSE = frozenset({"", "0", "false", "no", "off"})
 
@@ -69,7 +73,12 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--enabled", action=argparse.BooleanOptionalAction,
                    default=_env_flag(p, "MECON_PUBLIC_MAP_ENABLED"),
                    help="serve the feed (MECON_PUBLIC_MAP_ENABLED; off by default: both operations answer 404)")
+    p.add_argument("--log-level", default=os.environ.get("MECON_PUBLIC_MAP_LOG_LEVEL") or "info",
+                   help="debug, info, warn or error: the lowest level of the feed's own log lines, one JSON object each on "
+                        "stderr (MECON_PUBLIC_MAP_LOG_LEVEL, info)")
     args = p.parse_args(argv)
+    if args.log_level not in LEVELS:
+        p.error("--log-level (or MECON_PUBLIC_MAP_LOG_LEVEL) must be debug, info, warn or error")
     if args.trusted_proxy is None:
         args.trusted_proxy = env_proxies
     if not args.store:
@@ -111,12 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     # The feed's own lines (an eligibility file refused or read again): reason codes and counts, never contents.
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
+    configure(args.log_level, "mecon_reader_backend")
 
     app, _ = build(args)
     state = "on" if args.enabled else "off (both operations answer 404; --enabled switches it on)"
-    print(f"public map feed {state}; store opened read-only", file=sys.stderr)
+    log.info("public map feed %s; store opened read-only", state)
     # The feed applies its own trusted-proxy rule (--trusted-proxy) to X-Forwarded-For; uvicorn's must not rewrite
     # the peer address first.
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info", proxy_headers=False)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, log_level=None, proxy_headers=False)
     return 0

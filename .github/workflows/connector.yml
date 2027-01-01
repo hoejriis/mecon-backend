@@ -1,11 +1,11 @@
 name: connector
 on:
   pull_request:
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
+    types: [opened, synchronize, reopened, labeled]
   push:
-    branches: [main]
-    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
+    branches: [main, 'train/**']
+    paths: ['connector/**', 'contracts/connector/**', 'contracts/connector-hold/**', 'scripts/compose_check.py', 'scripts/requirements-compose-check.lock', '.github/workflows/connector.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
   schedule:
@@ -17,23 +17,30 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: connector-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
   # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/train/'))) || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -52,13 +59,30 @@ jobs:
           REPO: ${{ github.repository }}
           # the labels at the time of the event: the fallback when the API cannot be read
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          MERGE_TRAIN: ${{ vars.MERGE_TRAIN }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/connector.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+            # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
+            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py connector.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component connector
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     permissions:
@@ -82,11 +106,13 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-python@v5
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: connector/requirements-dev.lock
       - name: Install mosquitto
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mosquitto
@@ -99,6 +125,7 @@ jobs:
           command -v mosquitto
           { mosquitto -h 2>&1 || true; } | head -1
       - name: Unit and integration tests
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -106,7 +133,27 @@ jobs:
         run: |
           make check-connector
           echo "$GITHUB_WORKSPACE/connector/.venv/bin" >> "$GITHUB_PATH"
+      # The checks the image job made in a container, now without a Docker daemon: the image's user, entrypoint and
+      # labels come from its tarball (image-tar below); here the installed connector, as the image runs it, and the
+      # compose example. PyYAML for the compose check comes from its lock, job-locally (the runner's Python may be
+      # externally managed).
+      - name: The connector's version, its example config, and the compose example (read-only, loopback port, config mounted read-only)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
+        working-directory: .
+        env:
+          # connector/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
+          # pythonpath), so the package comes from its source tree, as in the tests.
+          CONNECTOR_SRC: ${{ github.workspace }}/connector/src
+        run: |
+          want=$(python3 -c 'import tomllib; print(tomllib.load(open("connector/pyproject.toml", "rb"))["project"]["version"])')
+          test "$(PYTHONPATH="$CONNECTOR_SRC" connector/.venv/bin/python -m mecon_connector --version)" = "$want"
+          PYTHONPATH="$CONNECTOR_SRC" connector/.venv/bin/python -m mecon_connector --check-config --config connector/config.example.toml
+          python3 -m pip install -q --require-hashes --no-deps --target "$RUNNER_TEMP/compose-check" \
+            -r scripts/requirements-compose-check.lock
+          PYTHONPATH="$RUNNER_TEMP/compose-check" python3 scripts/compose_check.py connector/deploy/docker-compose.example.yml \
+            --read-only connector --ro-mount connector=/etc/mecon-connector --ports connector=127.0.0.1:9464:9464
       - name: Guarded mutants list is current
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         run: python3 scripts/guarded_mutation.py check connector connector-hold connector-deploy
       - uses: actions/upload-artifact@v3  # v4 is refused on the forge (its GHES check)
@@ -122,15 +169,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component connector --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit connector/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # The mutation check of the transport-safety and hold rules, split in shards. A pull request or push runs only the
   # mutants on the lines it changes; the nightly run only the guarded ones (advisory); a manual run every mutant.
-  mutation:
+  mutation-go:
+    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
+    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
+    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
     needs: [scope, test]
     if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    runs-on: short
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:  # the shards' steps read these, and `scope` is not among their needs
+      full: ${{ needs.scope.outputs.full }}
+      mutation: ${{ needs.scope.outputs.mutation }}
+    steps:
+      - run: echo "the shards run"
+
+  mutation:
+    needs: [mutation-go, test]
+    # no `if`: mutation-go decides (Issue #443)
     # Scheduled and manual (full-set) runs go to the two runners labelled `nightly`, so advisory work holds at most two pool slots;
     # the image label stays first, because the runner takes its image from the first label it knows.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["mecon-public", "nightly"]') || 'mecon-public' }}
@@ -170,7 +235,7 @@ jobs:
         # label, then re-run the jobs). A push runs only the mutants on the lines that push changed (since the commit
         # the branch was at before it). A manual run selects every mutant, as does a change to this script, the selection
         # helper ('scripts/mutation_select.py'), the coverage helper ('core/scripts/mutation_cov.py'), the tests, their fixtures or the pytest configuration.
-        if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        if: needs.mutation-go.outputs.full != 'false' && needs.mutation-go.outputs.mutation != 'false' && (github.event_name == 'pull_request' || github.event_name == 'push')
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,6 +244,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
+            BEFORE=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")  # a merge-train candidate diffs against the main it was built on
             if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
             echo "push changes since $BEFORE"
@@ -197,16 +263,17 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || { echo "cannot fetch $base: every mutant runs"; exit 0; }
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The night's seventh of the other mutants (`--rotate 7`, so a week runs each once) joins them. Before that,
+        # the scheduled run ran only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
         # and irreversible logic) for the transport and hold lists. A manual run still runs every mutant; pull requests
         # and pushes are unchanged.
         if: github.event_name == 'schedule'
         working-directory: .
         run: |
           # Two assignments: in one, a failure of the first substitution would be hidden by the second's exit status.
-          transport=$(python3 scripts/guarded_mutation.py ids connector)
-          hold=$(python3 scripts/guarded_mutation.py ids connector-hold)
+          transport=$(python3 scripts/guarded_mutation.py ids connector --rotate 7)
+          hold=$(python3 scripts/guarded_mutation.py ids connector-hold --rotate 7)
           echo "MUTATION_IDS=$transport $hold" >> "$GITHUB_ENV"
       - name: Mutation check (transport-safety and hold rules)
         env:
@@ -222,33 +289,6 @@ jobs:
           name: mutation-outcomes
           path: ${{ runner.temp }}/mutation-outcome
           if-no-files-found: ignore
-
-  image:
-    needs: [scope, test]
-    if: ${{ vars.DOCKER_JOBS == 'on' && !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.scope.outputs.run != 'false' }}
-    runs-on: [self-hosted, docker]  # needs a Docker daemon; no runner offers one to jobs on this forge, so it runs only when DOCKER_JOBS is 'on'
-    timeout-minutes: 30  # CI rule 5: no job over 45 min; a hung run must not hold a runner slot
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - name: Build runtime image for amd64 and arm64
-        run: docker buildx build -f connector/Dockerfile --target runtime --platform linux/amd64,linux/arm64 .
-      - name: Build and smoke-test the amd64 image
-        run: |
-          docker build -f connector/Dockerfile --target runtime -t mecon-connector:ci .
-          test "$(docker run --rm mecon-connector:ci --version)" = "0.1.0"
-          test "$(docker run --rm --entrypoint id mecon-connector:ci -u)" != "0"
-          . .github/ci/docker-helpers.sh
-          vol_from "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" connector/config.example.toml:c.toml
-          docker run --rm -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
-      - name: Read-only root filesystem, no capabilities, as in the compose example
-        run: |
-          trap 'docker volume rm -f "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector" >/dev/null' EXIT
-          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 \
-            -v "cfg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-connector:/cfg:ro" mecon-connector:ci --check-config --config /cfg/c.toml
-      - name: Compose example is valid
-        run: docker compose -f connector/deploy/docker-compose.example.yml config -q
 
   image-tar:
     needs: [scope, test]
@@ -418,7 +458,8 @@ jobs:
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
     needs: [mutation, scope]
-    runs-on: mecon-public
+    # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10
     permissions:
       contents: read

@@ -133,11 +133,17 @@ CUSTODY_ROWS = {"custody.status"}
 ENDPOINT_ROWS = {"endpoints.grant"}
 # Native push tokens (Reader API draft 28): the caller's own registrations. No area: no agent token reaches it.
 PUSH_NATIVE_ROWS = {"push_native.manage"}
+# The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
+INSTANCE_ROWS = {"instance_events.read"}
+# admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
+SOURCES_ROWS = {"sources.read", "sources.write"}
+# Offline leases: the caller's own session. No area: no agent token reaches them.
+LEASE_ROWS = {"leases.issue", "leases.keys"}
 
 
 def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailable(conn, world):
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
-              | CUSTODY_ROWS | PUSH_NATIVE_ROWS)
+              | CUSTODY_ROWS | PUSH_NATIVE_ROWS | INSTANCE_ROWS | SOURCES_ROWS | LEASE_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):
@@ -317,6 +323,33 @@ def test_an_admin_flag_change_ends_the_session_and_the_next_reads_the_flag_from_
                      (NOW, world["sten"]))
     assert outcome(conn, old, "events.read") == ("session_ended", None)
     assert authorize(conn, session(conn, world["sten"], NOW), "events.read", now=NOW).instance_admin is True
+
+
+@pytest.mark.parametrize("cap", sorted(SOURCES_ROWS))
+def test_an_instance_capability_is_the_instance_admins_alone_whatever_resource_is_named(conn, world, cap):
+    for rid in (None, "src_0123456789abcdef", world["dev_a"]):
+        assert outcome(conn, world["ref"]["root"], cap, rid) == ("allowed", {"instance_admin"}), rid
+        for who in ("nora", "olga", "alice", "dora", "bram", "sam", "carol", "sten"):  # owners and members included
+            assert outcome(conn, world["ref"][who], cap, rid) == ("forbidden", None), (who, rid)
+
+
+def test_the_instance_admin_flag_is_read_on_the_call_for_an_instance_capability(conn, world):
+    with transaction(conn):
+        conn.execute("UPDATE identity_accounts SET instance_admin = 0, updated_at = ? WHERE account_id = ?",
+                     (NOW, world["root"]))
+    assert outcome(conn, world["ref"]["root"], "sources.write") == ("session_ended", None)
+    assert outcome(conn, session(conn, world["root"], NOW), "sources.write") == ("forbidden", None)
+    with transaction(conn):
+        conn.execute("UPDATE identity_accounts SET instance_admin = 1, updated_at = ? WHERE account_id = ?",
+                     (NOW, world["sten"]))
+    assert outcome(conn, session(conn, world["sten"], NOW), "sources.write") == ("allowed", {"instance_admin"})
+
+
+def test_no_agent_token_area_reaches_an_instance_capability():
+    for cap in SOURCES_ROWS:
+        row = access.CAPABILITIES[cap]
+        assert (row.resource, row.allow, row.area) == ("instance", frozenset({"instance_admin"}), None), cap
+    assert access.CAPABILITIES["sources.write"].write and not access.CAPABILITIES["sources.read"].write
 
 
 def test_an_owner_demoted_between_two_calls_with_the_same_session(conn, world, monkeypatch):

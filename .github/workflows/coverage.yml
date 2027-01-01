@@ -2,9 +2,9 @@ name: coverage
 on:
   pull_request:
     paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
-    branches: [main]
+    branches: [main, 'train/**']
     paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', 'contracts/validate-coverage-ingestion.mjs', 'core/src/mecon_core/coverage_sources/**', 'core/src/mecon_core/identity/migrations.py', 'core/src/mecon_core/migrations.py', 'core/src/mecon_core/db.py', 'scripts/coverage_process_check.sh', '.github/workflows/coverage.yml', '!**/*.md', '!docs/**']
   # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
   # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
@@ -17,23 +17,30 @@ concurrency:
   # A newer nightly replaces a waiting or running older one (held nightlies would otherwise pile up); main and tag runs keep
   # one group per commit and are never cancelled.
   group: coverage-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'nightly' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+  # A push cancels the pull request's run in progress, and so does adding the `mutation` or `full-ci` label: the label's run
+  # takes over finished tests and runs the rest itself. Any other label event waits for that run (Issue #455).
+  # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
+  cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
   # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
   # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
   # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
   # need it treat empty outputs as "run everything" (full != 'false').
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/train/'))) || github.event_name == 'schedule'
     runs-on: short
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
+      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
       mutation: ${{ steps.scope.outputs.mutation }}
+      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
     steps:
       - uses: actions/checkout@v4
         continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
@@ -52,13 +59,30 @@ jobs:
           REPO: ${{ github.repository }}
           # the labels at the time of the event: the fallback when the API cannot be read
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          MERGE_TRAIN: ${{ vars.MERGE_TRAIN }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             python3 scripts/ci_gate.py scope --workflow-file .github/workflows/coverage.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" \
               --pr "$PR" --api "$GITHUB_SERVER_URL/api/v1" --repo "$REPO" || printf 'run=true\nmutation=true\n' >> "$GITHUB_OUTPUT"
+            # While the merge train is on, a pull request runs only the gate subset (lint, unit, build); the train's
+            # candidate runs the full set and the changed-line mutants once per batch (owner, 2026-12-29).
+            if [ "$MERGE_TRAIN" = on ]; then printf 'full=false\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "merge train on: gate subset"; fi
+          elif [ "$EVENT" = schedule ]; then
+            python3 scripts/schedule_moved.py coverage.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
+      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      - id: inherit
+        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci_gate.py inherit --component coverage
+          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
+          --sha "${{ github.event.pull_request.head.sha }}"
 
   test:
     runs-on: mecon-public
@@ -91,6 +115,7 @@ jobs:
           cache: pip
           cache-dependency-path: coverage/requirements-dev.lock
       - name: Contract replay, unit and route tests
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           PYTHON: python
@@ -98,9 +123,18 @@ jobs:
         run: |
           make check-coverage
           echo "$GITHUB_WORKSPACE/coverage/.venv/bin" >> "$GITHUB_PATH"
+      - name: Only the tests' environment, for the mutants (an earlier run of this head has the green tests)
+        if: needs.scope.outputs.inherited_tests && needs.scope.outputs.mutation != 'false'
+        working-directory: .
+        env:
+          PYTHON: python
+        run: |
+          make coverage/.venv/.ok
+          echo "$GITHUB_WORKSPACE/coverage/.venv/bin" >> "$GITHUB_PATH"
       # The checks the image job made in a container, now without a Docker daemon: the image's user and entrypoint come
       # from its tarball (image-tar below); the start-up behaviour is checked here, on the process the image runs.
       - name: Start-up as a plain process (off without a config; on with one, a durable upload, a wrong token refused, no token logged)
+        if: ${{ !needs.scope.outputs.inherited_tests }}
         working-directory: .
         env:
           # coverage/.venv holds only requirements-dev.lock, not the package (pytest finds it through pyproject's
@@ -121,6 +155,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then
+            BEFORE=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")  # a merge-train candidate diffs against the main it was built on
             if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
             echo "push changes since $BEFORE"
@@ -142,13 +177,14 @@ jobs:
       - name: Guarded mutants list is current
         working-directory: .
         run: python3 scripts/guarded_mutation.py check coverage
-      - name: Nightly run covers the guarded mutants only
-        # The scheduled run runs only the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
-        # and irreversible logic). A manual run still runs every mutant; pull requests and pushes are unchanged.
+      - name: Nightly run covers the guarded mutants and a seventh of the rest
+        # The scheduled run runs the mutants .github/ci/guarded-mutation.yml lists (security, authority, destructive
+        # and irreversible logic) and the night's seventh of the others (`--rotate 7`: seven nights run each once).
+        # A manual run still runs every mutant; pull requests and pushes are unchanged.
         if: needs.scope.outputs.full != 'false' && github.event_name == 'schedule'
         working-directory: .
         run: |
-          ids=$(python3 scripts/guarded_mutation.py ids coverage)
+          ids=$(python3 scripts/guarded_mutation.py ids coverage --rotate 7)
           echo "MUTATION_IDS=$ids" >> "$GITHUB_ENV"
       - name: Mutation check (dedup, durable acks, consent, bounds)
         if: needs.scope.outputs.full != 'false' && needs.scope.outputs.mutation != 'false'
@@ -181,9 +217,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py verdict --component coverage --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && (needs.scope.outputs.mutation == 'false' && 'off' || 'on') || 'na' }}"
+          --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}" --junit coverage/pytest.xml
+          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
 
   # A red scheduled or manual full set files an Issue, or comments on the open one for this workflow, and blocks nothing
   # (Issue #210: these runs are advisory and `gate` does not read them). The job reads the outcomes the mutant steps
@@ -192,7 +229,8 @@ jobs:
   mutation-report:
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
     needs: [test, scope]
-    runs-on: mecon-public
+    # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
+    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10
     permissions:
       contents: read

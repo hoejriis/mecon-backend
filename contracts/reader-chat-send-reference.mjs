@@ -109,7 +109,7 @@ export class ChatBackend {
     this.n = 0;
     this.ids = new Map(); // symbolic name -> opaque id
     this.names = new Map(); // opaque id -> symbolic name
-    this.attempts = new Map(); // `${identity}/${client_attempt_id}` -> record
+    this.attempts = new Map(); // `${user}/${client_attempt_id}` -> record
     this.byId = new Map(); // server id -> record
     this.radio = []; // transmissions the Backend made: { key }
     this.messages = new Map(); // conversation key -> [message]
@@ -379,17 +379,18 @@ export class ChatBackend {
   createSendAttempt(user, req) {
     const b = req.body;
     if (!this.validSend(b) || !keyMatches(req, b)) return err(422, 'invalid');
-    const r = this.resolve(user, b.identity_id, b.target);
-    if (r.fail) return r.fail;
-    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
-    const { ident } = r;
-    const key = `${ident.name}/${b.client_attempt_id}`;
+    // The caller's own attempt under this key first: a repeat of an accepted send is never refused for what changed since.
+    const key = `${user}/${b.client_attempt_id}`;
     const held = this.attempts.get(key);
     const d = digest(b);
     if (held) {
       if (held.path !== 'backend') return err(409, 'path_conflict');
       return held.digest === d ? ok(200, this.attemptBody(held)) : err(409, 'conflict');
     }
+    const r = this.resolve(user, b.identity_id, b.target);
+    if (r.fail) return r.fail;
+    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
+    const { ident } = r;
     if (this.extensions) {
       const auth = this.authorization(ident);
       if (auth !== 'authorized') return denial(auth);
@@ -488,7 +489,7 @@ export class ChatBackend {
     const r = this.resolve(user, b.identity_id, b.target);
     if (r.fail) return r.fail;
     const { ident } = r;
-    const key = `${ident.name}/${b.client_attempt_id}`;
+    const key = `${user}/${b.client_attempt_id}`;
     const held = this.attempts.get(key);
     const d = digest(b);
     if (held) {

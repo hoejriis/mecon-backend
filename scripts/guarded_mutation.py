@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """The guarded mutants: what a nightly mutation run covers (the list is .github/ci/guarded-mutation.yml).
 
-  guarded_mutation.py ids <script> [--sep S]   the guarded ids of one script, for its nightly step (default separator a space)
+  guarded_mutation.py ids <script> [--sep S] [--rotate N [--night K]]
+                                               the guarded ids of one script, for its nightly step (default separator a
+                                               space); with --rotate N, plus every N-th of its other mutants, so N nights
+                                               run each of them once (see rotation)
   guarded_mutation.py check [<script>...]      fails when an entry names a script, mutant id or path that no longer exists, a
                                                range has an endpoint that is not a mutant, a mutant is in two of guarded, unsure
                                                and not_guarded, or a mutant is in none and not in the baseline
@@ -20,6 +23,7 @@ import importlib.util
 import pathlib
 import re
 import sys
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LIST = REPO / ".github" / "ci" / "guarded-mutation.yml"
@@ -188,6 +192,27 @@ def guarded_ids(name, entry):
     return [i for i in ids if i in out]
 
 
+# ---- the nightly rotation through the mutants outside the guarded list (Issue #337) ------------------------------
+
+NIGHT_OFFSET_S = 12 * 3600  # a night runs from 12:00 to 12:00 UTC, so every job of one nightly gets the same slice
+
+
+def night_of(now):
+    """The number of the night that `now` (seconds since the epoch, UTC) belongs to. The nightly window is 22:30-02:00 UTC
+    and a queued shard may start hours later; counting nights from noon keeps all of them on one number."""
+    return int((now - NIGHT_OFFSET_S) // 86400)
+
+
+def rotation(ordered, guarded, nights, night):
+    """(ids to run, the slice i of `nights`, the slice's ids, the number of mutants outside the guarded list): the
+    guarded ids plus every `nights`-th of the others from slice i = night % nights + 1, in list order, so `nights`
+    consecutive nights run each mutant outside the guarded list exactly once."""
+    i = night % nights + 1
+    rest = [x for x in ordered if x not in guarded]
+    part = set(rest[i - 1::nights])
+    return [x for x in ordered if x in guarded or x in part], i, [x for x in rest if x in part], len(rest)
+
+
 def main(argv):
     scripts = load()
     cmd = argv[0] if argv else ""
@@ -198,14 +223,33 @@ def main(argv):
             k = rest.index("--sep")
             sep = rest[k + 1]
             rest = rest[:k] + rest[k + 2:]
-        if len(rest) != 1 or rest[0] not in scripts:
-            print(f"usage: guarded_mutation.py ids <{'|'.join(scripts)}> [--sep S]")
+        nights = night = None
+        try:
+            if "--rotate" in rest:
+                k = rest.index("--rotate")
+                nights = int(rest[k + 1])
+                rest = rest[:k] + rest[k + 2:]
+            if "--night" in rest:
+                k = rest.index("--night")
+                night = int(rest[k + 1])
+                rest = rest[:k] + rest[k + 2:]
+        except (IndexError, ValueError):
+            nights = 0
+        if len(rest) != 1 or rest[0] not in scripts or (nights is not None and nights < 1) or (night is not None and nights is None):
+            print(f"usage: guarded_mutation.py ids <{'|'.join(scripts)}> [--sep S] [--rotate N [--night K]]")
             return 2
         problems = check_entry(rest[0], scripts[rest[0]])
         if problems:
             print("\n".join(problems))
             return 1
-        print(sep.join(guarded_ids(rest[0], scripts[rest[0]])))
+        ids = guarded_ids(rest[0], scripts[rest[0]])
+        if nights is not None:
+            ids, i, part, outside = rotation(mutant_ids(scripts[rest[0]]), set(ids), nights,
+                                             night_of(time.time()) if night is None else night)
+            # stderr, so the step's $(...) keeps only the ids; the job log shows which slice ran
+            print(f"nightly rotation {i}/{nights} of {rest[0]}: {len(part)} of the {outside} mutants outside the guarded "
+                  f"list run with the {len(ids) - len(part)} guarded ({' '.join(part) or 'none'})", file=sys.stderr)
+        print(sep.join(ids))
         return 0
     if cmd == "check":
         names = rest or list(scripts)

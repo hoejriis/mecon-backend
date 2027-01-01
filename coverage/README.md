@@ -166,6 +166,8 @@ or, reading the core's records (name exactly one authority):
  "retention_days": 365, "maintenance": true}
 ```
 
+`log_level` (`debug`, `info`, `warn` or `error`; default `info`) is optional: the log is one JSON object per line on stderr.
+
 With no such file, one that cannot be read, one with an unknown key, or one that names no `authority_file`, no coverage
 route exists: every request is 404, `/healthz` answers 503 with the reason, and nothing is stored. Naming both
 `authority_file` and `core_database` is refused, and so is a `core_database` with no `deployment_id` (the core keeps no

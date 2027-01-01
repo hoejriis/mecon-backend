@@ -76,7 +76,14 @@ def test_an_event_is_bounded(log):
 
 def test_a_value_that_json_or_utf8_cannot_carry_does_not_spoil_the_answers_that_hold_it(log):
     ring = log()
-    say("a \ud800 b", ratio=float("nan"), high=float("inf"), text="\udfff", **{"n\ud800": 1.5})
+    # Kept from pytest's own log capture: a captured lone surrogate cannot be sent from an xdist worker (execnet refuses
+    # strings that are not UTF-8), which ends the run with no report. The ring hears the record on its own logger.
+    package = logging.getLogger(NAME)
+    package.propagate = False
+    try:
+        say("a \ud800 b", ratio=float("nan"), high=float("inf"), text="\udfff", **{"n\ud800": 1.5})
+    finally:
+        package.propagate = True
     [e] = ring.read()["events"]
     json.dumps(e, allow_nan=False, ensure_ascii=False).encode("utf-8")
     assert e["msg"] == "a ? b" and e["fields"] == {"ratio": "nan", "high": "inf", "text": "?", "n?": 1.5}

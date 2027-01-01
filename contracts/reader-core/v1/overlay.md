@@ -464,7 +464,7 @@ repeat's `reason` and `note` are ignored); (c) 201 with a new report. The target
 contact; the key is the caller and the target, so two users who report the same target have two reports. A refusal
 records nothing. The answer never carries the `note`.
 
-## Device assignment offers (draft 21)
+## Device assignment offers (draft 22)
 
 `listAssignmentOffers`, `acceptAssignmentOffer` and `declineAssignmentOffer` carry the Reader API's `GET
 /assignment-offers` and `POST /assignment-offers/{offer_id}/accept` and `/decline`. A core that serves them says so in
@@ -975,7 +975,7 @@ Recorded
 The caller's existing report of this target, as first made
 
 <!-- listAssignmentOffers -->
-The device assignment offers made to the caller that are still open (draft 21)
+The device assignment offers made to the caller that are still open (draft 22)
 
 See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` when the core does not serve offers.
 
@@ -983,7 +983,7 @@ See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` wh
 The caller's `pending` offers, newest first; empty when there are none
 
 <!-- acceptAssignmentOffer -->
-Accept an offer; the device is assigned to the caller, idempotent by key (draft 21)
+Accept an offer; the device is assigned to the caller, idempotent by key (draft 22)
 
 See "Device assignment offers" above. 403 is `session_ended`. 404 `not_found` is one answer for an offer to another
 account and one that does not exist. 422 is `malformed_request` for a body that breaks the schema.
@@ -995,7 +995,7 @@ The offer, now `accepted`, or the first answer to the same request under this ke
 The offer is not accepted and nothing changed: `conflict`, `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost` or `device_assigned`
 
 <!-- declineAssignmentOffer -->
-Decline an offer; nothing is assigned, idempotent by key (draft 21)
+Decline an offer; nothing is assigned, idempotent by key (draft 22)
 
 See "Device assignment offers" above. The refusals are those of the accept up to `offer_withdrawn`: a decline needs no
 authority of the offerer and does not look at who holds the device.

@@ -1,0 +1,49 @@
+{
+ "device_id": "dev-6",
+ "boot": "this",
+ "from": 0,
+ "entries": [
+  {
+   "seq": 0,
+   "up_ms": 120,
+   "ts": 999990,
+   "sub": "boot",
+   "ev": "reset",
+   "code": 1,
+   "fields": {
+    "name": "power-on"
+   },
+   "dropped": 0,
+   "cut": false
+  },
+  {
+   "seq": 1,
+   "up_ms": 4800,
+   "ts": 999995,
+   "sub": "wifi",
+   "ev": "drop",
+   "code": 201,
+   "fields": {
+    "profile": 0,
+    "name": "beacon-timeout"
+   },
+   "dropped": 0,
+   "cut": false
+  },
+  {
+   "seq": 2,
+   "up_ms": 5300,
+   "ts": 999996,
+   "sub": "wifi",
+   "ev": "backoff",
+   "code": null,
+   "fields": {
+    "ms": 2000,
+    "why": "drop"
+   },
+   "dropped": 0,
+   "cut": false
+  }
+ ],
+ "next": null
+}

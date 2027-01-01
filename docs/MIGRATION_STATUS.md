@@ -68,7 +68,7 @@ Every versioned contract in `contracts/`, and the contracts proposed for the dep
 | [`admin-api/v1`](../contracts/admin-api/v1/README.md) | Yes, 99 cases | A reference model replays all 99 in `contracts/` CI, with a mutation check; the Reader facade's tests replay the 8 of `readEvents` | Not started, except `readEvents` | No |
 | [`fleet-receivers/v1`](../contracts/fleet-receivers/v1/openapi.yaml) | Yes, 15 cases | Replayed against a reference core in `contracts/` CI, with a mutation check | Client in `reader-backend/` (`public_map_fleet.py`); the core's half is not built | No |
 | [`identity-custody/v1`](../contracts/identity-custody/v1/README.md) | Yes, 41 cases | A reference model of the custody rules replays all 41 in `contracts/` CI, with the leak, seal-order and carrier checks and a mutation check of the validator | Not started | No |
-| [`device-management/v1`](../contracts/device-management/v1/README.md) | Yes, 272 cases | A reference model replays all 272 (and every case that holds for both kinds of fleet membership as a Backend of either kind) in `contracts/` CI, with a mutation check | Not started | No |
+| [`device-management/v1`](../contracts/device-management/v1/README.md) | Yes, 287 cases | A reference model replays all 287 (and every case that holds for both kinds of fleet membership as a Backend of either kind) in `contracts/` CI, with a mutation check | Not started | No |
 | [`proxy/v1`](../contracts/proxy/v1/README.md) | Yes, 41 cases | Fake Proxy and Backend tunnel replay all 41 in `contracts/` CI, with a mutation check | Not started | No |
 
 ### Proposed contracts (not published)

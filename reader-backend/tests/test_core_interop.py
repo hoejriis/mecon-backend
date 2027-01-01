@@ -71,12 +71,24 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
+LEASE_CASES = [c for f, c in load_cases() if f == "leases"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", LEASE_CASES, ids=[c["id"] for c in LEASE_CASES])
+def test_the_offline_lease_cases_against_the_core(case):
+    """The core holds no identities or channels of its own yet (Issue #541): the driver's lease directory gives the
+    world's, so these cases show the lease, its signature, the switches and the keys, not where a name comes from."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
+    assert r.outcome == "pass", r.detail
+
+
 # The reader-core cases the core serves today (Issue #12: listDevices and readEvents). reads-10 also needs
 # listConversations and listContacts, which the core does not serve; its listDevices step is in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
 CORE_CASES = ["reads-01", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
-              *(f"discovery-{n:02d}" for n in range(1, 14))]
+              *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}
 
 
@@ -161,6 +173,75 @@ def test_an_agent_token_minted_through_the_token_routes_reads_until_it_is_revoke
                         assert (await agent.get(PREFIX + "/session")).status_code == 401
                     # the session that minted and revoked it is untouched
                     assert (await person.get(PREFIX + "/devices")).status_code == 200
+            feed = app.state.sessions._feed_task
+            if feed is not None:
+                feed.cancel()
+                with __import__("contextlib").suppress(asyncio.CancelledError, Exception):
+                    await feed
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+
+
+@pytest.mark.interop
+def test_the_last_log_events_of_the_core_and_the_facade_are_read_by_an_instance_admin_and_its_admin_token():
+    """dora reads one list of both services' events with her session and with a token of area ``admin``. alice, a token
+    without the area and a token that names a fleet are 403, decided on the core's own tables for the last."""
+    import logging
+
+    import httpx
+    from facade_interop import COOKIE_DOMAIN, SocketTransport
+    from mecon_reader_backend import FacadeConfig, create_app
+    from mecon_reader_backend.admin_events import PATH
+    from mecon_reader_backend.app import COOKIE
+    from mecon_reader_backend.http_core import HttpReaderCore
+    from mecon_reader_backend.http_events import HttpEventCore
+    from mecon_reader_backend.http_lookup import HttpSessionLookup
+    from mecon_reader_backend.http_tokens import HttpTokenCore
+    from mecon_reader_backend.logring import Ring
+    from replay import BASE, PREFIX, READER, SAME_ORIGIN
+    from stub_core import serve
+
+    async def go():
+        driver, ring = interop_driver.make_driver(), Ring()
+        async with driver.case("fleet-roles", READER.worlds["worlds"]["fleet-roles"]) as ep:
+            args = (ep.core_url, str(ep.token_file))
+            app = create_app(HttpSessionLookup(ep.lookup_url, str(ep.token_file), timeout_s=10.0),
+                             HttpReaderCore(*args, timeout_s=5.0, events_margin_s=5.0),
+                             FacadeConfig(reader_origins=ep.reader_origins, lookup_timeout_s=12.0, core_timeout_s=11.0),
+                             token_core=HttpTokenCore(*args, timeout_s=5.0), event_core=HttpEventCore(*args, timeout_s=5.0),
+                             log_ring=ring)
+            async with serve(app) as url:
+                def client(**headers):
+                    return httpx.AsyncClient(transport=SocketTransport(url), base_url=BASE,
+                                             headers={"Origin": SAME_ORIGIN, **headers})
+                async with client() as person, client() as other:
+                    person.cookies.set(COOKIE, await driver.sign_in("dora"), domain=COOKIE_DOMAIN, path="/")
+                    other.cookies.set(COOKIE, await driver.sign_in("alice"), domain=COOKIE_DOMAIN, path="/")
+                    csrf = {"X-CSRF-Token": (await person.get(PREFIX + "/session")).json()["csrf_token"]}
+                    logging.getLogger("mecon_core.jobs.broker").warning("broker lost", extra={"broker": "b1", "device": "dev-x"})
+                    r = logging.LogRecord("mecon_reader_backend.http_core", logging.WARNING, "f", 1, "core slow", (), None)
+                    ring.handle(r)
+
+                    def seen(answer, **more):
+                        assert answer.status_code == 200, answer.text
+                        return {(e["service"], e["msg"]) for e in answer.json()["events"]}
+                    both = {("core", "broker lost"), ("facade", "core slow")}
+                    first = await person.get(PATH)
+                    assert both <= seen(first) and [s["state"] for s in first.json()["sources"]] == ["ok", "ok"]
+                    assert seen(await person.get(PATH, params={"device": "dev-x"})) == {("core", "broker lost")}
+                    assert seen(await person.get(PATH, params={"since": f"{first.json()['next_since']:.6f}"})) == set()
+                    assert (await other.get(PATH)).status_code == 403
+                    fleet = next(iter(await driver.identity.read(
+                        lambda c: c.execute("SELECT fleet_id FROM devices_fleets LIMIT 1").fetchone())))
+                    for areas, extra, status in ((["admin"], {}, 200), (["devices", "events", "fleet"], {}, 403),
+                                                 (["admin"], {"fleet_id": fleet}, 403)):
+                        minted = await person.post("/api/tokens/v1/tokens", headers=csrf, json={
+                            "class": "agent", "label": "ops", "binding": {"areas": areas, "access": "read"}, **extra})
+                        assert minted.status_code == 201, minted.text
+                        async with client(Authorization="Bearer " + minted.json()["secret"]) as agent:
+                            got = await agent.get(PATH)
+                            assert got.status_code == status, (areas, extra, got.text)
+                            assert status != 200 or both <= seen(got)
             feed = app.state.sessions._feed_task
             if feed is not None:
                 feed.cancel()

@@ -38,6 +38,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import TypeVar
 
+from ..db import after_commit
 from ..devices import api as devices_api
 from .broker import BrokerTransport
 from .device_ports import DeviceAuthority, DeviceReach
@@ -87,7 +88,7 @@ class BrokerWorker:
             if broker is None:
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
-                    self.log.info("job %s not delivered now: %s", job_id, why)
+                    self.log.info("job %s not delivered now: %s", job_id, why, extra={"job": job_id, "device": device})
                 continue
             if self._store(lambda s: s.claim(self.name, job_id)).response["outcome"] != "claimed":
                 continue
@@ -99,7 +100,8 @@ class BrokerWorker:
                 why = f"not signed: {e.reason}"
                 if self.held.get(job_id) != why:
                     self.held[job_id] = why
-                    self.log.warning("job %s not delivered: %s", job_id, e)
+                    self.log.warning("job %s not delivered: %s", job_id, e,
+                                     extra={"job": job_id, "device": device, "reason": e.reason})
                 continue
             self.held.pop(job_id, None)
             retry = a.response.get("outcome") == "redelivered"  # only after a plain busy (WORKER_SETTINGS)
@@ -111,13 +113,17 @@ class BrokerWorker:
         route = h.get("route") or {}
         if route.get("kind") != "direct":
             self.log.warning("job %s: request %s went out on route %s, which this transport does not carry",
-                             h["job"], h["request_id"], route.get("kind"))
+                             h["job"], h["request_id"], route.get("kind"),
+                             extra={"job": h["job"], "request": h["request_id"], "device": device,
+                                    "route": route.get("kind")})
             r = {"outcome": "refused", "reason": "route_not_carried"}
         else:
             r = self.transport.send(device, h["request_id"], h["bytes"].encode("utf-8"), (h["job"], h["target"]),
                                     retry=retry)
             if r["outcome"] != "published":
-                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"])
+                self.log.warning("job %s: request %s not published: %s", h["job"], h["request_id"], r["reason"],
+                                 extra={"job": h["job"], "request": h["request_id"], "device": device,
+                                        "reason": r["reason"]})
         if r["outcome"] == "refused" and r["reason"] in NEVER_SENT and h["kind"] == "attempt":
             self._store(lambda s: s.handover_refused(h["job"], h["target"], h["delivery"]))
         return r
@@ -126,10 +132,24 @@ class BrokerWorker:
 
     def presence(self, device: str, online: bool, source: str, broker: str) -> str:
         now = int(self.clock())
+
+        def job(c: sqlite3.Connection) -> str:
+            return self._record(c, device, online, source, broker, now)
         try:
-            return self.write(lambda c: devices_api.record_presence(c, device, online, source, broker, now))
+            return self.write(job)
         except devices_api.DevicesRefused:
             return "unknown_device"
+
+    def _record(self, c: sqlite3.Connection, device: str, online: bool, source: str, broker: str, now: int) -> str:
+        """Record a live status, and log it once committed when it changes whether the device is online. A repeat (every
+        300 s from a device) is not logged; nor is a device going silent, which no status tells."""
+        before = devices_api.presence(c, device, now)
+        outcome = devices_api.record_presence(c, device, online, source, broker, now)
+        if outcome == "recorded" and (before is None or before["online"] != online):
+            word = "online" if online else "offline"
+            after_commit(c, lambda: self.log.info("device %s is %s on broker %s", device, word, broker,
+                                                  extra={"device": device, "state": word, "broker": broker}))
+        return outcome
 
     def presence_of(self, device: str) -> dict | None:
         now = int(self.clock())
@@ -144,7 +164,7 @@ class BrokerWorker:
             for d in devices:
                 row = devices_api.presence(c, d, now)
                 if row is not None and row["said_online"] and row["broker"] == broker:
-                    devices_api.record_presence(c, d, False, row["source"], broker, now)
+                    self._record(c, d, False, row["source"], broker, now)
         self.write(job)
 
     def answer(self, result: dict) -> None:

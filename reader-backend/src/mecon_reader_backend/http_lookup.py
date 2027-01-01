@@ -228,13 +228,13 @@ class HttpSessionLookup:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a timeout, a refused connection, an unreadable token file
-            log.warning("session lookup failed: %s", type(exc).__name__)
+            log.warning("session lookup failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
             self._set_state("unavailable")
             return _UNAVAILABLE
         if status == 200:
             caller = parse_caller(_json(raw))
             if caller is None:
-                log.warning("session lookup answered 200 with a body that is not a valid Caller")
+                log.warning("session lookup answered 200 with a body that is not a valid Caller", extra={"status": 200})
                 self._set_state("unavailable")
                 return _UNAVAILABLE
             self._set_state("ok")
@@ -242,7 +242,7 @@ class HttpSessionLookup:
         if status == 403:
             denied = parse_denied(_json(raw))
             if denied is None:
-                log.warning("session lookup answered 403 with a body that is not a valid Denied")
+                log.warning("session lookup answered 403 with a body that is not a valid Denied", extra={"status": 403})
                 self._set_state("unavailable")
                 return _UNAVAILABLE
             self._set_state("ok")
@@ -251,7 +251,7 @@ class HttpSessionLookup:
             # Our own token was refused: a configuration fault, logged at ERROR on each change of state only.
             self._set_state("service_unauthorized")
             return _UNAVAILABLE
-        log.warning("session lookup answered %s", status)
+        log.warning("session lookup answered %s", status, extra={"status": status})
         self._set_state("unavailable")  # 503, a redirect, anything else
         return _UNAVAILABLE
 
@@ -283,14 +283,15 @@ class HttpSessionLookup:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.warning("revocation feed could not connect: %s", type(exc).__name__)
+            log.warning("revocation feed could not connect: %s", type(exc).__name__,
+                        extra={"error": type(exc).__name__})
             return
         try:
             if resp.status_code == 401:
                 self._set_state("service_unauthorized")
                 return
             if resp.status_code != 200:
-                log.warning("revocation feed answered %s", resp.status_code)
+                log.warning("revocation feed answered %s", resp.status_code, extra={"status": resp.status_code})
                 return
             if not resp.headers.get("content-type", "").startswith("text/event-stream"):
                 log.warning("revocation feed is not an event stream")
@@ -300,7 +301,7 @@ class HttpSessionLookup:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.warning("revocation feed failed: %s", type(exc).__name__)
+            log.warning("revocation feed failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
         finally:
             await resp.aclose()
 
@@ -318,7 +319,7 @@ class HttpSessionLookup:
                 left = subscribe_by - loop.time()
                 if left <= 0:
                     log.warning("revocation feed sent no subscribed item within %ss: resubscribing",
-                                self.subscribe_timeout_s)
+                                self.subscribe_timeout_s, extra={"timeout_s": self.subscribe_timeout_s})
                     return
                 wait = min(wait, left)
             try:
@@ -329,9 +330,10 @@ class HttpSessionLookup:
             except asyncio.TimeoutError:
                 if not subscribed and loop.time() >= subscribe_by:
                     log.warning("revocation feed sent no subscribed item within %ss: resubscribing",
-                                self.subscribe_timeout_s)
+                                self.subscribe_timeout_s, extra={"timeout_s": self.subscribe_timeout_s})
                 else:
-                    log.warning("revocation feed silent for %ss: down", self.feed_silence_s)
+                    log.warning("revocation feed silent for %ss: down", self.feed_silence_s,
+                                extra={"timeout_s": self.feed_silence_s})
                 return
             buf += chunk
             while True:

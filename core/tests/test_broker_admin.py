@@ -478,3 +478,45 @@ def test_the_built_port_writes_only_when_the_config_says_so(tmp_path):
         cfg = C.BrokerAdminConfig(url=url, login="core-admin", credential_file="/run/x", writer=writer)
         port = app.build_broker_admin(SimpleNamespace(cfg=SimpleNamespace(broker_admin=cfg)), t)
         assert port.writer is writer and port.transport is t
+
+
+def test_an_answered_command_stands_when_the_paho_thread_ends_during_the_stop(tmp_path, monkeypatch):
+    """paho's loop_stop raises AttributeError when its thread ends between its check and its join. The broker has done
+    the command by then, so the answer is returned, not an error."""
+    import types
+
+    import paho.mqtt.client as mqtt
+
+    answer = json.dumps({"responses": [{"command": "getClient", "correlationData": "c1"}]}).encode()
+
+    class Client:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def username_pw_set(self, *_a):
+            pass
+
+        def connect(self, *_a):
+            pass
+
+        def loop_start(self):
+            self.on_connect(self, None, None, types.SimpleNamespace(is_failure=False), None)
+
+        def subscribe(self, *_a):
+            self.on_subscribe()
+
+        def publish(self, *_a):
+            self.on_message(self, None, types.SimpleNamespace(payload=answer))
+
+        def disconnect(self):
+            pass
+
+        def loop_stop(self):
+            raise AttributeError("'NoneType' object has no attribute 'join'")
+
+    monkeypatch.setattr(mqtt, "Client", Client)
+    secret = tmp_path / "admin.pw"
+    secret.write_text(PASSWORD)
+    secret.chmod(0o600)
+    url = types.SimpleNamespace(host="127.0.0.1", port=1, websocket=False, tls=False, path="")
+    assert BA.PahoTransport(url, "admin", str(secret), timeout_s=1).request(b"{}", "c1") == answer

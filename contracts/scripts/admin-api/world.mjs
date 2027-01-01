@@ -57,7 +57,24 @@ export const WORLD = {
     'peer-c': { state: 'active', last_converged_at: 990000 },
   },
   backup: { enabled: true, interval_hours: 24, last_run_at: 900000, last_result: 'succeeded', running: false, offhost_set: true },
-  retention: { observations_days: 365, coverage_days: 365 },
+  retention: { observations_days: null, coverage_days: null },
+  log: {
+    core: {
+      up: true, started_at: 990000, held_from: 990000, through: 1000000,
+      events: [
+        { ts: 999000.25, level: 'info', logger: 'core.jobs', msg: 'device dev-1 is online at broker node-3', fields: { device: 'dev-1', state: 'online', broker: 'node-3' } },
+        { ts: 999100, level: 'info', logger: 'core.jobs', msg: 'job job-1 is dispatched', fields: { job: 'job-1', device: 'dev-1', state: 'dispatched', request_id: 'req-7' } },
+        { ts: 999300, level: 'warn', logger: 'core.broker', msg: 'broker node-4 lost', fields: { broker: 'node-4' } },
+      ],
+    },
+    facade: {
+      up: true, started_at: 995000, held_from: 995000, through: 1000000,
+      events: [
+        { ts: 999100.5, level: 'warn', logger: 'facade.core', msg: 'core dispatchJob failed: ReadTimeout', fields: { operation: 'dispatchJob', request_id: 'req-7' } },
+        { ts: 999300, level: 'error', logger: 'facade.http', msg: 'unhandled error in listDevices', fields: { exc_type: 'KeyError' } },
+      ],
+    },
+  },
   secrets: {
     'backup.offhost_credential': 'SYNTHETIC-OFFHOST-CREDENTIAL-1',
     'node-3.credential': 'SYNTHETIC-BROKER-CREDENTIAL-2',

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.4
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
-    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
-    conformance cases.
+    today, except `readEvents`, which the Reader facade serves. For the rest there is only a reference model in
+    `contracts/` that replays the conformance cases.
 
     Every route needs the `instance_admin` principal of the settings and fleet scopes contract and nothing else: an
     account that is a Fleet Owner, a Device User, or both and not an Instance Admin is refused with `forbidden` on every
@@ -14,7 +14,7 @@ info:
     their name, their owners and their sharing state, which is all of a fleet the settings contract lets an Admin read, and
     no route here reads or writes anything else of a fleet, a device or a message. No answer carries message content, a
     key, or the value of a credential. Authentication is the Reader API's session cookie and CSRF token; both are
-    unchanged and are not repeated here.
+    unchanged and are not repeated here. `readEvents` alone also takes an agent token, with the area `admin`.
 
     Invitations are the settings contract's (`createInvitation` for a Deployment account, `listInvitations`,
     `revokeInvitation`); an account that accepts one is the account `listAccounts` then shows. The settings of the
@@ -57,6 +57,8 @@ tags:
     description: Backup and retention state.
   - name: status
     description: Federation, broker and Proxy status.
+  - name: events
+    description: The last log events of the core and the Reader facade.
 
 paths:
   /capabilities:
@@ -509,12 +511,49 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /events:
+    get:
+      tags: [events]
+      operationId: readEvents
+      summary: The last log events of the core and the Reader facade
+      description: |
+        The events both services still hold in memory, oldest first: at most `limit`, and one more when the two services
+        wrote at the same time. Sending `next_since` as `since` reads on without missing or repeating an event. An event
+        carries no message content, key, credential or traceback. While the core cannot answer, a browser session gets
+        the facade's events alone and an agent token gets 503.
+      security:
+        - sessionCookie: []
+        - agentToken: []
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: number, minimum: 0, exclusiveMaximum: 1000000000000 }, description: 'Only events after this time: seconds since 1970, in plain decimals, to the microsecond.' }
+        - { name: device, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: 'Only events whose field `device` is this.' }
+        - { name: request_id, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: 'Only events whose field `request_id` is this.' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }, description: At most this many events. }
+      responses:
+        '200':
+          description: 'A page of events.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+              examples:
+                events: { externalValue: fixtures/events.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503':
+          description: 'The core cannot answer, so it is not known whether the agent token names a fleet (`unavailable`). Retryable.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: __Host-mecon_session
+    agentToken:
+      type: http
+      scheme: bearer
+      description: 'An agent token of the access-tokens contract, with the area `admin` and no fleet. Never together with the cookie.'
 
   parameters:
     Csrf:
@@ -831,6 +870,46 @@ components:
         entries: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
         next_after: { type: [string, 'null'], pattern: '^aud-[0-9]+$', description: 'The cursor of the next page, or null when this is the last.' }
 
+    EventPage:
+      type: object
+      required: [events, next_since, sources]
+      additionalProperties: false
+      properties:
+        events: { type: array, items: { $ref: '#/components/schemas/LogEvent' } }
+        next_since: { type: [number, 'null'], minimum: 0, description: 'The time both services have answered for in full: the next `since`. Null while the core cannot answer.' }
+        sources:
+          description: 'The core, then the facade.'
+          type: array
+          minItems: 2
+          maxItems: 2
+          items: { $ref: '#/components/schemas/EventSource' }
+
+    LogEvent:
+      type: object
+      required: [ts, service, level, logger, msg, fields]
+      additionalProperties: false
+      properties:
+        ts: { type: number, minimum: 0, description: 'Seconds since 1970, to the microsecond. No two events of one service have the same.' }
+        service: { type: string, enum: [core, facade] }
+        level: { type: string, enum: [info, warn, error] }
+        logger: { type: string }
+        msg: { type: string, maxLength: 503, description: 'Cut to 500 characters, with `...` after.' }
+        fields:
+          description: 'What the line says apart from its text, such as `device`, `job`, `broker`, `state` or `request_id`.'
+          type: object
+          maxProperties: 21
+          additionalProperties: { type: [string, number, boolean, 'null'] }
+
+    EventSource:
+      type: object
+      required: [service, state, started_at, held_from]
+      additionalProperties: false
+      properties:
+        service: { type: string, enum: [core, facade] }
+        state: { type: string, enum: [ok, unavailable] }
+        started_at: { type: [number, 'null'], minimum: 0, description: 'Since when the service runs and keeps events. Null when it cannot answer.' }
+        held_from: { type: [number, 'null'], minimum: 0, description: 'It still holds every event from this time on; older ones were dropped. Null when it cannot answer.' }
+
     Backup:
       type: object
       required: [enabled, interval_hours, last_run_at, last_result, running, next_due_at, offhost_credential]
@@ -850,11 +929,12 @@ components:
             state: { type: string, enum: [set, unset] }
     RetentionDays:
       type: object
-      required: [configured, effective]
+      required: [configured, effective, source]
       additionalProperties: false
       properties:
         configured: { type: integer, minimum: 1 }
         effective: { type: integer, minimum: 1, maximum: 365 }
+        source: { type: string, enum: [default, override], description: 'Whether an administrator set it (override) or it is the default of the settings contract. While it is the default, a service configured with another window keeps its own.' }
     Retention:
       type: object
       required: [observations_days, coverage_days, disabled_account_days, marker_days, max_days]

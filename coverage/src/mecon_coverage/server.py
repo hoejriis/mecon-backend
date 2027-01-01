@@ -32,13 +32,15 @@ from starlette.routing import Route
 from .app import create_app
 from .coreauthority import CoreAuthority, apply_retirements
 from .fileauthority import FileAuthority
+from .jsonlog import LEVELS
 from .maintenance import Maintenance
 from .store import Store
 
 log = logging.getLogger(__name__)
 
 CONFIG_ENV = "MECON_COVERAGE_CONFIG"
-KEYS = {"store_dir", "authority_file", "core_database", "deployment_id", "retention_days", "maintenance"}
+KEYS = {"store_dir", "authority_file", "core_database", "deployment_id", "retention_days", "maintenance",
+        "log_level"}
 
 
 class ConfigError(Exception):
@@ -78,6 +80,9 @@ def read_config(path: str | None) -> dict:
         raise ConfigError("retention_days is not a positive integer")
     if not isinstance(cfg.get("maintenance", True), bool):
         raise ConfigError("maintenance is not true or false")
+    level = cfg.get("log_level", "info")
+    if not isinstance(level, str) or level not in LEVELS:
+        raise ConfigError("log_level is not debug, info, warn or error")
     return cfg
 
 

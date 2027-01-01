@@ -29,7 +29,7 @@ def test_a_backup_is_a_checked_single_file_with_its_sha256(core, tmp_path):
     assert copy.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
     assert copy.execute("SELECT instance_id FROM operations_instance").fetchone()[0] == core.instance["instance_id"]
     report = B.restore_check(os.path.join(out, "core.sqlite3"), MODULES)
-    assert report["sha256"] == "matches" and report["integrity"] == "ok" and report["schema"]["operations"] == 2
+    assert report["sha256"] == "matches" and report["integrity"] == "ok" and report["schema"]["operations"] == 3
 
 
 def test_two_backups_in_one_second_do_not_collide(core, tmp_path):
@@ -86,7 +86,7 @@ def test_a_copy_from_newer_code_is_refused(core, tmp_path):
     path = os.path.join(out, "core.sqlite3")
     os.unlink(path + ".sha256")
     c = raw(path)
-    c.execute("INSERT INTO schema_migrations VALUES ('operations', 3, 'x', 0)")
+    c.execute("INSERT INTO schema_migrations VALUES ('operations', 4, 'x', 0)")
     c.close()
     with pytest.raises(B.CheckFailed, match="newer than this code"):
         B.restore_check(path, MODULES)

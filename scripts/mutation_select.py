@@ -2,8 +2,9 @@
 
 The Python counterpart of contracts/scripts/lib/select-changed.mjs, used by the mutation scripts of core, reader-backend,
 coverage, capture and processing. With MUTATION_BASE unset (the nightly run, a manual run, a pull request labelled
-full-ci, a local run) every mutant is selected, so a full run is the default. With MUTATION_BASE set to a commit, a
-mutant is selected when:
+full-ci, a local run) every mutant is selected, so a full run is the default. With MUTATION_BASE set to a commit, the
+change is what HEAD adds since its merge base with that commit (see `merge_base`), so a pull request behind its base
+branch is not charged with what the base branch gained meanwhile. A mutant is then selected when:
   - a file of one of its edits is new or deleted since that commit, or
   - one of its edit patterns (the text it replaces), located in the file as it is now, overlaps a changed line, or
   - one of its patterns is not found (the script then reports it, so it must not be skipped), or
@@ -31,6 +32,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -406,6 +408,30 @@ def select_narrowed(mutants, changed, spans_of, content_of, always, narrow, base
     return [m for m in mutants if id(m) in chosen], [(k, [m[0] for m in v]) for k, v in got.items()] + [("always path", [])]
 
 
+def merge_base(base, log=print):
+    """The commit where HEAD left `base` (the base branch's tip on a pull request), so that the tip's own commits, which
+    a diff against the tip shows in reverse, select nothing (Issue #315). On a push `base` is an ancestor of HEAD and
+    comes back as it is. A shallow checkout gets the history it lacks. When no merge base is found, `base` itself: the
+    wider diff, which selects too much and never too little."""
+    def git(*args):
+        try:
+            r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    # In a shallow checkout a merge base can be found and still be wrong: a cut-off parent hides the later one.
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        if git("fetch", "--no-tags", "--quiet", "--unshallow", "origin", base) is None:
+            log(f"mutation selection: the history back to the merge base with {base[:12]} cannot be fetched; diffing against it as it is")
+            return base
+    found = git("merge-base", base, "HEAD")
+    if not found:
+        log(f"mutation selection: no merge base with {base[:12]}; diffing against it as it is")
+        return base
+    return found
+
+
 def select(mutants, spans_of, always=(), env=None, log=print, narrow=None):
     """The script's entry point: the mutants to run, and the printed lines saying what was selected. With `narrow`, a
     changed test file and a changed script select only what they concern (see Narrowing)."""
@@ -419,6 +445,7 @@ def select(mutants, spans_of, always=(), env=None, log=print, narrow=None):
         if len(rotated) != len(mutants):
             log(f"mutation selection: rotation {env['MUTATION_ROTATE'].strip()}, {len(rotated)} of {len(mutants)} mutants")
         return rotated
+    base = merge_base(base, log)
     r = subprocess.run(["git", "diff", "--unified=0", "--no-renames", "--no-color", base, "HEAD"],
                        cwd=REPO, capture_output=True, text=True)
     if r.returncode != 0:
@@ -578,3 +605,10 @@ def report_count(n):
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write(f"count={n}\n")
+
+
+if __name__ == "__main__":
+    # For the workflows whose selector is not this one (contracts, the Reader): prints the merge base, notes to stderr.
+    if len(sys.argv) != 3 or sys.argv[1] != "--merge-base" or not sys.argv[2].strip():
+        sys.exit("usage: mutation_select.py --merge-base <commit>")
+    print(merge_base(sys.argv[2].strip(), log=lambda line: print(line, file=sys.stderr)))

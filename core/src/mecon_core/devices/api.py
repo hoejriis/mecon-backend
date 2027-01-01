@@ -49,6 +49,7 @@
   for the jobs module's preview and apply of ``device.offer``; ``read_routes`` serves a device's offers
   (``listDeviceAssignmentOffers``).
 - ``Enrolments.job`` and ``Enrolments.jobs``: an enrolment's job, as ``getJob`` and ``listJobs`` read it.
+- ``usable_devices``: the active devices assigned to an account now, for the leases module.
 - ``live_assignment``: a device's live assignment (id, account and an increasing sequence number), read now, for the
   custody module's identity jobs and the acceptance of an export.
 """
@@ -143,6 +144,15 @@ def topic_ids(conn: sqlite3.Connection) -> dict[str, str]:
         "WHERE d.lifecycle = 'active' ORDER BY i.device_id")}
 
 
+def usable_devices(conn: sqlite3.Connection, account_id: str) -> list[str]:
+    """The ids of the devices assigned to the account now and not revoked or lost, in order: what an offline lease may
+    name."""
+    return [r[0] for r in conn.execute(
+        "SELECT d.device_id FROM devices_devices d JOIN devices_assignments a ON a.device_id = d.device_id "
+        "WHERE a.account_id = ? AND a.ended_at IS NULL AND d.lifecycle = 'active' ORDER BY d.device_id",
+        (account_id,))]
+
+
 MODULE = ModuleSpec("devices", STEPS, depends_on=("identity", "messaging"), check=check)
 
 __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversOwnerUnknown", "RECEIVERS_MAX_KEYS",
@@ -157,4 +167,5 @@ __all__ = ["MODULE", "routes", "receiver_sets", "receivers_version", "ReceiversO
            "import_device", "import_revoke", "import_assignment", "DeviceFacts", "device_of", "devices_in",
            "fleet_accounts", "owned_fleets", "fleets_without_owner", "live_assignment", "device_capabilities",
            "device_revision", "bump_revision", "record_audit", "end_credentials", "lifecycle_after",
-           "check_offer", "make_offer", "pending_offer", "OFFER_TTL_DEFAULT_S", "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S"]
+           "usable_devices", "check_offer", "make_offer", "pending_offer", "OFFER_TTL_DEFAULT_S",
+           "OFFER_TTL_MIN_S", "OFFER_TTL_MAX_S"]

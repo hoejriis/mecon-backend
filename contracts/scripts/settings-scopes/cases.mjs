@@ -82,7 +82,7 @@ const access = file('access', [
     read('u-both', 'device', 'dev-1', e(403, 'forbidden')),
   ]),
   c('acc-07', 'Deployment settings are the Instance Admin\'s, and the fixed retention of a disabled account is shown, not editable', ['ss-matrix', 'ss-retention-fixed', 'ss-hide'], [
-    read('u-admin', 'deployment', DEP, e(200, null, { keys: keys('deployment.name', 'ota.night_window_tz', 'retention.observations_days', 'retention.coverage_days', 'retention.disabled_user_days', 'invitations.pending_max', 'invitations.daily_max', 'repeater.guest_password'), views: { 'retention.disabled_user_days': { kind: 'status', value: 30 }, 'retention.observations_days': { value: 365 } } })),
+    read('u-admin', 'deployment', DEP, e(200, null, { keys: keys('deployment.name', 'ota.night_window_tz', 'retention.observations_days', 'retention.coverage_days', 'retention.disabled_user_days', 'invitations.pending_max', 'invitations.daily_max', 'repeater.guest_password'), views: { 'retention.disabled_user_days': { kind: 'status', value: 30 }, 'retention.observations_days': { value: 90 } } })),
     read('u-user-1', 'deployment', DEP, e(403, 'forbidden')),
     read('u-owner-a', 'deployment', DEP, e(403, 'forbidden')),
     read('u-outsider', 'deployment', DEP, e(403, 'forbidden')),
@@ -403,10 +403,10 @@ const device = file('device', [
 
 const confirm = file('confirm', [
   c('cf-01', 'Lowering a retention needs the confirmation token of its preview: without it, with a wrong one and with the right one', ['ss-confirm', 'ss-apply', 'ss-audit-write'], [
-    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 30 }], e(200, null, { body: { requires_confirmation: true, changes: [{ key: 'retention.observations_days', effect: 'set', before: 365, after: 30, requires_confirmation: true, delivery: 'backend' }] }, fixture: 'preview-confirm' }), 'p1'),
+    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 30 }], e(200, null, { body: { requires_confirmation: true, changes: [{ key: 'retention.observations_days', effect: 'set', before: 90, after: 30, requires_confirmation: true, delivery: 'backend' }] }, fixture: 'preview-confirm' }), 'p1'),
     apply('u-admin', '$p1', 'k-1', e(428, 'confirmation_required')),
     apply('u-admin', '$p1', 'k-1', e(409, 'confirmation_invalid'), 'ct_wrong'),
-    read('u-admin', 'deployment', DEP, e(200, null, { views: { 'retention.observations_days': { value: 365, version: 0 } } })),
+    read('u-admin', 'deployment', DEP, e(200, null, { views: { 'retention.observations_days': { value: 90, version: 0 } } })),
     apply('u-admin', '$p1', 'k-1', e(200, null, { body: { audit_id: 'aud-1', results: [{ key: 'retention.observations_days', result: 'applied', version: 1 }] } }), '$p1'),
     read('u-admin', 'deployment', DEP, e(200, null, { views: { 'retention.observations_days': { value: 30, version: 1 } } })),
     apply('u-admin', '$p1', 'k-2', e(409, 'preview_consumed'), '$p1'),
@@ -416,7 +416,15 @@ const confirm = file('confirm', [
     preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 400 }], e(200, null, { body: { requires_confirmation: false } }), 'p1'),
     apply('u-admin', '$p1', 'k-1', e(200)),
     preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 400 }], e(200, null, { body: { requires_confirmation: false, changes: [{ key: 'retention.observations_days', effect: 'unchanged', before: 400, after: 400, requires_confirmation: false, delivery: 'backend' }] } })),
-    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', reset: true }], e(200, null, { body: { requires_confirmation: true, changes: [{ key: 'retention.observations_days', effect: 'reset', before: 400, after: 365, requires_confirmation: true, delivery: 'backend', reset: true }] } })),
+    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', reset: true }], e(200, null, { body: { requires_confirmation: true, changes: [{ key: 'retention.observations_days', effect: 'reset', before: 400, after: 90, requires_confirmation: true, delivery: 'backend', reset: true }] } })),
+  ]),
+  c('cf-08', 'A retention nobody has set is the default, 90 days for observations and 365 for coverage: a longer one is a raise, and 365 days of observations is a change', ['ss-confirm', 'ss-retention-fixed'], [
+    read('u-admin', 'deployment', DEP, e(200, null, { views: { 'retention.observations_days': { value: 90, version: 0 }, 'retention.coverage_days': { value: 365, version: 0 } } })),
+    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 200 }], e(200, null, { body: { requires_confirmation: false } })),
+    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 89 }], e(200, null, { body: { requires_confirmation: true } })),
+    preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 365 }], e(200, null, { body: { requires_confirmation: false, changes: [{ key: 'retention.observations_days', effect: 'set', before: 90, after: 365, requires_confirmation: false, delivery: 'backend' }] } }), 'p1'),
+    apply('u-admin', '$p1', 'k-1', e(200, null, { body: { results: [{ key: 'retention.observations_days', result: 'applied', version: 1 }] } })),
+    read('u-admin', 'deployment', DEP, e(200, null, { views: { 'retention.observations_days': { value: 365, version: 1 } } })),
   ]),
   c('cf-03', 'A confirmation token belongs to its own preview', ['ss-confirm'], [
     preview('u-admin', 'deployment', DEP, [{ key: 'retention.observations_days', value: 30 }], e(200), 'p1'),
@@ -860,7 +868,7 @@ auditCases.cases.push(
 
 const discovery = file('discovery', [
   c('cap-01', 'A Device User\'s capabilities: their own user and application scopes and the device they are assigned, nothing at the Deployment, and the features as the version offers them', ['ss-capabilities', 'ss-no-widen'], [
-    caps('u-user-1', e(200, null, { body: { contract: 'mecon-settings-scopes/1.0.0-draft.1', caller: { user_id: 'u-user-1', is_admin: false, owned_fleets: [] }, scopes: [
+    caps('u-user-1', e(200, null, { body: { contract: 'mecon-settings-scopes/1.0.0-draft.2', caller: { user_id: 'u-user-1', is_admin: false, owned_fleets: [] }, scopes: [
       { scope: 'user', subject_id: 'u-user-1', read: true, write: true },
       { scope: 'application', subject_id: 'app-1', read: true, write: true },
       { scope: 'device', subject_id: 'dev-1', read: true, write: true },

@@ -443,7 +443,7 @@ def test_the_entry_point_never_loads_the_facade(tmp_path):
     out = json.loads(p.stdout.strip().splitlines()[-1])
     assert out["codes"] == [200, 200]
     loaded = {m.split(".")[1] for m in out["modules"] if "." in m}
-    assert loaded <= {"public_map", "public_map_store", "public_map_eligibility", "public_map_main"}, loaded
+    assert loaded <= {"public_map", "public_map_store", "public_map_eligibility", "public_map_main", "jsonlog"}, loaded
     assert not loaded & set(FACADE_MODULES)
 
 
@@ -454,11 +454,14 @@ SERVICE_TOKEN_OPTION = re.compile(r"service[-_]token[-_]file|SERVICE_TOKEN_FILE"
 
 def test_the_runnable_feed_reads_no_credential():
     """The entry point and the eligibility provider, like the feed, name no caller's credential and import only the
-    feed (and, for the entry point, the fleet provider)."""
-    for name, allowed in (("public_map_main.py", {"public_map", "public_map_eligibility", "public_map_fleet"}),
+    feed (and, for the entry point, the fleet provider and the log format, which itself imports nothing of the package)."""
+    for name, allowed in (("public_map_main.py", {"public_map", "public_map_eligibility", "public_map_fleet", "jsonlog"}),
+                          ("jsonlog.py", set()),
                           ("public_map_eligibility.py", {"public_map"})):
         code = re.sub(r'"""[\s\S]*?"""', "", (SRC / name).read_text())
         code = SERVICE_TOKEN_OPTION.sub("", code) if name == "public_map_main.py" else code
+        if name == "jsonlog.py":  # its list of refused field names names them
+            code = re.sub(r"^FORBIDDEN = .*$", "", code, flags=re.M)
         assert not re.search(r"cookie|authorization|session|token|\.headers", code, re.I), name
         imports = set(re.findall(r"^\s*from \.(\w*) import", code, re.M))
         assert imports <= allowed, (name, imports)
@@ -495,6 +498,7 @@ def test_main_runs_uvicorn_on_the_options_without_its_own_proxy_rewrite(clean_en
     import uvicorn
     seen = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw, app=app))
+    monkeypatch.setattr(public_map_main, "configure", lambda *a, **kw: None)  # in this process: pytest's logging stays
     assert public_map_main.main(["--store", str(tmp_path / "s.sqlite"), "--eligibility-file", "e.toml",
                                  "--host", "192.0.2.5", "--port", "9001"]) == 0
     assert (seen["host"], seen["port"]) == ("192.0.2.5", 9001)

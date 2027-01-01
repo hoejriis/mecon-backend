@@ -144,8 +144,12 @@ BI_TESTS = ("tests/test_backend_import.py",)
 DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootseal.py")
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
+EVENT_TESTS = ("tests/test_events.py",)
+LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
+LEASE_TESTS = ("tests/test_leases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
+SOURCES_TESTS = ("tests/test_observation_sources.py", "tests/test_observation_sources_routes.py")
 IMPORT_TESTS = ("tests/test_custody_import.py", "tests/test_custody_import_cli.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
@@ -540,6 +544,17 @@ MUTANTS = [
        '               write=True, area="observations")')], SOURCES_ACCESS_TESTS),
     ("z32", "the sources routes answer a forbidden caller with the resolver's 404", "observations/http.py",
      [('    if r.reason == "forbidden":\n', '    if False:\n')], SOURCES_ACCESS_TESTS),
+    # the public observation sources' audit log: every change writes its entry, and an entry is never changed or removed
+    ("os1", "a registration writes no audit entry", "observations/sources.py",
+     [('    audit(conn, now, actor_id, "source_created", source_id)\n', '')], SOURCES_TESTS),
+    ("os2", "an audit entry can be changed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_update BEFORE UPDATE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never changed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os3", "an audit entry can be removed", "observations/migrations.py",
+     [("CREATE TRIGGER observations_audit_no_delete BEFORE DELETE ON observations_audit\nBEGIN\n"
+       "    SELECT RAISE(ABORT, 'an audit entry is never removed');\nEND;\n", "")], SOURCES_TESTS),
+    ("os4", "a pause or a resume writes no audit entry", "observations/sources.py",
+     [('"audit_id": audit(conn, now, actor_id, _AUDITED[action], target)', '"audit_id": "aud-0"')], SOURCES_TESTS),
     ("z17", "/lookup does not take its capabilities from the resolver", "identity/service.py",
      [("access.areas(c, v.account_id) if v is not None else None",
        "{a: 'available' for a in ('devices', 'messaging', 'send', 'events', 'observations')} if v else None")]),
@@ -909,6 +924,39 @@ MUTANTS = [
      [("    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}' WHERE {where};",
        "    UPDATE tokens_tokens SET revoked_at = {at}, revoked_reason = '{reason}', "
        "binding = '{{\"device_id\":null}}' WHERE {where};")], TOKENS_TESTS),
+    # ---- offline leases: what a lease grants and to whom, and the life of its signing key: their own tests ----
+    *[(mid, desc, f, edits, LEASE_TESTS) for mid, desc, f, edits in [
+        ("ol1", "a device whose assignment has ended is on the lease", "devices/api.py",
+         [("a.account_id = ? AND a.ended_at IS NULL AND d.lifecycle", "a.account_id = ? AND d.lifecycle")]),
+        ("ol2", "a revoked or lost device is on the lease", "devices/api.py",
+         [("a.ended_at IS NULL AND d.lifecycle = 'active' ORDER BY d.device_id\",\n        (account_id,))]", "a.ended_at IS NULL ORDER BY d.device_id\",\n        (account_id,))]")]),
+        ("ol3", "a device anyone holds is on the lease", "devices/api.py",
+         [("WHERE a.account_id = ? AND a.ended_at IS NULL AND d.lifecycle", "WHERE ? IS NOT NULL AND a.ended_at IS NULL AND d.lifecycle")]),
+        ("ol4", "an identity on a device the caller does not hold is on the lease", "leases/issue.py",
+         [("for i in self.directory.identities(conn, account_id) if i.device_id in devices}", "for i in self.directory.identities(conn, account_id)}")]),
+        ("ol5", "sending switched off still grants the send operations", "leases/issue.py",
+         [("if sending and i.can_send", "if i.can_send")]),
+        ("ol6", "an identity that may not send is granted the send operations", "leases/issue.py",
+         [("if sending and i.can_send", "if sending")]),
+        ("ol7", "a lease lasts 8 days", "leases/issue.py",
+         [("expires_at = iso(now + LIFETIME_S)", "expires_at = iso(now + LIFETIME_S + 86400)")]),
+        ("ol8", "the signature lacks its own prefix", "leases/issue.py",
+         [("key.private.sign(SIGN_PREFIX + body)", "key.private.sign(body)")]),
+        ("ol9", "a revoked key still signs", "leases/issue.py",
+         [("if key is None or not signs(conn, key.key_id):", "if key is None:")]),
+        ("ol10", "a revoked key is still listed", "leases/store.py",
+         [('if k[2] == "active" or (k[2] == "retired" and', 'if k[2] == "active" or (k[2] != "active" and')]),
+        ("ol11", "a session that ends after the check still gets a lease", "leases/http.py",
+         [("is None:\n                raise access.Refused(\"session_ended\")", "is None and False:\n                raise access.Refused(\"session_ended\")")]),
+        ("ol12", "an agent token with the devices area gets a lease", "access.py",
+         [('Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core")', 'Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core", area="devices")')]),
+        ("ol13", "a request with more than the caller is answered", "leases/http.py",
+         [('set(b) != {"caller"}', '"caller" not in b')]),
+        ("ol14", "another key's file may sign leases", "config.py",
+         [("if os.path.abspath(path) in {", "if False and os.path.abspath(path) in {")]),
+        ("ol15", "a revoked row can be changed or deleted", "leases/migrations.py",
+         [("BEFORE UPDATE ON leases_keys WHEN OLD.state = 'revoked'", "BEFORE UPDATE ON leases_keys WHEN 0"), ("BEFORE DELETE ON leases_keys WHEN OLD.state = 'revoked'", "BEFORE DELETE ON leases_keys WHEN 0")]),
+    ]],
     # ---- native push tokens (Reader API draft 28): the ownership of a token and its removal with the session ----
     *[(mid, desc, f, edits, NATIVE_PUSH_TESTS) for mid, desc, f, edits in [
         ("np1", "a token another account holds is taken over by the asking session, not refused 409", "identity/nativepush.py",
@@ -932,11 +980,11 @@ MUTANTS = [
            "    platform",
            "account_id      TEXT    NOT NULL,\n    session_id      TEXT    NOT NULL,\n    platform")]),
         ("np6", "the token reaches the registration's log line", "identity/nativepush.py",
-         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"])',
-           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"])')]),
+         [('    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["environment"],',
+           '    log.info("native push registered (%s, %s, %s)", b["platform"], b["app_id"], b["token"],')]),
         ("np7", "the token reaches the deregistration's log line", "identity/nativepush.py",
-         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n)',
-           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n)')]),
+         [('    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["app_id"], b["environment"], n,',
+           '    log.info("native push deregistered (%s, %s, %s, %d removed)", b["platform"], b["token"], b["environment"], n,')]),
         ("np8", "the answer to a registration echoes the token", "identity/nativepush.py",
          [('            "registered_at": iso(registered_at)}', '            "registered_at": iso(registered_at), "token": b["token"]}')]),
         ("np9", "an agent token with the devices area may call the registration", "access.py",
@@ -1755,6 +1803,8 @@ MUTANTS = [
         ("ba21", "the repair deletes an orphan role without reading the client back first", "devices/broker_admin.py",
          [('            held = self.admin.get_device(device_uid, login)\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"',
            '            held = None\n            if held is not None:\n                if role_name(device_uid) in held["roles"]:\n                    return "present"')]),
+        ("ba24", "an answered command is an error when paho's thread ends during the stop", "devices/broker_admin.py",
+         [("                except AttributeError:  # paho's thread ended", "                except KeyError:  # paho's thread ended")]),
         ("ba20", "a broker target is named for an enrolment that did not complete", "devices/enrolment.py",
          [(' or answer.get("state") != "completed" \\\n                or answer.get("device_id") is None:',
            ' \\\n                or answer.get("device_id") is None:')]),
@@ -1830,10 +1880,60 @@ MUTANTS = [
         ("bo27", "a failed attempt keeps its place, so a row that always fails holds the head of the retry queue", "devices/broker_ops.py",
          [('        write(lambda c: touch_broker_login(c, device_id, now))\n', '')]),
         ("bo28", "an unreachable broker does not stop the round: one timeout per pending row", "devices/broker_ops.py",
-         [('"broker login removal: the broker is unreachable, the round stops")\n            break\n',
-           '"broker login removal: the broker is unreachable, the round stops")\n            continue\n')]),
+         [('"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            break\n',
+           '"broker login removal: the broker is unreachable, the round stops",\n                        extra={"device": device_id, "login": login})\n            continue\n')]),
         ("bo29", "a stopping core keeps sending removals", "devices/broker_ops.py",
          [('        if stop is not None and stop():\n            break\n', '        if False:\n            break\n')]),
+    ]],
+    # ---- the log (jsonlog.py, the same file in the facade and the coverage service): what is kept out, who writes at
+    # ---- which level, and that the served process uses it ----
+    *[(mid, desc, f, edits, LOG_TESTS) for mid, desc, f, edits in [
+        ("lg1", "a field named like a credential is written with its value", "jsonlog.py",
+         [("    if any(word in name.lower() for word in FORBIDDEN):", "    if False:")]),
+        ("lg2", "the refused field names are matched with their case", "jsonlog.py",
+         [("word in name.lower() for", "word in name for")]),
+        ("lg3", "every library writes at the service's level, so the HTTP client logs whole URLs", "jsonlog.py",
+         [("    root.setLevel(max(LEVELS[level], logging.WARNING))", "    root.setLevel(LEVELS[level])")]),
+        ("lg4", "the server's own floor is ignored, so uvicorn's info lines hold a WebSocket's query string", "jsonlog.py",
+         [("max(LEVELS[level], LEVELS[server_level])", "LEVELS[level]")]),
+        ("lg5", "the service's own info lines are dropped", "jsonlog.py",
+         [("    logging.getLogger(package).setLevel(LEVELS[level])\n", "")]),
+        ("lg6", "bytes are written as they are", "jsonlog.py",
+         [("    if isinstance(value, (bytes, bytearray)):", "    if False:")]),
+        ("lg7", "the served process does not configure its log", "cli.py",
+         [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
+        ("lg8", "the configured level is not used", "cli.py",
+         [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
+    ]],
+    # ---- the last log events (logring.py, the same file in the facade; events.py): who may read them, what is kept out,
+    # ---- that a line about a change waits for its commit, and that reading on misses and repeats nothing ----
+    *[(mid, desc, f, edits, EVENT_TESTS) for mid, desc, f, edits in [
+        ("er1", "an account that is not an Instance Admin reads the instance's events", "access.py",
+         [('row.allow & ({"instance_admin"} if who.instance_admin else set())', 'row.allow & {"instance_admin"}')]),
+        ("er2", "a token that names a fleet reads the whole instance", "access.py",
+         [('    if grant.fleet_id is not None and row.resource == "instance":\n', "    if False:\n")]),
+        ("er3", "a token with another area reads the events", "access.py",
+         [('source="core", area="admin"),', 'source="core", area="events"),')]),
+        ("er4", "the text of an exception is kept", "logring.py",
+         [("record.exc_info[0].__name__", "str(record.exc_info[1])")]),
+        ("er5", "a field named like a credential is kept with its value", "logring.py",
+         [("_plain(_value(name, value))", "_plain(value)")]),
+        ("er6", "every library's lines are kept", "logring.py",
+         [("    logger = logging.getLogger(package)\n", "    logger = logging.getLogger()\n")]),
+        ("er7", "a value JSON cannot carry stays, and fails every answer that holds its event", "logring.py",
+         [("    if isinstance(value, float) and not math.isfinite(value):", "    if False:")]),
+        ("er8", "a line about a change is written before the change is committed", "db.py",
+         [("    _after.setdefault(id(conn), []).append(fn)\n", "    fn()\n")]),
+        ("er9", "an event may be stamped at or before a time already answered for", "logring.py",
+         [("max(to_us(record.created), self._last + 1)", "to_us(record.created)")]),
+        ("er10", "a full page counts as complete to the end of the log", "logring.py",
+         [('                through = to_us(out[-1]["ts"])  # type: ignore[arg-type]\n', "")]),
+        ("er11", "dropped events are not said to be missing", "logring.py",
+         [("            self._held_from = self._events[0][0] + 1", "            _ = self._events[0][0] + 1")]),
+        ("er12", "a device's repeated status is logged each time", "jobs/worker.py",
+         [('if outcome == "recorded" and (before is None or before["online"] != online):', 'if outcome == "recorded":')]),
+        ("er13", "a message of any length is kept", "logring.py",
+         [('msg if len(msg) <= MAX_MSG else msg[:MAX_MSG] + "..."', "msg")]),
     ]],
     # ---- GET /fleet-receivers: its own token, the two sets (a receiver wrongly left out of `fleeted` counts as
     # ---- fleet-less, which the public map lists), the owner check, the bounds and the version ----
@@ -2241,7 +2341,7 @@ def mutant_tests(m, cmap, own):
         text = (SRC / f).read_text("utf-8")
         if text.count(e[0]) != 1:
             return None, f"fallback: the text to replace is not found once in {f}"
-        first, last = mutation_cov.locate(text, e[0])
+        first, last = mutation_cov.locate(text, e[0], e[1])
         locations.append((mutation_cov.rel_key(f), first, last, mutation_cov.statement_lines(text, first, last)))
     tests, note = mutation_cov.select_tests(cmap, locations)
     if tests is not None and own:  # a mutant with its own test files keeps to them: the mapped tests inside them
@@ -2294,8 +2394,9 @@ def main(argv):
             files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
             backups = {}
             tests, note = (None, None) if all_tests else mutant_tests(m, cmap, own)  # read before any edit is made
+            near = [] if tests is not None or all_tests or base_targets(own) else mutation_cov.near_tests(files, ROOT)
             if note:
-                print(f"{mid}: {note}")
+                print(f"{mid}: {note}" + (f"; first {' '.join(near)}" if near else ""))
             try:
                 for f in files:
                     b = pathlib.Path(tmp) / f"{mid}-{f.replace('/', '_')}"  # a module's file: identity/store.py
@@ -2313,6 +2414,7 @@ def main(argv):
                     if filecmp.cmp(SRC / f, backups[f], shallow=False):
                         raise SystemExit(f"{mid}: the edit did not change {f}")
                 t0 = time.monotonic()
+                tests = near or tests  # no line of the map: the closest test files first, the whole selection for a survivor
                 rc, out = run_tests(own, tests)
                 killed, how, rc = mutation_cov.settle(tests is not None, rc, lambda: run_tests(own)[0])
                 took = time.monotonic() - t0
@@ -2325,7 +2427,7 @@ def main(argv):
                 survived.append(mid)
                 print(f"SURVIVED {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")
             elif how:
-                print(f"killed   {mid}: {desc} (on re-run: {len(tests)} tests did not reach it) [{took:.1f}s]")
+                print(f"killed   {mid}: {desc} (on re-run: {mutation_cov.count(tests)} did not kill it) [{took:.1f}s]")
                 print(f"{mid}: map gap, the narrowed tests that missed the kill: {' '.join(tests)}")
             else:
                 print(f"killed   {mid}: {desc} [{mutation_cov.describe(tests)}; {took:.1f}s]")

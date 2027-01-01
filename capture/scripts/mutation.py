@@ -70,6 +70,8 @@ MUTANTS = [
      [("bytes(msg.payload), bool(msg.retain))", "bytes(msg.payload), False)")]),
     ("w9", "the payload is altered on its way into a capture", "ingester.py",
      [('base64.b64encode(payload).decode("ascii")', 'base64.b64encode(payload.rstrip()).decode("ascii")')]),
+    ("w10", "the buffer is not flushed when paho's thread ends during the stop", "paho_transport.py",
+     [("except AttributeError:  # paho's thread ended", "except KeyError:  # paho's thread ended")]),
     # ---- capture ----
     ("c1", "received_at stamped when the row is written, not at arrival", "archive.py",
      [('int(c["retained"]), c["received_at"],', 'int(c["retained"]), time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),')]),

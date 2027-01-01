@@ -23,10 +23,10 @@ def test_migrate_up_down_up_from_the_command_line(cfg, tmp_path, capsys):
     first = schema(str(data / "core.sqlite3"))
     assert main(["--config", cfg, "migrate", "down", "--module", "operations"]) == 0
     out = capsys.readouterr().out
-    assert "operations: down 2" in out and "backup: " in out
+    assert "operations: down 3" in out and "backup: " in out
     bk = out.split("backup: ")[1].split()[0]
     assert M.applied(raw(os.path.join(bk, "core.sqlite3")))["operations"]  # taken before the step was undone
-    assert main(["--config", cfg, "migrate", "up", "--module", "operations", "--to", "2"]) == 0
+    assert main(["--config", cfg, "migrate", "up", "--module", "operations", "--to", "3"]) == 0
     assert schema(str(data / "core.sqlite3")) == first
     assert main(["--config", cfg, "migrate", "up"]) == 0
     assert "nothing to do" in capsys.readouterr().out
@@ -71,7 +71,8 @@ def test_check_reports_a_broken_file(cfg, tmp_path, capsys):
     assert "foreign_key_check" in capsys.readouterr().out
 
 
-def test_serve_refuses_a_bad_start_with_status_1(cfg, tmp_path, capsys):
+def test_serve_refuses_a_bad_start_with_status_1(cfg, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("mecon_core.jsonlog.configure", lambda *a, **kw: None)  # in this process: pytest's logging stays
     assert main(["--config", cfg, "migrate", "up"]) == 0
     c = raw(str(tmp_path / "data" / "core.sqlite3"))
     c.execute("INSERT INTO schema_migrations VALUES ('operations', 9, 'x', 0)")
@@ -107,6 +108,6 @@ def test_status_prints_the_detail_the_health_routes_leave_out(cfg, tmp_path, cap
     s = json.loads(capsys.readouterr().out)
     assert s["instance_id"] == core.instance["instance_id"] and s["behind_head"] == []
     from mecon_core import __version__
-    assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 2
+    assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 3
     assert set(s["schema"]) == {"messaging", "identity", "devices", "observations", "federation", "operations",
-                                "tokens", "jobs", "coverage_sources", "custody"}
+                                "tokens", "jobs", "coverage_sources", "custody", "leases"}

@@ -99,6 +99,8 @@ class Identity:
         # The native push token capability (Reader API draft 28): served while [identity] is, with no configuration. A
         # test or an operator hook may flip it while the core runs; off, every operation is 404 and the lookup says so.
         self.push_native = True
+        # Offline leases: set by the app when the core has ``[leases]``; None, and both lease operations are 404.
+        self.leases = None
         # Endpoint discovery (``ses-stale``): ``stale_check(now)`` is set by the app when the core has discovery. A write
         # on an exchanged session is denied ``authorization_stale`` while it is True; a core without it is never stale.
         self.stale_check: Callable[[int], bool] | None = None
@@ -280,7 +282,7 @@ class Identity:
         if not await self.write(lambda c: store.take_counter(c, "mail_global", limit, window, now)):
             self.mail_global_tripped += 1
             log.warning("identity: the instance-wide mail cap (%d per %d s) is reached; a sign-in mail was not sent",
-                        limit, window)
+                        limit, window, extra={"limit": limit, "window_s": window})
             return
         self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),  # type: ignore[union-attr]
                                 purpose="login", lifetime="15 minutes"))

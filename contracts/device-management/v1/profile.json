@@ -419,7 +419,13 @@
   "device_id_contested",
   "device_contest_kept",
   "device_contest_retired",
-  "health_policy_changed"
+  "health_policy_changed",
+  "debug_started",
+  "debug_renewed",
+  "debug_ended",
+  "debug_expired",
+  "debug_ring_read",
+  "wifi_scan_read"
  ],
  "errors": {
   "bad_request": 400,
@@ -441,6 +447,7 @@
   "device_contested": 409,
   "subscription_limit": 409,
   "subscription_ended": 409,
+  "device_refused": 409,
   "offer_answered": 409,
   "offer_withdrawn": 409,
   "offer_expired": 409,
@@ -873,6 +880,34 @@
   {
    "id": "dm-logtail-audit",
    "text": "Every subscribe (`logtail_started`), renewal (`logtail_renewed`) and end (`logtail_ended`, by its caller or by the peer; `logtail_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and never a line. A subscribe and a renewal are refused with the audit down (`unavailable`); an end is never refused for the audit: the subscription ends at once and its entry, stamped with the time it ended, is written when the audit is back."
+  },
+  {
+   "id": "dm-debug",
+   "text": "A Fleet Owner of the device's fleet subscribes to its live debug output (`subscribeDebugTail`), reads one page of its debug ring (`readDebugRing`) and reads one page of the Wi-Fi networks it sees (`readWifiScan`). They are the capabilities `debug.read` (the tail and the ring) and `wifi.scan` (the scan, a write-class right because of what it shows), each the Fleet Owner's alone: a Device User, a member of the fleet and an Instance Admin who does not own it are `forbidden`, a caller with no relation `not_found`. The device must list `stream.debug` (the tail and the ring) or `diag.wifi.scan` (the scan), else `unsupported` (501), and be held online by the peer asked (else `not_reachable`); a device whose credentials are revoked is `device_revoked`. A debug tail is its creator's alone: anyone else, and a live log subscription, is told `not_found` when they renew, end or read it. None of the three is a job. A tail is read as a server-sent event stream, as the live log is: an `id` per event, a resume after `Last-Event-ID`, a heartbeat at least every 25 seconds, and one final `ended` event; the entries of the device's running boot come first, each marked `history`, and the live ones after them. The two capabilities are not rows of the allowlist `operations` and are not listed in a device's capabilities."
+  },
+  {
+   "id": "dm-debug-lease",
+   "text": "A debug tail has a lease of 900 seconds from its making or its last renewal, never longer and never added to what is left; the page renews it while it is open. It ends when its caller ends it (the page is left, `client`), when its lease runs out unrenewed (`expired`), when its caller no longer holds the right to the device (`authority`), when the device's credentials end by a revocation, a report of loss or a removal (`revoked`) and when the device moves to another fleet (`moved`), as a live log subscription does. After its end nothing is passed to it and it is not renewed (`subscription_ended`); a new one is made. A caller who lost the right is answered what the device rule tells them now."
+  },
+  {
+   "id": "dm-debug-content",
+   "text": "The Backend passes only entries of the device's own debug ring, and of each only the firmware's named members, `seq`, `up_ms`, `ts`, `sub`, `ev`, `code`, `dropped` and `cut`, and the entry's own fields, which the device sends flat beside them and the Backend passes under `fields`. An entry whose `seq` and `up_ms` are not whole numbers, or whose `sub` or `ev` is not a short name (a lower-case letter, then at most 31 of `a-z`, `0-9`, `.`, `_`, `-`), is withheld. Of the fields, a field passes only under a short lower-case name and as a whole number, a boolean, null or a short text (printable, at most 64 characters, so an SSID, a BSSID, a host name or an address passes), and only when it holds none of the secrets, keys, message texts, packets or positions the Backend holds (one of 8 characters or more anywhere in it, a shorter stored secret such as a PIN as a whole token); any other field is removed. Nothing else the device sent is copied, so no passphrase, credential, token, key, message text or position can pass. A device whose credentials are revoked passes nothing. The validator plants secrets, message texts and packets and fails when one is in a tail or a page of the ring."
+  },
+  {
+   "id": "dm-debug-bound",
+   "text": "At most two debug tails are open on one device and four by one caller at once (`subscription_limit`), counted apart from the live log subscriptions, and a tail keeps at most 200 entries for its reader, dropping the oldest. A resume after entries were dropped starts with one `gap` event that says how many were dropped after the reader's last event, under the id of the last of them, so that the client can show that some entries were not delivered."
+  },
+  {
+   "id": "dm-debug-audit",
+   "text": "Every debug subscribe (`debug_started`), renewal (`debug_renewed`) and end (`debug_ended`, by its caller or by the peer; `debug_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and every read of the ring (`debug_ring_read`) and of the scan (`wifi_scan_read`) one with the device and the fleet; none ever holds an entry or a network. A subscribe, a renewal and a read are refused with the audit down (`unavailable`), a read before the device is asked; an end is never refused for the audit: the tail ends at once and its entry, stamped with the time it ended, is written when the audit is back."
+  },
+  {
+   "id": "dm-debug-ring",
+   "text": "A read of the ring (`boot`, `this` or `previous`, and `from`, a whole number of 0 or more) and a read of the scan (`fresh`, a boolean, and `from`) each answer the page the device gave, with `next`: the `from` of the page after, or null on the last. A page of the ring is oldest first, 16 entries at most, each passed by the rule of a tail's entries; a boot the device has no ring of is an empty page. A page of the scan is strongest first, 16 networks at most and 48 in all, each network `ssid`, `bssid`, `channel`, `rssi`, `auth` (`open`, `wep`, `wpa`, `wpa2`, `wpa3`, `wpa2-wpa3` or `enterprise`) and `profile` (the device's own Wi-Fi profile it matches, or null), never a passphrase. A body of another shape is `invalid_value`, told only to a Fleet Owner of the device's fleet. Each read is asked of the device at once and the Backend keeps no page."
+  },
+  {
+   "id": "dm-debug-refused",
+   "text": "The device itself may refuse a debug subscribe, a read of the ring or a scan: the Backend answers 409 `device_refused` with the device's reason as the message (`enrolled-unsigned`, `untrusted-transport`, `bad_channel_nonce` or `refused`, and any other reason as `refused`), writes no audit entry and makes no subscription. The Backend's own rules come first (the right, the device's credentials, the body, the capability, the connection, the limits and the audit): a device is asked only when they all hold."
   },
   {
    "id": "dm-offer",
@@ -1437,6 +1472,14 @@
    "need": "The live log needs the device's own `logs` stream (`sub.start` with `stream: logs`, signed by a Deployment member, over a TLS-verified broker session or another link the firmware allows for the `posture` class), started while any subscription of the device is open, renewed within the firmware's lifetime of at most 600 seconds and stopped when the last one ends, and its events delivered to the peer that serves the tail."
   },
   {
+   "contract": "device-dispatch/v1 and the firmware",
+   "need": "The debug tail needs the device's own `debug` stream (`sub.start` with `stream: debug` and a `lifetime_s` of 10 to 600, sent again by the Backend before the device's subscription lapses while a tail is open, and `sub.stop` when the last one ends); the device sends the ring of its running boot with `history: true` and then live entries, and `dropped` counts the entries it dropped. The read of the ring needs its `debug.list` (`{boot, from}`, oldest first, with `next`) and the scan its `diag.wifi.scan` (`{fresh, from}`). They are the firmware's own debug contract (mecon-firmware docs/contract/DEBUG.md), which excludes passphrases, credentials, tokens, keys, message text, contact names and positions from the debug output. The device's own refusals (`enrolled-unsigned`, `untrusted-transport`, `bad_channel_nonce`, `refused`) are passed on as `device_refused`. Until a device lists `stream.debug` or `diag.wifi.scan` the operation is unsupported on it."
+  },
+  {
+   "contract": "device-dispatch/v1",
+   "need": "The catalogue's four link operations that carry the debug requests: the start and the stop of the `debug` stream (`sub.start` and `sub.stop`) and the two reads (`debug.list` and `diag.wifi.scan`), each as a dispatch operation with a signed request, the reads with a result correlated to the request and waited on until the device answers or its time ends, and the stream with its events delivered to the peer that serves the tail. This contract names them and does not add them; until they are in the catalogue a real Backend cannot serve the debug routes."
+  },
+  {
    "contract": "reader-api/v1",
    "need": "The accept of an offer is refused here, besides the Reader API's own refusals, for an offer made by account when the account is no longer in the fleet (`user_not_in_fleet`), when it holds five devices (`assignment_limit`) or an update is open on the device (`device_busy`), and when the audit is down (`unavailable`): the Reader API's accept needs an answer for each, with the offer still `pending`. The offer ids and the five states are shared as they are. An offer made to an address is listed to the account that holds the address, among its own offers, with nothing of the Reader API's list changed: it is an offer made to that account, from the moment it has one."
   },
@@ -1510,7 +1553,8 @@
   "The steps of an enrolment are read from the firmware's step-by-step enrolment over the cable (the integration document's section \"Enrolling over the cable, step by step\", read from a change to it that was not yet merged when this was written). It names the keys of a broker profile, the anchor as a CA of at most 1,920 characters or a fingerprint, and the Wi-Fi keys. It states no kind of value for a key, no bound on an SSID or a Wi-Fi secret and no form for a fingerprint: those are this contract's draft values (a port and a priority are numbers, a flag is a boolean, the rest text; an SSID of at most 32 bytes; a Wi-Fi secret of at most 128 characters; a fingerprint of 1 to 128 characters). The anchor in pieces (`ca_begin`, `ca_add`, `ca_end`) is not modelled.",
   "Whether the Backend gives the device a broker user and password in a bind is not decided here. The schema allows `user` and `pwd` in a broker profile and marks them secret, and the reference's profile has a host, a port and a flag only. Where a Backend does give them, they are in the answer of the bind, which a client must treat as secret.",
   "The cases replay one reference; no second implementation has run them.",
-  "Offers are not federated in the reference: an offer, its withdrawal and its answer are all at the peer that made it. The answer of the Reader API is modelled as a world step (`offer-answered`), not through that contract's requests, its session, CSRF token or Idempotency-Key; its own cases are the Reader API's."
+  "Offers are not federated in the reference: an offer, its withdrawal and its answer are all at the peer that made it. The answer of the Reader API is modelled as a world step (`offer-answered`), not through that contract's requests, its session, CSRF token or Idempotency-Key; its own cases are the Reader API's.",
+  "The firmware side of the debug output: the size of a page of the ring and of the scan (the reference pages 16 and 16), whether `from` is an offset or an entry number (the reference reads an offset), whether the one capability `stream.debug` also covers `debug.list` (the reference needs only that), and which fields each event carries (the reference passes any named field under the rule of `dm-debug-content`) are the firmware's debug contract's, not this one's."
  ],
  "decided": [
   {
@@ -2048,6 +2092,71 @@
    "authority",
    "revoked",
    "moved"
+  ]
+ },
+ "debug": {
+  "capability": "stream.debug",
+  "wifi_capability": "diag.wifi.scan",
+  "operations": [
+   {
+    "operation": "debug.read",
+    "allow": [
+     "fleet_owner"
+    ],
+    "kind": "stream",
+    "capability": "stream.debug",
+    "class": "read"
+   },
+   {
+    "operation": "wifi.scan",
+    "allow": [
+     "fleet_owner"
+    ],
+    "kind": "stream",
+    "capability": "diag.wifi.scan",
+    "class": "write"
+   }
+  ],
+  "lease_s": 900,
+  "max_per_device": 2,
+  "max_per_caller": 4,
+  "buffer": 200,
+  "end_reasons": [
+   "client",
+   "expired",
+   "authority",
+   "revoked",
+   "moved"
+  ],
+  "boots": [
+   "this",
+   "previous"
+  ],
+  "ring_page": 16,
+  "scan_page": 16,
+  "scan_max": 48,
+  "wifi_auth": [
+   "open",
+   "wep",
+   "wpa",
+   "wpa2",
+   "wpa3",
+   "wpa2-wpa3",
+   "enterprise"
+  ],
+  "refusals": [
+   "enrolled-unsigned",
+   "untrusted-transport",
+   "bad_channel_nonce",
+   "refused"
+  ],
+  "audit_actions": [
+   "debug_started",
+   "debug_renewed",
+   "debug_ended",
+   "debug_expired",
+   "debug_ring_read",
+   "wifi_scan_read"
   ]
  },
  "lifecycle": {

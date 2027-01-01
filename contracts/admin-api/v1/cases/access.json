@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.2",
+ "contract": "mecon-admin-api/1.0.0-draft.4",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -206,6 +206,15 @@
     },
     {
      "do": "call",
+     "op": "readEvents",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-gone",
      "expect": {
@@ -400,6 +409,15 @@
     },
     {
      "do": "call",
+     "op": "readEvents",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-gone-admin",
      "expect": {
@@ -594,6 +612,15 @@
     },
     {
      "do": "call",
+     "op": "readEvents",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-nobody",
      "expect": {
@@ -780,6 +807,15 @@
     {
      "do": "call",
      "op": "getProxyStatus",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
      "actor": "u-nobody",
      "expect": {
       "status": 401,
@@ -1013,6 +1049,15 @@
     },
     {
      "do": "call",
+     "op": "readEvents",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-owner-b",
      "expect": {
@@ -1199,6 +1244,15 @@
     {
      "do": "call",
      "op": "getProxyStatus",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
      "actor": "u-owner-b",
      "expect": {
       "status": 403,
@@ -1439,6 +1493,15 @@
     },
     {
      "do": "call",
+     "op": "readEvents",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
      "op": "getCapabilities",
      "actor": "u-outsider",
      "expect": {
@@ -1625,6 +1688,15 @@
     {
      "do": "call",
      "op": "getProxyStatus",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readEvents",
      "actor": "u-outsider",
      "expect": {
       "status": 403,

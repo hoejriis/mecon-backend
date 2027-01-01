@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.2",
+ "contract": "mecon-admin-api/1.0.0-draft.4",
  "synthetic": true,
  "group": "backup",
  "cases": [
@@ -208,7 +208,7 @@
   },
   {
    "id": "bak-04",
-   "title": "The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods",
+   "title": "The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods, and says whether an administrator set it",
    "rules": [
     "ad-retention"
    ],
@@ -221,12 +221,14 @@
       "status": 200,
       "body": {
        "observations_days": {
-        "configured": 365,
-        "effective": 365
+        "configured": 90,
+        "effective": 90,
+        "source": "default"
        },
        "coverage_days": {
         "configured": 365,
-        "effective": 365
+        "effective": 365,
+        "source": "default"
        },
        "disabled_account_days": 30,
        "marker_days": 30,
@@ -251,11 +253,13 @@
       "body": {
        "observations_days": {
         "configured": 1000,
-        "effective": 365
+        "effective": 365,
+        "source": "override"
        },
        "coverage_days": {
         "configured": 100,
-        "effective": 100
+        "effective": 100,
+        "source": "override"
        }
       }
      }
@@ -277,11 +281,41 @@
       "body": {
        "observations_days": {
         "configured": 366,
-        "effective": 365
+        "effective": 365,
+        "source": "override"
        },
        "coverage_days": {
         "configured": 364,
-        "effective": 364
+        "effective": 364,
+        "source": "override"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "retention",
+     "set": {
+      "observations_days": 90,
+      "coverage_days": null
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "observations_days": {
+        "configured": 90,
+        "effective": 90,
+        "source": "override"
+       },
+       "coverage_days": {
+        "configured": 365,
+        "effective": 365,
+        "source": "default"
        }
       }
      }

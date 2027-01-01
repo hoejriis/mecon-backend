@@ -414,9 +414,9 @@ MUTANTS = [
      [('            if request_id in self.sent and not retry:', '            if False:')]),
     ("b6", "a lost broker ends the device's online on another broker", W,
      [('                if row is not None and row["said_online"] and row["broker"] == broker:\n'
-       '                    devices_api.record_presence(c, d, False, row["source"], broker, now)',
+       '                    self._record(c, d, False, row["source"], broker, now)',
        '                if row is not None and row["said_online"]:\n'
-       '                    devices_api.record_presence(c, d, False, row["source"], row["broker"], now)')]),
+       '                    self._record(c, d, False, row["source"], row["broker"], now)')]),
     ("b7", "a request is sent to every attached broker", B,
      [('            mid = self.links[broker].publish(f"mecon/{topic_id}/req", payload, qos=REQ_QOS, retain=False)',
        '            for other in sorted(self.attached):\n'

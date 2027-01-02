@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "mecon-processing"
 version = "0.1.0"
 description = "Observation processor for MECON: committed raw captures to packets, receptions and hourly aggregates"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 dependencies = ["cryptography==50.0.2"]
 
 [project.scripts]

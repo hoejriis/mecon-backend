@@ -1,5 +1,6 @@
 """Tests for scripts/schedule_moved.py (Issue #384): an unmoved nightly skips every job, anything else runs in full."""
 import contextlib
+import datetime
 import io
 import re
 import os
@@ -135,6 +136,42 @@ class Workflows(unittest.TestCase):
                 self.assertIn("|| github.event_name == 'schedule'\n", scope, name)
             self.assertEqual(re.findall(r"schedule_moved\.py (\S+)", scope), [name], name)
         self.assertEqual(len(seen), 8, seen)
+
+
+class Nights(unittest.TestCase):
+    """Core and the other sets take turns (Issue #384): together they need more hours than one night has."""
+    EVEN = {"capture.yml", "ci.yml", "connector.yml", "contracts.yml", "coverage.yml", "processing.yml", "reader-backend.yml"}
+
+    def crons(self):
+        out = {}
+        for name in sorted(os.listdir(Workflows.WF)):
+            with open(os.path.join(Workflows.WF, name), encoding="utf-8") as f:
+                text = f.read()
+            if "\n  schedule:\n" in text and "schedule_moved.py" in text:
+                out[name], = re.findall(r"(?m)^    - cron: '([^']+)'", text)
+        return out
+
+    @staticmethod
+    def days(field):
+        """The days of the month of `a-b/step`, the one form these workflows use."""
+        a, b, step = map(int, re.fullmatch(r"(\d+)-(\d+)/(\d+)", field).groups())
+        return set(range(a, b + 1, step))
+
+    def test_every_night_starts_core_or_all_the_others_and_never_both(self):
+        crons = self.crons()
+        self.assertEqual(set(crons), self.EVEN | {"core.yml"})
+        day = datetime.date(2027, 1, 1)
+        while day.year < 2029:  # a leap year and every month length
+            starts = {name for name, c in crons.items() if day.day in self.days(c.split()[2])}
+            self.assertIn(starts, (self.EVEN, {"core.yml"}), day)
+            day += datetime.timedelta(1)
+
+    def test_every_set_starts_before_midnight_so_its_date_is_its_nights(self):
+        for name, c in self.crons().items():
+            minute, hour, _, month, weekday = c.split()
+            self.assertEqual((month, weekday), ("*", "*"), name)  # a weekday beside a day of the month means "or" in cron
+            self.assertIn(int(hour), (22, 23), name)
+            self.assertTrue(0 <= int(minute) < 60, name)
 
 
 if __name__ == "__main__":

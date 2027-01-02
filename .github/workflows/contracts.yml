@@ -10,7 +10,7 @@ on:
   # .github/ci/guarded-mutation/README.md), each whole, because these scripts take no id list. Advisory. Every mutant runs on demand
   # and on a pull request labelled full-ci; other pull requests and pushes run the changed-line mutants.
   schedule:
-    - cron: '45 22 * * *'
+    - cron: '45 22 2-30/2 * *'
   workflow_dispatch:
 env:
   # The live contracts, contracts/<name>/v1: scripts/test_trigger_paths.py fails when this list and the directories differ.

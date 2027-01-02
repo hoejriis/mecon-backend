@@ -10,10 +10,10 @@ on:
   push:
     branches: [main, 'train/**']
     paths: ['reader/**', 'contracts/reader-api/**', 'contracts/admin-api/**', 'contracts/device-management/**', 'contracts/endpoint-discovery/**', 'contracts/observations/**', 'contracts/scripts/**', 'deploy/Caddyfile', 'deploy/reader-headers.caddy', 'scripts/reader_caddy_check.sh', 'scripts/image_tar_check.py', '.github/workflows/ci.yml', '!**/*.md', '!docs/**']
-  # The nightly run covers only the guarded mutants (.github/ci/guarded-mutation/); a manual run covers every mutant.
+  # The scheduled run (even days of the month; docs/CI.md, "Nightly runs") covers only the guarded mutants (.github/ci/guarded-mutation/); a manual run covers every mutant.
   # Pull requests and pushes to main run only the mutants on the lines they change.
   schedule:
-    - cron: '30 22 * * *'
+    - cron: '30 22 2-30/2 * *'
   workflow_dispatch:
 
 permissions:

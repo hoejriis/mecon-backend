@@ -6,12 +6,10 @@ on:
   push:
     branches: [main, 'train/**']
     paths: ['core/**', 'contracts/endpoint-discovery/**', 'contracts/device-management/**', 'contracts/broker/**', 'contracts/access-tokens/**', 'contracts/device-dispatch/**', 'contracts/job-lifecycle/**', 'contracts/identity-custody/**', 'contracts/fleet-receivers/**', 'contracts/settings-scopes/**', 'contracts/admin-api/**', '.github/workflows/core.yml', 'deploy/public-core-test/**', 'deploy/throwaway/**', 'scripts/core_process_check.sh', 'scripts/smoke.sh', '!**/*.md', '!docs/**']
-  # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run nightly (staggered across
-  # workflows inside 22:30-02:00 UTC so pull requests keep runner slots), and a manual run runs every mutant; the nightly results are advisory.
-  # Core starts first, at 22:05, ahead of ci.yml and contracts.yml: its 24 shards need about six hours of the one night
-  # slot. Back to 23:00 when the core nightly timing check ends (2027-01-05).
+  # Pull requests and pushes run only the mutants on changed lines; the guarded mutants run on the schedule (odd days
+  # of the month, the other sets on the even ones; docs/CI.md, "Nightly runs"), and a manual run runs every mutant; the scheduled results are advisory.
   schedule:
-    - cron: '5 22 * * *'
+    - cron: '5 22 1-31/2 * *'
   workflow_dispatch:
 permissions:
   contents: read

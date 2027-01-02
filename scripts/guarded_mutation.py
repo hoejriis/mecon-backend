@@ -229,7 +229,7 @@ NIGHT_OFFSET_S = 12 * 3600  # a night runs from 12:00 to 12:00 UTC, so every job
 
 
 def night_of(now):
-    """The number of the night that `now` (seconds since the epoch, UTC) belongs to. The nightly window is 22:30-02:00 UTC
+    """The number of the night that `now` (seconds since the epoch, UTC) belongs to. The nightlies start at 22:05-23:50 UTC
     and a queued shard may start hours later; counting nights from noon keeps all of them on one number."""
     return int((now - NIGHT_OFFSET_S) // 86400)
 
@@ -237,7 +237,8 @@ def night_of(now):
 def rotation(ordered, guarded, nights, night):
     """(ids to run, the slice i of `nights`, the slice's ids, the number of mutants outside the guarded list): the
     guarded ids plus every `nights`-th of the others from slice i = night % nights + 1, in list order, so `nights`
-    consecutive nights run each mutant outside the guarded list exactly once."""
+    consecutive nights run each mutant outside the guarded list exactly once, and so do `nights` alternate nights while
+    `nights` is odd (a set runs every second night, docs/CI.md)."""
     i = night % nights + 1
     rest = [x for x in ordered if x not in guarded]
     part = set(rest[i - 1::nights])

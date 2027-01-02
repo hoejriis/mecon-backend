@@ -199,11 +199,14 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
 
 - The mutation workflows (`CI`, `core`, `connector`, `contracts`, `reader-backend`, `capture`, `coverage`,
   `processing`) have a schedule.
+- **The sets take turns, because together they need more hours than one night has** (an owner decision, Issue
+  #384). `core` starts on the odd days of the month, every other set on the even ones, all between 22:05 and 23:50 UTC.
+  After a 31st `core` runs two nights in a row, since the 1st is odd too, and the others wait one night more.
 - A nightly run executes the guarded mutants and a seventh of the others. The guarded mutants are listed in
   `.github/ci/guarded-mutation/<script>.yml`, one file per mutation script: security and authentication, authority, destructive or irreversible logic, and
-  regression tests of fixed bugs; they run every night. Every other mutant of the Python and Reader scripts (the
-  `unsure` and `not_guarded` groups and the unclassified ones) runs one night in seven:
-  `guarded_mutation.py ids <script> --rotate 7` adds every seventh of them, and the slice moves one a night, counted
+  regression tests of fixed bugs; they run on every night of their set. Every other mutant of the Python and Reader scripts (the
+  `unsure` and `not_guarded` groups and the unclassified ones) runs on one of its set's nights in seven, so about every two weeks:
+  `guarded_mutation.py ids <script> --rotate 7` adds every seventh of them, and the slice is the night's number modulo seven, counted
   from 12:00 UTC so every job of one nightly takes the same slice. The job log names the slice ("nightly rotation
   i/7 of <script>: k of the n mutants outside the guarded list ..."). A pull request that samples a script-only change
   leaves the rest to this rotation. For the contracts, whole guarded scripts run, and device management runs one

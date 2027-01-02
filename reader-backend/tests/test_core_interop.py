@@ -99,10 +99,12 @@ def test_a_request_has_the_same_id_and_account_in_the_facades_and_the_cores_log(
     assert core <= facade
 
 
-# The reader-core cases the core serves today (listDevices, readEvents, listIdentities and the conversation reads). reads-10 also needs
-# listContacts, which the core does not serve; its other steps are in the core's own tests.
+# The reader-core cases the core serves today (sign-in, listDevices, readEvents, listIdentities, the conversation reads and the leases).
+# reads-10 also needs listContacts, which the core does not serve; its other steps are in the core's own tests. Twelve more session
+# cases need runner actions the driver has no hook for.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["session-01", "transport-01", "reads-01", "reads-02", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = [*(f"session-{n:02d}" for n in (1, 3, 4, 8, 10, 11, 12, 16, 20)),
+              "transport-01", "reads-01", "reads-02", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}

@@ -1,6 +1,8 @@
 # Continuous integration
 
-How the checks on a pull request and on `main` work. The workflows are in `.github/workflows/`.
+How the checks on a pull request and on `main` work. The workflows are in `.github/workflows/`, and [development](DEVELOPMENT.md#continuous-integration) has one line on each.
+
+**The mode now:** a pull request runs lint, unit tests and the build. The merge train then tests a candidate (`train/*`), which is `main` with the batch on top, with the full set of tests, and only a green candidate reaches `main`. During the nightly-only mutation trial, to the middle of January 2027, no mutant runs on a pull request or a candidate. What [mutation runs on a pull request](ci/mutation.md) says about labels applies only while the merge train is off.
 
 Each topic has its own document, so two changes on different topics do not touch the same file.
 

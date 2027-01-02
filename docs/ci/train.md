@@ -10,7 +10,7 @@
   with `main` (`scripts/ci_push_base.py`). With neither, every mutant runs.
 - In the contracts scripts and the Reader's, a candidate never runs a whole set for a changed `always` file. A
   selection of every mutant runs a capped sample, whatever caused it, a changed test, helper or fixture included: the
-  mutants on changed lines, the list entries the batch touches, and one in 20 of the others. In `contracts` the plan job
+  mutants on changed lines, the list entries the batch touches, and one in 20 of the others. In `contracts` the plan
   leaves those scripts to the changed-lines job; only the selector's own set (a change under `contracts/scripts/lib`)
   and an unreadable `always` list run sharded. Device management keeps its own sample of one in 20, and the Python
   scripts have no candidate rule. The nightly and manual runs cover the rest.

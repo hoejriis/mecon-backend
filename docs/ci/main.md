@@ -20,7 +20,7 @@
   (its name ends in `-go`) that carries the condition. The forge hands every job with an `if` to a
   runner just to evaluate it, but it skips a job with no `if` on the server as soon as a job it needs is skipped. So a
   push to `main` or an unlabelled pull request skips one go job, and every shard with it, without queueing the shards
-  for runners. In core, reader-backend and `CI` the go jobs ask the test job's plan instead. The shards never need `scope`, which a manual run skips and which would skip the shards there;
+  for runners. In core, reader-backend, `CI` and contracts the go jobs ask the test job's plan instead. The shards never need `scope`, which a manual run skips and which would skip the shards there;
   the connector's go job forwards the two `scope` outputs its shard steps read.
 - The go jobs and the mutation aggregates (`mutation-all` in core and contracts, `reader-mutation`) run on the `short`
   runners, as the `scope` jobs do, so they do not wait in the shards' queue (Issue #479). `short` has little room: a job

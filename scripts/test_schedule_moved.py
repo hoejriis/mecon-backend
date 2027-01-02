@@ -176,7 +176,7 @@ class Judged(unittest.TestCase):
 class Workflows(unittest.TestCase):
     """Every component workflow with a schedule asks about its own file, from a scope job that runs on the schedule
     (in the one-job components a step of the test job, which runs on every event: Issue #401)."""
-    ONE_JOB = {"core.yml": "test", "reader-backend.yml": "test", "ci.yml": "reader"}
+    ONE_JOB = {"core.yml": "test", "reader-backend.yml": "test", "ci.yml": "reader", "contracts.yml": "validate"}
     WF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
 
     def test_each_scheduled_component_workflow_checks_its_own_runs(self):

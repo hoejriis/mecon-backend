@@ -151,12 +151,11 @@ class Workflows(unittest.TestCase):
             self.assertNotIn('            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit',
                              text.replace('ci_push_base.py" "$BEFORE")  # a merge-train candidate diffs against the main it was built on\n'
                                           '            if [ -z "$BEFORE" ]', "HELPER"), name)
-        self.assertIn('base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")', self.text("contracts"))
         self.assertIn('base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$PUSH_BEFORE")', self.text("gate"))
 
     # These are one job on a pull request (Issue #401): their scope is a step of the job that tests, named here, which has
     # no `if`, so a train push runs it; the other components keep a scope job of their own.
-    ONE_JOB = {"core": "test", "reader-backend": "test", "ci": "reader"}
+    ONE_JOB = {"core": "test", "reader-backend": "test", "ci": "reader", "contracts": "validate"}
 
     def scope_of(self, name, text):
         if name in self.ONE_JOB:
@@ -236,7 +235,7 @@ class Workflows(unittest.TestCase):
             for step in ("      - name: Which mutants run\n", "      - name: Mutation check ("):
                 cond = text.split(step, 1)[1].split("        if: ", 1)[1].split("\n", 1)[0]
                 self.assertIn(self.MAIN_PUSH, cond, f"{name}: {step.strip()}")
-        for name in ("contracts", "connector"):
+        for name in ("connector",):
             gos = [b for b in re.split(r"\n  (?=[a-z][\w-]*:\n)", self.text(name))[1:] if b.split(":", 1)[0].endswith("-go")]
             self.assertTrue(gos, name)
             for job in gos:

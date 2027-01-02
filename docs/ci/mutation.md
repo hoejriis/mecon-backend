@@ -10,7 +10,7 @@
     It keeps the label if a review already approves the new head.
   - An approval counts when it names the head commit, is not dismissed, and is that reviewer's newest approval or change
     request on that commit. `full-ci` needs the same approval, but a push does not remove it.
-  - Each workflow's `scope` job (in core and reader-backend a step of the `test` job, in `CI` of the `reader` job) reads the label and the reviews and writes the outputs `mutation` and
+  - Each workflow's `scope` job (in core and reader-backend a step of the `test` job, in `CI` of the `reader` job, in contracts of the `validate` job) reads the label and the reviews and writes the outputs `mutation` and
     `mutation_marker`; each test job's verdict then carries `mutation=on|off|early|na`, and the gate fails `off` and
     `early`, since a skipped job reports success. While a newer run of the same workflow on the same head has not
     ended (the label event's run), the gate waits for it instead ("a newer run is queued"); a failed test or a
@@ -21,7 +21,7 @@
     it. A push cancels both. A run for an added label is never skipped as a whole: a skipped job reports success on the
     same context, and would cover a failed or waiting `mutation-all`.
 - A run that a label started takes over the test verdict an earlier run posted for the same head and component, and runs
-  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core, reader-backend and `CI` have it in their one test job) writes the output `inherited_tests`, the test
+  only the mutation jobs (Issue #455): the `scope` job's `inherit` step (core, reader-backend, `CI` and contracts have it in their one test job) writes the output `inherited_tests`, the test
   job skips its test steps, and its verdict reads `tests=N mutation=on inherited`. It does so only when the newest
   verdict of that head is green with tests above 0 and the test job's own status is not red; otherwise the tests run.
   Capture, coverage and processing run their mutants in the test job, which then still sets up its environment.
@@ -62,7 +62,11 @@
   selected mutants and posts the verdict. Up to 60 mutants run in `reader-mutation-changed`, with one install and one
   control run; more, which would not fit in 45 minutes, run in twelve shards that `reader-mutation` judges. A changed
   Reader test selects every mutant, so it means the shards. Nightly and manual runs always use the shards. The gate waits
-  for the one job the verdict names. The other components still have separate `scope` jobs, and contracts a `plan` job.
+  for the one job the verdict names.
+- In contracts, a pull request runs one `validate` job and, when mutants run, `mutation-changed`, the shards of the
+  scripts that run whole, or both, judged by `mutation-all` (Issue #401). The `validate` job decides the scope, runs
+  lint, the validators and the unit tests, plans the mutants and posts the verdict. The gate waits for `mutation-all`
+  only when the verdict names it. The other components still have separate `scope` jobs.
 - In the connector, the four mutation shards `mutation-1` to `mutation-4` gate a labelled pull request the same way (Issue
   #554): the test verdict names them when the run starts them, and each ends by re-evaluating the gate.
 - In the contracts scripts and the Reader's (`contracts/scripts/lib/select-changed.mjs`), a pull request whose

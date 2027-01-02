@@ -2,7 +2,7 @@
 /**
  * Prints the first changed path that makes some mutation script select every one of its mutants, and nothing when
  * there is none. With --scripts it prints instead which scripts run whole: `all`, or their file names separated by
- * spaces, or nothing. contracts.yml's plan job runs it to decide which sets run whole, sharded; every other script
+ * spaces, or nothing. contracts.yml's validate job runs it after the tests to decide which sets run whole, sharded; every other script
  * then runs on the changed lines only.
  *
  * A script selects every mutant when a file in its `always` list changes (the script, its tests, the helpers its
@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import { changedEntries, isCandidate, parseDiff } from './select-changed.mjs';
 
 const DIR = 'contracts/scripts';
-// This planner runs only in the plan job: no mutant runs against it and no script selects with it, so a change to
+// This planner runs only in that planning step: no mutant runs against it and no script selects with it, so a change to
 // it alone is not a reason for a full run (else the change that adds or edits it forces every set on its own PR).
 const SELF = `${DIR}/lib/always-hit.mjs`;
 // The set that guards the shared selector: it runs whole on any change under scripts/lib.

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { entrySpans, listSpan } from './scripts/lib/select-changed.mjs';
 import { diffSince, firstHit, hitScripts } from './scripts/lib/always-hit.mjs';
 
-// The planner reads repository paths, as the plan job runs it from the repository root.
+// The planner reads repository paths, as the workflow runs it from the repository root.
 process.chdir(new URL('..', import.meta.url).pathname);
 const DIR = 'contracts/scripts';
 
@@ -112,7 +112,7 @@ test('on a candidate a shared helper still runs the selector\'s own set whole', 
   assert.deepEqual(hitScripts([...HITS, 'contracts/scripts/lib/run-tests.mjs'], DIR, null, true), ['mutation-select-changed.mjs']);
 });
 
-test('the plan job\'s command routes by event and ref', () => {
+test('the planning step\'s command routes by event and ref', () => {
   const plan = (GITHUB_EVENT_NAME, GITHUB_REF) => {
     const r = spawnSync('node', [`${DIR}/lib/always-hit.mjs`, '--scripts'], {
       encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME, GITHUB_REF, BASE: '', CHANGED: HITS.join('\n') },

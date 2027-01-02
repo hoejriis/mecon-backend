@@ -35,33 +35,38 @@ concurrency:
   # The forge triggers on `labeled` but calls the action `label_updated`, and a removal `label_cleared`.
   cancel-in-progress: ${{ github.event_name == 'schedule' || github.event_name == 'pull_request' && (!contains(github.event.action, 'label') || (github.event.action == 'labeled' || github.event.action == 'label_updated') && (github.event.label.name == 'mutation' || github.event.label.name == 'full-ci')) }}
 jobs:
-  # A push to main whose pull request already ran the heavy jobs on the same content runs only the gate subset (lint,
-  # unit tests, build): scripts/ci_main_scope.py decides, and answers full=true whenever it is in doubt and for every
-  # event that is not a push to main. The job runs only on a push to main; elsewhere it is skipped and the jobs that
-  # need it treat empty outputs as "run everything" (full != 'false').
-  scope:
-    # A nightly runs it too: on the commit the last finished nightly already tested, every job skips (Issue #384).
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/train/'))) || github.event_name == 'schedule'
-    runs-on: short
-    timeout-minutes: 10
+  # One job per component on a pull request (Issue #401): scope, lint, validation, unit tests, which mutation scripts run
+  # and the verdict. Its outputs `shards` and `changed` say whether `mutation` and `mutation-changed` start: `on` or `none`.
+  validate:
     permissions:
       contents: read
-      statuses: read
       pull-requests: read
+      statuses: write
+    runs-on: mecon-public
     outputs:
-      inherited_tests: ${{ steps.inherit.outputs.inherited_tests }}
       full: ${{ steps.scope.outputs.full }}
       run: ${{ steps.scope.outputs.run }}
-      mutation: ${{ steps.scope.outputs.mutation }}
-      mutation_marker: ${{ steps.scope.outputs.mutation_marker }}
+      shards: ${{ steps.mutants.outputs.shards }}
+      changed: ${{ steps.mutants.outputs.changed }}
+      base: ${{ steps.mutants.outputs.base }}
+      scripts: ${{ steps.mutants.outputs.scripts }}
+      rotate: ${{ steps.mutants.outputs.rotate }}
+    timeout-minutes: 45  # CI rule 5: no job over 45 min
+    defaults:
+      run:
+        working-directory: contracts
     steps:
       - uses: actions/checkout@v4
-        continue-on-error: true  # the scope job never fails: with no answer every job runs, as before
         with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - id: scope
+          fetch-depth: 0  # the scope step diffs against the base branch's commit
+      # A pull request: does its own diff touch this workflow's paths, and do its mutants run (ci_gate.py scope)? A push to
+      # main whose pull request ran the heavy jobs on the same content answers full=false (ci_main_scope.py). A nightly on
+      # the commit the last finished nightly already tested answers run=false (schedule_moved.py, Issue #384). With no
+      # answer everything runs; when `run` is false every later step is skipped, and no mutation job starts.
+      - name: Scope
+        id: scope
         continue-on-error: true
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ github.workflow }}
@@ -86,34 +91,23 @@ jobs:
             printf 'full=true\nmutation=false\n' >> "$GITHUB_OUTPUT"; echo "train candidate: tests and build, no mutants"
           elif [ "$EVENT" = schedule ]; then
             python3 scripts/schedule_moved.py contracts.yml >> "$GITHUB_OUTPUT" || echo "moved=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             python3 scripts/ci_main_scope.py --workflow "$WORKFLOW" || echo "full=true" >> "$GITHUB_OUTPUT"
           fi
-      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): the test job then
-      # takes over that verdict and only the mutation jobs run. No output means the tests run.
+      # A label event starts this workflow again on a head whose tests may have run already (Issue #455): this job then takes
+      # over that verdict and only plans the mutants. No output means the tests run.
       - id: inherit
-        if: github.event_name == 'pull_request' && contains(github.event.action, 'label')
+        if: steps.scope.outputs.run != 'false' && github.event_name == 'pull_request' && contains(github.event.action, 'label')
         continue-on-error: true
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/ci_gate.py inherit --component contracts
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha }}"
-
-  validate:
-    permissions:
-      contents: read
-      statuses: write
-    runs-on: mecon-public
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
-    defaults:
-      run:
-        working-directory: contracts
-    steps:
-      - uses: actions/checkout@v4
       - name: Gate waits for this run (a re-run of a green job is pending again until it posts its verdict)
+        if: steps.scope.outputs.run != 'false'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,18 +116,18 @@ jobs:
           --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - uses: actions/setup-node@v4
-        if: ${{ !needs.scope.outputs.inherited_tests }}
+        if: steps.scope.outputs.run != 'false'  # planning the mutants needs Node too
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: contracts/package-lock.json
       - name: Install, lint, validate and unit tests
-        if: ${{ !needs.scope.outputs.inherited_tests }}
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         working-directory: .
         run: make check-contracts
       # The single mutation-changed job loops over scripts/mutation-*.mjs, so it needs no list; this check covers the full-run matrix.
       - name: Every mutation script is in the matrix
-        if: ${{ !needs.scope.outputs.inherited_tests }}
+        if: steps.scope.outputs.run != 'false' && !steps.inherit.outputs.inherited_tests
         run: |
           missing=0
           for f in scripts/mutation-*.mjs; do
@@ -141,51 +135,30 @@ jobs:
             grep -q "script: $s }" ../.github/workflows/contracts.yml || { echo "not in the mutation matrix: $s"; missing=1; }
           done
           exit $missing
-      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
-        if: always()
+      # After the tests, so a red one ends the job before anything heavy is planned.
+      # shards=on: nightly (guarded scripts only), manual, a pull request labelled full-ci, or no usable base commit (every mutant
+      #   runs), with scripts=all; or a change to some scripts' always files: only those scripts run whole (`scripts` lists them).
+      #   Not on a merge-train candidate (a push to train/*, Issue #583): there those scripts stay in the changed-lines job, which
+      #   samples them; only the selector's own set (a change under scripts/lib) and scripts=all still run whole. always-hit.mjs
+      #   decides this from GITHUB_EVENT_NAME and GITHUB_REF.
+      # changed=on: one job runs every script that does not run whole, on the changed lines only, against `base`.
+      - name: How the mutants run (whole scripts in shards, one job for the changed lines, both, or none)
+        if: steps.scope.outputs.run != 'false'
+        id: mutants
         working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}"
-          --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (needs.scope.outputs.mutation_marker || 'on') || 'na' }}"
-          --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}"
-          --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log
-          --inherited-tests "${{ needs.scope.outputs.inherited_tests }}"
-
-  # Decides whether this run is a full one. Runs on the short lane; the runner has node and python.
-  # full=true: nightly (guarded scripts only), manual, a pull request labelled full-ci, or no usable base commit (every mutant runs, sharded),
-  #   with scripts=all; or a change to some scripts' always files: only those scripts run whole (scripts lists them), sharded, and the
-  #   changed-lines job covers the rest against `base`. Not on a merge-train candidate (a push to train/*, Issue #583):
-  #   there those scripts stay in the changed-lines job, which samples them; only the selector's own set (a change under
-  #   scripts/lib) and scripts=all still run whole. always-hit.mjs decides this from GITHUB_EVENT_NAME and GITHUB_REF.
-  # full=false: one job runs every script on the changed lines only, against `base`.
-  plan:
-    runs-on: short
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      full: ${{ steps.plan.outputs.full }}
-      base: ${{ steps.plan.outputs.base }}
-      scripts: ${{ steps.plan.outputs.scripts }}
-      rotate: ${{ steps.plan.outputs.rotate }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL: ${{ steps.scope.outputs.full }}
+          MUTATION: ${{ steps.scope.outputs.mutation }}
         run: |
-          full() { echo "$1"; { echo "full=true"; echo "base="; echo "scripts=all"; } >> "$GITHUB_OUTPUT"; exit 0; }
+          plan() { { echo "shards=$1"; echo "changed=$2"; echo "base=$3"; echo "scripts=$4"; } >> "$GITHUB_OUTPUT"; echo "$5"; exit 0; }
+          full() { plan on none "" all "$1"; }
+          if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || [ "$FULL" = false ] || [ "$MUTATION" = false ]; then
+            plan none none "" "" "no mutants in this run"
+          fi
           # The part of the device-management set a full run takes (its whole set does not fit its shards): one of seven
           # by the day, read once here so that every shard of a run takes the same part, even past midnight.
           echo "rotate=$(( $(date -u +%s) / 86400 % 7 + 1 ))/7" >> "$GITHUB_OUTPUT"
@@ -193,46 +166,58 @@ jobs:
             workflow_dispatch) full "$EVENT: every mutant runs" ;;
             schedule) full "$EVENT: the guarded scripts run whole" ;;
           esac
-          if [ "$EVENT" = push ]; then
-            base=$(python3 "$GITHUB_WORKSPACE/scripts/ci_push_base.py" "$BEFORE")  # a merge-train candidate diffs against the main it was built on
-            [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] && full "no previous commit: every mutant runs"
-          else
+          if [ "$EVENT" = pull_request ]; then
             # The runner sets GITHUB_API_URL to the forge's API; plain curl, no CLI needed.
-            labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/${{ github.repository }}/issues/$PR/labels" \
-              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of JSON.parse(s))console.log(l.name)})') \
-              || labels=full-ci
+            labels=$(curl -sfS -H "Authorization: token $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR/labels" \
+              | python3 -c 'import json,sys; print("\n".join(l["name"] for l in json.load(sys.stdin)))') || labels=full-ci
             if printf '%s\n' "$labels" | grep -qx full-ci; then full "full-ci: every mutant runs"; fi
-            # The forge checks out the pull request head, not a merge commit; diff against the base branch's commit.
-            base="$BASE_SHA"
-            [ -z "$base" ] && full "no base commit: every mutant runs"
           fi
-          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base" || full "cannot fetch $base: every mutant runs"
+          # A merge-train candidate diffs against the main it was built on (scripts/ci_push_base.py).
+          if [ "$EVENT" = push ]; then BASE=$(python3 scripts/ci_push_base.py "$BASE"); fi
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then full "no base commit: every mutant runs"; fi
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE" || full "cannot fetch $BASE: every mutant runs"
           # From where the head left that commit, so that what the base branch gained meanwhile plans nothing (Issue #315).
-          base=$(python3 scripts/mutation_select.py --merge-base "$base") || full "no merge base read: every mutant runs"
+          BASE=$(python3 scripts/mutation_select.py --merge-base "$BASE") || full "no merge base read: every mutant runs"
           # A change to a file a script lists as `always` (the script, its tests, the helpers its mutants run against)
           # selects that script, and only that script: those sets run in the sharded job, and the changed-lines job runs
           # the other scripts. A change to a script's own file inside its mutant list selects only the entries it touches
           # (the changed-lines job), and a change to the shared code in scripts/lib runs the selector's own set whole.
-          changed=$(git diff --name-only "$base" HEAD) || full "cannot diff against $base: every mutant runs"
-          scripts=$(BASE="$base" CHANGED="$changed" node contracts/scripts/lib/always-hit.mjs --scripts) || full "cannot read the always lists: every mutant runs"
-          [ "$scripts" = all ] && full "an unreadable always list: every mutant runs, sharded"
+          changed=$(git diff --name-only "$BASE" HEAD) || full "cannot diff against $BASE: every mutant runs"
+          scripts=$(BASE="$BASE" CHANGED="$changed" node contracts/scripts/lib/always-hit.mjs --scripts) || full "cannot read the always lists: every mutant runs"
+          if [ "$scripts" = all ]; then full "an unreadable always list: every mutant runs, sharded"; fi
           if [ -n "$scripts" ]; then
-            echo "always files changed: these scripts run whole, sharded: $scripts; the changed-lines job runs the rest"
-            { echo "full=true"; echo "base=$base"; echo "scripts=$scripts"; } >> "$GITHUB_OUTPUT"
-            exit 0
+            plan on on "$BASE" "$scripts" "always files changed: these scripts run whole, sharded: $scripts; the changed-lines job runs the rest"
           fi
-          echo "changed lines since $base: one job runs every script"
-          { echo "full=false"; echo "base=$base"; echo "scripts="; } >> "$GITHUB_OUTPUT"
+          plan none on "$BASE" "" "changed lines since $BASE: one job runs every script"
+      - name: Post the test verdict (the gate check reads it; a skipped job posts none)
+        if: ${{ always() && steps.scope.outputs.run != 'false' }}
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHARDS: ${{ steps.mutants.outputs.shards }}
+          CHANGED: ${{ steps.mutants.outputs.changed }}
+        # `--await` names the aggregate when a mutation job follows this one, so the gate waits for exactly that. A nightly
+        # run names none: its mutants are advisory and must not hold main's gate. A manual run is advisory too and posts no
+        # verdict at all (Issue #419).
+        run: |
+          await=""
+          if [ "$SHARDS" = on ] || [ "$CHANGED" = on ]; then await="mutation-all"; fi
+          case "$EVENT" in schedule|workflow_dispatch) await="" ;; esac
+          python3 scripts/ci_gate.py verdict --component contracts --state "${{ job.status }}" --await "$await" \
+            --mutation "${{ github.event_name == 'pull_request' && vars.MERGE_TRAIN != 'on' && (steps.scope.outputs.mutation_marker || 'on') || 'na' }}" \
+            --api "${{ github.server_url }}/api/v1" --repo "${{ github.repository }}" \
+            --sha "${{ github.event.pull_request.head.sha || github.sha }}" --log contracts/npm-test.log \
+            --inherited-tests "${{ steps.inherit.outputs.inherited_tests }}"
 
   # Each contract's mutation check runs as its own job, in parallel. Run one after another in a
   # single job they took over four hours; each is independent of the others.
   mutation-go:
-    # Decides whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # Decides on a short runner whether the mutation shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
     # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
-    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
-    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
-    needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && needs.plan.outputs.full == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    # a push to main or an unlabelled pull request would queue for a long runner only to be skipped.
+    needs: validate
+    if: ${{ !failure() && !cancelled() && needs.validate.outputs.shards == 'on' }}
     runs-on: short
     timeout-minutes: 5
     permissions:
@@ -241,7 +226,7 @@ jobs:
       - run: echo "the shards run"
 
   mutation:
-    needs: [mutation-go, plan, validate]
+    needs: [mutation-go, validate]
     # no `if`: mutation-go decides (Issue #443)
     # The mutation shards run on the mecon-be-ci label: the repository's own runners and the owner-level pool carry it
     # (the pool never takes ubuntu-latest), all with the same image, so shards get every slot this repository can use.
@@ -305,7 +290,7 @@ jobs:
       # when the plan names all scripts, else only the scripts the plan names. A shard that does not run skips every step.
       - id: pick
         env:
-          SCRIPTS: ${{ needs.plan.outputs.scripts }}
+          SCRIPTS: ${{ needs.validate.outputs.scripts }}
           SCRIPT: ${{ matrix.script }}
           NIGHTLY: ${{ matrix.nightly && 'true' || 'false' }}
         working-directory: .
@@ -337,10 +322,10 @@ jobs:
           # to its tests or helpers every mutant, and in device management the mutants whose tests execute a changed line
           # (its reach map). The selector's own set runs whole on any change under scripts/lib, as the plan says, so it gets
           # no base. Empty on a full run.
-          MUTATION_BASE: ${{ matrix.script != 'mutation-select-changed.mjs' && needs.plan.outputs.base || '' }}
+          MUTATION_BASE: ${{ matrix.script != 'mutation-select-changed.mjs' && needs.validate.outputs.base || '' }}
           # Device management on a full run: the seventh of its set the plan picked by the day (a pull request that selects
           # the whole set runs a sample instead; see the script).
-          MUTATION_ROTATE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.plan.outputs.rotate || '' }}
+          MUTATION_ROTATE: ${{ matrix.script == 'mutation-device-management.mjs' && needs.validate.outputs.rotate || '' }}
         run: |
           if [ -n "$MUTATION_BASE" ]; then git cat-file -e "$MUTATION_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MUTATION_BASE"; fi
           # One worker per CPU of the job's quota (the runners cap a job at 1 or 2), not the host's cores that nproc shows.
@@ -361,21 +346,20 @@ jobs:
   # nothing to mutate, so a job per script cost more in queueing and setup than in work. It also runs beside the shards
   # when the plan runs only some scripts whole, so the other scripts' changed lines are still mutated.
   mutation-changed-go:
-    # Decides whether the mutation-changed shards run (Issue #443). The shards carry no `if` of their own: this forge skips a job
+    # Decides on a short runner whether `mutation-changed` runs (Issue #443). That job carries no `if` of its own: this forge skips a job
     # with no `if` as soon as a job it needs is skipped, but hands a job with an `if` to a runner just to evaluate it, so
-    # a skipped push to main or an unlabelled pull request used to queue every shard for a runner. The shards need only
-    # this job and jobs that run on every event (never `scope`, which a manual run skips and which would skip them there).
-    needs: [plan, scope, validate]
-    if: ${{ !failure() && !cancelled() && needs.scope.outputs.full != 'false' && (needs.plan.outputs.full != 'true' || (needs.plan.outputs.scripts != 'all' && needs.plan.outputs.base != '')) && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.scope.outputs.mutation != 'false' && needs.scope.outputs.run != 'false' }}
+    # a push to main or an unlabelled pull request would queue for a long runner only to be skipped.
+    needs: validate
+    if: ${{ !failure() && !cancelled() && needs.validate.outputs.changed == 'on' }}
     runs-on: short
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - run: echo "the shards run"
+      - run: echo "the mutants run"
 
   mutation-changed:
-    needs: [mutation-changed-go, plan, validate]
+    needs: [mutation-changed-go, validate]
     # no `if`: mutation-changed-go decides (Issue #443)
     # Same label and image as the matrix shards.
     runs-on: [mecon-be-ci]
@@ -392,10 +376,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Every script, changed lines only
         env:
-          MUTATION_BASE: ${{ needs.plan.outputs.base }}
+          MUTATION_BASE: ${{ needs.validate.outputs.base }}
           MUTATION_SHARD: 1/1
           # Scripts the matrix runs whole, sharded; their changed lines are already covered there.
-          WHOLE: ${{ needs.plan.outputs.scripts }}
+          WHOLE: ${{ needs.validate.outputs.scripts }}
           # Same limit as the matrix: 20 minutes per run, 30 for device management.
           MUTATION_TIMEOUT_MS: '1200000'
         run: |
@@ -424,8 +408,8 @@ jobs:
     permissions:
       contents: read
       statuses: write
-    if: ${{ always() && needs.scope.outputs.run != 'false' }}
-    needs: [scope, validate, plan, mutation, mutation-changed]
+    if: ${{ always() && github.event_name != 'schedule' && (needs.validate.outputs.shards == 'on' || needs.validate.outputs.changed == 'on') }}
+    needs: [validate, mutation, mutation-changed]
     runs-on: short
     timeout-minutes: 10
     steps:
@@ -433,37 +417,11 @@ jobs:
         with:
           sparse-checkout: scripts
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      # One or both of the two mutation jobs run (both when only some scripts run whole); a skipped one counts as fine.
+      # The plan says which of the two mutation jobs run; each of those must have passed and the other must be skipped.
       - run: |
-          if [ "${{ github.event_name }}" = schedule ]; then echo "nightly mutation results are advisory"; exit 0; fi
-          # A push to main never runs mutation shards: the pull request ran the changed lines, the nightly the guarded sets.
-          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
-            test "${{ needs.mutation.result }}" = skipped
-            test "${{ needs.mutation-changed.result }}" = skipped
-            echo "mutation shards do not run on main"; exit 0
-          fi
-          if [ "${{ needs.scope.outputs.mutation }}" = false ]; then
-            # Skipped on purpose: a merge-train candidate runs no mutants while they run nightly only (its verdict carries
-            # mutation=na), and a pull request without the `mutation` label, or one without an approval of this head,
-            # carries mutation=off or mutation=early, so the gate stays red.
-            test "${{ needs.mutation.result }}" = skipped
-            test "${{ needs.mutation-changed.result }}" = skipped
-            echo "mutation not run: a train candidate runs none, and on a pull request the \`mutation\` label counts only after a review approves this head (see the scope job)"; exit 0
-          fi
-          test "${{ needs.plan.result }}" = success
-          case "${{ needs.scope.result }}" in success|skipped) ;; *) echo "scope: ${{ needs.scope.result }}"; exit 1 ;; esac
-          if [ "${{ needs.scope.result }}" = success ] && [ "${{ needs.scope.outputs.full }}" = false ]; then
-            # A push to main whose pull request ran the mutation jobs on the same content: both are skipped on purpose.
-            test "${{ needs.mutation.result }}" = skipped
-            test "${{ needs.mutation-changed.result }}" = skipped
-            echo "mutation jobs skipped: the pull request ran them on this content"; exit 0
-          fi
-          # Mutation jobs skipped because validate failed are not a pass.
           test "${{ needs.validate.result }}" = success
-          for r in "${{ needs.mutation.result }}" "${{ needs.mutation-changed.result }}"; do
-            case "$r" in success|skipped) ;; *) echo "mutation job result: $r"; exit 1 ;; esac
-          done
-          test "${{ needs.mutation.result }}" = success || test "${{ needs.mutation-changed.result }}" = success
+          test "${{ needs.mutation.result }}" = "${{ needs.validate.outputs.shards == 'on' && 'success' || 'skipped' }}"
+          test "${{ needs.mutation-changed.result }}" = "${{ needs.validate.outputs.changed == 'on' && 'success' || 'skipped' }}"
       - name: Re-evaluate the gate (the last job to finish sets its final state)
         if: always()
         env:
@@ -478,8 +436,8 @@ jobs:
   # recorded with scripts/mutation_outcome.py and the run's job list, and names each red job's cause: a mutant
   # (survivor or inconclusive) or load (a control, baseline or whole job that ran out of time).
   mutation-report:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.scope.outputs.run != 'false' }}
-    needs: [mutation, scope]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.validate.outputs.run != 'false' }}
+    needs: [validate, mutation]
     # On a push or a pull request the `if` skips this job, but the forge first waits for its runner: a short one then.
     runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'mecon-public' || 'short' }}
     timeout-minutes: 10

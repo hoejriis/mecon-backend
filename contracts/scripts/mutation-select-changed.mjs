@@ -52,6 +52,17 @@ const ALL = [
   // Wide: a selection of every mutant says so (device management samples it on a pull request); a narrower one does not.
   { id: 'sel26', description: 'a selection of every mutant is not marked wide', file: S, edits: [['reach: new Map(), wide: true };', 'reach: new Map(), wide: false };']] },
   { id: 'sel27', description: 'a selection by changed lines is marked wide', file: S, edits: [["reach, wide: false };", "reach, wide: true };"]] },
+  // The cap on the mutants reached through a changed test or helper.
+  { id: 'sel28', description: 'the reached mutants are never capped', file: S, edits: [['if (extra.length <= cap) return extra;', 'return extra;']] },
+  { id: 'sel29', description: 'a reach of exactly the cap plus one is let through', file: S, edits: [['if (extra.length <= cap) return extra;', 'if (extra.length <= cap + 1) return extra;']] },
+  { id: 'sel30', description: 'the cap ignores the seed and takes the first of the list', file: S, edits: [['ranked.slice(0, cap).map(([, m]) => m)', 'extra.slice(0, cap)']] },
+  { id: 'sel31', description: 'the cap rounds down', file: S, edits: [['Math.ceil(total / every)', 'Math.floor(total / every)']] },
+  { id: 'sel32', description: 'the cap hands back hash order instead of list order', file: S, edits: [['return extra.filter((m) => kept.has(m));', 'return [...kept];']] },
+  // The merge-train candidate.
+  { id: 'sel33', description: 'a candidate does not sample', file: S, edits: [["(env.GITHUB_EVENT_NAME === 'pull_request' || isCandidate(env))", "env.GITHUB_EVENT_NAME === 'pull_request'"]] },
+  { id: 'sel34', description: 'a push to any branch counts as a candidate', file: S, edits: [["Boolean(env.GITHUB_REF?.startsWith('refs/heads/train/'))", 'true']] },
+  { id: 'sel35', description: 'a candidate keeps the always files, so a changed test runs every mutant', file: S, edits: [['always: candidate ? [] : always', 'always']] },
+  { id: 'sel36', description: 'a pull request with a changed test is sampled too', file: S, edits: [['if (!candidate && byRest.selected.length === mutants.length) return null;', '']] },
 ];
 
 const MUTANTS = selectChanged(ALL, {

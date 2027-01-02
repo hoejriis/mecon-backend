@@ -218,15 +218,19 @@ export const makeTestRunner = (file, { reach } = {}) => {
   // most, then those of any mutant. A test dearer than the bound is a run by itself, so a mutant never pays for a dear
   // test that comes before the one that kills it for no other reason than that they share a run. The bound is a share of the
   // control run, so it scales with the file. Every candidate is in exactly one run: a survivor has met them all.
+  // The cheap run is never bounded below a fifth of a process start: on a small file the share is a few milliseconds, and a
+  // loaded runner can stretch a near-free test past that, which would move it among the dear ones.
   const RUN_SHARE = 0.02;
   const START_MS = 300;
+  const CHEAP_FLOOR_MS = START_MS / 5;
   const plan = (candidates, group) => {
     const ms = (n) => cost.get(n) ?? 0;
     const bound = RUN_SHARE * [...cost.values()].reduce((a, c) => a + c, 0);
+    const cheapBound = Math.max(bound, CHEAP_FLOOR_MS);
     const cheap = [];
     let spent = 0;
     const byCost = [...candidates].sort((a, b) => ms(a) - ms(b));
-    while (byCost.length && spent + ms(byCost[0]) <= bound) { spent += ms(byCost[0]); cheap.push(byCost.shift()); }
+    while (byCost.length && spent + ms(byCost[0]) <= cheapBound) { spent += ms(byCost[0]); cheap.push(byCost.shift()); }
     const near = groupKills.get(group);
     const score = (n) => (10 * (near?.get(n) ?? 0) + (kills.get(n) ?? 0) + 0.2) / (ms(n) + START_MS);
     const out = cheap.length ? [cheap] : [];

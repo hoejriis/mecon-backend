@@ -2,13 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.test/mecon/device-dispatch/v1/result",
   "title": "A device answer as the Backend receives it",
-  "description": "signed_by is the device whose signature verified, or null when the result carries none that verifies. status is the device's answer to the request; state is the device's job state and goes with status ok only; error is an error code under a status (replay under refused, with the device's mark; duplicate and unknown-job under failed; job-open under busy). epoch is the device's current epoch and goes with the answer to a message.get. A message state (queued, duty-held, transmitted, acked, timed-out) is for message.send only. A packet.transmit is a device job: its state applied is final and carries the outcome, and a duty hold is the state accepted with duty_held true.",
+  "description": "signed_by is the device whose signature verified, or null when the result carries none that verifies. status is the device's answer to the request; state is the device's job state and goes with status ok only; error is an error code under a status (replay under refused, with the device's mark; duplicate and unknown-job under failed; job-open under busy). epoch is the device's current epoch and goes with the answer to a message.get. A message state (queued, duty-held, transmitted, acked, timed-out) is for message.send only. A packet.transmit is a device job: its state applied is final and carries the outcome, and a duty hold is the state accepted with duty_held true. An answer to an un-numbered op (deployment.authority_update, deployment.get) names that op in op and carries no job_number; it is matched to its request by the request id and the op (README, section 1.1). An ok of one has no state and no error; under any other status error is any code of the device, recorded and not interpreted. `deployment` is the device's Deployment record: always in the ok answer to deployment.get, and in the ok answer to deployment.authority_update when the device gave it.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "signed_by",
     "request_id",
-    "job_number",
     "status"
   ],
   "properties": {
@@ -66,12 +65,8 @@
       ]
     },
     "error": {
-      "enum": [
-        "replay",
-        "duplicate",
-        "job-open",
-        "unknown-job"
-      ]
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
     },
     "mark": {
       "type": "integer",
@@ -93,16 +88,87 @@
     },
     "duty_held": {
       "type": "boolean"
+    },
+    "op": {
+      "type": "string",
+      "pattern": "^[a-z]+\\.[a-z_]+$"
+    },
+    "deployment": {
+      "description": "The device's Deployment record, from the answer to an un-numbered op: `state` alone when the device holds none or a corrupt one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "provisioned",
+            "none",
+            "corrupt"
+          ]
+        },
+        "deployment_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "authority_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "authority_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "if": {
+        "properties": {
+          "state": {
+            "const": "provisioned"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "deployment_id",
+          "authority_epoch",
+          "authority_revision"
+        ]
+      },
+      "else": {
+        "maxProperties": 1
+      }
     }
   },
   "allOf": [
     {
       "if": {
-        "properties": {
-          "status": {
-            "const": "ok"
+        "allOf": [
+          {
+            "properties": {
+              "status": {
+                "const": "ok"
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "op"
+              ],
+              "properties": {
+                "op": {
+                  "enum": [
+                    "deployment.authority_update",
+                    "deployment.get"
+                  ]
+                }
+              }
+            }
           }
-        }
+        ]
       },
       "then": {
         "required": [
@@ -191,6 +257,161 @@
             "const": "busy"
           }
         }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "job_number"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "deployment.authority_update",
+              "deployment.get"
+            ]
+          }
+        }
+      },
+      "then": {
+        "allOf": [
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "job_number"
+                  ]
+                },
+                {
+                  "required": [
+                    "state"
+                  ]
+                },
+                {
+                  "required": [
+                    "mark"
+                  ]
+                },
+                {
+                  "required": [
+                    "outcome"
+                  ]
+                },
+                {
+                  "required": [
+                    "duty_held"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "ok"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "not": {
+              "enum": [
+                "replay",
+                "duplicate",
+                "job-open",
+                "unknown-job"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "deployment.authority_update",
+              "deployment.get"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "deployment"
+        ]
+      },
+      "then": {
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "deployment.authority_update",
+              "deployment.get"
+            ]
+          },
+          "status": {
+            "const": "ok"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "const": "deployment.get"
+          },
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "deployment"
+        ]
       }
     }
   ]

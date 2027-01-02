@@ -21,6 +21,7 @@ from devices_helpers import assign, device, fleet, member, tx, unassign
 from mecon_core.db import connect
 from mecon_core.devices import api as devices_api
 from mecon_core.identity import store as istore
+from mecon_core.messaging import api as messaging_api
 
 CALLERS = ("root", "nora", "sam", "bram", "alice", "dora", "carol", "stella")
 # What each caller is, in the design's words.
@@ -40,6 +41,8 @@ class World:
         self.c = connect(rig.core.path("core"))
         self.now = int(rig.clock())
         self.id: dict[str, str] = {}
+        self.history: list[dict] = []  # the planted conversations (``history_of``)
+        self.attempts: list[dict] = []  # the planted send attempts (``attempt_of``)
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
         for i, n in enumerate(CALLERS):
@@ -64,6 +67,10 @@ class World:
         self.assign("b", "alice")
         self.assign("r", "alice")
         self.assign("c", "carol")
+        # an offer of a device of each fleet, so that the list of a device's offers has an account to show or to withhold
+        for key, by, to in (("n", "nora", "bram"), ("s", "sam", "carol")):
+            self.c.execute("INSERT INTO devices_offers (device_id, account_id, offered_by, created_at, expires_at) "
+                           "VALUES (?, ?, ?, ?, ?)", (self.dev[key], self.id[to], self.id[by], self.now, self.now + 604800))
         self.ref = {n: self.session(n) for n in CALLERS}
 
     def close(self) -> None:
@@ -89,6 +96,36 @@ class World:
     def status(self, key: str) -> None:
         tx(self.c, devices_api.record_device_status, self.dev[key], int(self.rig.clock()))
 
+    def history_of(self, key: str) -> None:
+        """One message in the history of a device someone holds, with a canary title and text, of that holder."""
+        who = self.holder(key)
+        if who is None:
+            return
+        title, text = _canary("title"), _canary("text")
+        message_id = tx(self.c, messaging_api.record_message, device_id=self.dev[key], identity_id=f"idn_{key}",
+                        target_kind="contact", target_id=f"contact_{key}", title=title, direction="inbound",
+                        source_path="backend", text=text, observed_at=self.now)
+        conversation_id = self.c.execute("SELECT conversation_id FROM messaging_messages WHERE message_id = ?",
+                                         (message_id,)).fetchone()[0]
+        self.history.append({"key": key, "who": who, "conversation_id": conversation_id, "message_id": message_id,
+                             "title": title, "text": text})
+
+    def attempt_of(self, key: str) -> None:
+        """One send attempt of a device someone holds, made over HTTP with canaries for its identity, target and
+        ``client_attempt_id``. Nothing is planted on a core whose app serves no sends (no ``rig.sends``)."""
+        who, sends = self.holder(key), getattr(self.rig, "sends", None)
+        if who is None or sends is None:
+            return
+        identity_id, target_id, client_id = _canary("identity"), _canary("target"), _canary("attempt")
+        sends.directory.identities[identity_id] = (self.id[who], self.dev[key], True, "walk")
+        sends.directory.targets[(self.id[who], "contact", target_id)] = target_id
+        r = self.rig.post("/reader/send-attempts/create", {"caller": self.ref[who], "request": {
+            "client_draft_id": "world", "client_attempt_id": client_id, "identity_id": identity_id,
+            "target": {"kind": "contact", "id": target_id}, "content": {"kind": "text", "text": "world"}}})
+        assert r.status_code == 201, r.text
+        self.attempts.append({"key": key, "who": who, "attempt_id": r.json()["id"], "identity_id": identity_id,
+                              "target_id": target_id, "client_attempt_id": client_id})
+
     def disable(self, who: str) -> None:
         tx(self.c, istore.disable, self.id[who], self.now)
 
@@ -111,6 +148,13 @@ class World:
             who = self.holder(key)
             out[self.dev[key]] = who
             out[self.label[key]] = who
+        for h in self.history:  # its holder's, while that holder still holds the device
+            owner = h["who"] if self.holder(h["key"]) == h["who"] else None
+            out[h["conversation_id"]] = out[h["title"]] = out[h["text"]] = owner
+        for a in self.attempts:  # its maker's, while the maker still holds the device
+            owner = a["who"] if self.holder(a["key"]) == a["who"] else None
+            for name in ("attempt_id", "identity_id", "target_id", "client_attempt_id"):
+                out[a[name]] = owner
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         for n, token in getattr(self, "native", {}).items():  # a registered native push token
@@ -147,10 +191,11 @@ class World:
         """What the fleet-read route ``operation`` may show ``who`` of others by contract, per operation:
         ``listFleetAccounts`` the accounts of their fleets, ``getCapabilities`` the devices of their fleets,
         ``getDevice`` and ``listFleetDevices`` the devices of their fleets and their assignees (accounts of those
-        fleets), ``listFleets`` nothing."""
+        fleets), ``listDeviceAssignmentOffers`` a device of their fleets and the accounts offered it, ``listFleets``
+        nothing."""
         both = lambda w: self.owner_devices(w) | self.owner_accounts(w)  # noqa: E731
         return {"listFleetAccounts": self.owner_accounts, "getCapabilities": self.owner_devices, "getDevice": both,
-                "listFleetDevices": both}.get(operation, lambda _: set())(who)
+                "listFleetDevices": both, "listDeviceAssignmentOffers": both}.get(operation, lambda _: set())(who)
 
     def forbidden(self, who: str | None) -> set[str]:
         """The canaries ``who`` must never be shown (every canary, for a route with no caller). The walker subtracts

@@ -19,10 +19,12 @@
  * runs only the tests that executed the line it changes, and a mutant on a line no test executes is "uncovered" (neither
  * killed nor survived; it makes the exit code non-zero like a survivor). Mutants on the OpenAPI file run every test.
  * With MUTATION_BASE set (a pull request), a change to the test file or a helper it runs against selects, besides the
- * mutants on changed lines, those whose tests executed a changed line; a test removed or renamed since the base selects
- * every mutant. Selection comes after the control run (it needs the reach map) and before sharding.
+ * mutants on changed lines, those whose tests executed a changed line; a test removed or renamed since the base counts
+ * as reaching every mutant. Selection comes after the control run (it needs the reach map) and before sharding. The mutants added
+ * through the reach map are capped at one twentieth of the set, chosen by a seed from the head commit (MUTATION_SEED, else
+ * HEAD); those on changed lines and changed list entries always run. MUTATION_ONLY or MUTATION_SAMPLE=off lifts the cap.
  * The whole set takes far longer than its shards fit in 45 minutes, so it never runs whole in CI. On a pull request a change
- * that selects every mutant (the script's own code outside its list, a removed or renamed test, a diff that cannot be read)
+ * that selects every mutant (the script's own code outside its list, a new test or helper file, a diff that cannot be read)
  * runs every 20th mutant instead, as a check of the harness. A full run (MUTATION_BASE unset) with MUTATION_ROTATE=i/n runs
  * only every n-th mutant from the i-th, so a nightly that moves i each night covers the set in n nights. MUTATION_ONLY
  * overrides both.
@@ -32,7 +34,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO, repoPath, selectChanged } from './lib/select-changed.mjs';
+import { REPO, SAMPLE_EVERY, capReach, repoPath, selectChanged } from './lib/select-changed.mjs';
 import { lineOffsets, makeTestRunner, treeDigest } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -211,7 +213,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('uk1', "no unlock secret is issued", R, "...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {})", ""),
   M('uk2', "every Deployment issues an unlock secret", R, "this.unlockSecrets = setup.unlock_secret === true;", "this.unlockSecrets = true;"),
   M('uk3', "an unlock secret is not a private literal", R, "if (this.unlockSecrets) out.push(unlockSecretFor(this.id, en.id));", ""),
-  M('uk4', "an unlock secret is not checked in the answer of a read of an enrolment", V, "'listDeviceAssignmentOffers', 'getEnrolment', 'confirmEnrolment']", "'listDeviceAssignmentOffers']"),
+  M('uk4', "an unlock secret is not checked in the answer of a read of an enrolment", V, "'listDeviceAssignmentOffers', 'getEnrolment', 'listEnrolments', 'confirmEnrolment']", "'listDeviceAssignmentOffers']"),
   M('uk5', "an unlock secret may be any length", Y, "unlock_secret: { type: string, pattern: '^[0-9a-f]{64}$'", "unlock_secret: { type: string, pattern: '^[0-9a-f]+$'"),
   M('q6', 'a Companion is assigned to nobody', R, "assigned: en.role === 'companion' ? en.enrolee : null,", "assigned: null,"),
   M('q7', 'a Repeater is assigned to the enrolee', R, "assigned: en.role === 'companion' ? en.enrolee : null,", "assigned: en.enrolee,"),
@@ -503,7 +505,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('i13', 'the previews are not among what is searched', R, "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events, [...this.previews.values()]]);", "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events]);"),
   M('i14', 'the events are not among what is searched', R, "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([this.events, [...this.previews.values()]]);", "const visible = JSON.stringify(this.audit) + withoutOfferAddresses([...this.previews.values()]);"),
   // the validator
-  M('x1', 'a document of another version passes', V, "if (doc.info.version !== CONTRACT_VERSION) fail(", "if (false) fail("),
+  M('x-wire', 'an answer of another version passes', V, "if (op === 'getCapabilities' && !r.error && r.body.contract !==", "if (false && r.body.contract !=="),
+  M('x1', 'a document of another version passes', V, "if (majorOf(doc.info.version) !== CONTRACT_VERSION) fail(", "if (false) fail("),
   M('x2', 'a document whose error codes differ passes', V, "if (!same(S.Error.properties.code.enum, Object.keys(ERRORS))) fail(", "if (false) fail("),
   M('x3', 'a document whose audit actions differ passes', V, "if (!same(S.AuditEntry.properties.action.enum, AUDIT_ACTIONS)) fail(", "if (false) fail("),
   M('x4', 'a document whose features differ passes', V, "if (!same(S.Feature.properties.name.enum, FEATURES)) fail(", "if (false) fail("),
@@ -1213,6 +1216,90 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('tv14', 'the profile\'s live log is not compared', V, 'if (!same(profile.logtail, {', 'if (false && !same(profile.logtail, {'),
   M('tv15', 'the golden console and live log entries are not checked', V, 'for (const n of [\'audit_entry_console\', \'audit_entry_logtail\']) if (!check.AuditStandalone(ex[n]) || !check.AuditEntry(ex[n])) fail(', 'for (const n of [\'audit_entry_console\', \'audit_entry_logtail\']) if (false) fail('),
   M('tv16', 'a console line is not asked for from a stream kind', V, 'if ([\'change\', \'stream\', \'run\'].includes(o.kind) && o.allow.some', 'if ([\'change\', \'run\'].includes(o.kind) && o.allow.some'),
+  M('db1', 'the assigned user subscribes to the debug output', R, '\'debug.read\': { allow: [\'fleet_owner\'],', '\'debug.read\': { allow: [\'fleet_owner\', \'assigned_user\'],'),
+  M('db2', 'the debug output is available whatever the device lists', R, '    if (!o.dev.capabilities.includes(d.capability)) return { err: this.fail(\'unsupported\', d.reason) };\n', ''),
+  M('db3', 'anyone related to the device reaches its debug output', R, '    if (!d.allow.some((p) => o.s.held.has(p))) return { err: this.fail(\'forbidden\') };\n', ''),
+  M('db4', 'a revoked device is asked for its debug output', R, '    if (!this.debugUsable(o.dev)) return { err: this.fail(this.denyCode(o.dev)) };\n', ''),
+  M('db5', 'a debug request of another shape is answered', R, '    if (invalid) return { err: this.fail(\'invalid_value\') };\n', ''),
+  M('db6', 'a device out of reach is asked for its debug output', R, '    if (!this.holds(o.dev) || o.dev.online !== true) return { err: this.fail(\'not_reachable\') };\n', ''),
+  M('db7', 'no bound of debug tails per device', R, 'running.filter((t) => t.device === deviceId).length >= DEBUG_MAX_PER_DEVICE || ', ''),
+  M('db8', 'no bound of debug tails per caller', R, ' || running.filter((t) => t.actor === actor).length >= DEBUG_MAX_PER_CALLER', ''),
+  M('db9', 'a debug subscribe with the audit down is made', R, '    if (this.auditDown) return this.fail(\'unavailable\');\n    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const t =', '    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const t ='),
+  M('db10', 'a read of the ring with the audit down is made', R, '    if (this.auditDown) return this.fail(\'unavailable\');\n    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const ring =', '    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const ring ='),
+  M('db11', 'a read of the scan with the audit down is made', R, '    if (this.auditDown) return this.fail(\'unavailable\');\n    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const seen =', '    const refused = this.debugRefusal(g.dev);\n    if (refused) return refused;\n    const seen ='),
+  M('db12', 'a device\'s refusal of a debug subscribe is not passed on', R, '    if (refused) return refused;\n    const t =', '    const t ='),
+  M('db13', 'a device\'s own reason is shown whatever it is', R, '/^[a-z][a-z0-9_-]{0,47}$/.test(dev.debug_refuses) ? dev.debug_refuses : \'refused\'', 'dev.debug_refuses'),
+  M('db14', 'every refusal of a device is shown as refused', R, '? dev.debug_refuses : \'refused\'', '? \'refused\' : \'refused\''),
+  M('db15', 'the lease of a debug tail is twice as long', R, 'expires_at: this.now + DEBUG_LEASE_S, ended_reason: null', 'expires_at: this.now + 2 * DEBUG_LEASE_S, ended_reason: null'),
+  M('db16', 'a renewal of a debug tail adds to what is left', R, 'Object.assign(t, { renewed_at: this.now, expires_at: this.now + DEBUG_LEASE_S });', 'Object.assign(t, { renewed_at: this.now, expires_at: t.expires_at + DEBUG_LEASE_S });'),
+  M('db17', 'an ended debug tail is renewed', R, '    if (t.state === \'ended\') return this.fail(\'subscription_ended\');\n', ''),
+  M('db18', 'a renewal of a debug tail with the audit down is made', R, '    if (this.auditDown) return this.fail(\'unavailable\');\n    Object.assign(t,', '    Object.assign(t,'),
+  M('db19', 'another caller\'s debug tail is theirs', R, 'if (t?.actor !== actor) return { err: this.fail(\'not_found\') };', 'if (!t) return { err: this.fail(\'not_found\') };'),
+  M('db20', 'a lease of a debug tail never runs out', R, 'const why = t.expires_at <= this.now ? \'expired\' : this.debugStillOwed(t);', 'const why = this.debugStillOwed(t);'),
+  M('db21', 'a lease of a debug tail runs a second longer', R, 't.expires_at <= this.now ? \'expired\'', 't.expires_at < this.now ? \'expired\''),
+  M('db22', 'a caller who lost the right keeps the debug tail', R, '    if (!DEBUG_OPERATIONS[\'debug.read\'].allow.some((p) => this.standing(t.actor, t.device).held.has(p))) return \'authority\';\n', ''),
+  M('db23', 'a disabled account keeps the debug tail', R, '    if (this.session(t.actor) === null) return \'authority\';\n', ''),
+  M('db24', 'a moved device keeps its debug tail', R, '    if (t.fleet !== dev.fleet) return \'moved\';\n', ''),
+  M('db25', 'a revoked device keeps its debug tail', R, 'if (dev === undefined || !this.live(dev)) return \'revoked\';', 'if (dev === undefined) return \'revoked\';'),
+  M('db26', 'an entry passes without the lease and the right checked first', R, '    this.sweepTails();\n    const entry = this.debugEntry(raw);', '    const entry = this.debugEntry(raw);'),
+  M('db27', 'a revoked device\'s entry is not withheld as such', R, 'if (dev === undefined || !this.live(dev)) return { passed: 0, withheld: \'revoked\' };', 'if (dev === undefined) return { passed: 0, withheld: \'revoked\' };'),
+  M('db28', 'an entry with a number below 0 passes', R, '!Number.isInteger(raw.seq) || raw.seq < 0 || ', ''),
+  M('db29', 'a subsystem that is not a name passes', R, 'typeof raw.sub !== \'string\' || !DEBUG_NAME.test(raw.sub) || ', 'typeof raw.sub !== \'string\' || '),
+  M('db30', 'a field that is not plain passes', R, 'const plain = Number.isInteger(v) || typeof v === \'boolean\' || v === null || (typeof v === \'string\' && DEBUG_TEXT.test(v));', 'const plain = true;'),
+  M('db69', 'a field of any text passes, control characters and over-long text included', R, 'export const DEBUG_TEXT = /^[^\\u0000-\\u001f\\u007f-\\u009f]{1,64}$/;', 'export const DEBUG_TEXT = /^[^]*$/;'),
+  M('db70', 'the named members of an entry are copied as its fields too', R, '      if (DEBUG_MEMBERS.includes(k)) continue;\n', ''),
+  M('db71', 'cut is never passed', R, 'dropped : 0, cut: raw.cut === true };', 'dropped : 0, cut: false };'),
+  M('db72', 'any cut value counts as cut', R, 'dropped : 0, cut: raw.cut === true };', 'dropped : 0, cut: raw.cut !== undefined };'),
+  M('db31', 'a field that holds a secret passes', R, ' && !(v !== null && typeof v !== \'boolean\' && this.leaksIn(String(v)))', ''),
+  M('db32', 'a field under another name passes', R, 'if (DEBUG_FIELD.test(k) && plain', 'if (plain'),
+  M('db33', 'everything the device sent is copied', R, 'return { seq: raw.seq, up_ms: raw.up_ms,', 'return { ...raw, seq: raw.seq, up_ms: raw.up_ms,'),
+  M('db34', 'the buffer of a debug tail is twice as large', R, 'if (entries.length > DEBUG_BUFFER)', 'if (entries.length > DEBUG_BUFFER * 2)'),
+  M('db35', 'a resume after dropped entries does not say so', R, '    if (missed.length > 0) events.unshift({ kind: \'gap\', id: `ev-${Math.max(...missed)}`, at: this.now, dropped: missed.length });\n', ''),
+  M('db36', 'a gap is told under the first dropped id', R, 'id: `ev-${Math.max(...missed)}`, at: this.now, dropped: missed.length', 'id: `ev-${Math.min(...missed)}`, at: this.now, dropped: missed.length'),
+  M('db37', 'a page of the ring is the rest of the ring', R, 'ring.slice(body.from, body.from + DEBUG_RING_PAGE)', 'ring.slice(body.from)'),
+  M('db38', 'the next page of the ring is never told', R, 'const next = body.from + DEBUG_RING_PAGE < ring.length ? body.from + DEBUG_RING_PAGE : null;', 'const next = null;'),
+  M('db39', 'a read of the ring is not audited', R, '    this.writeAudit(actor, \'debug_ring_read\', { device_id: deviceId, fleet_id: g.dev.fleet });\n', ''),
+  M('db40', 'a read of the scan is not audited', R, '    this.writeAudit(actor, \'wifi_scan_read\', { device_id: deviceId, fleet_id: g.dev.fleet });\n', ''),
+  M('db41', 'the scan is not sorted by strength', R, '.sort((a, b) => b.rssi - a.rssi || (a.bssid < b.bssid ? -1 : 1))', ''),
+  M('db42', 'the scan has no bound of networks', R, '.slice(0, WIFI_SCAN_MAX)', ''),
+  M('db43', 'a network of another authentication passes', R, ' && WIFI_AUTH.includes(raw.auth)', ''),
+  M('db44', 'a page of the scan is the rest of the scan', R, 'networks: nets.slice(body.from, body.from + WIFI_SCAN_PAGE)', 'networks: nets.slice(body.from)'),
+  M('db45', 'a fresh scan is the old one', R, '(body.fresh ? g.dev.wifi_scan_fresh ?? g.dev.wifi_scan : g.dev.wifi_scan)', 'g.dev.wifi_scan'),
+  M('db46', 'the ring of the previous boot is the running one\'s', R, 'g.dev.debug_ring?.[body.boot]', 'g.dev.debug_ring?.this'),
+  M('db47', 'the ring sent at the start is not marked as history', R, 'if (e) this.debugPush(t, e, true);', 'if (e) this.debugPush(t, e, false);'),
+  M('db48', 'the ring is not sent at the start', R, 'for (const raw of g.dev.debug_ring?.this ?? [])', 'for (const raw of [])'),
+  M('db49', 'an end of a debug tail by the caller is written as the peer\'s', R, 'this.tailAudit(reason !== \'client\' ? this.instance : t.actor,', 'this.tailAudit(this.instance,'),
+  M('db50', 'an expiry of a debug tail is written as an end', R, 'reason === \'expired\' ? \'debug_expired\' : \'debug_ended\'', '\'debug_ended\''),
+  M('db51', 'the stream of a debug tail does not say it ended', R, '    t.events.push({ id: `ev-${++this.counters.tev}`, kind: \'ended\', reason, at: this.now });\n', ''),
+  M('db52', 'an ended debug tail is ended again', R, 'if (g.t.state === \'active\') this.endDebug(g.t, \'client\');', 'this.endDebug(g.t, \'client\');'),
+  M('db53', 'a caller who lost the right reads the stream of a debug tail', R, '    if (t.ended_reason !== \'authority\' || t.state !== \'ended\') return null;\n    const o = this.open(t.actor, t.device);\n    if (o.err) return o.err;\n    return DEBUG', '    return null;\n    const o = this.open(t.actor, t.device);\n    if (o.err) return o.err;\n    return DEBUG'),
+  M('db54', 'the stream of a debug tail does not resume after the last event', R, 't.events.filter((e) => from < Number(e.id.slice(3))).map((e) => clone(e))', 't.events.map((e) => clone(e))'),
+  M('db55', 'a lifecycle change or a lease does not end debug tails in the sweep', R, '    this.sweepDebugTails();\n    return { ended };', '    return { ended };'),
+  M('db56', 'the invariants do not check the debug tails', R, '...this.tailProblems(), ...this.debugProblems(), ', '...this.tailProblems(), '),
+  M('db57', 'an audit entry of a debug tail needs no subscription', R, ' || DEBUG_TAIL_ACTIONS.includes(e.action)', ''),
+  M('db58', 'a refusal of a device is a 400', R, 'device_refused: 409,', 'device_refused: 400,'),
+  M('db59', 'the lease of a debug tail is an hour', R, 'export const DEBUG_LEASE_S = 900;', 'export const DEBUG_LEASE_S = 3600;'),
+  M('db60', 'three debug tails on a device', R, 'export const DEBUG_MAX_PER_DEVICE = 2;', 'export const DEBUG_MAX_PER_DEVICE = 3;'),
+  M('db61', 'five debug tails by a caller', R, 'export const DEBUG_MAX_PER_CALLER = 4;', 'export const DEBUG_MAX_PER_CALLER = 5;'),
+  M('db62', 'a debug tail keeps 400 entries', R, 'export const DEBUG_BUFFER = 200;', 'export const DEBUG_BUFFER = 400;'),
+  M('db63', 'a page of the ring is 32 entries', R, 'export const DEBUG_RING_PAGE = 16;', 'export const DEBUG_RING_PAGE = 32;'),
+  M('db64', 'a page of the scan is 32 networks', R, 'export const WIFI_SCAN_PAGE = 16;', 'export const WIFI_SCAN_PAGE = 32;'),
+  M('db65', 'the scan holds 96 networks', R, 'export const WIFI_SCAN_MAX = 48;', 'export const WIFI_SCAN_MAX = 96;'),
+  M('db66', 'a subsystem or an event of any shape passes', R, 'export const DEBUG_NAME = /^[a-z][a-z0-9._-]{0,31}$/;', 'export const DEBUG_NAME = /^.*$/;'),
+  M('db67', 'a field under any name passes', R, 'export const DEBUG_FIELD = /^[a-z][a-z0-9_]{0,31}$/;', 'export const DEBUG_FIELD = /^.*$/;'),
+  M('db68', 'the scan is the same capability as the ring', R, '\'wifi.scan\': { allow: [\'fleet_owner\'], kind: \'stream\', capability: WIFI_SCAN_CAPABILITY,', '\'wifi.scan\': { allow: [\'fleet_owner\'], kind: \'stream\', capability: DEBUG_CAPABILITY,'),
+  M('dv1', 'the replay does not check debug answers', V, '\'subscribeDebugTail\', \'renewDebugTail\', \'endDebugTail\', \'readDebugTail\', \'readDebugRing\', \'readWifiScan\', \'listDeviceAssignmentOffers\'', '\'listDeviceAssignmentOffers\''),
+  M('dv2', 'no case need show each end of a debug tail', V, 'for (const r of DEBUG_END_REASONS) if (!seen.debugEnds.has(r)) gaps.push', 'for (const r of DEBUG_END_REASONS) if (false) gaps.push'),
+  M('dv3', 'no case need show each refusal of a device', V, 'for (const r of DEBUG_REFUSALS) if (!seen.debugRefused.has(r)) gaps.push', 'for (const r of DEBUG_REFUSALS) if (false) gaps.push'),
+  M('dv4', 'no case need show a debug entry withheld', V, 'if (!seen.debugWithheld.has(w)) gaps.push', 'if (false) gaps.push'),
+  M('dv5', 'a debug stream event is not checked against its schema', V, 'if (!check.DebugEvent(ev)) errors.push(', 'if (false) errors.push('),
+  M('dv6', 'the lease of a debug tail is not compared', V, 'if (S.DebugTailSubscription?.properties?.lease_s?.const !== DEBUG_LEASE_S ||', 'if (false && S.DebugTailSubscription?.properties?.lease_s?.const !== DEBUG_LEASE_S ||'),
+  M('dv7', 'the boots of the ring are not compared', V, 'if (!same(S.DebugRingRequest?.properties?.boot?.enum, DEBUG_BOOTS) ||', 'if (false && !same(S.DebugRingRequest?.properties?.boot?.enum, DEBUG_BOOTS) ||'),
+  M('dv8', 'the Wi-Fi scan is not compared', V, 'if (!same(S.WifiNetwork?.properties?.auth?.enum, WIFI_AUTH) ||', 'if (false && !same(S.WifiNetwork?.properties?.auth?.enum, WIFI_AUTH) ||'),
+  M('dv9', 'the profile\'s debug is not compared', V, 'if (!same(profile.debug, {', 'if (false && !same(profile.debug, {'),
+  M('dv10', 'a debug row widened is not refused', V, 'if (!same(o.allow, [\'fleet_owner\']) || o.kind !== \'stream\' || !o.capability) fail(', 'if (false) fail('),
+  M('dv11', 'the message of a refusal is not compared', V, 'if (e.message !== undefined && e.message !== r.error.message) errors.push(', 'if (false) errors.push('),
+  M('dv12', 'a request of the ring or the scan is not checked against its schema', V, 'debug_ring: st.body, wifi_scan: st.body, apply:', 'apply:'),
   M('cs1', 'a short secret is not removed from device text', R, '    if (shorts.length) out = out.replace(/[A-Za-z0-9]+/g, (tok) => (shorts.includes(tok) ? ((redacted = true), \'***\') : tok));\n', ''),
   M('cs2', 'the Backend holds no short secret', R, 'if (text.length >= 1 && text.length < 8) out.add(text);', ''),
   M('cs3', 'a short secret is found inside a longer token', R, '(text.match(/[A-Za-z0-9]+/g) ?? []).some((tok) => shorts.includes(tok));', 'shorts.some((x) => text.includes(x));'),
@@ -1272,6 +1359,12 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('ge8', "a read gives an expiry other than the enrolment's", R, "state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };\n  }\n  /** What the Deployment hands", "state: en.state, expires_at: en.expires_at + 1, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };\n  }\n  /** What the Deployment hands"),
   M('ge9', 'a Repeater is shown an assignee', R, "assignee_id: en.role === 'companion' ? en.enrolee : null,", "assignee_id: en.enrolee,"),
   M('ge10', 'the replay does not look for a nonce in a read of an enrolment', V, "if (op === 'getEnrolment' && r.status === 200) for (const m of d.enrolmentReadProblems(st.actor, r.body)) errors.push", "if (false) for (const m of d.enrolmentReadProblems(st.actor, r.body)) errors.push"),
+  M('gl1', 'a list of enrolments shows every one of the Deployment', R, ".filter(readable).map((en) => this.enrolmentState(en))", ".map((en) => this.enrolmentState(en))"),
+  M('gl2', 'a list of enrolments carries the nonce', R, ".filter(readable).map((en) => this.enrolmentState(en))", ".filter(readable).map((en) => this.enrolmentView(en))"),
+  M('gl3', 'the enrolments are listed with no session', R, "    if (!this.session(actor)) return this.fail('unauthenticated');\n    this.sweepJobs();\n    const readable =", "    this.sweepJobs();\n    const readable ="),
+  M('gl4', 'only the opener lists an enrolment', R, "const readable = (en) => en.created_by === actor || this.allowed('enrolment.read', this.enrolmentHeld(actor, en));", "const readable = (en) => en.created_by === actor;"),
+  M('gl5', 'the replay does not check a list of enrolments', V, "if (op === 'listEnrolments' && r.status === 200) for", "if (false) for"),
+  M('gl6', 'the check of a list of enrolments does not look for a nonce', R, "if (text.includes(en.nonce)) bad.push('a list of enrolments carries a binding nonce');", "{}"),
   M('ge11', "the read check does not look for the nonce's text", R, "for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a read of an enrolment carries a binding nonce');", ""),
   // the enrolee's read (Issue #482): the nonce to the account the enrolment names, only while it is open and its opener's authority stands
   M('ge12', 'the enrolee keeps reading after leaving the fleet', R, "if (en.enrolee === actor && (this.owns(actor, en.fleet) || this.isMember(actor, en.fleet))) held.add('enrolee');", "if (en.enrolee === actor) held.add('enrolee');"),
@@ -1494,7 +1587,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('mb3', 'a skipped case is not recorded as skipped', V, "{ skipped.push(c.id); console.log('skip',", "{ console.log('skip',"),
   M('mb4', 'a skipped case is not said to be skipped', V, "console.log('skip', `device-management/v1/${c.id}: requires ${JSON.stringify(c.requires)}, the declared profile has membership ${membership}`); continue; }", "continue; }"),
   M('mb5', 'a skipped case counts as replayed', V, "replayed: caseCount - skipped.length, skipped, fixtures };\n  }", "replayed: caseCount, skipped, fixtures };\n  }"),
-  M('mb6', 'the replay is not run as the kind the profile declares', V, "new Backend({ ...merged, instance: n, membership: ctx.membership ?? MEMBERSHIP })", "new Backend({ ...merged, instance: n, membership: MEMBERSHIP })"),
+  M('mb6', 'the replay is not run as the kind the profile declares', V, "membership: ctx.membership ?? MEMBERSHIP, version: ctx.doc.info.version })", "membership: MEMBERSHIP, version: ctx.doc.info.version })"),
   M('mb7', 'the reference run does not replay the other kind', V, "if (!meetsRequires(c, other)) { otherSkipped.push(c.id); continue; }", "{ otherSkipped.push(c.id); continue; }"),
   M('mb8', 'the profile need not declare the reference\'s membership', V, "if (!same(profile.parameters, { membership: MEMBERSHIP, preview_ttl_s:", "if (!same({ ...profile.parameters, membership: MEMBERSHIP }, { membership: MEMBERSHIP, preview_ttl_s:"),
   M('mb9', 'an assignment Backend counts its recorded members', R, "if (this.membership === 'recorded') return this.fleets[fleet]?.members ?? [];", "if (true) return this.fleets[fleet]?.members ?? [];"),
@@ -1575,11 +1668,27 @@ const reachOf = (m) => {
 };
 
 // Test names declared in a version of the test file. A test that is gone or renamed since the base may have been the
-// one that killed some mutant, and no reach map of this commit shows which: then every mutant runs.
+// one that killed some mutant, and no reach map of this commit shows which: then every mutant counts as reached.
 const declaredTests = (text) => new Set([...text.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g)].map((x) => x[2]));
 // Why every mutant was selected on a pull request, if it was: such a selection runs as a sample (below).
-let wideBecause = picked.wide ? 'a change to the script or its tests selected every mutant' : null;
-const wholeBecause = (why) => { console.log(`mutation selection: ${why}; every mutant runs`); wideBecause = why; return SELECTED; };
+const wideBecause = picked.wide ? 'a change to the script or its tests selected every mutant' : null;
+// The mutants the change selects by itself (changed lines, changed list entries), plus those of `extra` under the cap.
+const withReached = (extra) => {
+  let kept = extra;
+  if (!ONLY.length && process.env.MUTATION_SAMPLE?.trim() !== 'off') {
+    const seed = process.env.MUTATION_SEED?.trim() || spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+    kept = capReach(extra, { total: SELECTED.length, seed });
+    if (kept.length < extra.length) console.log(`mutation selection: the reached mutants are capped at one in ${SAMPLE_EVERY} of the set: sampled ${kept.length} of ${extra.length} by seed ${seed.slice(0, 12)}, with all ${picked.selected.length} on changed lines or entries; the nightly rotation runs the rest`);
+  }
+  const chosen = new Set([...picked.selected, ...kept]);
+  return SELECTED.filter((m) => chosen.has(m));
+};
+// A test or helper change whose reach is not known counts as reaching every mutant.
+const wholeBecause = (why) => {
+  console.log(`mutation selection: ${why}; every mutant counts as reached`);
+  const own = new Set(picked.selected);
+  return withReached(SELECTED.filter((m) => !own.has(m)));
+};
 const reachSelection = () => {
   const base = process.env.MUTATION_BASE.trim();
   const changedTests = new Set();
@@ -1600,8 +1709,7 @@ const reachSelection = () => {
   const chosen = new Set(picked.selected);
   const extra = SELECTED.filter((m) => !chosen.has(m) && (reachOf(m) ?? [...changedTests]).some((n) => changedTests.has(n)));
   console.log(`mutation selection: ${changedTests.size} tests execute a changed line of the tests or helpers; they reach ${extra.length} more mutants (${picked.selected.length + extra.length} of ${SELECTED.length} in all)`);
-  for (const m of extra) chosen.add(m);
-  return SELECTED.filter((m) => chosen.has(m));
+  return withReached(extra);
 };
 const SAMPLE = 20;
 const ON_PR = Boolean(process.env.MUTATION_BASE?.trim());

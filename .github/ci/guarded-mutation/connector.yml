@@ -1,0 +1,30 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: connector
+path: connector/scripts/mutation.py
+kind: python
+guarded:
+  - group: command-gate
+    ids: [i1, i2, j, k, l, m, p]
+    reason: "authority: the downlink gate stays closed for an unprovisioned or unsigned device and after a reboot"
+  - group: no-repeat-of-device-commands
+    ids: [b2, f1, f3, f4]
+    reason: "irreversible device operations: a command is not written again, not accepted retained, not held across an unplug"
+  - group: broker-tls
+    ids: [fb2, fb3]
+    reason: "auth: certificate and host name verification"
+  - group: c3-stand-in
+    ids: [u1, u2, u7]
+    reason: "irreversible device operations and signature: the stand-in builds read requests only, the observer takes signed events only"
+  - group: fixed-bug-gate-busy
+    ids: [gp1-gp5, gb1-gb9, gb11, gb12]
+    reason: "regression: a fixed bug in how a busy answer counts toward closing the gate (Issue 151)"
+  - group: topic-injection
+    ids: [s2, s3, s10, s11]
+    reason: "security: an unsafe event name becomes a topic level, so requests go to other topics"
+  - group: port-path-validation
+    ids: [t1-t7]
+    reason: "security: serial port selector injection and traversal (raw tty, dot-dot, wildcard)"
+  - group: fixed-bug-session-stop
+    ids: [g3]
+    reason: "regression: a fixed bug in which the bridge ended when the MQTT thread ended during a stop (Issue 470)"

@@ -31,7 +31,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from . import dispatch
+from . import dispatch, relay
 from .catalogue import CATALOGUE, OPS
 from .ports import Reach, Signer
 
@@ -91,7 +91,10 @@ def well_formed(r: object) -> bool:
     if not isinstance(r, dict):
         return False
     n = r.get("job_number")
-    if not (_is_int(n) and 1 <= n <= 4294967295):
+    if n is None:  # an un-numbered op's answer names its op instead of a job number (section 1.1)
+        if not isinstance(r.get("op"), str):
+            return False
+    elif not (_is_int(n) and 1 <= n <= 4294967295):
         return False
     if "rf_count" in r and not (_is_int(r["rf_count"]) and r["rf_count"] >= 1):
         return False
@@ -172,8 +175,11 @@ class RouteTx:
 
     def __init__(self, conn: sqlite3.Connection, now: int, reach: Reach, signer: Signer,
                  settings: RouteSettings = ROUTE_DEFAULTS) -> None:
+        """``links``, when a caller sets it, are the gateways whose own link it can reach now: only ``lora_relay`` through
+        one of them is chosen then, and each delivery comes with the ``rf.request`` that carries it (``relay``)."""
         self.c, self.now, self.reach, self.signer, self.cfg = conn, now, reach, signer, settings
         self.out: list[dict] = []
+        self.links: frozenset[str] | None = None
 
     # -- loading -------------------------------------------------------------------------------------------------------
 
@@ -236,7 +242,7 @@ class RouteTx:
         self.c.execute("UPDATE jobs_counters SET value = value + 1 WHERE name = 'req'")
         return self.c.execute("SELECT value FROM jobs_counters WHERE name = 'req'").fetchone()[0]
 
-    def declare(self, seq: int, device: str, command: dict, job_number: int, *, via: str | None = None,
+    def declare(self, seq: int, device: str, command: dict, job_number: int | None, *, via: str | None = None,
                 owner: str = "dispatch", job_seq: int | None = None, bytes_: str | None = None) -> dict:
         """A request with its fixed facts; signed now when its bytes are given."""
         disp = dispatch.new_dispositions()
@@ -271,6 +277,8 @@ class RouteTx:
             return {"outcome": "refused", "reason": "invalid_args"}
         if via is not None and not relayable(command["op"]):
             return {"outcome": "refused", "reason": "not_relayable"}
+        if dispatch.un_numbered(command["op"]):  # no job number and no signature of ours: only ``create_backend_job``
+            return {"outcome": "refused", "reason": "un_numbered_op"}
         op, args = command["op"], command["args"]
         if op == "job.get":
             number = args["target_job_number"]
@@ -298,13 +306,14 @@ class RouteTx:
 
     def sweep(self) -> None:
         """Section 7.6: a delivery whose deadline passed with no device answer is settled; then an open delivery that
-        no transport took yet is settled ``ineligible`` when its route is no longer eligible: nothing was sent."""
+        no transport took yet is settled ``ineligible`` when its route is no longer eligible: nothing was sent. Not one
+        whose ``rf.request`` was made: its gateway may have transmitted before it went away."""
         for (seq,) in self.c.execute("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND deadline <= ? "
                                      "ORDER BY seq", (self.now,)).fetchall():
             self.c.execute("UPDATE jobs_deliveries SET settled = 'deadline_passed', settled_at = ? WHERE seq = ?",
                            (self.now, seq))
         rows = self.c.execute("SELECT seq FROM jobs_deliveries WHERE settled IS NULL AND transport_accepted IS NULL "
-                              "ORDER BY seq").fetchall()
+                              "AND seq NOT IN (SELECT delivery_seq FROM jobs_relays) ORDER BY seq").fetchall()
         for (seq,) in rows:
             d = self.delivery(f"dlv_{seq}")
             if not self.still_eligible(d, self.request(d["request_seq"])):
@@ -318,9 +327,16 @@ class RouteTx:
                                "WHERE via = ? AND relay_answer = 'relay_busy'", (gateway,)).fetchone()[0]
         if until is not None and self.now < until:
             return False
+        if self.links is not None and gateway not in self.links:
+            return False
         used = self.c.execute("SELECT count(*) FROM jobs_deliveries WHERE via = ? AND kind = 'lora_relay' AND at > ?",
                               (gateway, self.now - BUDGET_WINDOW_S)).fetchone()[0]
         return used < self.cfg.relay_budget_per_hour
+
+    def relays_for(self, device: str, via: str | None) -> list[str]:
+        """The gateways that may carry a request to the device now, before anyone asks whether their link is up."""
+        return [g for g in ([via] if via is not None else self.reach.gateways(device))
+                if relay_eligible(self.reach, g, device) and self.relay_free(g)]
 
     def refused_by(self, seq: int) -> set[str]:
         return {r[0] for r in self.c.execute("SELECT via FROM jobs_deliveries WHERE request_seq = ? "
@@ -330,6 +346,8 @@ class RouteTx:
         """(route, reader session, refusal): the first eligible route; a refusal only for a named gateway that is
         not eligible. All three None: no route."""
         device = u["device"]
+        if self.links is not None and (direct_up(self.reach, device) or bridge_for(self.reach, device) is not None):
+            return None, None, None  # a nearer route is up again: the caller's next round takes it
         if direct_up(self.reach, device):
             return {"kind": "direct", "via": None}, None, None
         session = bridge_for(self.reach, device)
@@ -352,11 +370,11 @@ class RouteTx:
     @staticmethod
     def closed(u: dict) -> bool:
         """Send safety: never delivered again once it ended, or once any device answer other than a plain ``busy``
-        arrived (it may mean it ran)."""
+        arrived (it may mean it ran). Any ``busy`` to an un-numbered request is plain: its code is only recorded."""
         if u["ended"] is not None:
             return True
         a = u["dispositions"]["device_answered"]
-        return a is not None and not (a["status"] == "busy" and a["error"] is None)
+        return a is not None and not (a["status"] == "busy" and (a["error"] is None or u["job_number"] is None))
 
     def deliver(self, u: dict, job: str | None = None) -> dict:
         """One delivery of the stored bytes over the first eligible route, or the reason none was sent."""
@@ -376,8 +394,11 @@ class RouteTx:
                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (seq, u["request_seq"], route["kind"], route["via"], reader, self.now,
                         self.now + self.cfg.deadline(route["kind"])))
-        self.out.append({"job": job, "delivery": f"dlv_{seq}", "route": route,
-                         "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]})
+        out = {"job": job, "delivery": f"dlv_{seq}", "route": route,
+               "request_id": f"rq-{u['request_seq']}", "job_number": u["job_number"], "bytes": u["bytes"]}
+        if self.links is not None:
+            out["relay"] = relay.ask(self, seq, u, route["via"])
+        self.out.append(out)
         return {"outcome": "sent", "reason": None}
 
     # -- what the transports and the gateways report -------------------------------------------------------------------
@@ -417,16 +438,20 @@ class RouteTx:
             return {"outcome": "invalid"}
         return {"outcome": "recorded"}
 
-    def result(self, r: object) -> dict:
+    def result(self, r: object, sent: int | None = None) -> dict:
         """Sections 3 and 7.5: only the target's own answer, signed by it and naming the request id and job number,
-        is applied; it settles the open delivery from any route. Anything else is ignored and counted."""
+        is applied; it settles the open delivery from any route. Anything else is ignored and counted. ``sent`` is how
+        many deliveries may have reached the device, all of the request's when not given."""
         u = self.find(r.get("request_id")) if isinstance(r, dict) else None
         if (u is None or u["bytes"] is None or not well_formed(r)
-                or not dispatch.correlates(u["device"], f"rq-{u['request_seq']}", u["job_number"], r)):
+                or not dispatch.correlates(u["device"], f"rq-{u['request_seq']}", u["job_number"], r,
+                                           None if u["job_number"] is not None else u["command"]["op"])):
             _bump(self.c, "ignored")
             return {"outcome": "ignored"}
-        kind = dispatch.classify(r, u["command"])
-        if kind is None:
+        kind = dispatch.classify(r, u["command"], len(self.deliveries(u["request_seq"])) if sent is None else sent)
+        # An un-numbered request has no job number for the device to refuse a repeat with (section 3): the same answer
+        # twice is recorded once, so after any answer but a plain busy a later one is ignored and counted.
+        if kind is None or (u["job_number"] is None and self.closed(u)):
             _bump(self.c, "ignored")
             return {"outcome": "ignored"}
         dispatch.apply_result(u["dispositions"], r, iso(self.now))

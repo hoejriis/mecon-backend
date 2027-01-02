@@ -2,7 +2,7 @@
  "fixture": "H",
  "title": "Results that are unsigned, from another device, or name the wrong request or job number are ignored and counted; late results never move a terminal job",
  "kind": "lifecycle",
- "contract_version": "1.0.0-draft.2",
+ "contract_version": "1.0.0-draft.3",
  "setup": {
   "start": "2026-01-01T00:00:00Z",
   "devices": {

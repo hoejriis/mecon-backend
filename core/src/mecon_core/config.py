@@ -16,6 +16,7 @@
 
     [log]
     level = "info"                # optional; debug, info, warn or error
+    ring_events = 2000            # optional; how many of the newest log events are kept in memory (readInstanceEvents)
 
     [identity]                    # optional; without it the identity routes are not served
     origins = ["https://reader.example.org"]           # the login and write Origin allow-list
@@ -31,6 +32,13 @@
 
     [coverage_sources]            # optional; without it the native coverage credential operations are not served
     enabled = true                # false: the capability is reported unavailable and every operation answers 404
+
+    [native_push]                 # optional; without it, or with enabled = false, no push is queued or sent
+    enabled = true                # needs [identity] and every key below
+    app_ids = ["org.example.reader"]                   # the app's own bundle ids; no other registration is pushed to
+    key_file = "/run/secrets/apns_key"                 # the APNs provider key, the .p8 file (mode 600)
+    key_id_file = "/run/secrets/apns_key_id"           # its key id, 10 characters (mode 600)
+    team_id_file = "/run/secrets/apns_team_id"         # the team id, 10 characters (mode 600)
 
     [fleet_receivers]             # optional; without it GET /fleet-receivers (the public map feed's question) is not served
     token_file = "/run/secrets/fleet_receivers_token"  # this operation's own service token (mode 600, 32+ bytes), never the facade's
@@ -63,6 +71,8 @@
     [deployment]                  # optional; this peer is its Deployment's authority (needs [signer])
     root_key_file = "/run/secrets/root_key"             # the root (DAK) Ed25519 seed, 64 hex characters (mode 600)
     deployment_id = "dep_<32 lowercase hex>"            # as mecon-core deployment create printed it
+    deliver_updates = false       # optional (false); true: read what each device holds, and send the held authority set
+                                  # to every device behind it (needs [broker])
 
     [enrolment]                   # optional; serves device enrolment (needs [deployment] and [identity])
     peer_id = "peer-a"            # this peer's id on the enrolment jobs it owns
@@ -74,6 +84,9 @@
     broker_role = "primary"       # optional ("primary")
     broker_fingerprint = "<the broker CA's fingerprint>"   # exactly one of broker_fingerprint and broker_ca
     broker_ca = "<base64 DER, at most 1920 characters>"
+
+    [leases]                      # optional; issues offline leases (needs [identity])
+    signing_key_file = "/run/secrets/lease_key"         # the Ed25519 seed mecon-core leases keygen made (mode 600)
 
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
@@ -89,7 +102,7 @@ import tomllib
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import jsonlog
+from . import jsonlog, logring
 
 CONFIG_VERSION = 1
 CONFIG_ENV = "MECON_CORE_CONFIG"
@@ -112,6 +125,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
     "log": {
         "level": (str, False, None),
+        "ring_events": (int, False, (1, logring.MAX_SIZE)),
     },
     "identity": {
         "origins": (list, True, (1, 50)),
@@ -137,6 +151,13 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "coverage_sources": {
         "enabled": (bool, True, None),
     },
+    "native_push": {
+        "enabled": (bool, True, None),
+        "app_ids": (list, False, (1, 10)),
+        "key_file": (str, False, None),
+        "key_id_file": (str, False, None),
+        "team_id_file": (str, False, None),
+    },
     "fleet_receivers": {
         "token_file": (str, True, None),
         "owner_account_id": (str, True, None),
@@ -149,6 +170,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "deployment": {
         "root_key_file": (str, True, None),
         "deployment_id": (str, True, None),
+        "deliver_updates": (bool, False, None),
     },
     "enrolment": {
         "peer_id": (str, True, None),
@@ -161,6 +183,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "broker_fingerprint": (str, False, None),
         "broker_ca": (str, False, None),
     },
+    "device_jobs": {
+        "peer_id": (str, True, None),
+    },
     "endpoints": {
         "catalogue_file": (str, True, None),
         "instance_key_file": (str, True, None),
@@ -168,6 +193,9 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     },
     "custody": {
         "kek_dir": (str, True, None),
+    },
+    "leases": {
+        "signing_key_file": (str, True, None),
     },
     "identity.smtp": {
         "host": (str, True, None),
@@ -180,7 +208,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
 }
 # absent: the feature is off
 OPTIONAL_TABLES = ("identity", "identity.smtp", "broker", "broker_admin", "coverage_sources", "fleet_receivers", "signer",
-                   "deployment", "enrolment", "endpoints", "custody")
+                   "deployment", "enrolment", "device_jobs", "endpoints", "custody", "native_push", "leases")
 SMTP_TLS = ("starttls", "implicit", "none")
 LOOPBACK_NAMES = ("localhost",)
 # contracts/broker/v1, "Transports and TLS": TLS over TCP or secure WebSocket; plain only on the closed test profile,
@@ -191,6 +219,7 @@ LOGIN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 DEP_ID = re.compile(r"dep_[0-9a-f]{32}")
 INSTANCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # the endpoint-discovery contract's instance_id
+APP_ID = re.compile(r"[A-Za-z0-9.-]{1,155}")  # a bundle id, as the Reader API's NativePushRequest has it
 BROKER_HOST = re.compile(r"[A-Za-z0-9.-]+")  # a DNS name or an IPv4 literal; host:port at most 64 characters, as [broker]
 
 
@@ -266,6 +295,7 @@ class DeploymentConfig:
     is read at start only, with the manager key's custody checks."""
     root_key_file: str
     deployment_id: str
+    deliver_updates: bool = False
 
 
 @dataclass(frozen=True)
@@ -275,6 +305,12 @@ class EnrolmentConfig:
     peer_id: str
     deployment_name: str
     broker: dict
+
+
+@dataclass(frozen=True)
+class DeviceJobsConfig:
+    """The device-management job operations are served: this peer's id on the jobs it owns."""
+    peer_id: str
 
 
 @dataclass(frozen=True)
@@ -291,6 +327,23 @@ class CustodyConfig:
     """Identity custody (contracts/identity-custody/v1): the directory of the key-encryption keys, outside the data
     directory and every backup of it. The instance key (``[endpoints]``) opens an export; a KEK wraps each copy."""
     kek_dir: str
+
+
+@dataclass(frozen=True)
+class NativePushConfig:
+    """The native push sender is on: the bundle ids it pushes to, and the files of the APNs provider key, its key id and
+    the team id. All three are read at start only."""
+    app_ids: tuple[str, ...]
+    key_file: str
+    key_id_file: str
+    team_id_file: str
+
+
+@dataclass(frozen=True)
+class LeasesConfig:
+    """Offline leases are issued: the file of the key that signs them. It is read at start only, and a file that cannot
+    be used does not refuse the start (``leases.api.load``)."""
+    signing_key_file: str
 
 
 @dataclass(frozen=True)
@@ -314,6 +367,7 @@ class Config:
     health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
     log_level: str = "info"
+    ring_events: int = logring.DEFAULT_SIZE  # the newest log events kept in memory for readInstanceEvents
     identity: IdentityConfig | None = None
     broker: BrokerConfig | None = None
     broker_admin: BrokerAdminConfig | None = None
@@ -322,8 +376,11 @@ class Config:
     deployment: DeploymentConfig | None = None
     endpoints: EndpointsConfig | None = None
     enrolment: EnrolmentConfig | None = None
+    device_jobs: DeviceJobsConfig | None = None
     custody: CustodyConfig | None = None
+    native_push: NativePushConfig | None = None  # None: not configured, or switched off
     fleet_receivers: FleetReceiversConfig | None = None
+    leases: LeasesConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -475,7 +532,10 @@ def _deployment(values: dict[str, dict[str, object]], signer: SignerConfig | Non
         raise ConfigError("[deployment] needs [signer]: the authority set lists this peer's manager key")
     if signer.deployment_id != dep[4:]:
         raise ConfigError("signer.deployment_id is not deployment.deployment_id without its dep_ prefix")
-    return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep)
+    deliver = bool(d.get("deliver_updates", False))
+    if deliver and values.get("broker") is None:
+        raise ConfigError("deployment.deliver_updates needs [broker]: an update goes to a device over a broker")
+    return DeploymentConfig(root_key_file=str(d["root_key_file"]), deployment_id=dep, deliver_updates=deliver)
 
 
 def _enrolment(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
@@ -516,6 +576,23 @@ def _enrolment(values: dict[str, dict[str, object]], deployment: DeploymentConfi
     return EnrolmentConfig(peer_id=str(e["peer_id"]), deployment_name=str(e["deployment_name"]), broker=broker)
 
 
+def _device_jobs(values: dict[str, dict[str, object]], identity: IdentityConfig | None, broker: BrokerConfig | None,
+                 enrolment: EnrolmentConfig | None) -> DeviceJobsConfig | None:
+    d = values.get("device_jobs")
+    if d is None:
+        return None
+    if identity is None:
+        raise ConfigError("[device_jobs] needs [identity]: its routes are called with the facade's service token")
+    if broker is None:
+        raise ConfigError("[device_jobs] needs [broker]: without its worker a job would be accepted and never sent")
+    peer = str(d["peer_id"])
+    if not INSTANCE_ID.fullmatch(peer):
+        raise ConfigError("device_jobs.peer_id is not 1 to 64 letters, digits, '_' or '-'")
+    if enrolment is not None and enrolment.peer_id != peer:
+        raise ConfigError("device_jobs.peer_id is not enrolment.peer_id: one peer has one id")
+    return DeviceJobsConfig(peer)
+
+
 def _endpoints(values: dict[str, dict[str, object]], deployment: DeploymentConfig | None,
                identity: IdentityConfig | None) -> EndpointsConfig | None:
     e = values.get("endpoints")
@@ -551,6 +628,22 @@ def _custody(values: dict[str, dict[str, object]], data_dir: str, backup_dir: st
     if _inside(kek_dir, backup_dir):
         raise ConfigError("custody.kek_dir is inside the backup directory: the KEK must not travel with a backup")
     return CustodyConfig(kek_dir=kek_dir)
+
+
+def _native_push(values: dict[str, dict[str, object]], identity: IdentityConfig | None) -> NativePushConfig | None:
+    n = values.get("native_push")
+    if n is None or not n["enabled"]:
+        return None
+    if identity is None:
+        raise ConfigError("[native_push] needs [identity]: a push goes to a signed-in session's app")
+    for key in ("app_ids", "key_file", "key_id_file", "team_id_file"):
+        if key not in n:
+            raise ConfigError(f"native_push.{key} is missing")
+    app_ids = tuple(n["app_ids"])  # type: ignore[arg-type]
+    if not all(APP_ID.fullmatch(a) for a in app_ids):
+        raise ConfigError("native_push.app_ids holds an entry that is not a bundle id")
+    return NativePushConfig(app_ids=app_ids, key_file=str(n["key_file"]), key_id_file=str(n["key_id_file"]),
+                            team_id_file=str(n["team_id_file"]))
 
 
 def parse(data: dict) -> Config:
@@ -604,17 +697,34 @@ def parse(data: dict) -> Config:
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
     custody = _custody(tables, data_dir, backup_dir, endpoints, deployment)
+    leases = _leases(tables, identity, (signer and signer.manager_key_file, deployment and deployment.root_key_file,
+                                        endpoints and endpoints.instance_key_file))
     coverage = tables.get("coverage_sources")
     receivers = tables.get("fleet_receivers")
     if receivers is not None and not str(receivers["owner_account_id"]).strip():
         raise ConfigError("fleet_receivers.owner_account_id is empty")
     return Config(data_dir=data_dir, backup_dir=backup_dir, log_level=str(log_level), identity=identity, broker=broker,
                   broker_admin=broker_admin, signer=signer,
-                  deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody,
+                  deployment=deployment, endpoints=endpoints, enrolment=enrolment, custody=custody, leases=leases,
+                  native_push=_native_push(tables, identity),
+                  device_jobs=_device_jobs(tables, identity, broker, enrolment),
                   coverage_sources=None if coverage is None else bool(coverage["enabled"]),
                   fleet_receivers=None if receivers is None else FleetReceiversConfig(
                       token_file=str(receivers["token_file"]), owner_account_id=str(receivers["owner_account_id"]).strip()),
                   **values)  # type: ignore[arg-type]
+
+
+def _leases(values: dict[str, dict[str, object]], identity: IdentityConfig | None,
+            others: tuple[str | None, ...]) -> LeasesConfig | None:
+    t = values.get("leases")
+    if t is None:
+        return None
+    if identity is None:
+        raise ConfigError("[leases] needs [identity]: a lease is issued to a signed-in caller")
+    path = str(t["signing_key_file"])
+    if os.path.abspath(path) in {os.path.abspath(o) for o in others if o is not None}:
+        raise ConfigError("leases.signing_key_file is another key's file: a lease has a key of its own")
+    return LeasesConfig(signing_key_file=path)
 
 
 def _present(data: dict, table: str) -> bool:

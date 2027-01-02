@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .config import read_secret_file
@@ -84,10 +84,12 @@ _DM_WRITES = frozenset({
 
 
 # The device-management operations this core serves: enrolment (``devices.enrolment``), the two reads of a device and
-# of a fleet's devices (``devices.reads``) and the fleet reads (``fleets.reads``; ``device.read`` is also the row
-# ``getCapabilities`` is decided on). The others are not yet.
+# of a fleet's devices and the list of a device's offers (``devices.reads``), the fleet reads (``fleets.reads``; ``device.read`` is also the row
+# ``getCapabilities`` is decided on) and the changes that make no job: a device's removal, revocation and report of
+# loss, its move to another fleet, an offer of it to an account or an address and the withdrawal of one (``jobs.dm``). The others are not yet.
 _DM_SERVED = frozenset({"enrolment.create", "enrolment.complete", "enrolment.read", "device.read", "fleet.inventory",
-                        "fleets.list", "fleet.accounts"})
+                        "fleets.list", "fleet.accounts", "device.remove", "device.revoke", "device.report_lost",
+                        "device.offer", "device.offer_withdraw", "offers.list", "device.move"})
 
 
 def _dm(name: str, resource: str, *allow: str) -> Capability:
@@ -105,6 +107,18 @@ CAPABILITIES: dict[str, Capability] = _rows(
                area="events"),
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core", area="events"),
+    # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
+    # and the caller's read mark (markConversationRead). Message text: the assignee only.
+    Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="messaging"),
+    Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="messaging", write=True),
+    # reader-core: a send as an identity carried by the caller's own device (createSendAttempt) and the state of the
+    # caller's own attempts (getSendAttempt). The assignee only; an agent token needs the ``send`` area.
+    Capability("messaging.send", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
+               area="send", write=True),
+    Capability("messaging.send_read", "device", frozenset({"assigned_user"}), content=True, served=True,
+               source="core", area="send"),
     # access-tokens: mint, list and revoke, the caller's own act at a browser session. No area: no token reaches it.
     Capability("tokens.manage", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # native coverage credentials (Reader API draft 22): the caller's own sources. The reads take an agent token with
@@ -124,10 +138,17 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
     Capability("endpoints.grant", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    # offline leases: a lease for the caller's own session, and the public keys that verify leases. No area: a lease
+    # outlives what authorized it, so no agent token reaches it.
+    Capability("leases.issue", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("leases.keys", "account", frozenset({"self"}), content=False, served=True, source="core"),
     # device-management v1's job operations (jobs.dm): the change of a device a Fleet Owner previews and applies (every
     # operation the preview names is a Fleet Owner's in the profile's allowlist, so one row decides them all), and the
     # caller's own jobs. None is a row of the profile, so none is checked against it.
     Capability("device.change", "device", frozenset({"fleet_owner"}), content=False, served=True, source="core",
+               area="fleet", write=True),
+    # the fleet a device is moved to (``dm-move``): an owner of it alone, looked up as any fleet is.
+    Capability("fleet.move_into", "fleet", frozenset({"fleet_owner"}), content=False, served=True, source="core",
                area="fleet", write=True),
     Capability("jobs.read", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet"),
     Capability("jobs.cancel", "account", frozenset({"self"}), content=False, served=True, source="core", area="fleet",
@@ -136,11 +157,25 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # token reaches it. Served only while the core has a ``[custody]``.
     Capability("custody.status", "device", frozenset({"assigned_user", "fleet_owner", "instance_admin"}),
                content=False, served=True, source="core"),
+    # admin-api getBrokerStatus: the brokers this core is attached to, the Instance Admin's alone. The resource is the
+    # instance: only the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area,
+    # and one that names a fleet is refused: the status is of the whole Deployment.
+    Capability("brokers.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               area="admin"),
+    # admin-api readEvents: the core's own last log events, the Instance Admin's alone. The resource is the instance: only
+    # the Instance Admin flag, read on this call, reaches it. An agent token needs the ``admin`` area and no fleet.
+    Capability("instance_events.read", "instance", frozenset({"instance_admin"}), content=False, served=True,
+               source="core", area="admin"),
     # admin-api: the public observation sources, the Instance Admin's alone (listSources, createSource and the
     # source.pause and source.resume actions). The resource is the instance: only the Instance Admin flag, read on
     # this call, reaches it; a Fleet Owner or any other account is ``forbidden``. No area: no agent token reaches it.
     Capability("sources.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
     Capability("sources.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
+               write=True),
+    # The Deployment's retention (admin-api getRetention; settings-scopes previewChanges and applyChanges on its two
+    # keys): the Instance Admin's alone, by the same check. No area: no agent token reaches it.
+    Capability("retention.read", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core"),
+    Capability("retention.write", "instance", frozenset({"instance_admin"}), content=False, served=True, source="core",
                write=True),
     # device-management v1, principal for principal as its profile's allowlist
     _dm("enrolment.create", "fleet", "fleet_owner"),
@@ -283,11 +318,13 @@ def write_allowed(grant: tokens_api.AgentGrant, row: Capability) -> bool:
 
 def _narrow(conn: sqlite3.Connection, grant: tokens_api.AgentGrant, row: Capability, resource_id: str | None) -> None:
     """An agent token reaches only its areas (``forbidden`` outside them), writes only with ``write`` access, and,
-    when it names a fleet, no resource outside that fleet (``not_found``)."""
+    when it names a fleet, no resource outside that fleet (``not_found``) and not the whole instance (``forbidden``)."""
     if row.area is None or row.area not in grant.areas:
         raise Refused("forbidden")
     if not write_allowed(grant, row):
         raise Refused("forbidden")
+    if grant.fleet_id is not None and row.resource == "instance":
+        raise Refused("forbidden")  # the whole instance is outside any one fleet
     if grant.fleet_id is None or resource_id is None:
         return
     if row.resource == "device" and not tokens_api.device_in_fleet(conn, resource_id, grant.fleet_id):
@@ -523,7 +560,7 @@ def refusal(r: Refused) -> JSONResponse:
     return _json(404, NOT_FOUND)
 
 
-Answer = Callable[[Allowed, dict], Awaitable[tuple[int, dict]]]
+Answer = Callable[[Allowed, dict], Awaitable[tuple[int, "dict | None"]]]  # None: an answer with no body (204)
 
 
 Before = Callable[[dict, CallerRef], "tuple[int, dict] | None"]
@@ -571,6 +608,8 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
             return refuse(r)
         except CoreUnavailable:
             return _json(503, UNAVAILABLE, {"Retry-After": "1"})
+        if out is None:
+            return Response(status_code=status, headers=NO_STORE)
         return _json(status, out)
 
     endpoint.core_operation = (operation, capability)  # type: ignore[attr-defined]

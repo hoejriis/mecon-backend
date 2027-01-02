@@ -344,7 +344,7 @@ def test_a_handover_on_a_route_the_broker_does_not_carry_stays_deliverable(w):
     online_on(w, "cloud")
     job = w.job()
     real = w.worker.hand
-    w.worker.hand = lambda dev, h, retry: real(dev, {**h, "route": {"kind": "reader_bridge", "via": None}}, retry)
+    w.worker.hand = lambda t, dev, h, retry: real(t, dev, {**h, "route": {"kind": "reader_bridge", "via": None}}, retry)
     assert w.worker.step() == [{"outcome": "refused", "reason": "route_not_carried"}]
     w.worker.hand = real
     w.later(60)
@@ -587,6 +587,9 @@ def test_a_session_whose_paho_thread_ends_during_the_stop_is_still_lost_and_retr
 
         def lost(self, name):
             self.lost_names.append(name)
+
+        def failed(self, name):
+            pass
 
     cfg, transport = broker_cfg(tmp_path), Transport()
     link = PahoLink(BrokerUrl("127.0.0.1:1", "127.0.0.1", 1, False, False), cfg, transport, retry_s=3600)

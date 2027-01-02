@@ -27,10 +27,10 @@ from mecon_reader_backend.http_lookup import HttpSessionLookup, parse_date_time
 from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginApproval, LoginConfirmed, LoginPoll, Page,
                                         SendResult,
                                         Subscribed)
-from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, VERSION
+from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, MAJOR_VERSION
 from core_replay import ADAPTER, CoreReplay
 from stub_core import respond, serve
-from stub_reader_core import CORE, StubReaderCore, world_from_core_description
+from stub_reader_core import CORE, SERVED_OPS, StubReaderCore, world_from_core_description
 from test_http_lookup import Scripted, answer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -124,7 +124,7 @@ def test_most_case_requests_go_through_the_adapter():
     invalid = [s for s in steps if s["request"].get("invalid")]
     assert len(steps) - len(invalid) > 3 * len(invalid)
     used = {s["request"]["operation"] for s in steps if not s["request"].get("invalid")}
-    assert used == set(CORE.ops), sorted(set(CORE.ops) - used)
+    assert used == SERVED_OPS, sorted(SERVED_OPS ^ used)
 
 
 @pytest.mark.parametrize("case_id,step,pointer,wrong", [
@@ -154,7 +154,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.20"
+    assert MAJOR_VERSION == CORE.openapi["info"]["version"].split(".")[0] == "1"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -299,7 +299,7 @@ def test_every_operation_sends_its_body_with_the_service_token(tmp_path, caplog)
     got, seen = run(calls(tmp_path, [unavailable] * len(INVOCATIONS),
                           [(m, a, k) for m, a, k, _, _ in INVOCATIONS]), bound=60)
     assert got == [UNAVAILABLE] * len(INVOCATIONS)
-    assert {op for *_, op, _ in INVOCATIONS} == set(OPERATIONS)
+    assert {op for *_, op, _ in INVOCATIONS} == SERVED_OPS
     for (method, _, _, op_id, body), req in zip(INVOCATIONS, seen):
         assert (req["method"], req["path"]) == (OPERATIONS[op_id]["method"], OPERATIONS[op_id]["path"]), method
         assert req["headers"]["authorization"] == "Bearer " + TOKEN

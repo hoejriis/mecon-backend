@@ -9,12 +9,14 @@ import { CATALOGUE, PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWo
 import { CONTRACT_VERSION as FEDERATION_VERSION, STALE_AUTHZ_S } from './federation-reference.mjs';
 
 export { PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWorld };
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.5';
 /** The one principal of settings-scopes/v1 that every route of this contract needs, and the only one it looks at. */
 export const ADMIN_PRINCIPAL = 'instance_admin';
 export const DAY_S = 86400;
 /** The retention of a disabled account's data, in days: the read-only key of settings-scopes/v1. */
 export const DISABLED_ACCOUNT_DAYS = CATALOGUE.find((c) => c.scope === 'deployment' && c.key === 'retention.disabled_user_days').default;
+/** The retention in force for a class nobody has set: the default of its key in settings-scopes/v1. */
+export const RETENTION_DEFAULTS = Object.fromEntries(['observations_days', 'coverage_days'].map((k) => [k, CATALOGUE.find((c) => c.scope === 'deployment' && c.key === `retention.${k}`).default]));
 /** No retention of observations or coverage is longer than this (owner, 2026-12-02), and a setting above it is read as it. */
 export const RETENTION_MAX_DAYS = 365;
 /** A marker (a tombstone or the retirement of a source) is kept this many days beyond the retention (owner, 2026-12-02). */
@@ -70,8 +72,14 @@ export const ROUTES = [
   ['GET', '/capabilities'], ['GET', '/accounts'], ['GET', '/accounts/{account_id}'], ['GET', '/fleets'], ['POST', '/fleets'], ['GET', '/fleets/{fleet_id}'],
   ['GET', '/sources'], ['POST', '/sources'], ['GET', '/nodes'], ['GET', '/nodes/{node_id}'], ['POST', '/actions'], ['POST', '/actions/previews'],
   ['POST', '/actions/previews/{preview_id}/apply'], ['GET', '/audit'], ['GET', '/backup'], ['GET', '/retention'],
-  ['GET', '/status/federation'], ['GET', '/status/brokers'], ['GET', '/status/proxy'],
+  ['GET', '/status/federation'], ['GET', '/status/brokers'], ['GET', '/status/proxy'], ['GET', '/events'],
 ];
+/** The operations an agent token of access-tokens/v1 may call, and the area each needs. Every other operation takes a browser session only. */
+export const TOKEN_AREAS = { getBrokerStatus: 'admin', readEvents: 'admin' };
+export const EVENT_SERVICES = ['core', 'facade'];
+export const EVENTS_DEFAULT = 200;
+export const EVENTS_MAX = 1000;
+export const EVENT_TEXT_MAX = 128;
 /** What an Instance Admin who is not a Fleet Owner reads of a fleet, by the key of settings-scopes/v1 and by the field of the answer. */
 export const FLEET_FIELD = { 'fleet.name': 'name', 'fleet.owners': 'owners', 'sharing.observations': 'sharing_observations' };
 
@@ -100,6 +108,8 @@ export class AdminDeployment {
     this.peers = clone(setup.peers ?? {});
     this.backup = clone(setup.backup);
     this.retention = clone(setup.retention);
+    /** The messages the Backend dropped from its brokers since it started, by reason; null where it does not count them. */
+    this.brokerDrops = clone(setup.broker_drops ?? null);
     /** Credentials the Backend holds and never returns. */
     this.secrets = clone(setup.secrets ?? {});
     /** The revision of everything an administrator may change: a preview records it, an apply needs it unchanged. */
@@ -111,6 +121,8 @@ export class AdminDeployment {
     this.seq = 0;
     this.counters = { req: 0, aud: 0, prv: 0, fleet: 0, src: 0, revocation: 0, cred: 0, act: 0 };
     this.auditDown = false;
+    /** What each service holds of its own log: whether it answers, since when it runs, from when it holds every event, how far its answer is complete, and the events. */
+    this.log = clone(setup.log ?? {});
   }
 
   // ---- helpers shared by the operations
@@ -208,6 +220,9 @@ export class AdminDeployment {
       ...(n.last_action ? { last_action: { ...n.last_action } } : {}),
     };
   }
+  /** What is configured for a class: the value an administrator set, or the default (null in the state is "not set"). */
+  configuredDays(k) { return this.retention[k] ?? RETENTION_DEFAULTS[k]; }
+  retentionOf(k) { return { configured: this.configuredDays(k), effective: this.effectiveDays(this.configuredDays(k)), source: this.retention[k] === null ? 'default' : 'override' }; }
   effectiveDays(configured) { return Math.min(configured, RETENTION_MAX_DAYS); }
 
   // ---- reads
@@ -270,10 +285,8 @@ export class AdminDeployment {
   getRetention(actor) {
     const g = this.gate(actor);
     if (g) return g;
-    const r = this.retention;
     return this.ok(200, {
-      observations_days: { configured: r.observations_days, effective: this.effectiveDays(r.observations_days) },
-      coverage_days: { configured: r.coverage_days, effective: this.effectiveDays(r.coverage_days) },
+      observations_days: this.retentionOf('observations_days'), coverage_days: this.retentionOf('coverage_days'),
       disabled_account_days: DISABLED_ACCOUNT_DAYS, marker_days: MARKER_DAYS, max_days: RETENTION_MAX_DAYS,
     });
   }
@@ -296,14 +309,20 @@ export class AdminDeployment {
     if (g) return g;
     return this.ok(200, { instance_id: this.instance, isolated_after_s: ISOLATED_AFTER_S, peers: sorted(Object.keys(this.peers)).map((id) => this.peerView(id, this.peers[id])) });
   }
-  getBrokerStatus(actor) {
+  /** `token` is as for `readEvents`. The brokers are the whole Deployment's, so a token that names a fleet is refused. */
+  getBrokerStatus(actor, token = undefined) {
     const g = this.gate(actor);
     if (g) return g;
+    if (token !== undefined && (!token.areas.includes(TOKEN_AREAS.getBrokerStatus) || token.fleet_id !== null)) return this.fail('forbidden');
     const brokers = sorted(Object.keys(this.nodes).filter((id) => this.nodes[id].kind === 'broker')).map((id) => {
       const n = this.nodes[id];
       return { id, label: n.label, role: n.role, connectivity: n.connectivity, health: this.nodeHealth(n), last_report_at: n.last_report_at, devices: { ...n.devices } };
+    }).map((b) => {
+      // Optional: a Backend that does not know them leaves them out, and never states a 0 it did not count.
+      const { connected_since, subscriptions } = this.nodes[b.id];
+      return { ...b, ...(connected_since !== undefined ? { connected_since } : {}), ...(subscriptions !== undefined ? { subscriptions } : {}) };
     });
-    return this.ok(200, { brokers });
+    return this.ok(200, { brokers, ...(this.brokerDrops ? { drops: { ...this.brokerDrops } } : {}) });
   }
   getProxyStatus(actor) {
     const g = this.gate(actor);
@@ -324,6 +343,42 @@ export class AdminDeployment {
     const rest = this.audit.filter((e) => Number(e.id.replace('aud-', '')) > from);
     const page = rest.slice(0, size);
     return this.ok(200, { entries: page.map((e) => ({ ...e })), next_after: rest.length > size ? page[page.length - 1].id : null });
+  }
+
+  // ---- the last log events of the core and the Reader facade
+  /** What one service answers: its oldest `size` matching events after `since`, and the time that answer is complete through. */
+  serviceEvents(service, { since, device, request_id: requestId }, size) {
+    const s = this.log[service];
+    if (!s.up) return null;
+    const all = s.events.filter((e) => e.ts > (since ?? 0) && (device === undefined || e.fields.device === device) && (requestId === undefined || e.fields.request_id === requestId));
+    const page = all.slice(0, size);
+    return { through: all.length > size ? page[page.length - 1].ts : s.through, events: page.map((e) => ({ ts: e.ts, service, level: e.level, logger: e.logger, msg: e.msg, fields: clone(e.fields) })) };
+  }
+  /** `token` is the agent token the request presents (its areas and the fleet it names), or undefined for a browser session. */
+  readEvents(actor, query = {}, token = undefined) {
+    const g = this.gate(actor);
+    if (g) return g;
+    if (token !== undefined && !token.areas.includes(TOKEN_AREAS.readEvents)) return this.fail('forbidden');
+    const { since, device, request_id: requestId, limit } = query;
+    if (since !== undefined && (typeof since !== 'number' || since < 0 || since >= 1e12)) return this.fail('invalid_value');
+    for (const v of [device, requestId]) if (v !== undefined && (typeof v !== 'string' || v.length < 1 || v.length > EVENT_TEXT_MAX)) return this.fail('invalid_value');
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > EVENTS_MAX)) return this.fail('invalid_value');
+    const size = limit ?? EVENTS_DEFAULT;
+    // Only the core knows whether a token names a fleet: it refuses one that does, and while it is down no token is answered.
+    if (token !== undefined && !this.log.core.up) return this.fail('unavailable');
+    if (token !== undefined && token.fleet_id !== null) return this.fail('forbidden');
+    const answers = EVENT_SERVICES.map((s) => this.serviceEvents(s, query, size));
+    let cut = Math.min(...answers.filter((a) => a !== null).map((a) => a.through));
+    let events = answers.flatMap((a) => a?.events ?? []).filter((e) => e.ts <= cut).sort((a, b) => a.ts - b.ts || EVENT_SERVICES.indexOf(a.service) - EVENT_SERVICES.indexOf(b.service));
+    if (events.length > size) {
+      cut = events[size - 1].ts;
+      events = events.filter((e) => e.ts <= cut);
+    }
+    return this.ok(200, {
+      events,
+      next_since: answers[0] === null ? null : Math.max(cut, since ?? 0),
+      sources: EVENT_SERVICES.map((service, i) => ({ service, state: answers[i] === null ? 'unavailable' : 'ok', started_at: answers[i] && this.log[service].started_at, held_from: answers[i] && this.log[service].held_from })),
+    });
   }
 
   // ---- fleets and sources are created; nothing else of a fleet is written here
@@ -406,7 +461,7 @@ export class AdminDeployment {
       if (action === 'source.resume' && s.state !== 'paused') return { err: this.fail('invalid_state') };
       if (action === 'source.retire') {
         if (s.state === 'retired') return { err: this.fail('invalid_state') };
-        return { effects: { marker_kept_days: this.effectiveDays(this.retention.coverage_days) + MARKER_DAYS, fleet_sharing_changed: false } };
+        return { effects: { marker_kept_days: this.effectiveDays(this.configuredDays('coverage_days')) + MARKER_DAYS, fleet_sharing_changed: false } };
       }
       return { effects: {} };
     }
@@ -456,7 +511,7 @@ export class AdminDeployment {
     } else if (a.target === 'source') {
       const s = this.sources[target];
       s.state = action === 'source.pause' ? 'paused' : action === 'source.resume' ? 'active' : 'retired';
-      if (action === 'source.retire') s.marker_kept_until = this.now + (this.effectiveDays(this.retention.coverage_days) + MARKER_DAYS) * DAY_S;
+      if (action === 'source.retire') s.marker_kept_until = this.now + (this.effectiveDays(this.configuredDays('coverage_days')) + MARKER_DAYS) * DAY_S;
     } else if (a.target === 'node') {
       const n = this.nodes[target];
       if (action === 'node.drain') n.admin_state = 'draining';
@@ -575,7 +630,7 @@ export class AdminDeployment {
   }
   /** A change of the world that is not a request: a node reports, a source is seen, a backup ends, a peer converges, an owner leaves a fleet. It does not move the revision: a report must not stop an administrator applying, and a change that matters to an action is found by the guards that run again at the apply. */
   adjust(kind, id, set) {
-    const target = { node: this.nodes, source: this.sources, peer: this.peers, user: this.users, fleet: this.fleets, device: this.devices }[kind]?.[id];
+    const target = { node: this.nodes, source: this.sources, peer: this.peers, user: this.users, fleet: this.fleets, device: this.devices, log: this.log }[kind]?.[id];
     if (kind === 'backup') Object.assign(this.backup, set);
     else if (kind === 'retention') Object.assign(this.retention, set);
     else if (kind === 'user' && target === undefined) this.users[id] = clone(set);

@@ -1,0 +1,158 @@
+# The guarded mutants of one mutation script; the rules and the form are in README.md here.
+version: 1
+component: reader-backend
+path: reader-backend/scripts/mutation.py
+kind: python
+guarded:
+  - group: csrf-origin-lookup
+    ids: [c1-c9, a1]
+    reason: "auth: CSRF token and Origin passed and checked on writes, bearer token asked from the lookup"
+  - group: session-handling
+    ids: [s1, s4-s9, s6b, s6c, is1]
+    reason: "auth: expired, malformed and revoked sessions, logout, cookie cleared, one caller never served for another credential"
+  - group: cookie-and-cache-headers
+    ids: [h1, h2]
+    reason: "auth: no-store on responses, HttpOnly session cookie"
+  - group: stream-revocation
+    ids: [e5-e7, r1-r2, g1-g3, rc13]
+    reason: "auth: an open stream learns of revocation, no caching while the revocation feed is down"
+  - group: login-origin
+    ids: [l1-l4, l6, l7, l4b, c6, c6b, c6c, o1-o4, p1-p4]
+    reason: "auth: login Origin and Sec-Fetch-Site rules, no account oracle, in the facade and the fake core"
+  - group: observations-scope
+    ids: [b1-b2, b4, b8-b9, b14-b17, b12]
+    reason: "authority: observations scoped to the grant, withdrawn grant closes the stream, cursor bound to the caller"
+  - group: lookup-adapter-auth
+    ids: [hl5, hl5b, hl5c, hl9, hl10, hl11, hl24, hl25]
+    reason: "auth: service token on lookup and feed, no redirects, caller credential and capabilities validated"
+  - group: fake-core-authority
+    ids: [rc1-rc2, rc5, rc7-rc10, rc27-rc29, rc15-rc19]
+    reason: "authority: another user's conversation, send, events and sessions refused; same 404; X-Forwarded-For only from a trusted proxy; assignee-scoped device status"
+  - group: core-adapter-auth
+    ids: [hc1, hc15, hc3]
+    reason: "auth: service token on core calls, redirects not followed, session_ended path"
+  - group: bearer
+    ids: [br1-br11, br13-br17, br22]
+    reason: "auth: agent bearer tokens are looked up as tokens, never cookies, never cached, not with a cookie"
+  - group: log-events-route
+    ids: [ae1-ae4]
+    reason: "auth: the log events are refused without the admin area, on the core's refusal and to a token while the core cannot judge it; a bearer never clears a cookie"
+  - group: token-routes
+    ids: [tk1-tk4, tk10, tk12-tk17, ht1, ht4]
+    reason: "auth: token mint and revoke routes need a session, CSRF and Origin, no-store secret, one user cannot touch another's tokens"
+  - group: operator-reads
+    ids: [or1-or11]
+    reason: "authority: each of the operator's reads opens to one token area, and an answer of the core is checked before use"
+  - group: exchange-session
+    ids: [xg1-xg2, xg10, xg12-xg14, xg18, xg23, xg26-xg29, xg32-xg38]
+    reason: "auth: cross-instance grant exchange to a session (Origin, Secure cookie, lifetime, replay, exchanged-session limits)"
+  - group: discovery-cors
+    ids: [ed16, ed17, ed24]
+    reason: "auth: no credentialed or any-origin CORS on the discovery routes"
+  - group: public-map-authority
+    ids: [pm2-pm3, pm26, pm50-pm51, pm67, pm74, pm77-pm78, pm86, pm84, pm83]
+    reason: "authority and auth: only the owner's own fleet receivers count, signed cursors, service token and token file mode"
+  - group: push-authority
+    ids: [wp21, wp23, cw35]
+    reason: "authority: push endpoint host allowlist, another user's subscription or conversation peer"
+  - group: public-map-privacy
+    ids: [pm1, pm4, pm33-pm35, pm37-pm38, pm44-pm45, pm56-pm59, pm85]
+    reason: "irreversible: which nodes and positions become public (eligibility, off switch, revocation of a node, a node removed from the eligibility file, a read error fails closed); a publication cannot be undone"
+  - group: push-log-privacy
+    ids: [wp17, nf3]
+    reason: "security: a push endpoint (a capability URL) or a native push token is never logged"
+  - group: native-push-authority
+    ids: [nf7, nf10-nf12]
+    reason: "authority: one account's native push token is not taken, removed or kept by another's, nor kept past its session, and no answer carries a token (the relay check and the fake core the facade cases run against)"
+  - group: lookup-adapter-auth-detail
+    ids: [hl1-hl3, hl7, hl12, hl20]
+    reason: "auth: a 503 or 401 never becomes a caller or a session denial, a 403 is final, the token file is re-read, CSRF only on writes and well formed, a refused service token is reported and not leaked"
+  - group: lone-surrogate-body
+    ids: [ub1-ub5]
+    reason: "regression of Issue #262: a body holding a lone surrogate escape is refused as 422, never forwarded to fail as a retryable 503"
+  - group: public-map-store-cost
+    ids: [pm87-pm88]
+    reason: "regression of Issue #368: a catalogue read that scans every reception stopped the public map answering on a large store"
+  - group: app-diagnostics
+    ids: [df1-df4]
+    reason: "security: no agent token sends diagnostics, a batch is read to 64 KiB at most, and only the contract's content-free fields go on to the core"
+  - group: request-body-bound
+    ids: [bd1-bd9]
+    reason: "regression of Issue #486: a request body is read without a bound before it is parsed"
+unsure:
+  - group: outage-statuses
+    ids: [s2, s3, s10, s11]
+    reason: "lookup outage answered 503 not 401, cookie kept; availability behaviour tied to sessions"
+  - group: observations-detail
+    ids: [b3, b5-b7, b10, b11, b13, b18, b20-b22]
+    reason: "observation cursors, correlation and observer ids (privacy), headers, rssi range"
+  - group: lookup-adapter-detail
+    ids: [hl4, hl6, hl8, hl15, hl16, hl18, hl21, hl23]
+    reason: "lookup protocol robustness; some parts are auth-adjacent; the auth and send-safety ids moved to lookup-adapter-auth-detail"
+  - group: fake-core-detail
+    ids: [rc11, rc12, rc14, rc20-rc26]
+    reason: "degraded core, stream caps, rate-limit pass-through, stub bodies"
+  - group: token-adapter-detail
+    ids: [tk5-tk8, tk11, ht2, ht3, ht5-ht12]
+    reason: "token route and adapter validation and error mapping"
+  - group: discovery-detail
+    ids: [ed3, ed4, ed23]
+    reason: "discovery session resolution and flag"
+  - group: capability-gates
+    ids: [ex1-ex3, cw1-cw6, wp1-wp8, rp1-rp3, nf1, nf2, nf5]
+    reason: "routes gated on optional capabilities (send extensions, contact and channel writes, web push, reports); the core enforces authority again"
+  - group: report-detail
+    ids: [rp4-rp10, rp12, rp13]
+    reason: "report request shape (reason, target, note length) and 201 or 200; the core enforces readability and idempotency"
+  - group: exchange-detail
+    ids: [xg4-xg9, xg11, xg17, xg19-xg22, xg24, xg25, xg30, xg31]
+    reason: "grant request shape, rate limit, stale denial, logging of the jti"
+  - group: session-csrf-delivery
+    ids: [a2-a4]
+    reason: "GET /session asks for and passes on the CSRF token; plumbing of the token the writes then present"
+  - group: revoked-stream-event-name
+    ids: [e8]
+    reason: "event name sent on a revoked stream; the stream still closes (e6)"
+  - group: observation-silent-close
+    ids: [b19]
+    reason: "a session found ended closes without an event; notification detail"
+  - group: fake-core-repeat-and-cursor
+    ids: [rc3-rc4, rc6, hc35-hc37]
+    reason: "idempotent repeat, repeat after sending was switched off or the device was given away, repeat with another body, aged-out cursor in the fake core; behaviour of a test double"
+  - group: token-id-form
+    ids: [tk9]
+    reason: "malformed token id reaches the core; input form, the core checks it again"
+  - group: exchange-form-and-status
+    ids: [xg3, xg15-xg16]
+    reason: "audience form, body end, status of a replayed grant; form and status mapping, replay is checked in the core"
+  - group: public-map-own-fleet-count
+    ids: [pm66]
+    reason: "a receiver of the owner own fleet does not count; availability of the map, not exposure"
+  - group: public-map-eligibility-config
+    ids: [pm46-pm49, pm52-pm55]
+    reason: "parsing, validation and re-reading of the eligibility file and processing config; config handling, the eligibility decision itself stays guarded"
+  - group: validation-message-text
+    ids: [wp18, rp11]
+    reason: "a validation message echoes the refused value, or a refused report names the member; error message text"
+  - group: lookup-adapter-reporting
+    ids: [hl13, hl17, hl19, hl22]
+    reason: "CSRF sent on reads, health output, revocation reason enum, refused-token state; reporting and form"
+not_guarded:
+  - group: health-build
+    ids: [vf1]
+    reason: "health display: which commit the health answer names as the facade's own"
+  - group: log-events-merge
+    ids: [ae5-ae9]
+    reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"
+  - group: app-diagnostics-relay-detail
+    ids: [df5-df6]
+    reason: "relay of the core's answer to a batch (the count, the 429); the core holds the limit"
+  - group: native-push-relay-detail
+    ids: [nf4, nf6, nf8, nf9]
+    reason: "relay of a native push token's answer and capability (status of a repeat and of a removal, the conflict code, the capability name); the core enforces authority again"
+  - group: fake-lookup-error-names
+    ids: [a5-a6]
+    reason: "error names answered by the fake lookup (unavailable versus forbidden, unknown versus out_of_scope); test double text"
+  - group: refused-token-log-level
+    ids: [hl14]
+    reason: "log level and health word for a refused service token; logging"

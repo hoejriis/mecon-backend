@@ -24,8 +24,16 @@
  * list entries the change touches, and one in SAMPLE_EVERY of the others, chosen by a seed from the head commit
  * (MUTATION_SEED, else HEAD), so a re-run of the same commit runs the same sample. A changed test, helper, fixture
  * or contract file still selects every mutant, as do a full run (MUTATION_BASE unset) and MUTATION_SAMPLE=off. A
- * script that asks for `detail` (device management) samples by its own rule. The same rule is in
+ * script that asks for `detail` (device management) samples by its own rule, and caps the mutants it adds through its
+ * reach map with `capReach`. The same rule, without the reach part, is in
  * scripts/mutation_select.py for the Python scripts.
+ *
+ * A merge-train candidate (a push to `refs/heads/train/*`, see isCandidate) samples as a pull request does, and more: it
+ * runs the changed-line mutants once per batch, and whole sets belong to the nightly and manual runs (Issue #583). There
+ * a selection of every mutant runs a capped sample whatever caused it, a changed test, helper, fixture or contract file
+ * included: the mutants whose edit overlaps a changed line, the list entries the change touches, and one in SAMPLE_EVERY
+ * of the others, by the same seed. MUTATION_SAMPLE=off turns it off. `detail` scripts keep their own rule, and a diff
+ * that cannot be read still selects every mutant. The Python scripts do not have this candidate rule.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -190,25 +198,30 @@ export const selectChanged = (mutants, { fileOf, patternsOf, always = [], narrow
   log(`mutation selection: ${selected.length} of ${mutants.length} mutants, ${reason} since ${base.slice(0, 12)}`);
   if (wantsSample(env, { wide, detail, count: mutants.length })) {
     const seed = env.MUTATION_SEED?.trim() || spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+    const candidate = isCandidate(env);
     const got = sample(mutants, {
-      changed, fileOf, patternsOf, always, allIds, seed, contentOf: (file) => readFileSync(resolve(REPO, file), 'utf8'),
+      changed, fileOf, patternsOf, always, allIds, seed, candidate, contentOf: (file) => readFileSync(resolve(REPO, file), 'utf8'),
     });
     if (got) {
       const [r, e, h] = got.parts;
-      log(`mutation selection: only mutation scripts changed, so a sample runs: sampled ${got.selected.length} of ${mutants.length} (rest of the change ${r}, changed entries ${e}, one in ${SAMPLE_EVERY} of the others by seed ${seed.slice(0, 12)} ${h}); full-ci or a manual run runs every mutant`);
+      log(`mutation selection: ${candidate ? 'a train candidate, so a capped sample runs' : 'only mutation scripts changed, so a sample runs'}: sampled ${got.selected.length} of ${mutants.length} (rest of the change ${r}, changed entries ${e}, one in ${SAMPLE_EVERY} of the others by seed ${seed.slice(0, 12)} ${h}); full-ci or a manual run runs every mutant`);
       return got.selected;
     }
   }
   return detail ? { selected, reach, wide } : selected;
 };
 
-// ---- the sample of a pull request that changes only mutation scripts (Issue #337) ----
+// ---- the sample of a pull request that changes only mutation scripts (Issue #337), and of a train candidate (#583) ----
 
 export const SAMPLE_EVERY = 20;
 
-/** Whether a selection is replaced by a sample: a pull request, every mutant selected, no `detail`, no opt-out. */
+/** Whether this run is a merge-train candidate: a push to a `train/*` branch. */
+export const isCandidate = (env) =>
+  env.GITHUB_EVENT_NAME === 'push' && Boolean(env.GITHUB_REF?.startsWith('refs/heads/train/'));
+
+/** Whether a selection is replaced by a sample: a pull request or a candidate, every mutant selected, no `detail`, no opt-out. */
 export const wantsSample = (env, { wide, detail, count }) =>
-  Boolean(!detail && wide && count && env.GITHUB_EVENT_NAME === 'pull_request' && env.MUTATION_SAMPLE?.trim() !== 'off');
+  Boolean(!detail && wide && count && (env.GITHUB_EVENT_NAME === 'pull_request' || isCandidate(env)) && env.MUTATION_SAMPLE?.trim() !== 'off');
 
 /**
  * A mutation script, by name: a `mutation.*`, `mutation-*` or `mutation_*` .mjs or .py file directly in a `scripts/`
@@ -235,16 +248,18 @@ export const seeded = (seed, id) => BigInt(`0x${createHash('sha256').update(`${s
  * other than a changed mutation script (then every mutant runs). The union of what the change without its script
  * files selects, the entries a changed script's list has touched, and the mutants whose seeded hash is 0 modulo
  * `every` (at least one, the lowest hash). Returns { selected (in list order), parts: [rest, entries, seeded] }, each
- * part counting only mutants not counted before.
+ * part counting only mutants not counted before. With `candidate` the cause does not matter and it is never null for a
+ * changed `always` file: "what the change without its script files selects" is then its changed lines alone.
  */
-export const sample = (mutants, { changed, contentOf, fileOf, patternsOf, always = [], allIds = null, idOf = (m) => m.id, seed = '', every = SAMPLE_EVERY }) => {
+export const sample = (mutants, { changed, contentOf, fileOf, patternsOf, always = [], allIds = null, idOf = (m) => m.id, seed = '', every = SAMPLE_EVERY, candidate = false }) => {
   const covered = always.filter((p) => changed.has(p));
   if (!covered.length) return null;
   // The change without its script files: when it selects every mutant (a test, helper or fixture among the `always`
   // files, or a changed line on every mutant), so does the pull request.
   const rest = new Map([...changed].filter(([p]) => !isScript(p)));
-  const byRest = selectFrom(mutants, { changed: rest, contentOf, fileOf, patternsOf, always, allIds, idOf });
-  if (byRest.selected.length === mutants.length) return null;
+  // A candidate leaves the `always` files out here, so only the changed lines count (Issue #583).
+  const byRest = selectFrom(mutants, { changed: rest, contentOf, fileOf, patternsOf, always: candidate ? [] : always, allIds, idOf });
+  if (!candidate && byRest.selected.length === mutants.length) return null;
   const entries = new Set();
   for (const p of covered) if (isScript(p)) for (const id of touchedEntries(contentOf(p), changed.get(p))) entries.add(id);
   const chosen = new Set(byRest.selected);
@@ -255,4 +270,18 @@ export const sample = (mutants, { changed, contentOf, fileOf, patternsOf, always
   for (const m of hashed) if (!chosen.has(m) && hash.get(m) % BigInt(every) === 0n) { chosen.add(m); parts[2]++; }
   if (!chosen.size) { chosen.add(hashed[0]); parts[2] = 1; }
   return { selected: mutants.filter((m) => chosen.has(m)), parts };
+};
+
+/**
+ * The cap on the mutants a script adds because their tests execute a changed line of a test or helper (`extra`, from its
+ * reach map): one twentieth of the set (`total` mutants), rounded up. At or below it all of them run; above it, the ones
+ * with the lowest seeded hash do, in list order, and the nightly rotation runs the rest. The mutants the change selects
+ * by itself (changed lines, changed list entries) are not passed here, so they are never dropped.
+ */
+export const capReach = (extra, { total, seed = '', every = SAMPLE_EVERY, idOf = (m) => m.id }) => {
+  const cap = Math.ceil(total / every);
+  if (extra.length <= cap) return extra;
+  const ranked = extra.map((m) => [seeded(seed, idOf(m)), m]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const kept = new Set(ranked.slice(0, cap).map(([, m]) => m));
+  return extra.filter((m) => kept.has(m));
 };

@@ -23,10 +23,12 @@ from starlette.routing import Route
 
 from .bodies import MAX_BODY_BYTES, MAX_DIAGNOSTICS_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
-from .ports import (Caller, CoreError, Denied, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore, DiagnosticsCore, NativePushCore)
+from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
+                    SessionLookup, TokenCore, CoverageCore, DiagnosticsCore, NativePushCore, OperatorReadsCore)
+from .logring import Ring
 from .sessions import SessionResolver
 from .sse import event_stream
+from .version import build_info, version_route
 
 log = logging.getLogger("mecon_reader_backend")
 
@@ -307,11 +309,15 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                observation_scope: ObservationScope | None = None,
                reception_store: ReceptionStore | None = None,
                token_core: TokenCore | None = None,
+               operator_reads_core: OperatorReadsCore | None = None,
                coverage_core: CoverageCore | None = None,
                native_push_core: NativePushCore | None = None,
+               event_core: EventCore | None = None, log_ring: Ring | None = None,
                diagnostics_core: DiagnosticsCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
-    the access-token routes of contracts/access-tokens/v1."""
+    the access-token routes of contracts/access-tokens/v1; given an event core and this process's log ring, readEvents of
+    contracts/admin-api/v1. `operator_reads_core` mounts the job, enrolment and broker status reads
+    (`operator_reads.py`)."""
     cfg = config or FacadeConfig()
     if not cfg.cookie_secure and not cfg.test_mode:
         raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
@@ -478,6 +484,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     # ---- session ----
 
+    build = build_info()
+
     async def get_health(request: Request) -> Response:
         try:
             h = await asyncio.wait_for(core.health(), cfg.core_timeout_s)
@@ -492,6 +500,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         lookup_state = getattr(lookup, "health_state", None)
         if isinstance(lookup_state, str):
             body["session_lookup"] = lookup_state if lookup_state in ("unknown", "ok") else "unavailable"
+        # `commit` is the core's; this is the facade's own build, which a proxy that forwards only the API still shows.
+        body["facade_commit"] = build["commit"]
         return ok(body)
 
     async def start_login(request: Request) -> Response:
@@ -1091,6 +1101,19 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         from . import tokens
 
         routes += tokens.token_routes(authenticate, token_core, core_timeout_s=cfg.core_timeout_s)
+    token_end = len(routes)
+
+    if operator_reads_core is not None:
+        from . import operator_reads
+
+        routes += operator_reads.operator_read_routes(authenticate, operator_reads_core,
+                                                      core_timeout_s=cfg.core_timeout_s)
+    if (event_core is None) != (log_ring is None):
+        raise ValueError("the log events need both: an EventCore and this process's log ring")
+    if event_core is not None and log_ring is not None:
+        from . import admin_events
+
+        routes += admin_events.event_routes(authenticate, event_core, log_ring, core_timeout_s=cfg.core_timeout_s)
 
     if cfg.endpoint_discovery:
         from . import endpoint_discovery as discovery
@@ -1106,7 +1129,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         code = "not_found" if status == 404 else "invalid"
         return error_response("req_" + secrets.token_hex(8), Refusal(status, code, "no such operation"))
 
-    app = Starlette(routes=routes, exception_handlers={404: not_found, 405: not_found})
+    app = Starlette(routes=[*routes, version_route(build)], exception_handlers={404: not_found, 405: not_found})
     app.state.sessions = sessions
     app.state.config = cfg
     app.state.operations = operations
@@ -1115,5 +1138,5 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                                             for r in routes[len(table):len(table) + observation_count]}
     if token_core is not None:
         app.state.token_operations = {r.name: (next(iter(r.methods - {"HEAD"})), r.path)
-                                      for r in routes[len(table) + observation_count:]}
+                                      for r in routes[len(table) + observation_count:token_end]}
     return app

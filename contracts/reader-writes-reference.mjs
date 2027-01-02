@@ -11,7 +11,8 @@
 import { createHash } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.29';
+// The major version only: the draft number is stated in reader-api/v1/openapi.yaml (info.version) and nowhere else.
+export const CONTRACT_VERSION = 'mecon-reader-api/1';
 /** Refusal codes the writes add (or reuse), each with the status it is answered with. */
 export const REFUSALS = {
   invalid_link: 422,

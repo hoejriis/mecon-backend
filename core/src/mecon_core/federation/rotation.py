@@ -19,7 +19,9 @@ without it is issued in the same transaction.
 **Rotating the root** (``rotate_root``): the OLD root signs the rotation statement, compact JSON in the field order of
 AUTHORITY.md section 3.2 (``v``, ``deployment_id``, ``from_epoch``, ``to_epoch``, ``new_public_key``, ``issued_at``)
 over ``MECON-DAKROT-v1``, 0x00 and the text, ``to_epoch`` = ``from_epoch`` + 1; the new root is stored at the new
-epoch with the statement, and signs the next set at the new epoch. All of it is one transaction. The new root's seed
+epoch with the statement, and signs the next set at the new epoch. The old root also signs the endpoint catalogue's
+chain link to the new one (``cat-chain``), which is stored too (``root_links``): the old root is gone afterwards, and
+without its link no client of the Deployment could follow the rotation. All of it is one transaction. The new root's seed
 is written to a new file beside the root key file (mode 0600, never shown) before anything is stored, and replaces the
 root key file only after the commit: a failure before the commit stores nothing, removes the new file and leaves the
 old root current. The old root is not kept anywhere afterwards. Before anything is written, a root key file that
@@ -43,6 +45,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..db import transaction
 from ..config import ConfigError
 from ..keyfile import write_seed_file
+from . import discovery
 from .authority import (HEX64, MAX_REVOKED, MAX_STATEMENTS, AuthorityRefused, HeldSet, Member, RootKey, current_root,
                         deployment_row, firmware_id, held_set, instance_id_of, load_root_key, set_text)
 
@@ -188,6 +191,8 @@ def rotate_root(c: sqlite3.Connection, old_root: RootKey, root_key_file: str, no
                       "signature, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                       (from_epoch + 1, old_root.public_key, new_root.public_key, text.encode("utf-8"),
                        old_root.sign_rotation(text), now))
+            c.execute("INSERT INTO federation_root_links (epoch, signature) VALUES (?, ?)",
+                      (from_epoch + 1, discovery.sign_link(old_root, new_root.public_key)["signature"]))
             keys = [m.public_key for m in _members_of(held)] if members is None else list(members)
             out = _issue(c, new_root, from_epoch + 1, keys, now if set_time is None else set_time)
     except BaseException:
@@ -278,6 +283,13 @@ def finish_rotation(c: sqlite3.Connection, root_key_file: str) -> str:
                                                          f"<root_key_file>{NEW_ROOT_SUFFIX} ({type(e).__name__})") \
             from None
     return public_key
+
+
+def root_links(c: sqlite3.Connection) -> list[dict]:
+    """The endpoint catalogue's chain links the rotations here signed, oldest first (``discovery.continued``)."""
+    return [discovery.link(r[0], r[1], r[2])
+            for r in c.execute("SELECT r.old_public_key, r.new_public_key, l.signature FROM federation_root_links l "
+                               "JOIN federation_root_chain r USING (epoch) ORDER BY epoch")]
 
 
 def statements_from(c: sqlite3.Connection, device_epoch: int, *, device_deployment_id: str | None = None,

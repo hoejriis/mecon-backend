@@ -116,7 +116,9 @@ def rig(tmp_path):
     ident = identity_api.Identity(core, cfg, mailer=Recorder(), clock=clock, sweep_s=3600)
     jobs = jobs_api.DeviceJobs("peer-a")
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident, device_jobs=jobs)) as client:
-        yield Rig(core, ident, client, token, clock, Recorder())
+        r = Rig(core, ident, client, token, clock, Recorder())
+        r.jobs = jobs
+        yield r
     core.close()
 
 
@@ -168,6 +170,7 @@ def test_a_device_that_does_not_exist_is_not_found(w):
 
 @pytest.mark.parametrize("operation, extra, code", [
     ("device.vanish", {}, "invalid_value"),            # not an operation of the contract
+    ("deployment.authority_update", {}, "invalid_value"),  # a catalogue op only the Backend creates (no user route may)
     ("device.reboot", {"force": True}, "invalid_value"),  # nothing else is a member of a reboot's request
 ])
 def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operation, extra, code):
@@ -175,9 +178,7 @@ def test_a_preview_names_an_operation_of_the_contract_and_nothing_else(w, operat
     assert (status, body["code"]) == (422, code) and w.previews() == []
 
 
-@pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply",
-                                       "device.offer", "device.offer_withdraw", "device.move", "device.remove",
-                                       "device.revoke", "device.report_lost"])
+@pytest.mark.parametrize("operation", ["firmware.update", "device.assign", "device.unassign", "config.apply"])
 def test_an_operation_the_core_cannot_carry_is_refused_after_the_callers_right_and_nothing_is_kept(w, operation):
     assert w.preview(w.owner, w.d1, operation)[1] == {"code": "not_enabled", "retryable": False}
     assert w.preview(w.member, w.d1, operation)[1]["code"] == "forbidden"  # the right is decided first
@@ -476,14 +477,15 @@ def test_a_job_the_device_answered_shows_the_phase_the_core_can_vouch_for(w):
             w.c.execute("PRAGMA foreign_keys = ON")
             w.c.execute("DROP TRIGGER IF EXISTS jobs_state_moves_by_the_table")
             w.c.execute("DROP TRIGGER IF EXISTS jobs_terminal_is_final")
+            w.c.execute("DROP TRIGGER IF EXISTS jobs_reboot_succeeds_by_its_return")
             w.c.execute("UPDATE jobs_jobs SET state = ?, outcome_reason = ?, outcome_at = ? WHERE seq = 1",
                         (s, reason, T0 if reason else None))
         return w.post(w.owner, "jobs/read", job_id=jid)[1]
 
     assert state("dispatched")["reboot"] == {"phase": "requested"}
     assert state("running")["reboot"] == {"phase": "rebooting"}
-    # no hello and no boot counter is read yet: a device's final answer never says the device came back
-    assert state("succeeded", "device_final")["reboot"] == {"phase": "rebooting"}
+    # a reboot succeeds only by the device's return (test_jobs_returns), so that is what it says
+    assert state("succeeded", "device_final")["reboot"] == {"phase": "confirmed"}
     for s, r in (("failed", "device_final"), ("unknown", "abandon_deadline"), ("refused", "nothing_ran")):
         assert state(s, r)["reboot"] == {"phase": "not_confirmed"}, s
 
@@ -586,6 +588,7 @@ def test_the_routes_are_core_operations_of_the_resolvers_rows(rig):
                       f"{DM}/jobs/cancel": ("cancelJob", "jobs.cancel"),
                       f"{DM}/devices/read": ("getDevice", "device.read"),
                       f"{DM}/fleets/devices": ("listFleetDevices", "fleet.inventory"),
+                      f"{DM}/offers/list": ("listDeviceAssignmentOffers", "offers.list"),
                       f"{DM}/fleets/list": ("listFleets", "fleets.list"),
                       f"{DM}/fleets/accounts": ("listFleetAccounts", "fleet.accounts"),
                       f"{DM}/capabilities": ("getCapabilities", "device.read")}

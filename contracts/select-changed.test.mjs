@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  SAMPLE_EVERY, changedEntries, entrySpans, isScript, linesOf, listSpan, parseDiff, sample, seeded, selectChanged, selectFrom,
-  touchedEntries, wantsSample,
+  SAMPLE_EVERY, capReach, changedEntries, entrySpans, isScript, linesOf, listSpan, parseDiff, sample, seeded, selectChanged, selectFrom,
+  touchedEntries, wantsSample, isCandidate,
 } from './scripts/lib/select-changed.mjs';
 
 const FILE = 'contracts/model.mjs';
@@ -310,4 +310,86 @@ test('only a pull request with a wide selection and no opt-out samples', () => {
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: false, detail: false, count: 5 }), false);
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: true, count: 5 }), false);
   assert.equal(wantsSample({ GITHUB_EVENT_NAME: 'pull_request' }, { wide: true, detail: false, count: 0 }), false);
+});
+
+// A merge-train candidate (Issue #583).
+const PR = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/1/head' };
+const TRAIN = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/train/7' };
+const MAIN = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' };
+const WIDE = { wide: true, detail: false, count: 5 };
+
+test('a candidate is a push to a train branch, and nothing else', () => {
+  assert.equal(isCandidate(TRAIN), true);
+  for (const env of [PR, MAIN, {}, { GITHUB_EVENT_NAME: 'push' }, { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/trainer' },
+    { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/train/1' }, { ...TRAIN, GITHUB_EVENT_NAME: 'workflow_dispatch' }]) {
+    assert.equal(isCandidate(env), false, JSON.stringify(env));
+  }
+});
+
+test('a candidate samples where a pull request does, and MUTATION_SAMPLE=off opts out', () => {
+  assert.equal(wantsSample(TRAIN, WIDE), true);
+  assert.equal(wantsSample({ ...TRAIN, MUTATION_SAMPLE: 'off' }, WIDE), false);
+  assert.equal(wantsSample(TRAIN, { ...WIDE, wide: false }), false);
+  assert.equal(wantsSample(TRAIN, { ...WIDE, detail: true }), false);
+  assert.equal(wantsSample(MAIN, WIDE), false);
+  assert.equal(wantsSample({}, WIDE), false);
+});
+
+test('on a candidate a changed test file gives the changed lines, touched entries and one in twenty', () => {
+  const withEntries = [{ id: 'e1', file: 'contracts/other.mjs', pattern: 'q = 1' }, ...S_MUTANTS];
+  const changed = { [S_SCRIPT]: [[3, 3]], [S_TESTS]: [[1, 1]], [S_SRC]: [[7, 7]] };
+  assert.equal(sample(withEntries, sOpts(changed)), null);
+  const r = sample(withEntries, { ...sOpts(changed), candidate: true });
+  const want = new Set(['e1', 'm6', ...S_expected('abc')]);
+  assert.deepEqual(ids(r), withEntries.map((m) => m.id).filter((id) => want.has(id)));
+  assert.deepEqual(r.parts.slice(0, 2), [1, 1]);
+  assert.ok(r.selected.length < withEntries.length / 4);
+});
+
+test('on a candidate a test change alone is sampled, and changed lines are never capped', () => {
+  const only = sample(S_MUTANTS, { ...sOpts({ [S_TESTS]: [[1, 1]] }), candidate: true });
+  assert.deepEqual(ids(only), S_expected('abc'));
+  const every = sample(S_MUTANTS, { ...sOpts({ [S_TESTS]: [[1, 1]], [S_SRC]: 'all' }), candidate: true });
+  assert.equal(every.selected.length, S_MUTANTS.length);
+});
+
+// selectChanged end to end, against this checkout.
+const runSelect = (env) => {
+  // git's empty tree as base: every file of HEAD is new, the script's test among them.
+  const base = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  const all = Array.from({ length: 200 }, (_, k) => ({ id: `m${k}`, file: 'contracts/not-in-the-tree.mjs', pattern: 'x' }));
+  const lines = [];
+  const got = selectChanged(all, {
+    fileOf: (m) => m.file, patternsOf: (m) => [m.pattern], always: ['contracts/select-changed.test.mjs'],
+    env: { MUTATION_BASE: base, MUTATION_SEED: 'abc', ...env }, log: (s) => lines.push(s),
+  });
+  return { got: got.length, log: lines.join('\n') };
+};
+
+test('selectChanged: a changed test file is sampled on a candidate only', () => {
+  const train = runSelect(TRAIN);
+  assert.equal(train.got, S_expected('abc').length);
+  assert.match(train.log, /a train candidate, so a capped sample runs/);
+  for (const env of [PR, MAIN, { GITHUB_EVENT_NAME: undefined }, { ...TRAIN, MUTATION_SAMPLE: 'off' }]) {
+    assert.equal(runSelect(env).got, 200, JSON.stringify(env));
+  }
+});
+
+// The cap on the mutants a change to a test or helper reaches (device management, Issue #337).
+test('reached mutants at the cap all run; one more and the cap applies', () => {
+  assert.deepEqual(capReach(S_MUTANTS.slice(0, 10), { total: 200, seed: 'abc' }), S_MUTANTS.slice(0, 10));
+  assert.equal(capReach(S_MUTANTS.slice(0, 11), { total: 200, seed: 'abc' }).length, 10);
+  assert.equal(capReach(S_MUTANTS, { total: 201, seed: 'abc' }).length, 11);  // rounded up, so a small set keeps one
+  assert.deepEqual(capReach([], { total: 200, seed: 'abc' }), []);
+});
+
+test('the capped mutants are the lowest seeded hashes, in list order, and follow the seed', () => {
+  const lowest = (seed) => {
+    const top = new Set(S_MUTANTS.map((m) => m.id).sort((a, b) => (seeded(seed, a) < seeded(seed, b) ? -1 : 1)).slice(0, 10));
+    return S_MUTANTS.map((m) => m.id).filter((id) => top.has(id));
+  };
+  const got = (seed) => capReach(S_MUTANTS, { total: 200, seed }).map((m) => m.id);
+  assert.deepEqual(got('abc'), lowest('abc'));
+  assert.deepEqual(got('def'), lowest('def'));
+  assert.notDeepEqual(got('abc'), got('def'));
 });

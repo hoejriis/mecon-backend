@@ -4,8 +4,8 @@ federation module; ``api`` exposes it.
 
 **What the operator writes.** A catalogue *spec* (``[endpoints] catalogue_file``): the document without ``contract``,
 ``form`` and ``signature``. The root-chain links are signed beforehand by the keys they leave (the genesis key is not
-held by the core), and the spec carries the endpoints, the version and the validity. The core adds nothing to it but
-what it signs.
+held by the core); a later rotation here signs its own link, and the start adds it (``continued``). The spec carries
+the endpoints, the version and the validity. The core adds nothing else to it but what it signs.
 
 **The start refuses** (``DiscoveryRefused``, which the app turns into ``StartRefused``; the reason names the setting
 or the member, never a key or a path) unless: the spec holds exactly the members above and no duplicate key; the
@@ -314,6 +314,36 @@ def _verify_chain(genesis: bytes, root: bytes, chain: Any) -> None:
         raise DiscoveryRefused("root_chain does not lead from genesis_key to root_key")
 
 
+def link(old_public_hex: str, new_public_hex: str, signature: str) -> dict:
+    return {"from": b64u(bytes.fromhex(old_public_hex)), "to": b64u(bytes.fromhex(new_public_hex)),
+            "signature": signature}
+
+
+def sign_link(old_root: RootKey, new_public_hex: str) -> dict:
+    """The chain link from ``old_root`` to the key that replaces it, signed by ``old_root`` (``cat-chain``)."""
+    doc = link(old_root.public_key, new_public_hex, "")
+    doc["signature"] = b64u(old_root.sign_catalogue(jcs({"from": doc["from"], "to": doc["to"]})))
+    return doc
+
+
+def continued(spec: dict, links: list[dict]) -> dict:
+    """``spec`` brought past the rotations made since it was written: each link that leaves its ``root_key`` is added to
+    ``root_chain``, becomes the ``root_key`` and raises ``version`` by one (``jr-dak-rotate``: a rotation makes a new
+    catalogue version). A spec that already names the newest root is returned as it is. Nothing is trusted here:
+    ``check_spec`` verifies the whole chain and that it ends at the root key held."""
+    root, chain, version = spec.get("root_key"), spec.get("root_chain"), spec.get("version")
+    if not isinstance(chain, list):
+        return spec  # check_spec names it, as it does a version that is no integer, which stays as it is
+    new = []
+    for step in links:
+        if step["from"] == root:
+            new.append(step)
+            root = step["to"]
+    if new and type(version) is int:
+        version += len(new)
+    return {**spec, "root_key": root, "root_chain": chain + new, "version": version} if new else spec
+
+
 def _check_endpoint(i: int, ep: Any) -> dict:
     where = f"endpoints[{i}]"
     if not isinstance(ep, dict) or not ENDPOINT_REQUIRED <= set(ep) <= ENDPOINT_MEMBERS:
@@ -508,12 +538,14 @@ class Discovery:
         return f"Discovery(instance_id={self.instance_id!r}, version={self.version})"
 
 
-def load(cfg: EndpointsConfig, deployment_id: str, root: RootKey, *, given_genesis_hex: str | None = None) -> Discovery:
+def load(cfg: EndpointsConfig, deployment_id: str, root: RootKey, *, given_genesis_hex: str | None = None,
+         links: list[dict] | None = None) -> Discovery:
     """The discovery service from ``[endpoints]``, with every start check. ``DiscoveryRefused`` (or ``ConfigError`` from
-    the key file's custody checks) refuses the start. ``given_genesis_hex``: see ``check_spec``."""
+    the key file's custody checks) refuses the start. ``given_genesis_hex``: see ``check_spec``. ``links``: the
+    chain links of the rotations made here (``continued``)."""
     seed = read_seed_file(cfg.instance_key_file, what="endpoints.instance_key_file")
     instance = Ed25519PrivateKey.from_private_bytes(seed)
-    spec = read_spec(cfg.catalogue_file)
+    spec = continued(read_spec(cfg.catalogue_file), links or [])
     checked = check_spec(spec, deployment_id=deployment_id, root_public_hex=root.public_key, instance_id=cfg.instance_id,
                          instance_public=instance.public_key().public_bytes_raw(),
                          given_genesis_hex=given_genesis_hex)

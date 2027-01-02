@@ -12,6 +12,7 @@
 - ``touch``, ``audit_write``: an accepted use's ``last_used_at`` (at most once a minute), a write's audit entry.
 - ``end_for_device`` and ``end_for_fleet_transfer``: the revocations that follow an enrolment revoked, a device
   retired and a fleet transferred, for the code that will make those changes (the core has none of them yet).
+- ``commands``: ``token mint`` for a throwaway test stack, refused everywhere else.
 - ``sweep``: expired agent tokens onto the revocation feed. ``audit_entries``: the audit log.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 
 from ..devices import api as devices_api
 from ..migrations import ModuleSpec
-from . import store
+from . import commands, store
 from .http import routes
 from .migrations import STEPS
 from .store import (AREAS, CLASSES, EXPIRY_FLOOR_S, LAST_USED_GRANULARITY_S, LIFETIMES, RATE_CAP_PER_MIN,
@@ -154,7 +155,7 @@ def audit_entries(conn: sqlite3.Connection) -> list[dict]:
     return store.audit_entries(conn)
 
 
-__all__ = ["MODULE", "routes", "AgentGrant", "DeviceGrant", "agent_by_secret", "live_agent", "device_in_fleet",
+__all__ = ["MODULE", "routes", "commands", "AgentGrant", "DeviceGrant", "agent_by_secret", "live_agent", "device_in_fleet",
            "verify_device_token", "verify_hold_token", "device_token_live", "touch", "audit_write", "token_state",
            "end_for_device", "end_for_fleet_transfer",
            "sweep", "audit_entries", "is_token_ref", "Refusal", "AREAS", "CLASSES", "LIFETIMES", "EXPIRY_FLOOR_S",

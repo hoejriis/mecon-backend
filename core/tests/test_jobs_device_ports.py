@@ -365,7 +365,8 @@ def test_a_gateway_moved_to_another_fleet_between_two_deliveries_is_not_used(w):
     w.move(w.gw, w.north)
     w.online(w.target)
     a = w.deliver()
-    assert a.response["outcome"] == "redelivered" and a.deliveries[0]["route"] == {"kind": "direct", "via": None}
+    # still the attempt's first: the gateway's refusal says nothing was transmitted
+    assert a.response["outcome"] == "delivered" and a.deliveries[0]["route"] == {"kind": "direct", "via": None}
     assert a.deliveries[0]["bytes"] == first.deliveries[0]["bytes"] and w.signer.signed == ["rq-1"]
 
 

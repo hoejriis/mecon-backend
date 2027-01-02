@@ -114,6 +114,10 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
     scoped = {r.path: r.endpoint.core_operation for r in app.routes if r.path not in UNSCOPED_ROUTES}
     assert scoped == {"/reader/devices/list": ("listDevices", "devices.list"),
                       "/reader/events/read": ("readEvents", "events.read"),
+                      "/reader/conversations/list": ("listConversations", "messaging.read"),
+                      "/reader/conversations/get": ("getConversation", "messaging.read"),
+                      "/reader/conversations/mark-read": ("markConversationRead", "messaging.mark_read"),
+                      "/reader/messages/list": ("listMessages", "messaging.read"),
                       "/tokens/mint": ("mintToken", "tokens.manage"),
                       "/tokens/list": ("listTokens", "tokens.manage"),
                       "/tokens/revoke": ("revokeToken", "tokens.manage"),
@@ -126,15 +130,25 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/coverage-sources/revoke": ("revokeCoverageCredential", "coverage_sources.write"),
                       "/observations/sources/list": ("listSources", "sources.read"),
                       "/observations/sources/create": ("createSource", "sources.write"),
+                      "/observations/sources/action": ("runAction", "sources.write"),
+                      "/operations/retention": ("getRetention", "retention.read"),
+                      "/operations/settings/preview": ("previewChanges", "retention.write"),
+                      "/operations/settings/apply": ("applyChanges", "retention.write"),
+                      "/reader/leases/create": ("createLease", "leases.issue"),
+                      "/reader/leases/keys": ("listLeaseKeys", "leases.keys"),
                       "/push-native/put": ("registerNativePush", "push_native.manage"),
                       "/push-native/delete": ("deregisterNativePush", "push_native.manage"),
                       "/diagnostics/submit": ("submitDiagnostics", "diagnostics.submit"),
                       "/device-management/devices/read": ("getDevice", "device.read"),
                       "/device-management/fleets/devices": ("listFleetDevices", "fleet.inventory"),
+                      "/device-management/offers/list": ("listDeviceAssignmentOffers", "offers.list"),
                       "/reader/endpoint-discovery/grant": ("issueEndpointGrant", "endpoints.grant"),
                       "/device-management/fleets/list": ("listFleets", "fleets.list"),
                       "/device-management/fleets/accounts": ("listFleetAccounts", "fleet.accounts"),
-                      "/device-management/capabilities": ("getCapabilities", "device.read")}
+                      "/device-management/capabilities": ("getCapabilities", "device.read"),
+                      "/device-management/jobs/read": ("getJob", "jobs.read"),
+                      "/device-management/jobs/list": ("listJobs", "jobs.read"),
+                      "/jobs/brokers/status": ("getBrokerStatus", "brokers.read")}
 
 
 def test_a_route_outside_the_wrapper_is_caught(rig):  # noqa: F811

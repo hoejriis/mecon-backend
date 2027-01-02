@@ -16,14 +16,24 @@ OTHER = "b" * 40
 
 
 def run(workflow, trigger, status, sha, wf="core.yml"):
-    return {"workflow_id": wf, "trigger_event": trigger, "status": status, "commit_sha": sha}
+    return {"workflow_id": wf, "trigger_event": trigger, "status": status, "commit_sha": sha, "index_in_repo": 7,
+            "created": "2027-01-01T22:05:00Z"}
 
 
-def forge(*pages):
+def task(name, status, run_number=7, wf="core.yml"):
+    return {"name": name, "status": status, "run_number": run_number, "workflow_id": wf, "created_at": "2027-01-01T22:10:00Z"}
+
+
+SHARDS_RED = (task("test", "success"), task("mutation-map", "success"), task("mutation (3)", "failure"))
+
+
+def forge(*pages, tasks=SHARDS_RED):
     calls = []
 
     def get(path):
         calls.append(path)
+        if path.startswith("/actions/tasks?"):
+            return {"workflow_runs": list(tasks) if "page=1&" in path else []}
         page = int(path.split("page=")[1].split("&")[0])
         return {"workflow_runs": pages[page - 1] if page <= len(pages) else []}
     get.calls = calls
@@ -110,6 +120,57 @@ class Moved(unittest.TestCase):
         def broken(path):
             raise OSError("forge down")
         self.assertEqual(outputs(["core.yml"], SCHEDULE, broken), ["moved=true"])
+
+
+class Judged(unittest.TestCase):
+    """A failed nightly in which a job the mutants wait for was red judged no mutant for it, so it runs again (Issue #627)."""
+
+    def ask(self, *tasks, wf="core.yml"):
+        return outputs([wf], SCHEDULE, forge([run(wf, "schedule", "failure", SHA, wf)], tasks=tasks))[0]
+
+    def test_a_red_control_run_is_repeated_on_the_same_commit(self):
+        for red in ("failure", "cancelled"):  # the forge shows a job stopped at its time limit as cancelled
+            self.assertEqual(self.ask(task("test", "success"), task("mutation-map", red), task("jobs-mutation (1)", "success")),
+                             "moved=true", red)
+
+    def test_red_tests_are_repeated_too(self):
+        self.assertEqual(self.ask(task("test", "failure")), "moved=true")
+
+    def test_a_run_with_only_red_shards_or_a_red_report_counts(self):
+        for wf, name in (("core.yml", "mutation (10)"), ("core.yml", "jobs-mutation (2)"), ("contracts.yml", "mutation (Device management 2/10)"),
+                         ("ci.yml", "reader-mutation-shard (3/8)"), ("reader-backend.yml", "mutation-2"), ("core.yml", "mutation-report")):
+            self.assertEqual(self.ask(task("test", "success", wf=wf), task(name, "failure", wf=wf), wf=wf), "moved=false", name)
+
+    def test_every_sharded_mutant_job_has_a_name_the_script_knows(self):
+        names = []
+        for name in sorted(os.listdir(Workflows.WF)):
+            with open(os.path.join(Workflows.WF, name), encoding="utf-8") as f:
+                text = f.read()
+            for job, body in re.findall(r"(?ms)^  ([\w-]*mutation[\w-]*):\n(.*?)(?=^  \S|\Z)", text):
+                if "\n      matrix:" in body:
+                    shown = re.search(r"(?m)^    name: (.+?)(?:  #.*)?$", body)
+                    names.append(re.sub(r"\$\{\{.*?\}\}", "1", shown[1]) if shown else f"{job} (1)")
+        self.assertGreaterEqual(len(names), 6, names)
+        self.assertEqual([n for n in names if not sm.SHARD.search(n)], [])
+
+    def test_another_runs_red_job_says_nothing(self):
+        self.assertEqual(self.ask(task("mutation-map", "failure", run_number=8), task("test", "success")), "moved=false")
+
+    def test_jobs_that_cannot_be_read_run_in_full_and_leave_the_output_clean(self):
+        self.assertEqual(self.ask(), "moved=true")  # none found
+        good = forge([run("core.yml", "schedule", "failure", SHA)])
+
+        def get(path):
+            if "tasks" in path:
+                raise OSError("forge down")
+            return good(path)
+        self.assertEqual(outputs(["core.yml"], SCHEDULE, get), ["moved=true"])
+
+    def test_jobs_are_read_only_for_a_failed_run_on_this_commit(self):
+        for r in (run("core.yml", "schedule", "success", SHA), run("core.yml", "schedule", "failure", OTHER)):
+            get = forge([r])
+            outputs(["core.yml"], SCHEDULE, get)
+            self.assertEqual([c for c in get.calls if "tasks" in c], [])
 
 
 class Workflows(unittest.TestCase):

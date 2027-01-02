@@ -221,7 +221,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   waiting or running.
 - A nightly on the commit that the same workflow's last finished nightly (green or red) already tested skips every
   job and ends within minutes: its `scope` job or step runs `scripts/schedule_moved.py`, which reads the workflow's scheduled
-  runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count; a
+  runs from the forge API and answers `run=false`. A cancelled or skipped nightly tested nothing and does not count, nor
+  does a failed one whose tests or shared control run were red, since it judged no mutant for them (Issue #627); a
   different commit, no finished nightly, or any error runs the set in full.
 - A manual run (`workflow_dispatch`) runs every mutant. It is advisory: it posts neither a verdict nor `gate`, on `main`
   or on a pull request's branch, so it can turn the gate neither green nor red (Issue #419).

@@ -52,7 +52,7 @@ const decisions = [
 const profile = {
   contract: 'mecon-access-tokens',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the token tables, never a real Backend, socket or database.',
+  status: 'Draft, implemented in part, not deployed: the README says what the public core and the facade serve. The cases are synthetic and run against a reference model of the token tables, never a real Backend, socket or database.',
   builds_on: { session_lookup: 'session-lookup/v1', connector_hold: 'connector-hold/v1', admin_api: 'admin-api/v1', settings_scopes: 'settings-scopes/v1' },
   session_lookup_major: SESSION_LOOKUP_MAJOR,
   classes: CLASSES.map((cls) => ({

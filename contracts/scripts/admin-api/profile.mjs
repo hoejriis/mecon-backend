@@ -100,7 +100,7 @@ const open_choices = [];
 const profile = {
   contract: 'mecon-admin-api',
   version: CONTRACT_VERSION,
-  status: 'Draft, built only in part: the public core and its Reader API facade serve `getBrokerStatus` and `readEvents`, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.',
+  status: 'Draft, implemented in part, not deployed: the route table in core/README.md lists the operations that the public core serves, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.',
   builds_on: { settings_scopes: 'settings-scopes/v1', federation: 'federation/v1', join_recovery: 'join-recovery/v1', coverage_ingestion: 'coverage-ingestion/v1', broker: 'broker/v1', proxy: 'proxy/v1', reader_api: 'reader-api/v1', device_management: 'device-management/v1' },
   principal: ADMIN_PRINCIPAL,
   settings_principals: PRINCIPALS,

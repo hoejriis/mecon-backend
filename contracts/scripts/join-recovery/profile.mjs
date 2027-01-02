@@ -137,7 +137,7 @@ const recoverable = {
 const profile = {
   contract: 'mecon-join-recovery',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. The cases are synthetic and run against a fake world of peers, a fake clock and federation links that are up or cut. The signature and the sealing of the root to a peer are stand-ins with the interface of Ed25519 and of public-key encryption; the seal of the root in a backup runs a real X25519, HKDF-SHA256 and ChaCha20-Poly1305 over a stand-in key form. The device is a fake that applies the firmware authority contract\'s checks.',
+  status: 'Draft, implemented in part, not deployed: the README says what the public core does. The cases are synthetic and run against a fake world of peers, a fake clock and federation links that are up or cut. The signature and the sealing of the root to a peer are stand-ins with the interface of Ed25519 and of public-key encryption; the seal of the root in a backup runs a real X25519, HKDF-SHA256 and ChaCha20-Poly1305 over a stand-in key form. The device is a fake that applies the firmware authority contract\'s checks.',
   builds_on: { federation: 'federation/v1', endpoint_discovery: 'endpoint-discovery/v1', cross_peer_sends: 'cross-peer-sends/v1', coverage_ingestion: 'coverage-ingestion/v1' },
   parameters: P,
   code: { alphabet: CODE_ALPHABET, pattern: CODE_PATTERN.source, length: 12, grouping: '4-4-4', bits: 60, normalisation: 'upper case; spaces and hyphens ignored' },

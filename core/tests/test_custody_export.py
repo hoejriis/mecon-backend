@@ -183,6 +183,18 @@ def test_an_export_for_an_unassigned_or_reassigned_device_is_stale_assignment(w)
     refused_with(w, y, "stale_assignment")
 
 
+def test_an_accepted_export_sent_again_after_a_reassignment_is_stale_assignment(w):
+    """The record of an overtaken assignment has ended, so for an export never accepted that refuses too. One accepted
+    before would get its first answer again: only the check of the current assignment refuses it."""
+    from devices_helpers import assign, unassign
+    c = w.companion("alice")
+    x = w.export(c, w.job(c))
+    assert isinstance(w.accept(x), Accepted)
+    unassign(w.conn, c.device_id)
+    assign(w.conn, c.device_id, w.companion("bob", assigned=False).user)
+    refused_with(w, x, "stale_assignment")
+
+
 def test_an_export_naming_no_job_of_this_device_or_another_devices_job_is_unknown_job(w):
     c, d = w.companion("alice"), w.companion("bob")
     job, jd = w.job(c), w.job(d)

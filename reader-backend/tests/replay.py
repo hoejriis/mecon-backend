@@ -59,6 +59,7 @@ class Contract:
     prefix: str
     actions: tuple[str, ...]
     build: Callable[[dict], tuple[Any, Any, Any, dict]]  # world description -> (world, lookup, core, create_app kwargs)
+    unserved: frozenset[str] = frozenset()  # case groups (`offers` of `offers-02`) published and not replayed
     cases_dir: pathlib.Path = field(init=False)
     openapi: dict = field(init=False)
     worlds: dict = field(init=False)
@@ -94,12 +95,19 @@ class Contract:
                 for op_id in [op["operationId"]]
                 if "text/event-stream" in op["responses"].get("200", {}).get("content", {})}
 
-    def load_cases(self) -> list[tuple[str, dict]]:
+    def published_cases(self) -> list[tuple[str, dict]]:
         cases = []
         for f in self.case_files:
             doc = json.loads((self.cases_dir / f"{f}.json").read_text(encoding="utf-8"))
             cases += [(f, c) for c in doc["cases"]]
         return cases
+
+    def left_out(self, case: dict) -> bool:
+        return case["id"].rsplit("-", 1)[0] in self.unserved
+
+    def load_cases(self) -> list[tuple[str, dict]]:
+        """The cases to replay."""
+        return [(f, c) for f, c in self.published_cases() if not self.left_out(c)]
 
     def case_files_on_disk(self) -> list[str]:
         return sorted(p.stem for p in self.cases_dir.glob("*.json") if p.stem not in ("worlds", "cases.schema"))

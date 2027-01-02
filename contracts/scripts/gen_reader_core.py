@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes reader-core/v1/openapi.yaml from reader-api/v1/openapi.yaml and two hand-written inputs (Issue #398).
+"""Writes reader-core/v1/openapi.yaml from reader-api/v1/openapi.yaml and two hand-written inputs, and the cases both hops
+share, reader-core/v1/cases/shared.json, from reader-api's cases (gen_reader_core_cases.py) (Issue #398).
 
 reader-core/v1/overlay.yaml   structure only the core hop has: paths, refusals, core-only schemas
 reader-core/v1/overlay.md     the prose: `info`, one section per operation and response, schema descriptions
@@ -21,6 +22,8 @@ import re
 import sys
 
 import yaml
+
+import gen_reader_core_cases as shared_cases
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 API = "reader-api/v1/openapi.yaml"
@@ -356,26 +359,31 @@ def generate(root: pathlib.Path = ROOT) -> str:
 
 
 def main(argv: list[str]) -> int:
-    target = ROOT / CORE / "openapi.yaml"
-    try:
-        text = generate()
-    except OverlayError as e:
-        print(f"FAIL {e}", file=sys.stderr)
-        return 1
-    if argv == ["--check"]:
-        current = target.read_text(encoding="utf-8")
-        if current == text:
-            print(f"ok   {CORE}/openapi.yaml is what the generator writes")
-            return 0
-        sys.stderr.writelines(list(difflib.unified_diff(current.splitlines(True), text.splitlines(True),
-                                                        "committed", "generated"))[:60])
-        print(f"FAIL {CORE}/openapi.yaml differs: run python3 scripts/gen_reader_core.py in contracts/", file=sys.stderr)
-        return 1
-    if argv:
+    if argv not in ([], ["--check"]):
         print(__doc__, file=sys.stderr)
         return 2
-    target.write_text(text, encoding="utf-8")
-    return 0
+    try:
+        document = generate()
+        texts = {f"{CORE}/openapi.yaml": document,
+                 shared_cases.OUTPUT: shared_cases.generate(ROOT, load(ROOT / shared_cases.INDEX), yaml.safe_load(document))}
+    except (OverlayError, shared_cases.CaseError) as e:
+        print(f"FAIL {e}", file=sys.stderr)
+        return 1
+    differs = False
+    for name, text in texts.items():
+        target = ROOT / name
+        if not argv:
+            target.write_text(text, encoding="utf-8")
+            continue
+        current = target.read_text(encoding="utf-8") if target.exists() else ""
+        if current == text:
+            print(f"ok   {name} is what the generator writes")
+            continue
+        differs = True
+        sys.stderr.writelines(list(difflib.unified_diff(current.splitlines(True), text.splitlines(True),
+                                                        "committed", "generated"))[:60])
+        print(f"FAIL {name} differs: run python3 scripts/gen_reader_core.py in contracts/", file=sys.stderr)
+    return 1 if differs else 0
 
 
 if __name__ == "__main__":

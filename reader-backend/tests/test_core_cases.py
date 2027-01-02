@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 from core_replay import FAKE_NO_SCHEMA, FAKE_NO_TOKEN, MODES, CoreReplay
 from replay import NotApplicable
-from stub_reader_core import CORE, SERVED_OPS, UNSERVED_ACTIONS, UNSERVED_CASE_FILES, UNSERVED_OPS
+from stub_reader_core import CORE, SERVED_OPS, UNSERVED_ACTIONS, UNSERVED_OPS
 
 CASES = CORE.load_cases()
 CASE_IDS = [c["id"] for _, c in CASES]
@@ -49,14 +49,14 @@ def test_every_listed_case_exists_and_ids_are_unique():
 
 
 def test_every_case_file_on_disk_is_replayed():
-    assert not UNSERVED_CASE_FILES & set(CORE.case_files)
-    assert sorted({*CORE.case_files, *UNSERVED_CASE_FILES}) == CORE.case_files_on_disk()
+    assert sorted(CORE.case_files) == CORE.case_files_on_disk()
 
 
-def test_what_is_not_served_is_published_and_used_only_by_its_own_case_files():
+def test_what_is_not_served_is_published_and_used_only_by_its_own_cases():
     assert UNSERVED_OPS <= set(CORE.ops)
-    steps = [s for f in UNSERVED_CASE_FILES for c in json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"]
-             for s in c["steps"]]
+    left_out = [c for _, c in CORE.published_cases() if CORE.left_out(c)]
+    assert CORE.unserved == {c["id"].rsplit("-", 1)[0] for c in left_out}
+    steps = [s for c in left_out for s in c["steps"]]
     assert UNSERVED_OPS <= {s["request"]["operation"] for s in steps if "request" in s}
     assert UNSERVED_ACTIONS <= {s["action"] for s in steps if "action" in s}
     for s in steps:  # no replay checks their codes, so the published schema does
@@ -66,9 +66,8 @@ def test_what_is_not_served_is_published_and_used_only_by_its_own_case_files():
 
 
 def test_case_count_equals_the_files():
-    on_disk = sum(len(json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"])
-                  for f in CORE.case_files_on_disk() if f not in UNSERVED_CASE_FILES)
-    assert len(CASES) == on_disk
+    on_disk = [c for f in CORE.case_files_on_disk() for c in json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"]]
+    assert len(CASES) == sum(not c["id"].startswith("offers-") for c in on_disk)
 
 
 def test_the_case_files_follow_their_schema():

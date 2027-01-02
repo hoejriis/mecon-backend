@@ -75,7 +75,7 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
       const before = failures;
       if (ids.has(c.id)) fail(`${where}: duplicate case id`);
       ids.add(c.id);
-      if (!c.id.startsWith(`${data.group}-`)) fail(`${where}: id does not start with its group`);
+      if (data.group !== 'shared' && !c.id.startsWith(`${data.group}-`)) fail(`${where}: id does not start with its group`);
       if (!worldsFile.worlds[c.world]) fail(`${where}: unknown world ${c.world}`);
       const defined = new Set();
       const use = (v, what) => { for (const n of varsIn(v)) if (!defined.has(n)) fail(`${where}: ${what} uses \${${n}} before it is captured`); };

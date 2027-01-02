@@ -14,18 +14,17 @@ from mecon_reader_backend.fakes.stubs import (INVALID, KIND_STATUS, MALFORMED, S
 from replay import Contract, REPO
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
-                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push", "discovery", "reports"), "",
+                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push", "discovery", "reports", "offers", "shared"), "",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
                  "unissued-request-id",
                  "exhaust-login-limit", "set-switch", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered", "reassign-device", "device-status"),
-                lambda desc: (None, None, None, {}))
+                lambda desc: (None, None, None, {}), unserved=frozenset(("offers",)))
 
 # The device assignment offers (reader-core drafts 22 and 23) are published, but the facade has no port method for them until
-# Issue #492. What is left out here is listed exactly: the tests fail when a listed operation, case file or action is
-# replayed, and when anything else is not.
+# Issue #492. What is left out here is listed exactly: the tests fail when a listed operation, case group (`unserved` above)
+# or action is replayed, and when anything else is not.
 UNSERVED_OPS = frozenset(("listAssignmentOffers", "acceptAssignmentOffer", "declineAssignmentOffer"))
-UNSERVED_CASE_FILES = frozenset(("offers",))
 UNSERVED_ACTIONS = frozenset(("advance-clock", "expire-offers", "withdraw-offer", "lose-assign-right", "leave-fleet", "set-update"))
 SERVED_OPS = frozenset(CORE.ops) - UNSERVED_OPS
 

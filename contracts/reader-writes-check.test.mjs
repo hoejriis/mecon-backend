@@ -885,7 +885,7 @@ test('a key prefix is checked as a prefix of the key, never pinned to a length: 
   for (const id of ['contacts-04', 'contacts-05', 'contacts-07']) assert.ok(caseFile('contacts').cases.find((c) => c.id === id).steps.some((x) => x.expect?.prefix_of?.['/contact/public_key_prefix']), id);
   assert.ok(!caseFile('contacts').cases.some((c) => c.steps.some((x) => x.expect?.body && '/contact/public_key_prefix' in x.expect.body)), 'no contact case pins a key prefix');
   // the reader-core mirrors check the same way: a stricter core may give a longer prefix
-  const coreWrites = JSON.parse(readFileSync('reader-core/v1/cases/writes.json', 'utf8')).cases;
+  const coreWrites = JSON.parse(readFileSync('reader-core/v1/cases/shared.json', 'utf8')).cases;
   for (const [id, whole] of [['writes-02', 'ab'], ['writes-03', 'e5'], ['writes-05', '77']]) assert.equal(coreWrites.find((c) => c.id === id).steps.find((x) => x.expect?.prefix_of)?.expect.prefix_of['/contact/public_key_prefix'], whole.repeat(32), id);
   assert.ok(!coreWrites.some((c) => c.steps.some((x) => x.expect?.body && '/contact/public_key_prefix' in x.expect.body)), 'no reader-core write case pins a key prefix');
 });

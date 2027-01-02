@@ -39,7 +39,7 @@ const MUTANTS = [
   // cases
   m('c1', 'case ids may repeat', ["if (ids.has(c.id)) fail(`${where}: duplicate case id`);", '']),
   m('c2', 'ids are not remembered across cases', ['      ids.add(c.id);\n', '']),
-  m('c3', 'a case id need not start with its group', ['if (!c.id.startsWith(`${data.group}-`)) fail(', 'if (false) fail(']),
+  m('c3', 'a case id need not start with its group', ["if (data.group !== 'shared' && !c.id.startsWith(`${data.group}-`)) fail(", 'if (false) fail(']),
   m('c4', 'a case may name an unknown world', ['if (!worldsFile.worlds[c.world]) fail(', 'if (false) fail(']),
   m('c5', 'captures carry over from one case to the next', ['      const defined = new Set();\n', '']),
   m('c6', 'a failing case is counted as checked', ['if (failures === before) ok(`${dir}/${where}`);', 'ok(`${dir}/${where}`);']),

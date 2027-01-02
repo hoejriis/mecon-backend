@@ -4,58 +4,6 @@
  "group": "reads",
  "cases": [
   {
-   "id": "reads-01",
-   "title": "Devices: the caller's own, never another fleet's",
-   "world": "two-fleets",
-   "steps": [
-    {
-     "action": "issue-session",
-     "args": {
-      "user": "alice"
-     },
-     "capture": "a_ref"
-    },
-    {
-     "action": "user-id",
-     "args": {
-      "user": "alice"
-     },
-     "capture": "a_uid"
-    },
-    {
-     "request": {
-      "operation": "listDevices",
-      "body": {
-       "caller": {
-        "user_id": "${a_uid}",
-        "session_ref": "${a_ref}"
-       }
-      }
-     },
-     "expect": {
-      "status": 200,
-      "schema": "DeviceList",
-      "match": [
-       {
-        "at": "/items",
-        "where": {
-         "/label": "Alice companion (synthetic)"
-        },
-        "count": 1
-       },
-       {
-        "at": "/items",
-        "where": {
-         "/label": "Carol companion (synthetic)"
-        },
-        "count": 0
-       }
-      ]
-     }
-    }
-   ]
-  },
-  {
    "id": "reads-02",
    "title": "Identities: the caller's own only, as a whole list",
    "world": "two-fleets",

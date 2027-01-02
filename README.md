@@ -2,7 +2,7 @@
 
 The public application architecture for [MeshContinuum (MECON)](https://github.com/hoejriis/MeshContinuum): a familiar MeshCore messaging Reader, fleet operations, observation history and a self-hostable Backend for individuals and small communities.
 
-The application combines a familiar MeshCore Reader, fleet operations, observation history and a self-hostable Backend. Explore the intended product below; the MeshContinuum repository's [availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) separately explains what is ready to use, and this repository's own dated record is [deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
+This is not a public release. The MeshContinuum repository's [availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) separately explains what is ready to use, and this repository's own dated record is [deployment and availability](docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
 
 ## Where things live
 
@@ -23,11 +23,13 @@ This repository holds eight components. Each directory has a README (the Reader'
 | coverage | [`coverage/`](coverage/README.md) | The coverage ingestion service | Implemented; no deployment recorded |
 | deploy | [`deploy/`](deploy/README.md) | Caddy configuration, security headers and the compose files of the deployments | Not a service; the files the deployments use |
 
-Contracts, with their synthetic fixtures, are in [`contracts/`](contracts/) and are not a component; what each component consumes and publishes is in [components](docs/COMPONENTS.md).
+Contracts, with their synthetic fixtures, are in [`contracts/`](contracts/) and are not a component; what each component consumes and publishes is in [components](docs/COMPONENTS.md). The firmware owns its device interface contract; this repository owns every other contract ([who owns which contract](docs/CONTRACT_INVENTORY.md#who-owns-which-contract)).
 
 ## What is in production, what is rehearsed and what go-live means
 
 - **In production today:** the Reader facade (`reader-backend/`), with the existing hosted Backend behind it as the core, and the capture, processing and anonymous public map feed path.
+- **The two hosts:** `reader.mecon.cloud` serves the restricted Reader, and its API goes through the facade: `/api/reader/v1/health` there reports the facade's own `facade_commit`. `mecon.cloud` is the hosted Backend, which answers `/api/reader/v1` there itself, without the facade. The native app has no built-in Backend host; the person gives it one or joins through an invitation.
+- **How far the migration is:** the Reader API has reached stage 4 of the [migration](docs/MIGRATION_STATUS.md), production switched, for the facade. The core has not.
 - **Rehearsed:** the public core runs as a rehearsal on the production host, for a test fleet only, with no public route and no production user.
 - **Go-live** is the current programme: the facade serving production Device Users through the public core, then the cutover from the hosted Backend. Until then the hosted Backend remains the only production Backend.
 
@@ -41,6 +43,12 @@ Every other document links here or to the [deployment record](docs/DEPLOYMENTS.m
 - [Instance Administrator experience — infrastructure and accounts](docs/ADMIN_EXPERIENCE.md)
 - [Roles and GUI permissions](docs/ROLES_AND_PERMISSIONS.md)
 - [Security and privacy](docs/SECURITY_AND_PRIVACY.md)
+
+## Build, test and try it
+
+- [Development guide](docs/DEVELOPMENT.md) and [continuous integration](docs/CI.md). [`AGENTS.md`](AGENTS.md) has the rules a change must keep.
+- `make check` runs every component's checks, as CI does apart from the end-to-end, mutation and image jobs, and `make check-core` (or another component's name) runs one. `make help` lists the targets. They need Python 3.12 and Node.js 22, and the capture and connector tests need `mosquitto`; everything else is installed inside the checkout.
+- `make throwaway-up` builds and starts the whole system with made-up data on your own machine, and `make throwaway-down` deletes it. It needs Docker; see [the throwaway stack](deploy/throwaway/README.md).
 
 ## Understand the system
 
@@ -68,15 +76,13 @@ A native Apple app is developed in the separate public repository [mecon-app](ht
 
 **Target deployment profiles (not shipped).** Four composable profiles are the target: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy. No installer, provider support or production cutover exists, and lowest-tier hosting feasibility is not yet measured. See [deployments](docs/DEPLOYMENTS.md) and [target architecture](docs/TARGET_ARCHITECTURE.md#deployment-profiles-target).
 
-This is not a public release.
+## Reader design documents
 
 - [MVP product vision](docs/PRODUCT_VISION.md)
 - [Reader interaction specification](docs/READER_UX.md)
 - [Reader BLE and Backend integration](docs/MVP1_ARCHITECTURE.md)
 - [MVP delivery plan](docs/MVP1_PLAN.md) and [acceptance matrix](docs/MVP1_ACCEPTANCE.md)
 - [Normative implementation design](docs/MVP1_IMPLEMENTATION_DESIGN.md), [Reader API contract](docs/READER_API_CONTRACT.md) and [OpenAPI](contracts/reader-api/v1/openapi.yaml)
-
-
 
 ## Related public repositories
 

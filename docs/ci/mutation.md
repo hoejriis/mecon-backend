@@ -1,5 +1,7 @@
 # Mutation runs on a pull request
 
+**Not in force now:** while the [merge train](train.md) is on, no mutant runs on a pull request, and its labels start none. This is how it works when the train is off.
+
 - The mutation jobs run on a pull request only while it carries the `mutation` label and a review approves its current
   head. Add the label after the approval, not before: until then `gate` is red, which is expected. Lint, unit tests
   and build run on every push without it.

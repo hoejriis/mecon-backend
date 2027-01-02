@@ -8,7 +8,7 @@ A report should say what is affected (component, version or commit), how to repr
 
 ## Scope
 
-In scope: the code in this repository. That covers the Reader and its backend, the Connector, the capture and processing components, the published contracts, and the deployment files in `deploy/`.
+In scope: the code in this repository. That covers the Reader, its API facade and the core, the Connector, the capture, processing and coverage components, the published contracts, and the deployment files in `deploy/`.
 
 Out of scope:
 

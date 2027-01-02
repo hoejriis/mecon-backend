@@ -205,7 +205,7 @@ Reconnect uses exponential backoff with jitter (1 s doubling to 60 s), a long co
 For Raspberry Pi OS (Bookworm, 64-bit Lite is enough) and Debian 12 or newer: a systemd service in a virtualenv, running as its own unprivileged user. Needs `python3` 3.11+ and `python3-venv` (`sudo apt-get install -y python3 python3-venv git`).
 
 ```sh
-git clone https://github.com/hoejriis/mecon-backend.git && cd mecon-backend     # check out the release you want
+git clone https://github.com/hoejriis/mecon-backend.git && cd mecon-backend     # the public mirror; check out the release you want
 sudo connector/deploy/install.sh
 ```
 
@@ -283,15 +283,15 @@ python3 -m venv .venv && . .venv/bin/activate && pip install --require-hashes --
 python scripts/measure.py --seconds 60 --out report.json      # needs mosquitto on PATH and Linux
 ```
 
-### Pooled owner step for C2 on a real Pi Zero 2 W
+### Measuring on a real Pi Zero 2 W
 
-One sitting, about 20 minutes, no radio and no broker account needed (the checks use a throwaway local broker and a synthetic credential). On a Pi Zero 2 W running Raspberry Pi OS Lite 64-bit (Bookworm), with network access, over SSH:
+About 20 minutes, no radio and no broker account needed (the checks use a throwaway local broker and a synthetic credential). On a Pi Zero 2 W running Raspberry Pi OS Lite 64-bit (Bookworm), with network access, over SSH:
 
 ```sh
 sudo apt-get update && sudo apt-get install -y --no-install-recommends git python3 python3-venv mosquitto mosquitto-clients
 sudo systemctl disable --now mosquitto
 git clone https://github.com/hoejriis/mecon-backend.git && cd mecon-backend
-git checkout <the commit or tag named on the Issue>      # git rev-parse HEAD must match it
+git checkout <the release tag to measure>
 # 1. memory, CPU, reconnect and latency on the Pi (10 minutes)
 python3 -m venv /tmp/m && /tmp/m/bin/pip install --require-hashes --no-deps -r connector/requirements.lock
 /tmp/m/bin/python connector/scripts/measure.py --seconds 600 --label "Raspberry Pi Zero 2 W" --out "$HOME/measure-pi.json"
@@ -301,7 +301,7 @@ sudo connector/deploy/smoke-systemd.sh 2>&1 | tee "$HOME/smoke-pi.txt"
 { cat /proc/device-tree/model; echo; uname -a; systemctl --version | head -1; free -m; vcgencmd get_throttled; vcgencmd measure_temp; git rev-parse HEAD; } 2>&1 | tee "$HOME/pi-facts.txt"
 ```
 
-Paste back to the tracking issue: the full contents of `measure-pi.json`, `smoke-pi.txt` and `pi-facts.txt` (`cat` them). They hold no secret: the credential in the smoke test is a synthetic constant that the script never prints. If `vcgencmd get_throttled` is not `0x0` the Pi was under-powered or too hot and the numbers are suspect; say so. If a check in step 2 fails, paste its output and `journalctl -u mecon-connector --no-pager | tail -50` as it is, and stop.
+The results are in `measure-pi.json`, `smoke-pi.txt` and `pi-facts.txt`. They hold no secret: the credential in the smoke test is a synthetic constant that the script never prints. If `vcgencmd get_throttled` is not `0x0` the Pi was under-powered or too hot and the numbers are suspect; say so. If a check in step 2 fails, stop, and report its output with that of `journalctl -u mecon-connector --no-pager | tail -50`.
 
 With a radio attached the same install covers stage C3; that is a separate step.
 

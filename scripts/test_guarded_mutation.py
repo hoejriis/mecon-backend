@@ -46,6 +46,24 @@ class Expand(unittest.TestCase):
         self.assertEqual(g.expand(["a1", "zz9", "q1-q5", "nope*"], IDS)[1], ["zz9", "q1-q5", "nope*"])
 
 
+class MjsIds(unittest.TestCase):
+    """The ids of a Node script's list (Issue #337: double-quoted ones were missed)."""
+
+    def read(self, *entries):
+        return g.mjs_ids("const T = [{ id: 'x1' }];\nconst MUTANTS = [\n" + "\n".join(entries) + "\n];\nconst L = { id: 'x2' };\n")
+
+    def test_both_quotes_are_read_in_order_and_an_id_in_an_edit_is_not(self):
+        self.assertEqual(self.read("  { id: 'b1', file: 'f',", "    edits: [[\"{ id: 'fleet' }\", \"\"]] },", '  { id: "a1", file: "f",',
+                                   "    edits: [['', '']] },"), ["b1", "a1"])
+
+    def test_an_entry_it_cannot_read_an_id_used_twice_and_a_missing_list_are_errors(self):
+        for bad in ("  { id: `a2`, file: 'f' },", "  { file: 'f', id: 'a2' },", "  {", "  { id: 'a1', file: 'f' },"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.read("  { id: 'a1', file: 'f' },", bad)
+        with self.assertRaises(ValueError):
+            g.mjs_ids("const OTHER = [\n];\n")
+
+
 class Check(unittest.TestCase):
     def entry(self, tmp, ids_token, unsure=None):
         script = pathlib.Path(tmp) / "m.py"

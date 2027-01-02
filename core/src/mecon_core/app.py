@@ -513,6 +513,7 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
         routes += devices_api.read_routes(identity)
         routes += messaging_api.routes(identity)
         routes += messaging_api.history_routes(identity, cursors)
+        routes += messaging_api.directory_routes(identity)
         if sends is not None:
             routes += messaging_api.send_routes(identity, sends)
         routes += tokens_api.routes(identity)

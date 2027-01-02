@@ -39,7 +39,7 @@ OPERATIONS = {"listDevices": "list", "readEvents": "events", "mintToken": "token
               "revokeCoverageCredential": "coverage", "registerNativePush": "native_push",
               "deregisterNativePush": "native_push", "issueEndpointGrant": "grant",
               "listConversations": "history", "getConversation": "history", "markConversationRead": "history",
-              "listMessages": "history",
+              "listMessages": "history", "listIdentities": "directory",
               "listFleets": "fleet_reads", "listFleetAccounts": "fleet_reads", "getCapabilities": "fleet_reads",
               "getDevice": "fleet_reads", "listFleetDevices": "fleet_reads",
               "createSendAttempt": "sends", "getSendAttempt": "sends",
@@ -68,9 +68,9 @@ UNSCOPED = {"/healthz": "health", "/readyz": "health", "/version": "health", "/r
             "/reader/endpoint-discovery/catalogue": "discovery", "/reader/endpoint-discovery/identity": "discovery",
             "/reader/endpoint-discovery/exchange": "discovery"}
 # The order of a caller's walk: sign-out last, so every other route sees a live session.
-ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+ORDER = ("health", "feed", "discovery", "lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
          "job_reads", "sources", "retention", "leases", "logout")
-CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
+CALLER_CLASSES = frozenset({"lookup", "sign_in", "list", "events", "history", "directory", "sends", "tokens", "coverage", "native_push", "grant", "fleet_reads",
                            "job_reads", "sources", "retention", "leases", "logout"})
 SCOPED_CLASSES = frozenset(OPERATIONS.values())
 FOLLOW_MAX = 50
@@ -178,6 +178,8 @@ class Walker:
             if route.operation == "markConversationRead":
                 return [{"caller": ref, "conversation_id": c, "up_to": m} for c, m in ids]
             return [{"caller": ref, "conversation_id": c} for c, _ in ids]
+        if route.cls == "directory":
+            return [{"caller": ref}]
         if route.cls == "sends":
             # A send as every planted identity to its own target, the caller's or not, and every planted attempt by
             # id: an answer for what is not theirs must be the refusal and hold nothing of it.
@@ -383,7 +385,8 @@ def prepare(w: World) -> None:
             "device_id": w.dev[key]}}, int(w.rig.clock()))
         w.tokens.setdefault(who, []).append(row.id)
     for key in w.dev:
-        w.history_of(key)  # before dev_r moves: its history stays alice's, who then holds it no more
+        w.identity_of(key)
+        w.history_of(key)  # before dev_r moves: its history and identity stay alice's, who then holds it no more
         w.attempt_of(key)  # and so does its send attempt
         w.status(key)
         if w.holder(key) is not None:

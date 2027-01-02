@@ -11,3 +11,11 @@ Versioned API contracts with synthetic fixtures and replayable cases. `docs/CONT
 - `reader-core/v1/openapi.yaml` and `reader-core/v1/cases/shared.json` are never edited. After a change to any of their sources, run `python3 scripts/gen_reader_core.py` in this folder and commit the result in the same pull request.
 
 `npm test` does not check this. `make check-contracts` from the repository root does: it runs the generator with `--check`, its tests, and then `npm test`. It is what CI runs.
+
+## A running Backend against the contract
+
+```sh
+READER_BASE_URL=https://reader.example.test READER_COOKIE='<the Cookie header of a browser session>' node live-read-check.mjs
+```
+
+It reads as that one user and compares every answer with the Reader API and observation contracts. It sends only GETs, so it changes nothing. It prints operations, statuses and the places that break a schema, never a value, so the output can be posted. It does not replay the cases: those need their own worlds of made-up users, which a live Backend does not have.

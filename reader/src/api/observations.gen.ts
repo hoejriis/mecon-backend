@@ -12,13 +12,17 @@ export interface paths {
          * Observers the caller may see
          * @description One item per observer visible under `scope=self`. `location` is `null`
          *     whenever the caller may not see the observer's location (the owner has
-         *     not shared it, or a sharing rule withholds it). A client draws a pin
-         *     only for a non-null `location` and never estimates one.
+         *     not shared it, or a sharing rule withholds it), and whenever the
+         *     position is missing or is the 0, 0 that devices report without one. A
+         *     client draws a pin only for a non-null `location` and never estimates
+         *     one.
          *
          *     `freshness.state` is the server's judgement of how recently the observer
          *     was heard: `live` (recent), `stale` (heard, but not recently) or
          *     `offline` (not heard within the offline window, or never; then
-         *     `last_heard_at` may be `null`). The thresholds are the server's.
+         *     `last_heard_at` may be `null`). The thresholds are the server's: 15
+         *     minutes for `live` and 24 hours for `offline` are recommended, as the
+         *     hosted Backend has them.
          */
         get: operations["listObservers"];
         put?: never;
@@ -135,6 +139,7 @@ export interface components {
              * @example unauthenticated
              * @example forbidden
              * @example cursor_expired
+             * @example invalid
              * @example throttled
              * @example unavailable
              */
@@ -271,6 +276,19 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /**
+         * @description A query parameter is missing or malformed: `scope` absent or not `self`, `limit` not a whole number from 1
+         *     to 500 (code `invalid`, `retryable: false`). The server never guesses a value. A caller without the grant
+         *     gets its 403 first. A cursor is never answered with this status: one the server cannot read is a 410.
+         */
+        Invalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Rate limited */
         Throttled: {
             headers: {
@@ -340,6 +358,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             410: components["responses"]["CursorExpired"];
+            422: components["responses"]["Invalid"];
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
@@ -376,6 +395,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             410: components["responses"]["CursorExpired"];
+            422: components["responses"]["Invalid"];
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
@@ -411,6 +431,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             410: components["responses"]["CursorExpired"];
+            422: components["responses"]["Invalid"];
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };

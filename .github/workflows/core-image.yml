@@ -23,7 +23,30 @@ concurrency:
   group: core-image-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # Does the pull request's own diff touch the paths above? After a merge of main, the forge's filter also counts what main
+  # gained (Issue #603). With no answer the image is built; on a push this job is skipped and `build` decides itself.
+  scope:
+    if: github.event_name == 'pull_request'
+    runs-on: short
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true  # the scope job never fails: with no answer the image is built
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - id: scope
+        continue-on-error: true
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_gate.py scope --workflow-file .github/workflows/core-image.yml --base "${PR_BASE:-NOBASE}" --head "$HEAD_SHA" || echo "run=true" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     runs-on: mecon-be-ci
     timeout-minutes: 30
     permissions:
@@ -43,7 +66,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          # Pull requests and tags always build. This step reads GITHUB_REF only (not GITHUB_REF_TYPE).
+          # A pull request that gets here (its `scope` job) and a tag always build. This step reads GITHUB_REF only (not GITHUB_REF_TYPE).
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/heads/main) ;;
             *) echo "build=true" >> "$GITHUB_OUTPUT"; exit 0 ;;

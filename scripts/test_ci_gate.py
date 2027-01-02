@@ -642,6 +642,15 @@ class Scope(unittest.TestCase):
             if comp not in ("core", "reader-backend"):  # one job per component: the scope is a step of the test job
                 self._check_workflow(fname)
         self._check_workflow("images.yml")
+        self._check_workflow("core-image.yml")
+
+    def test_core_image_is_skipped_only_by_a_pull_requests_own_diff(self):
+        """Issue #603: a push to main or a tag has no scope answer, so the image job runs and decides itself."""
+        with open(os.path.join(WF, "core-image.yml"), encoding="utf-8") as f:
+            jobs = self._jobs(f.read())
+        self.assertEqual(set(jobs), {"scope", "build"})
+        self.assertIn("\n    if: github.event_name == 'pull_request'\n", jobs["scope"])
+        self.assertIn("\n    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}\n", jobs["build"])
 
     def _check_workflow(self, fname):
         with open(os.path.join(WF, fname), encoding="utf-8") as f:
@@ -1666,6 +1675,7 @@ class ShortRunners(unittest.TestCase):
         "ci.yml": {"scope", "reader-mutation-go", "reader-mutation"},
         "connector.yml": {"scope", "mutation-go"},
         "contracts.yml": {"scope", "plan", "mutation-go", "mutation-changed-go", "mutation-all"},
+        "core-image.yml": {"scope"},
         "core.yml": {"mutation-go", "jobs-mutation-go", "mutation-changed-go", "jobs-mutation-changed-go", "mutation-all"},
         "coverage.yml": {"scope"},
         "gate.yml": {"gate"},

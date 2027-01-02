@@ -133,7 +133,8 @@ How the checks on a pull request and on `main` work. The workflows are in `.gith
   merge base and so includes everything the base branch gained meanwhile. Each workflow's first job, `scope`, therefore
   re-checks the pull request's own diff against that workflow's paths with the gate's matcher
   (`scripts/ci_gate.py scope`; in core and reader-backend it is a step of the `test` job). Every other job waits for it and is skipped when the diff is outside the filter; when
-  the check cannot decide, or on any event but a pull request, everything runs as before.
+  the check cannot decide, or on any event but a pull request, everything runs as before. The image workflows,
+  `images.yml` and `core-image.yml`, do the same.
 
 ## Pushes to main
 

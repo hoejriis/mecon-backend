@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 
+from .accesslog import outgoing
 from .core_schema import valid
 from .http_lookup import parse_date_time
 from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, ExchangedSession, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll, Page,
@@ -178,7 +179,7 @@ class HttpReaderCore:
         timeout_s = self.timeout_s if timeout_s is None else timeout_s
         spec = OPERATIONS[op]
         try:
-            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._token()}
+            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._token(), **outgoing()}
             req = self._client.build_request(spec["method"], self.base_url + spec["path"], json=body, headers=headers,
                                              timeout=httpx.Timeout(timeout_s))
             status, raw, retry_after = await asyncio.wait_for(self._send(req), timeout_s)

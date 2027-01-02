@@ -8,6 +8,7 @@ Any other outcome, a new failure or an expected failure passing, fails this test
 """
 import asyncio
 import json
+import logging
 import pathlib
 import re
 import sys
@@ -37,30 +38,29 @@ interop_driver = pytest.importorskip("interop_driver")
 CASES = [c for _, c in load_cases()]
 EXPECTED = json.loads((pathlib.Path(__file__).parent / "core_interop_expected.json").read_text(encoding="utf-8"))
 
-IDENTITIES = "the core serves no identities, contacts or channels to the Reader: Issues #545, #546 and #547"
-SENDS = "the core serves no send extension, held transmission or relay of a send to the Reader: Issue #141"
-WRITES = "the core serves no contact or channel writes: Issues #559 to #562"
-WEB_PUSH = "the core serves no Web Push: Issue #543"
-OFFERS = "neither the facade nor the core serves device assignment offers: Issues #489 to #493"
-REPORTS = "the core stores no reports: Issue #199"
-REQUEST_ID = "neither the facade nor the core sends X-Request-Id: Issue #440"
-# What the first unmet expectation names -> why it is unmet: an operation, a capability of the session, a header, or
-# the switch or action the driver has no hook for.
+CONTACTS = "the core serves no contacts or channels to the Reader: Issue #611"
+SENDS = ("the core serves no send to the Reader (so no identity can send), nor the send extensions, a held transmission or "
+         "a relay: Issue #612")
+OFFERS = "the facade serves no device assignment offers: Issues #492 and #614"
+WRITES = "the core serves no contact or channel writes: Issue #615"
+WEB_PUSH = "the core serves no Web Push: Issue #615"
+REPORTS = "the core stores no reports: Issue #615"
+# What the first unmet expectation names -> why it is unmet: an operation, a capability of the session, or the
+# switch or action the driver has no hook for.
 WHY = {
-    **dict.fromkeys(("listIdentities", "listContacts", "listChannels"), IDENTITIES),
-    **dict.fromkeys(("/capabilities/send_extensions", "switch transmission", "action set-reachability"), SENDS),
-    **dict.fromkeys(("listChannelCatalogue", "/capabilities/contact_channel_writes", "switch invite_max_uses",
+    **dict.fromkeys(("listContacts", "listChannels"), CONTACTS),
+    **dict.fromkeys(("listIdentities", "/capabilities/send_extensions", "switch transmission", "action set-reachability"), SENDS),
+    **dict.fromkeys(("addContact", "addChannel", "listChannelCatalogue", "/capabilities/contact_channel_writes", "switch invite_max_uses",
                      "action read-inventory"), WRITES),
     **dict.fromkeys(("getPushKey", "createPushSubscription", "listPushSubscriptions", "getPushPreferences",
                      "updatePushPreferences", "/capabilities/web_push"), WEB_PUSH),
     **dict.fromkeys(("listAssignmentOffers", "/capabilities/assignment_offers"), OFFERS),
     "/capabilities/reports": REPORTS,
-    "header X-Request-Id": REQUEST_ID,
 }
 
 
 def reasons(outcome: str) -> set[str]:
-    """Why a listed outcome is what it is. A capability or a header says more than the operation that carries it."""
+    """Why a listed outcome is what it is. A capability says more than the operation that carries it."""
     named = [k for k in WHY if re.search(rf"(?<![\w/-]){re.escape(k)}(?![\w-])", outcome)]
     special = [k for k in named if not k.isalpha()]
     return {WHY[k] for k in special or named}
@@ -78,7 +78,7 @@ def test_the_case_against_the_core(case):
     """Through the facade against the core: a listed case has exactly its listed outcome, every other case passes. The
     facade learns of an ended session over the core's revocation feed, which the first lookup starts, and some cases
     read the session at once after ending it, so the wait after `end-session` is longer than the harness's default
-    (0.3 s: native-24 failed at it and passed at 2 s). The core holds no identities or channels of its own yet: the
+    (0.3 s: native-24 failed at it and passed at 2 s). The core records no identities or channels of its own yet: the
     driver's lease directory gives the world's, so the lease cases show the lease, its signature, the switches and the
     keys, not where a name comes from."""
     r = asyncio.run(replay_one(case, interop_driver.make_driver(), revocation_settle_s=2.0))
@@ -87,10 +87,22 @@ def test_the_case_against_the_core(case):
     assert got == listed, f"listed: {listed}; got: {got or 'pass'}\n{r.detail}"
 
 
-# The reader-core cases the core serves today (listDevices, readEvents and the conversation reads). reads-10 also needs
+@pytest.mark.interop
+def test_a_request_has_the_same_id_and_account_in_the_facades_and_the_cores_log(caplog):
+    caplog.set_level(logging.INFO, "mecon_reader_backend.access")
+    caplog.set_level(logging.INFO, "mecon_core.access")
+    [case] = [c for c in CASES if c["id"] == "session-06"]
+    assert asyncio.run(replay_one(case, interop_driver.make_driver())).outcome == "pass"
+    facade, core = ({(r.request_id, r.account) for r in caplog.records if r.name == name and r.account}
+                    for name in ("mecon_reader_backend.access", "mecon_core.access"))
+    assert facade & core  # a read may be answered from the lookup cache, so not every facade line has one in the core
+    assert core <= facade
+
+
+# The reader-core cases the core serves today (listDevices, readEvents, listIdentities and the conversation reads). reads-10 also needs
 # listContacts, which the core does not serve; its other steps are in the core's own tests.
 # The endpoint-discovery cases (Issue #4) run with the driver's `endpoint_discovery` switch.
-CORE_CASES = ["session-01", "transport-01", "reads-01", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
+CORE_CASES = ["session-01", "transport-01", "reads-01", "reads-02", "reads-05", "reads-06", "reads-07", "reads-08", "reads-09", "reads-11", "transport-04", "transport-05", "transport-07",
               "events-03", "events-04", "events-05", "events-07", "events-08", "events-09",
               *(f"leases-{n:02d}" for n in range(1, 6)), *(f"discovery-{n:02d}" for n in range(1, 14))]
 BY_ID = {c["id"]: c for _, c in READER_CORE.load_cases()}

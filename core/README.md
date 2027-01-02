@@ -12,10 +12,10 @@ contract with the broker transport of its `direct` route (see [Jobs](#jobs)), wi
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead` and `listMessages`; of the access-tokens contract it serves
+`markConversationRead`, `listMessages` and `listIdentities`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
 operations as internal routes the facade calls. `createSendAttempt` and `getSendAttempt` are built but not served by a
-running core (see [Sends](#sends)); no route serves identities, contacts, channels, observations or
+running core (see [Sends](#sends)); no route serves contacts, channels, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
@@ -49,8 +49,9 @@ The core is one process with twelve modules, each a subpackage of `mecon_core`:
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
-  and read marks), served as the four conversation operations (see [Message history](#message-history)); and the send
-  attempts (step 4, see [Sends](#sends)).
+  and read marks), served as the four conversation operations (see [Message history](#message-history)); the send
+  attempts (step 4, see [Sends](#sends)); and the messaging identities (step 5), served as `listIdentities` (see
+  [Messaging identities](#messaging-identities)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -207,6 +208,11 @@ level = "info"                # debug, info, warn or error
   (`{"ts":1700000000.123,"level":"info","logger":"mecon_core.jobs.broker","msg":"broker b1 attached","broker":"b1"}`).
   `[log] level` sets the lowest level of the core's own lines; libraries write from `warn` up whatever it is. A field
   named like a credential is written as `<refused>`. A refusal to start (`start refused: ...`) is plain text.
+- **The access line.** Every HTTP request writes one line (`"logger":"mecon_core.access"`) when its answer ends: `method`,
+  `route` (the route's template, `null` when none matched), `status`, `duration_ms`, `account` and `request_id`. `account`
+  is the account a lookup resolved or the caller the facade named, else `null`. The id is the `X-Request-Id` the facade
+  sent, or one made here; the response carries it. The path, the query string, the bodies and the other headers are never
+  in the line. `/healthz` and `/readyz` write theirs at `debug` unless they fail. The gateway WebSocket writes none.
 - **The last log events.** `serve` also keeps its newest events from info up in memory (`[log] ring_events`, 2000 by
   default, at most 20000), and `POST /admin/events` answers them to the facade for an Instance Admin, or its agent token
   with the area `admin` and no fleet. They are the lines above without tracebacks (only the exception's class), with a
@@ -219,6 +225,9 @@ level = "info"                # debug, info, warn or error
   route.
 - The optional `[coverage_sources]` table (`enabled = true` or `false`) turns the native coverage credentials on or
   off (see [Coverage sources](#coverage-sources)). Without it the capability is not reported and the routes answer 404.
+- The optional `[assignment_offers]` table (`enabled = true` or `false`) serves the offered account's half of the device
+  offers (see [Device offers](#device-offers)). Turn it on only behind a facade of session lookup draft 14 or later: an
+  older one refuses every lookup that names the capability.
 - The optional `[native_push]` table (`enabled = true` or `false`) turns the APNs sender on or off (see
   [The native push sender](#the-native-push-sender)). Without it nothing is queued or sent.
 - The optional `[fleet_receivers]` table (`token_file`, `owner_account_id`) serves `GET /fleet-receivers` to the public
@@ -677,10 +686,27 @@ routes as every change, and reads a device's offers with `listDeviceAssignmentOf
 - **Withdrawal.** Any owner of the fleet withdraws a pending offer with `device.offer_withdraw` and its `offer_id`,
   previewed and applied, with one `offer_withdrawn` entry. An offer that is not the device's is `not_found`; one no longer
   pending is `offer_expired`, `offer_answered` or `offer_withdrawn`, at the preview and again at the apply.
-- **Not built yet:** the answer of the account it is offered to (Issues #490 and #491), and the withdrawal when the account leaves the fleet (Issue #494).
-- **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01`, `off-02`,
-  `off-03`, `off-05`, `off-17`, `off-22` and `off-27`
-  in `tests/test_devices_enrolment_cases.py`. The hand mutants are the `of-*`, `oa-*`, `ow-*` and `oe-*` ones in `scripts/mutation-jobs.py`.
+- **The offered account** lists the open offers made to it and declines one, while `[assignment_offers]` is on
+  (`devices/offer_answers.py`, reader-core draft 22):
+
+      POST /reader/assignment-offers/list     {caller}
+      POST /reader/assignment-offers/decline  {caller, offer_id, idempotency_key}
+
+  - The list has the caller's own `pending` offers only, newest first. It names the offerer by display name, or `a fleet
+    owner` when the account has none; never by address or account id.
+  - A decline makes the offer `declined` and writes one `offer_declined` entry. It assigns nothing, and asks nothing of the
+    offerer or of who holds the device.
+  - Refusals, in order: `not_found` (another account's offer too, for its offerer as well), `conflict` (the key was used
+    for another request), `offer_expired`, `offer_answered`, `offer_withdrawn`. A refusal records nothing, so its key may
+    be used again. The same request under its key gets the first answer again.
+  - No agent token reaches either operation.
+  - The session lookup reports `assignment_offers: unavailable` even when the table is on, because `available` promises
+    the accept too (Issue #491).
+- **Not built yet:** the accept (Issue #491), the answer to an offer made to an address (Issue #496), and the withdrawal when the account leaves the fleet (Issue #494).
+- **Tests.** `tests/test_device_offers.py`, `tests/test_device_offer_address.py`, and the contract's cases `off-01`,
+  `off-02`, `off-03`, `off-05`, `off-07`, `off-17`, `off-22` and `off-27`
+  in `tests/test_devices_enrolment_cases.py`; `tests/test_offer_answers.py` for the offered account. The hand mutants are
+  the `of-*`, `oa-*`, `ow-*`, `oe-*` and `an-*` ones in `scripts/mutation-jobs.py`.
 
 ### Broker administration
 
@@ -819,7 +845,7 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-These and the [message history](#message-history) operations are `core_operation`s, so the service token, the body,
+These, the [message history](#message-history) and the [messaging identities](#messaging-identities) operations are `core_operation`s, so the service token, the body,
 the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
@@ -876,7 +902,25 @@ running core's history is empty.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
 - Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
-  `messaging` as `unavailable`, since identities, contacts and channels are not served.
+  `messaging` as `unavailable`, since contacts and channels are not served.
+
+### Messaging identities
+
+The core serves reader-core `listIdentities` (`POST /reader/identities/list`, capability `messaging.read`), the whole
+list. Identities enter through `messaging.api.record_identity`, in the caller's write transaction. **Nothing in the core
+records identities yet**, so a running core's list is empty.
+
+- **Scope.** An identity belongs to one account and is listed to that account alone, the one recorded first first. Its
+  `device_id` names the Companion that carries it only while the caller holds that Companion; otherwise it is null. So an
+  account a Companion was taken from keeps its identity with no device, and the new holder gets nothing of it. An agent
+  token bound to a fleet gets only the identities a Companion of that fleet carries.
+- **Sending.** A Companion carries at most one identity that may send (a partial unique index); a newer one takes the
+  older one's place. Any other identity on it only receives. `can_send` is true only when the identity may send, the
+  caller holds its Companion and the caller's `send` area is `available`; a running core serves no send yet, so it is
+  false for every identity.
+- The core stores the public key and answers its first 8 hex digits. It never stores a private key here (see
+  [Identity custody](#identity-custody) for the sealed copy).
+- The members of the chat extensions (`primary`, `send_authorization`, `paths`) are absent until the core serves those.
 
 ### Sends
 

@@ -68,7 +68,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: The gate's own tests
-        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_jsonlog_copies.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
+        run: python3 -m unittest scripts/test_ci_gate.py scripts/test_jsonlog_copies.py scripts/test_pyproject_license.py scripts/test_smoke.py scripts/test_trigger_paths.py scripts/test_mutation_outcome.py scripts/test_ci_nightly_report.py
       # Production runs the core image that carries `token mint`: no file but the throwaway stack's may set its flag.
       - name: Only the throwaway stack sets the test flag
         run: python3 -m unittest scripts/test_throwaway_flag.py

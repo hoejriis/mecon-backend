@@ -99,7 +99,8 @@ def test_a_missing_device_and_another_users_device_are_the_same_404_for_every_ca
     missing = "dev_" + "0" * 32
 
     def ask(who, device_id):
-        r = w.rig.post("/reader/test-device", {"caller": w.ref[who], "device_id": device_id})
+        r = w.rig.post("/reader/test-device", {"caller": w.ref[who], "device_id": device_id},
+                       headers={"X-Request-Id": "123e4567-e89b-42d3-a456-426614174000"})  # else each answer has its own
         return r.status_code, r.content, {k: v for k, v in r.headers.items() if k not in ("date",)}
     reference = ask("stella", missing)
     assert reference[0] == 404 and json.loads(reference[1]) == NOT_FOUND

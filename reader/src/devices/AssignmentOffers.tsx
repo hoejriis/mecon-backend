@@ -3,6 +3,11 @@ import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
 import type { AssignmentOffer } from '../api/types';
 
+/** Refusals of an accept after which only a decline is offered: the person cannot change what stands in the way. */
+const DECLINE_ONLY: ReadonlySet<string> = new Set(['offer_authority_lost', 'device_assigned', 'user_not_in_fleet']);
+/** Refusals of an accept that leave the offer open: the list has not changed, so it is not read again. */
+const STILL_OPEN: ReadonlySet<string> = new Set([...DECLINE_ONLY, 'assignment_limit', 'device_busy']);
+
 /** One plain sentence for each reason the contract gives for an offer that cannot be answered. */
 export function offerErrorText(e: unknown): string {
   if (e instanceof ApiError) {
@@ -17,6 +22,12 @@ export function offerErrorText(e: unknown): string {
         return 'The sender can no longer assign this device. You can only decline the offer.';
       case 'device_assigned':
         return 'This device is now assigned to another account.';
+      case 'user_not_in_fleet':
+        return 'You are no longer a member of the fleet this device belongs to. You can only decline the offer.';
+      case 'assignment_limit':
+        return 'You already have five devices, the most one account can have. Give one back before you accept this one.';
+      case 'device_busy':
+        return 'This device is being updated. Accept the offer again when the update has ended.';
       case 'conflict':
         return 'This answer clashes with an earlier one. Reload and try again.';
       case 'not_found':
@@ -53,7 +64,7 @@ export function AssignmentOffers() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  // Offers an accept was refused for (the offerer lost the right, or the device is held): decline only.
+  // Offers an accept was refused for for a reason in DECLINE_ONLY: decline only.
   const [declineOnly, setDeclineOnly] = useState<ReadonlySet<string>>(new Set());
   const [done, setDone] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -90,8 +101,8 @@ export function AssignmentOffers() {
       if (e instanceof ApiError) keys.current.delete(k);
       setConfirming(null);
       setNotes((n) => ({ ...n, [o.id]: offerErrorText(e) }));
-      if (e instanceof ApiError && (e.code === 'offer_authority_lost' || e.code === 'device_assigned')) setDeclineOnly((d) => new Set(d).add(o.id));
-      if (e instanceof ApiError && e.status !== 401 && e.code !== 'offer_authority_lost' && e.code !== 'device_assigned') await load();
+      if (e instanceof ApiError && DECLINE_ONLY.has(e.code)) setDeclineOnly((d) => new Set(d).add(o.id));
+      if (e instanceof ApiError && e.status !== 401 && !STILL_OPEN.has(e.code)) await load();
     } finally {
       setBusy(null);
     }

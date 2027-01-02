@@ -16,7 +16,7 @@ stable for one caller, so an event id dedups across snapshot and stream, but its
 about how much was stored between two of the caller's receptions. The tag, a keyed MAC over caller and sealed
 value, makes a cursor work for the caller it was issued to and for nobody else.
 
-Every query runs on its own read-only connection, off the event loop.
+Every read runs in one transaction on its own read-only connection, off the event loop.
 """
 from __future__ import annotations
 
@@ -149,6 +149,9 @@ class SqliteReceptionStore:
         def work() -> Any:
             conn = self._connect()
             try:
+                # One read transaction: a position and the rows read after it are of one state of the store. A reception
+                # committed in between would be sent twice, or skipped.
+                conn.execute("BEGIN")
                 return fn(conn)
             finally:
                 conn.close()

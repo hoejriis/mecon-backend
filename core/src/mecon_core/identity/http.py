@@ -137,7 +137,7 @@ def caller_request(b: object) -> dict:
 
 def routes(identity: Identity) -> list[Route]:
     def guarded(validate: Callable[[object], dict], malformed: dict, unavailable: dict,
-                answer: Callable[[dict], Awaitable[Response]]):
+                answer: Callable[[Request, dict], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
             if not identity.service_token_ok(request.headers.get("authorization")):
                 return _json(401, SERVICE_UNAUTHORIZED)
@@ -146,22 +146,25 @@ def routes(identity: Identity) -> list[Route]:
             except (Malformed, ValueError, UnicodeDecodeError):
                 return _json(422, malformed)
             try:
-                return await answer(body)
+                return await answer(request, body)
             except CoreUnavailable:
                 return _json(503, unavailable, RETRY_AFTER)
         return handler
 
     def core_op(validate, fn):
-        async def answer(body: dict) -> Response:
+        async def answer(_request: Request, body: dict) -> Response:
             status, out = await fn(body)
             return _json(status, out)
         return guarded(validate, CORE_MALFORMED, CORE_UNAVAILABLE, answer)
 
-    async def lookup_answer(body: dict) -> Response:
+    async def lookup_answer(request: Request, body: dict) -> Response:
         status, out = await identity.lookup(body)
+        if status == 200:
+            request.state.account = out["user_id"]  # for the access line
         return _json(status, out)
 
-    async def logout_answer(body: dict) -> Response:
+    async def logout_answer(request: Request, body: dict) -> Response:
+        request.state.account = body["caller"]["user_id"]
         return Response(status_code=await identity.logout(body), headers=NO_STORE)
 
     async def revocations(request: Request) -> Response:

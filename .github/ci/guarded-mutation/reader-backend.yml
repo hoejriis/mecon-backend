@@ -4,6 +4,9 @@ component: reader-backend
 path: reader-backend/scripts/mutation.py
 kind: python
 guarded:
+  - group: access-line-content
+    ids: [al5, al6, al12]
+    reason: "security: a path or a query string, which can hold ids, search texts and tokens, never reaches the log"
   - group: csrf-origin-lookup
     ids: [c1-c9, a1]
     reason: "auth: CSRF token and Origin passed and checked on writes, bearer token asked from the lookup"
@@ -84,8 +87,8 @@ unsure:
     ids: [s2, s3, s10, s11]
     reason: "lookup outage answered 503 not 401, cookie kept; availability behaviour tied to sessions"
   - group: observations-detail
-    ids: [b3, b5-b7, b10, b11, b13, b18, b20-b22]
-    reason: "observation cursors, correlation and observer ids (privacy), headers, rssi range"
+    ids: [b3, b5-b7, b10, b11, b13, b18, b20-b23]
+    reason: "observation cursors, each reception sent once, correlation and observer ids (privacy), headers, rssi range"
   - group: lookup-adapter-detail
     ids: [hl4, hl6, hl8, hl15, hl16, hl18, hl21, hl23]
     reason: "lookup protocol robustness; some parts are auth-adjacent; the auth and send-safety ids moved to lookup-adapter-auth-detail"
@@ -147,6 +150,9 @@ not_guarded:
   - group: app-diagnostics-relay-detail
     ids: [df5-df6]
     reason: "relay of the core's answer to a batch (the count, the 429); the core holds the limit"
+  - group: request-id
+    ids: [al1-al4, al7-al11, al13-al17]
+    reason: "the echo, form and forwarding of a request id, and the fields of an access line; correlation only, no rule depends on the value"
   - group: native-push-relay-detail
     ids: [nf4, nf6, nf8, nf9]
     reason: "relay of a native push token's answer and capability (status of a repeat and of a removal, the conflict code, the capability name); the core enforces authority again"

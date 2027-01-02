@@ -92,13 +92,19 @@ def check(conn: sqlite3.Connection, device_id: str, account_id: str | None) -> N
         raise DevicesRefused("assignment_limit")
 
 
+def number(wanted: str) -> int | None:
+    """The number in an offer's id, or None for a text no offer has as its id."""
+    m = _OFFER_ID.fullmatch(wanted)
+    return None if m is None else int(m.group(1))
+
+
 def open_offer(conn: sqlite3.Connection, device_id: str, wanted: str, now: int) -> tuple[int, str | None]:
     """(number, account offered or None for an address) of the device's offer ``wanted``, pending now. One that does not exist, or is another
     device's, is ``not_found``; one that is no longer pending is refused by its state (``CLOSED``)."""
-    m = _OFFER_ID.fullmatch(wanted)
-    row = None if m is None else conn.execute(
+    seq = number(wanted)
+    row = None if seq is None else conn.execute(
         "SELECT seq, account_id, state, expires_at FROM devices_offers WHERE seq = ? AND device_id = ?",
-        (int(m.group(1)), device_id)).fetchone()
+        (seq, device_id)).fetchone()
     if row is None:
         raise DevicesRefused("not_found")
     state = state_at(row[2], row[3], now)

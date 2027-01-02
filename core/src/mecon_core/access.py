@@ -108,7 +108,8 @@ CAPABILITIES: dict[str, Capability] = _rows(
     Capability("events.device_status", "device", frozenset({"assigned_user"}), content=False, served=True,
                source="core", area="events"),
     # reader-core: the message history of the caller's own devices (listConversations, getConversation, listMessages)
-    # and the caller's read mark (markConversationRead). Message text: the assignee only.
+    # and the caller's read mark (markConversationRead). Message text: the assignee only. ``messaging.read`` also reads
+    # the caller's own identities (listIdentities), with these devices as the Companions it names.
     Capability("messaging.read", "device", frozenset({"assigned_user"}), content=True, served=True, source="core",
                area="messaging"),
     Capability("messaging.mark_read", "device", frozenset({"assigned_user"}), content=True, served=True,
@@ -134,6 +135,11 @@ CAPABILITIES: dict[str, Capability] = _rows(
     # app diagnostics (Reader API draft 29): the caller's own session sends records about the app. No area: an agent token
     # has no session, so no token reaches it.
     Capability("diagnostics.submit", "account", frozenset({"self"}), content=False, served=True, source="core",
+                write=True),
+    # device assignment offers (reader-core draft 22): the offers made to the caller, and their answer. No area: an answer
+    # is a person's own act, so no token reaches it. Served only while the core's ``[assignment_offers]`` is on.
+    Capability("assignment_offers.read", "account", frozenset({"self"}), content=False, served=True, source="core"),
+    Capability("assignment_offers.answer", "account", frozenset({"self"}), content=False, served=True, source="core",
                write=True),
     # endpoint discovery (reader-core draft 18): a grant for the caller's own session. A grant is a credential that makes a
     # session, so no area: no agent token reaches it.
@@ -425,6 +431,11 @@ def areas(conn: sqlite3.Connection, account_id: str) -> dict[str, str]:
         raise CoreUnavailable(f"the access tables cannot be read ({type(e).__name__})") from None
 
 
+def area_available(conn: sqlite3.Connection, allowed: Allowed, area: str) -> bool:
+    """Whether ``/lookup`` answers ``available`` for this area to this caller now, an agent token's own areas included."""
+    return areas(conn, allowed.account_id)[area] == "available" and (allowed.token is None or area in allowed.token.areas)
+
+
 def agent_caller(conn: sqlite3.Connection, secret: str,
                  now: int) -> tuple[tokens_api.AgentGrant, dict[str, str]] | None:
     """``/lookup`` of an agent token (session-lookup draft 9): the live token and its account's areas, every area
@@ -585,6 +596,7 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
         try:
             body = request(json.loads(await req.body()))
             ref = _caller(body)
+            req.state.account = ref.user_id  # for the access line
             resource_id = resource(body) if resource is not None else None
         except (Malformed, ValueError, UnicodeDecodeError, KeyError, TypeError):
             return _json(422, MALFORMED)

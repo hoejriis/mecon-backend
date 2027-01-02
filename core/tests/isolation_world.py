@@ -43,6 +43,7 @@ class World:
         self.id: dict[str, str] = {}
         self.history: list[dict] = []  # the planted conversations (``history_of``)
         self.attempts: list[dict] = []  # the planted send attempts (``attempt_of``)
+        self.identities: list[dict] = []  # the planted messaging identities (``identity_of``)
         self.address: dict[str, str] = {}
         self.name: dict[str, str] = {}
         for i, n in enumerate(CALLERS):
@@ -110,6 +111,16 @@ class World:
         self.history.append({"key": key, "who": who, "conversation_id": conversation_id, "message_id": message_id,
                              "title": title, "text": text})
 
+    def identity_of(self, key: str) -> None:
+        """The holder's messaging identity on a device someone holds, with a canary name and a random key."""
+        who = self.holder(key)
+        if who is None:
+            return
+        name, public_key = _canary("identity"), secrets.token_hex(32)
+        identity_id = tx(self.c, messaging_api.record_identity, account_id=self.id[who], public_key=public_key,
+                         display_name=name, device_id=self.dev[key], may_send=True)
+        self.identities.append({"who": who, "identity_id": identity_id, "name": name, "prefix": public_key[:8]})
+
     def attempt_of(self, key: str) -> None:
         """One send attempt of a device someone holds, made over HTTP with canaries for its identity, target and
         ``client_attempt_id``. Nothing is planted on a core whose app serves no sends (no ``rig.sends``)."""
@@ -155,6 +166,8 @@ class World:
             owner = a["who"] if self.holder(a["key"]) == a["who"] else None
             for name in ("attempt_id", "identity_id", "target_id", "client_attempt_id"):
                 out[a[name]] = owner
+        for i in self.identities:  # its account's, with or without the device
+            out[i["identity_id"]] = out[i["name"]] = out[i["prefix"]] = i["who"]
         for n, made in getattr(self, "coverage", {}).items():  # a source, its credential and the value it was issued
             out[made["source_id"]] = out[made["credential"]["id"]] = out[made["credential"]["value"]] = n
         for n, token in getattr(self, "native", {}).items():  # a registered native push token

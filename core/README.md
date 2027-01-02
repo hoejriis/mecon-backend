@@ -12,10 +12,10 @@ contract with the broker transport of its `direct` route (see [Jobs](#jobs)), wi
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
 The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
 serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead` and `listMessages`; of the access-tokens contract it serves
+`markConversationRead`, `listMessages` and `listIdentities`; of the access-tokens contract it serves
 `mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
 operations as internal routes the facade calls. `createSendAttempt` and `getSendAttempt` are built but not served by a
-running core (see [Sends](#sends)); no route serves identities, contacts, channels, observations or
+running core (see [Sends](#sends)); no route serves contacts, channels, observations or
 federation yet, and nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
@@ -49,8 +49,9 @@ The core is one process with eleven modules, each a subpackage of `mecon_core`:
 - `messaging` holds the event log, `messaging_events` (step 2 adds each device status's holder at write time), and
   serves it as reader-core `readEvents` (see
   [The reader-core operations](#the-reader-core-operations)); and the message history (step 3: conversations, messages
-  and read marks), served as the four conversation operations (see [Message history](#message-history)); and the send
-  attempts (step 4, see [Sends](#sends)).
+  and read marks), served as the four conversation operations (see [Message history](#message-history)); the send
+  attempts (step 4, see [Sends](#sends)); and the messaging identities (step 5), served as `listIdentities` (see
+  [Messaging identities](#messaging-identities)).
 - `tokens` holds agent, bridge and connector tokens and their audit log (see [Access tokens](#access-tokens)). Its
   steps depend on identity and devices: its triggers on their audit logs revoke tokens in the transaction of the
   change.
@@ -817,7 +818,7 @@ imports only `identity.api` and `tokens.api`, and it reads the devices module on
 
 ### The reader-core operations
 
-These and the [message history](#message-history) operations are `core_operation`s, so the service token, the body,
+These, the [message history](#message-history) and the [messaging identities](#messaging-identities) operations are `core_operation`s, so the service token, the body,
 the core's availability and the caller's session are checked first, in that order, as reader-core says.
 
 - **`listDevices`** (`POST /reader/devices/list`, capability `devices.list`): the devices assigned to the caller now.
@@ -874,7 +875,25 @@ running core's history is empty.
 - A conversation is one device identity with one contact or channel. `record_message` with a packet hash the
   conversation already holds records nothing new.
 - Not built: no `message` or `conversation` event is emitted, history has no retention, and `/lookup` still reports
-  `messaging` as `unavailable`, since identities, contacts and channels are not served.
+  `messaging` as `unavailable`, since contacts and channels are not served.
+
+### Messaging identities
+
+The core serves reader-core `listIdentities` (`POST /reader/identities/list`, capability `messaging.read`), the whole
+list. Identities enter through `messaging.api.record_identity`, in the caller's write transaction. **Nothing in the core
+records identities yet**, so a running core's list is empty.
+
+- **Scope.** An identity belongs to one account and is listed to that account alone, the one recorded first first. Its
+  `device_id` names the Companion that carries it only while the caller holds that Companion; otherwise it is null. So an
+  account a Companion was taken from keeps its identity with no device, and the new holder gets nothing of it. An agent
+  token bound to a fleet gets only the identities a Companion of that fleet carries.
+- **Sending.** A Companion carries at most one identity that may send (a partial unique index); a newer one takes the
+  older one's place. Any other identity on it only receives. `can_send` is true only when the identity may send, the
+  caller holds its Companion and the caller's `send` area is `available`; a running core serves no send yet, so it is
+  false for every identity.
+- The core stores the public key and answers its first 8 hex digits. It never stores a private key here (see
+  [Identity custody](#identity-custody) for the sealed copy).
+- The members of the chat extensions (`primary`, `send_authorization`, `paths`) are absent until the core serves those.
 
 ### Sends
 

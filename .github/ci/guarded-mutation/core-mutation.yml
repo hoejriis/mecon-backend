@@ -55,6 +55,9 @@ guarded:
   - group: message-history-scope
     ids: [mh1-mh12]
     reason: "authority: message text is read only by the account that holds the device and held it then; read marks are per account and conversation; a capped unread count is signalled"
+  - group: messaging-identity-scope
+    ids: [mi1-mi10]
+    reason: "authority: an account lists only its own identities, a Companion is named only to its holder, and can_send is never true for an identity that may not send"
   - group: send-attempts
     ids: [sa1-sa21]
     reason: "authority and irreversible: one attempt and one job per caller and client_attempt_id, sends only as the caller's own identity on a device they hold, attempts read by their maker, and the order of the refusals"

@@ -22,6 +22,7 @@ from mecon_reader_backend.http_core import HttpReaderCore
 from mecon_reader_backend.http_coverage import HttpCoverageCore
 from mecon_reader_backend.http_events import HttpEventCore
 from mecon_reader_backend.http_lookup import HttpSessionLookup
+from mecon_reader_backend.http_diagnostics import HttpDiagnosticsCore
 from mecon_reader_backend.http_nativepush import HttpNativePushCore
 from mecon_reader_backend.http_operator_reads import HttpOperatorReads
 from mecon_reader_backend.http_tokens import HttpTokenCore
@@ -172,6 +173,7 @@ def test_a_quiet_route_is_logged_at_info_only_when_it_fails(access):
     (HttpTokenCore, lambda a: a._call("listTokens", {})),
     (HttpCoverageCore, lambda a: a._call("listCoverageSources", {})),
     (HttpNativePushCore, lambda a: a._call("registerNativePush", C, {})),
+    (HttpDiagnosticsCore, lambda a: a.submit(C, {"records": []})),
     (HttpEventCore, lambda a: a.read_events(C, since=None, device=None, request_id=None, limit=1)),
     (HttpOperatorReads, lambda a: a.read("listJobs", C, {})),
 ])

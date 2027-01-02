@@ -7,8 +7,8 @@
   from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
   given. `HttpTokenCore` (contracts/access-tokens/v1, the core's mint, list and revoke), `HttpCoverageCore` (the core's
   native coverage credential operations), `HttpNativePushCore` (its native push token operations), `HttpEventCore` (its
-  last log events) and `HttpOperatorReads` (its job, enrolment and broker status reads) use the core URL and the reader
-  core's token. Every option also reads an environment variable (named in `--help`).
+  last log events), `HttpOperatorReads` (its job, enrolment and broker status reads) and `HttpDiagnosticsCore` (its store
+  of app diagnostics) use the core URL and the reader core's token. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -106,7 +106,7 @@ def build(args: argparse.Namespace):
 
         with open(args.world, encoding="utf-8") as f:
             desc = json.load(f)["worlds"][args.name]
-        from .fakes import FakeCoverageCore, FakeEventCore, FakeNativePushCore, FakeTokenCore
+        from .fakes import FakeCoverageCore, FakeDiagnosticsCore, FakeEventCore, FakeNativePushCore, FakeTokenCore
 
         world, lookup, core = build_fake(desc)
         world.reader_origins = (args.origin,)
@@ -116,11 +116,13 @@ def build(args: argparse.Namespace):
         coverage = FakeCoverageCore(world) if world.coverage else None
         native_push = FakeNativePushCore(world) if world.native_push else None
         return create_app(lookup, core, cfg, token_core=FakeTokenCore(world), coverage_core=coverage,
-                          native_push_core=native_push, event_core=FakeEventCore(world), log_ring=ring), lookup, core
+                          native_push_core=native_push, event_core=FakeEventCore(world), log_ring=ring,
+                          diagnostics_core=FakeDiagnosticsCore(world)), lookup, core
 
     from .http_core import HttpReaderCore
     from .http_lookup import HttpSessionLookup
     from .http_coverage import HttpCoverageCore
+    from .http_diagnostics import HttpDiagnosticsCore
     from .http_events import HttpEventCore
     from .http_nativepush import HttpNativePushCore
     from .http_operator_reads import HttpOperatorReads
@@ -141,9 +143,10 @@ def build(args: argparse.Namespace):
     events = HttpEventCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     native_push = HttpNativePushCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     operator_reads = HttpOperatorReads(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
+    diagnostics = HttpDiagnosticsCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s)
     return create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage,
                       native_push_core=native_push, operator_reads_core=operator_reads, event_core=events,
-                      log_ring=ring), lookup, core
+                      log_ring=ring, diagnostics_core=diagnostics), lookup, core
 
 
 def main(argv: list[str] | None = None) -> int:

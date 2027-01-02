@@ -1173,6 +1173,19 @@ MUTANTS = [
      [("            except BodyTooLarge:\n                return error_response(rid, body_too_large())\n", "")]),
     ("bd9", "the exchange routes ignore the configured bound", "app.py",
      [("                                            max_body_bytes=cfg.max_body_bytes,\n", "")]),
+    # ---- app diagnostics (Reader API draft 29): who may send, what is let in and the relay ----
+    ("df1", "an agent token's batch goes on to the core", "app.py",
+     [('        if is_bearer(request):\n            raise Refusal(403, "forbidden", "an agent token cannot send diagnostics")\n', "")]),
+    ("df2", "a batch over 64 KiB is read up to the general bound", "app.py",
+     [("read_body(request, min(MAX_DIAGNOSTICS_BYTES, cfg.max_body_bytes))", "read_body(request, cfg.max_body_bytes)")]),
+    ("df3", "a record with an unknown member goes on to the core", "validation.py",
+     [("set(r) != set(_DIAG_MEMBERS)", "not set(_DIAG_MEMBERS) <= set(r)")]),
+    ("df4", "a path with digits, so a filled one, goes on to the core", "validation.py",
+     [("[a-z][a-z._-]{0,39}))+", "[a-z0-9][a-z0-9._-]{0,39}))+")]),
+    ("df5", "a count other than the batch's is relayed as accepted", "http_diagnostics.py",
+     [(" \\\n                and answer[\"accepted\"] == len(body[\"records\"]):", ":")]),
+    ("df6", "the hourly limit's 429 is answered as a 503", "app.py",
+     [('"createLease", "submitDiagnostics"})', '"createLease"})')]),
     # ---- isolation through the facade against the public core (tests/test_core_isolation.py, over HTTP and SSE) ----
     ("is1", "a cached Caller is answered for any credential, so one user's list is served with another's session",
      "sessions.py",
@@ -1414,6 +1427,7 @@ MUTANTS = [
     ("al14", "a core call does not carry the id", "http_core.py", [(", **outgoing()}", "}")]),
     ("al15", "a read of the core's events does not carry the id", "http_events.py", [(", **outgoing()}", "}")]),
     ("al16", "an operator's read does not carry the id", "http_operator_reads.py", [(", **outgoing()}", "}")]),
+    ("al17", "a batch of app diagnostics does not carry the id", "http_diagnostics.py", [(", **outgoing()}", "}")]),
 ]
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",

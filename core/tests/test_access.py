@@ -145,6 +145,8 @@ SEND_ROWS = {"messaging.send", "messaging.send_read"}
 BROKER_ROWS = {"brokers.read"}
 # The instance's last log events (admin-api readEvents): the Instance Admin's alone (tests/test_events.py).
 INSTANCE_ROWS = {"instance_events.read"}
+# App diagnostics (Reader API draft 29): the caller's own session. No area: no agent token reaches it.
+DIAGNOSTICS_ROWS = {"diagnostics.submit"}
 # admin-api public observation sources: the instance's, the Instance Admin's alone. No area: no agent token reaches them.
 SOURCES_ROWS = {"sources.read", "sources.write"}
 # The Deployment's retention (admin-api, settings-scopes): the Instance Admin's alone, by the same check.
@@ -158,7 +160,7 @@ def test_only_the_reader_rows_are_served_so_every_other_capability_is_unavailabl
     served = (READER_ROWS | TOKEN_ROWS | ENROLMENT_ROWS | JOB_ROWS | COVERAGE_ROWS | ENDPOINT_ROWS | FLEET_READ_ROWS
               | CUSTODY_ROWS | PUSH_NATIVE_ROWS | LIFECYCLE_ROWS | OFFER_ROWS | BROKER_ROWS
               | INSTANCE_ROWS | SETTINGS_ROWS
-              | LEASE_ROWS | SEND_ROWS | ANSWER_ROWS)
+              | DIAGNOSTICS_ROWS | LEASE_ROWS | SEND_ROWS | ANSWER_ROWS)
     assert {k for k, v in access.CAPABILITIES.items() if v.served} == served
     for name in set(access.CAPABILITIES) - served:
         for who in ("alice", "nora", "root"):

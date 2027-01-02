@@ -771,9 +771,9 @@ The member is the one that already exists, optional and `null` or absent where t
 - **Retention and visibility.** Records are kept for 14 days and are visible only to the account that sent them and to operators.
 - **Refusals, in this order.** 401 without a session; 403 for a failed CSRF or Origin check, and for an agent token, which has no session; 413 `payload_too_large` over 64 KiB; 422 `invalid` for an unknown member or a bad value; 429 `throttled` with `retry_after_s` past 30 accepted batches an hour a session. Nothing of a refused batch is recorded.
 
-**Cases.** `diagnostics-01` to `diagnostics-11` (`cases/diagnostics.json`).
+**Cases.** `diagnostics-01` to `diagnostics-16` (`cases/diagnostics.json`). They cannot pin the bound to the byte, since a runner chooses the JSON encoding.
 
-**Not established.** The Reader API facade in this repository implements the request ids (`diagnostics-09` to `-11` pass against it). No Backend implements the diagnostics, no app implements either rule yet, and no reference model executes the cases.
+**Not established.** The facade and the public core serve `POST /diagnostics` and the request ids in tests only, on no deployment; no operation reads the records back yet (Issue #442). No app implements either rule yet, and no reference model executes the cases.
 
 ## Events and synchronization
 

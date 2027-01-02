@@ -22,10 +22,10 @@ from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 
 from .accesslog import AccessLog
-from .bodies import MAX_BODY_BYTES, BodyTooLarge, read_body, scalar_values_only
+from .bodies import MAX_BODY_BYTES, MAX_DIAGNOSTICS_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
-                    SessionLookup, TokenCore, CoverageCore, NativePushCore, OperatorReadsCore)
+                    SessionLookup, TokenCore, CoverageCore, DiagnosticsCore, NativePushCore, OperatorReadsCore)
 from .logring import Ring
 from .sessions import SessionResolver
 from .sse import event_stream
@@ -104,7 +104,7 @@ DECLARED: dict[str, frozenset[int]] = {
 # The operations with a limit of their own (429 `throttled`). Reader API draft 20 declares a 429 on every operation that
 # reads or writes data through the session, for an agent token's `rate_limited`; on the others a `throttled` is a 503.
 OWN_LIMIT = frozenset({"listConversations", "listMessages", "createSendAttempt", "reportLocalSend", "createChannelInvite",
-                       "testPushSubscription", "createLease"})
+                       "testPushSubscription", "createLease", "submitDiagnostics"})
 
 
 @dataclass
@@ -314,7 +314,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                operator_reads_core: OperatorReadsCore | None = None,
                coverage_core: CoverageCore | None = None,
                native_push_core: NativePushCore | None = None,
-               event_core: EventCore | None = None, log_ring: Ring | None = None) -> Starlette:
+               event_core: EventCore | None = None, log_ring: Ring | None = None,
+               diagnostics_core: DiagnosticsCore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1; given a token core,
     the access-token routes of contracts/access-tokens/v1; given an event core and this process's log ring, readEvents of
     contracts/admin-api/v1. `operator_reads_core` mounts the job, enrolment and broker status reads
@@ -889,12 +890,22 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return Response(status_code=204)
 
     # ---- app diagnostics ----
-    # The contract lets a Backend that does not store diagnostics answer 404 `not_found` after the session. The facade
-    # does so until the core stores them (Issue #441); the body is not read.
+    # In the contract's order: the session, CSRF and Origin; no agent token (403); 404 with no core wired, before the
+    # body is read; 64 KiB (413 `payload_too_large`, this operation's own bound and code); the schema (422). The core
+    # stores the batch and holds the hourly limit; a core that does not serve the operation answers the same 404.
 
     async def submit_diagnostics(request: Request) -> Response:
-        await authenticate(request, "write")
-        raise Refusal(404, "not_found", "diagnostics are not served")
+        c = await authenticate(request, "write")
+        if is_bearer(request):
+            raise Refusal(403, "forbidden", "an agent token cannot send diagnostics")
+        if diagnostics_core is None:
+            raise Refusal(404, "not_found", "diagnostics are not served")
+        try:
+            raw = await read_body(request, min(MAX_DIAGNOSTICS_BYTES, cfg.max_body_bytes))
+        except BodyTooLarge:
+            raise Refusal(413, "payload_too_large", "the batch is over 64 KiB") from None
+        body = v.diagnostics_batch(parsed(raw))
+        return ok({"accepted": await call_core("submitDiagnostics", diagnostics_core.submit(c, body))}, 202)
 
     # ---- native coverage credentials ----
     # Served only while the session's lookup says `capabilities.coverage_sources` is `available` (and a core is wired);

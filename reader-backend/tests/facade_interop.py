@@ -47,10 +47,11 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from mecon_reader_backend import FacadeConfig, create_app  # noqa: E402
 from mecon_reader_backend.app import COOKIE  # noqa: E402
-from mecon_reader_backend.fakes import FakeCoverageCore, FakeNativePushCore, build  # noqa: E402
+from mecon_reader_backend.fakes import FakeCoverageCore, FakeDiagnosticsCore, FakeNativePushCore, build  # noqa: E402
 from mecon_reader_backend.http_coverage import HttpCoverageCore  # noqa: E402
 from mecon_reader_backend.http_core import HttpReaderCore  # noqa: E402
 from mecon_reader_backend.http_lookup import HttpSessionLookup  # noqa: E402
+from mecon_reader_backend.http_diagnostics import HttpDiagnosticsCore  # noqa: E402
 from mecon_reader_backend.http_nativepush import HttpNativePushCore  # noqa: E402
 from mecon_reader_backend.http_tokens import HttpTokenCore  # noqa: E402
 from mecon_reader_backend.tokens import PREFIX as TOKENS_PREFIX  # noqa: E402
@@ -148,6 +149,7 @@ class StubDriver:
         token_file.write_text(token, encoding="utf-8")
         self.lookup_stub = StubCore(self.world, token, heartbeat_s=0.5)
         self.core_stub = StubReaderCore(self.world, token)
+        self.core_stub.diagnostics = FakeDiagnosticsCore(self.world)
         if self.world.coverage:
             self.core_stub.coverage = FakeCoverageCore(self.world)
         if self.world.native_push:
@@ -422,7 +424,8 @@ class InteropReplay(Replay):
             coverage = HttpCoverageCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
             native_push = HttpNativePushCore(ep.core_url, str(ep.token_file), timeout_s=5.0)
             self.app = create_app(lookup, core, cfg, token_core=tokens, coverage_core=coverage,
-                                  native_push_core=native_push)
+                                  native_push_core=native_push,
+                                  diagnostics_core=HttpDiagnosticsCore(ep.core_url, str(ep.token_file), timeout_s=5.0))
             async with serve(self.app) as url:
                 self.socket_url = url
                 try:

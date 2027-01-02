@@ -109,6 +109,17 @@ def test_the_native_push_token_cases_against_the_core(case):
     assert r.outcome == "pass", r.detail
 
 
+DIAGNOSTICS_CASES = [c for f, c in load_cases() if f == "diagnostics"]
+
+
+@pytest.mark.interop
+@pytest.mark.parametrize("case", DIAGNOSTICS_CASES, ids=[c["id"] for c in DIAGNOSTICS_CASES])
+def test_the_diagnostics_cases_against_the_core(case):
+    """Draft 29: submitDiagnostics through the facade against the core, every refusal included, and the request ids."""
+    r = asyncio.run(replay_one(case, interop_driver.make_driver()))
+    assert r.outcome == "pass", r.detail
+
+
 LEASE_CASES = [c for f, c in load_cases() if f == "leases"]
 
 

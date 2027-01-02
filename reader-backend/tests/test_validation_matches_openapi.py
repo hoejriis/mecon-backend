@@ -141,7 +141,32 @@ NATIVE_EXTRA = [dict(NATIVE, environment="sandbox"), dict(NATIVE, environment="s
                 dict(NATIVE, app_id="com_example"),
                 dict(NATIVE, extra="x")]
 
+DIAG_RECORD = {"at": "2030-01-01T00:00:00Z", "kind": "request", "path": "/conversations/{id}", "status": 200,
+               "duration_ms": 120, "error_class": "URLError.timedOut", "request_id": "00000000-0000-4000-8000-000000000001",
+               "app_version": "1.0.0", "app_build": "100"}
+
+
+def _diag(**kw):
+    return {"records": [{**DIAG_RECORD, **kw}]}
+
+
+DIAG = [{"records": r} for r in ([], [DIAG_RECORD] * 200, [DIAG_RECORD] * 201, [DIAG_RECORD, {}], {}, None)] \
+    + [{"records": [DIAG_RECORD], "extra": 1}, {}, [], None] \
+    + [{"records": [r]} for r in _variants(DIAG_RECORD)] \
+    + [_diag(at=t) for t in ("2030-01-01T00:00:00.123456789+01:00", "2030-01-01t00:00:00z", "2030-01-01", "2030-01-01T00:00:00",
+                             "2030-13-01T00:00:00Z", "0001-01-01T00:00:00+23:59", "9999-12-31T23:59:59-23:59", "2030-01-01 00:00:00Z")] \
+    + [_diag(kind=k) for k in ("phase", "stall", "error", "Phase", "other")] \
+    + [_diag(path=p) for p in ("/events", "/v1/devices/{device_id}", "/v123/x", "/conversations/12345", "/conversations/", "events", "/a?b=c",
+                               "/Fay", "/abcdefab-abcd-", "/abcdefab-abcd-abcd", "/" + "a" * 40, "/" + "a" * 41,
+                               ("/" + "a" * 31) * 8, ("/" + "a" * 31) * 8 + "/a", "/{Id}", "/{id", "/a//b")] \
+    + [_diag(status=n) for n in (None, 99, 100, 599, 600, 200.0, 200.5, True)] \
+    + [_diag(duration_ms=n) for n in (0, -1, 600000, 600001, 1.0, 1.5, False)] \
+    + [_diag(error_class=e) for e in ("E", "E" * 64, "E" * 65, "a b", "1E", None)] \
+    + [_diag(request_id=r) for r in ("ABCDEFAB-0000-4000-8000-00000000000F", "0" * 32, None)] \
+    + [_diag(app_version=t) for t in ("1" * 32, "1" * 33, "\u00e9" * 32)] + [_diag(app_build=t) for t in ("1" * 32, "1" * 33)]
+
 BATTERIES = [
+    ("DiagnosticsBatch", v.diagnostics_batch, DIAG),
     ("ReportRequest", v.report_request, _variants(REPORT_MSG) + REPORT_REQ_EXTRA),
     ("LoginRequest", v.login_request, _variants({"email": "a@example.test"})
      + [{"email": "no-at-sign"}, {"email": "a" * 250 + "@x.t"}, {"email": "@"}]),

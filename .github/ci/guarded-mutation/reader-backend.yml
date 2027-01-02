@@ -76,6 +76,9 @@ guarded:
   - group: public-map-store-cost
     ids: [pm87-pm88]
     reason: "regression of Issue #368: a catalogue read that scans every reception stopped the public map answering on a large store"
+  - group: app-diagnostics
+    ids: [df1-df4]
+    reason: "security: no agent token sends diagnostics, a batch is read to 64 KiB at most, and only the contract's content-free fields go on to the core"
   - group: request-body-bound
     ids: [bd1-bd9]
     reason: "regression of Issue #486: a request body is read without a bound before it is parsed"
@@ -144,8 +147,11 @@ not_guarded:
   - group: log-events-merge
     ids: [ae5-ae9]
     reason: "merge and paging of the two services events, answer and query checks; ordering, no authority"
+  - group: app-diagnostics-relay-detail
+    ids: [df5-df6]
+    reason: "relay of the core's answer to a batch (the count, the 429); the core holds the limit"
   - group: request-id
-    ids: [al1-al4, al7-al11, al13-al16]
+    ids: [al1-al4, al7-al11, al13-al17]
     reason: "the echo, form and forwarding of a request id, and the fields of an access line; correlation only, no rule depends on the value"
   - group: native-push-relay-detail
     ids: [nf4, nf6, nf8, nf9]

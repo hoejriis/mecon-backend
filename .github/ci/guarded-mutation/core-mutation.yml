@@ -121,6 +121,9 @@ guarded:
   - group: custody-identity-import
     ids: [im1-im19]
     reason: "security: import of sealed identity secrets, one-off import key, all or nothing"
+  - group: app-diagnostics
+    ids: [dg1-dg13]
+    reason: "security and destructive: a write path open to every session keeps its hourly limit and size, takes only the contract's content-free fields, reaches no agent token, and its records go after 14 days or with the account and not before"
   - group: native-push-tokens
     ids: [np1-np12]
     reason: "authority and security: a push token has one holder and only its own account may register or remove it, the session's end (logout, revocation, expiry) and the account's removal remove it, an agent token has no access, and the token reaches no answer and no log line"

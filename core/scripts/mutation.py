@@ -135,6 +135,7 @@ ENROL_TESTS = ("tests/test_devices_enrolment.py", "tests/test_devices_enrolment_
 COVERAGE_TESTS = ("tests/test_coverage_sources.py",)
 NATIVE_PUSH_TESTS = ("tests/test_native_push.py",)
 PUSH_SENDER_TESTS = ("tests/test_push_sender.py",)
+DIAGNOSTICS_TESTS = ("tests/test_diagnostics.py",)
 # The coverage map never sees a line of tokens/migrations.py (its SQL is built once, at import), so without a file of their own
 # these mutants ran the whole suite: two of them took 26 of a shard's 45 minutes.
 TOKENS_TESTS = ("tests/test_tokens.py",)
@@ -1166,6 +1167,36 @@ MUTANTS = [
          [("        elif out.status in (0, 403, 429) or out.status >= 500:\n", "        elif False:\n")]),
         ("ps25", "Retry-After is not kept", "identity/pushsender.py",
          [("min(retry_after_s, RETRY_MAX_S))", "0)")]),
+    ]],
+    # ---- app diagnostics (Reader API draft 29): the limit, the retention, who may send and what is let in: its own tests ----
+    *[(mid, desc, f, edits, DIAGNOSTICS_TESTS) for mid, desc, f, edits in [
+        ("dg1", "the hourly limit never refuses", "diagnostics/store.py",
+         [("    if got[0] >= LIMIT:", "    if False:")]),
+        ("dg2", "a 31st batch in the hour is accepted", "diagnostics/store.py",
+         [("    if got[0] >= LIMIT:", "    if got[0] > LIMIT:")]),
+        ("dg3", "every session's batches count against one limit", "diagnostics/store.py",
+         [('FROM diagnostics_batches WHERE session_ref = ? "', 'FROM diagnostics_batches WHERE ? IS NOT NULL "')]),
+        ("dg4", "the retention deletes nothing", "diagnostics/store.py",
+         [('"DELETE FROM diagnostics_batches WHERE received_at <= ?"', '"DELETE FROM diagnostics_batches WHERE received_at <= ? AND 0"')]),
+        ("dg5", "the retention deletes a day early", "diagnostics/store.py",
+         [("RETENTION_S = 14 * 24 * 3600", "RETENTION_S = 13 * 24 * 3600")]),
+        ("dg6", "the running core never prunes the diagnostics", "app.py",
+         [("                await identity.write(lambda c: diagnostics_api.prune(c, now))\n", "")]),
+        ("dg7", "an agent token with the devices area may send diagnostics", "access.py",
+         [('    Capability("diagnostics.submit", "account", frozenset({"self"}), content=False, served=True, source="core",\n               write=True),',
+           '    Capability("diagnostics.submit", "account", frozenset({"self"}), content=False, served=True, source="core",\n               write=True, area="devices"),')]),
+        ("dg8", "a batch of more than 200 records is stored", "diagnostics/store.py",
+         [("MAX_RECORDS = 200", "MAX_RECORDS = 2000")]),
+        ("dg9", "a record with an unknown member is stored without it", "diagnostics/store.py",
+         [("set(r) != set(MEMBERS)", "not set(MEMBERS) <= set(r)")]),
+        ("dg10", "a path with digits, so a filled one, is stored", "diagnostics/store.py",
+         [("[a-z][a-z._-]{0,39}", "[a-z0-9][a-z0-9._-]{0,39}")]),
+        ("dg11", "a session that ended after the check still stores its batch", "diagnostics/http.py",
+         [('            if identity_api.live_caller(c, allowed.account_id, ref, now) is None:\n                raise access.Refused("session_ended")\n', "")]),
+        ("dg12", "an account's removal leaves its batches", "diagnostics/migrations.py",
+         [("account_id  TEXT    NOT NULL REFERENCES identity_accounts (account_id) ON DELETE CASCADE", "account_id  TEXT    NOT NULL")]),
+        ("dg13", "a dropped batch leaves its records", "diagnostics/migrations.py",
+         [("INTEGER NOT NULL REFERENCES diagnostics_batches (batch_id) ON DELETE CASCADE", "INTEGER NOT NULL")]),
     ]],
     # ---- coverage sources (Reader API draft 22, native coverage credentials): its own tests only ----
     *[(mid, desc, f, edits, COVERAGE_TESTS) for mid, desc, f, edits in [

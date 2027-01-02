@@ -74,6 +74,7 @@ ROUTES = {
     ("/operations/settings/apply", "POST", "retention"),
     ("/reader/leases/create", "POST", "leases"), ("/reader/leases/keys", "POST", "leases"),
     ("/push-native/put", "POST", "native_push"), ("/push-native/delete", "POST", "native_push"),
+    ("/diagnostics/submit", "POST", "diagnostics"),
     ("/device-management/fleets/list", "POST", "fleet_reads"), ("/device-management/fleets/accounts", "POST", "fleet_reads"),
     ("/device-management/capabilities", "POST", "fleet_reads"),
     ("/device-management/devices/read", "POST", "fleet_reads"), ("/device-management/fleets/devices", "POST", "fleet_reads"),
@@ -269,7 +270,7 @@ def test_no_walked_route_serves_a_content_capability_to_an_owner_a_member_or_an_
         if op is not None:
             caps.add(op[1])
     assert caps == {"devices.list", "events.read", "tokens.manage", "coverage_sources.read",
-                    "coverage_sources.write", "push_native.manage", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
+                    "coverage_sources.write", "push_native.manage", "diagnostics.submit", "endpoints.grant", "fleets.list", "fleet.accounts", "device.read",
                     "assignment_offers.read", "assignment_offers.answer",
                     "fleet.inventory", "messaging.read", "messaging.mark_read", "offers.list", "jobs.read", "brokers.read",
                     "sources.read", "sources.write", "leases.issue", "leases.keys", "retention.read",

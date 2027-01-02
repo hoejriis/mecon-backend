@@ -1,7 +1,7 @@
 {
  "contract": "mecon-endpoint-discovery",
  "version": "1.0.0-draft.5",
- "status": "Draft, interface only; target, not built. No client, Backend or Proxy implements it.",
+ "status": "Draft, implemented in part, not deployed: the README says what the public core, the facade and the web Reader do.",
  "builds_on": {
   "reader_api": "mecon-reader-api/1",
   "session_lookup": "mecon-session-lookup/1",

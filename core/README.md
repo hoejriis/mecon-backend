@@ -8,15 +8,10 @@ their assignment to accounts, managed by operator commands (see [Devices and acc
 the `coverage_sources` module holds the sources, native credentials and consent records of the Reader API's native
 coverage credentials (see [Coverage sources](#coverage-sources));
 the `jobs` module holds the job store of the job lifecycle contract and the device dispatcher of the device dispatch
-contract with the broker transport of its `direct` route (see [Jobs](#jobs)), with no HTTP route yet; the `custody`
+contract with the broker transport of its `direct` route (see [Jobs](#jobs)); the `custody`
 module keeps a delegated Companion identity key sealed at rest (see [Identity custody](#identity-custody)).
-The capability resolver (`mecon_core.access`) decides what a caller may do. Of the reader-core contract the core
-serves the login and logout operations, `listDevices`, `readEvents`, `listConversations`, `getConversation`,
-`markConversationRead`, `listMessages` and `listIdentities`; of the access-tokens contract it serves
-`mintToken`, `listTokens` and `revokeToken`; of the Reader API's native coverage credentials (draft 22) it serves the seven
-operations as internal routes the facade calls. `createSendAttempt` and `getSendAttempt` are built but not served by a
-running core (see [Sends](#sends)); no route serves contacts, channels, observations or
-federation yet, and nothing in the core receives messages yet.
+The capability resolver (`mecon_core.access`) decides what a caller may do. What the core serves, and which config table
+each route needs, is the one table under [Routes](#routes). Nothing in the core receives messages yet.
 
 **Status.** Implemented and tested in this repository's CI. It serves no production user and has not run a job on a real device; go-live is stated in the [repository README](../README.md#what-is-in-production-what-is-rehearsed-and-what-go-live-means). A rehearsal instance (test devices only, no host port or public route, no identity or broker-admin section, no device rows in its database, no job sent) runs on the production host; the deployment record has the evidence.
 
@@ -281,6 +276,98 @@ address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds eve
 The bodies of `/healthz` and `/readyz` carry no instance id and no version. `mecon-core status` prints them (instance id, app and config
 version, each module's schema version, the modules behind their head) from the data directory; it needs no running
 service.
+
+## Routes
+
+Every HTTP route and WebSocket the core can serve. Other documents link here instead of listing them, and
+`tests/test_readme_routes.py` compares the table with the app. The routes are internal: the facade calls them with its
+service token, except where a note below says otherwise, and no client is given the core's address.
+
+| Route | Operation | Contract | Served with |
+|---|---|---|---|
+| `GET /healthz` | - | internal | always |
+| `GET /readyz` | - | internal | always |
+| `GET /version` | - | internal | always |
+| `GET /reader/health` | `getHealth` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /lookup` | `lookupCaller` | [session-lookup](../contracts/session-lookup/v1/openapi.yaml) | `[identity]` |
+| `GET /revocations` | `streamRevocations` | [session-lookup](../contracts/session-lookup/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/login/start` | `startLogin` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/login/poll` | `pollLogin` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/login/approve` | `approveLogin` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/login/confirm` | `confirmLogin` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/logout` | `logout` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/devices/list` | `listDevices` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/events/read` | `readEvents` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/conversations/list` | `listConversations` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/conversations/get` | `getConversation` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/conversations/mark-read` | `markConversationRead` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/messages/list` | `listMessages` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/identities/list` | `listIdentities` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[identity]` |
+| `POST /reader/send-attempts/create` | `createSendAttempt` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | nothing yet |
+| `POST /reader/send-attempts/get` | `getSendAttempt` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | nothing yet |
+| `POST /reader/assignment-offers/list` | `listAssignmentOffers` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[assignment_offers]` |
+| `POST /reader/assignment-offers/decline` | `declineAssignmentOffer` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[assignment_offers]` |
+| `POST /reader/leases/create` | `createLease` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[leases]` |
+| `POST /reader/leases/keys` | `listLeaseKeys` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[leases]` |
+| `POST /reader/endpoint-discovery/catalogue` | `endpointCatalogue` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[endpoints]` |
+| `POST /reader/endpoint-discovery/identity` | `endpointIdentity` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[endpoints]` |
+| `POST /reader/endpoint-discovery/grant` | `issueEndpointGrant` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[endpoints]` |
+| `POST /reader/endpoint-discovery/exchange` | `acceptEndpointGrant` | [reader-core](../contracts/reader-core/v1/openapi.yaml) | `[endpoints]` |
+| `POST /tokens/mint` | `mintToken` | [access-tokens](../contracts/access-tokens/v1/README.md) | `[identity]` |
+| `POST /tokens/list` | `listTokens` | [access-tokens](../contracts/access-tokens/v1/README.md) | `[identity]` |
+| `POST /tokens/revoke` | `revokeToken` | [access-tokens](../contracts/access-tokens/v1/README.md) | `[identity]` |
+| `POST /coverage-sources/list` | `listCoverageSources` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/create` | `createCoverageSource` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/get` | `getCoverageSource` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/consent` | `recordCoverageConsent` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/withdraw` | `withdrawCoverageConsent` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/rotate` | `rotateCoverageCredential` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /coverage-sources/revoke` | `revokeCoverageCredential` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[coverage_sources]` |
+| `POST /push-native/put` | `registerNativePush` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[identity]` |
+| `POST /push-native/delete` | `deregisterNativePush` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[identity]` |
+| `POST /diagnostics/submit` | `submitDiagnostics` | [reader-api](../contracts/reader-api/v1/openapi.yaml) | `[identity]` |
+| `POST /device-management/fleets/list` | `listFleets` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/fleets/accounts` | `listFleetAccounts` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/fleets/devices` | `listFleetDevices` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/devices/read` | `getDevice` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/capabilities` | `getCapabilities` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/offers/list` | `listDeviceAssignmentOffers` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/jobs/list` | `listJobs` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/jobs/read` | `getJob` | [device-management](../contracts/device-management/v1/README.md) | `[identity]` |
+| `POST /device-management/previews/create` | `previewOperation` | [device-management](../contracts/device-management/v1/README.md) | `[device_jobs]` |
+| `POST /device-management/previews/apply` | `applyPreview` | [device-management](../contracts/device-management/v1/README.md) | `[device_jobs]` |
+| `POST /device-management/jobs/cancel` | `cancelJob` | [device-management](../contracts/device-management/v1/README.md) | `[device_jobs]` |
+| `POST /device-management/enrolments/create` | `createEnrolment` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /device-management/enrolments/list` | `listEnrolments` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /device-management/enrolments/read` | `getEnrolment` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /device-management/enrolments/bind` | `bindEnrolment` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /device-management/enrolments/confirm` | `confirmEnrolment` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /device-management/enrolments/cancel` | `cancelJob` | [device-management](../contracts/device-management/v1/README.md) | `[enrolment]` |
+| `POST /observations/sources/list` | `listSources` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /observations/sources/create` | `createSource` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /observations/sources/action` | `runAction` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /operations/retention` | `getRetention` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /jobs/brokers/status` | `getBrokerStatus` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /admin/events` | `readEvents` | [admin-api](../contracts/admin-api/v1/README.md) | `[identity]` |
+| `POST /operations/settings/preview` | `previewChanges` | [settings-scopes](../contracts/settings-scopes/v1/README.md) | `[identity]` |
+| `POST /operations/settings/apply` | `applyChanges` | [settings-scopes](../contracts/settings-scopes/v1/README.md) | `[identity]` |
+| `POST /custody/exports/accept` | - | [identity-custody](../contracts/identity-custody/v1/README.md) | `[custody]` |
+| `POST /custody/status/read` | - | internal | `[custody]` |
+| `WS /gateway/ws` | - | [connector-hold](../contracts/connector-hold/v1/README.md) | `[broker]` |
+| `GET /fleet-receivers` | `getFleetReceivers` | [fleet-receivers](../contracts/fleet-receivers/v1/openapi.yaml) | `[fleet_receivers]` |
+
+- **Served with** is the config table that turns a route on (see [Config](#config)); without it the route answers 404.
+  The tables have needs of their own: all but `[broker]` and `[fleet_receivers]` need `[identity]`.
+- **Nothing yet:** the two send operations are built and tested, but no config serves them (see [Sends](#sends)).
+- **The caller travels in the body.** The coverage, native push and diagnostics operations are the Reader API's own, and
+  the facade calls them here in an internal form that names the caller.
+- **Served in part:** `previewChanges` and `applyChanges` for the retention keys, and `runAction` for `source.pause` and
+  `source.resume`.
+- **Other credentials:** `/fleet-receivers` has a service token of its own, `/gateway/ws` takes the token of the device's
+  holder (see [Delivery over a hold or a broker](#delivery-over-a-hold-or-a-broker)), and `/healthz`, `/readyz` and
+  `/version` take none.
+- **Not served at all:** contacts, channels, reports, Web Push subscriptions, observation reads and federation between
+  Backends.
 
 ## File modes
 

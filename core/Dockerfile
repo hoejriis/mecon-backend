@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root:  docker build -f core/Dockerfile --target runtime -t mecon-core .
-# The public Backend core's foundation (core/README.md): internal /healthz and /readyz only, no domain routes.
+# The public Backend core's foundation (core/README.md): internal routes only, listed in its README ("Routes").
 # It needs a config file at MECON_CORE_CONFIG; without one it refuses to start and says why.
 # Hash-pinned dependencies (requirements.lock), no secrets in the image, unprivileged user 10001.
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df

@@ -22,6 +22,9 @@ Step 4: send attempts (reader-core "Sends"). ``messaging_send_attempts`` holds o
 ``request`` is the canonical JSON of the request, what a repeat is compared with. The row's identity, request and device
 never change, and its ``status`` moves only along the trigger's table (``sends.TRANSITIONS``); ``acked`` is for a
 contact only, a channel having no one to acknowledge it.
+
+Step 5: ``messaging_identities``, the messaging identities of each account (``directory``): one row per account and public
+key. Its Companion is ``device_id``, and a partial unique index gives a Companion at most one identity that may send.
 """
 from __future__ import annotations
 
@@ -148,6 +151,27 @@ END;
 DROP TRIGGER messaging_send_attempts_moves;
 DROP TRIGGER messaging_send_attempts_fixed;
 DROP TABLE messaging_send_attempts;
+""",
+    ),
+    Step(
+        5,
+        up="""
+CREATE TABLE messaging_identities (
+    seq          INTEGER PRIMARY KEY,
+    identity_id  TEXT    NOT NULL UNIQUE,
+    account_id   TEXT    NOT NULL,
+    public_key   TEXT    NOT NULL CHECK (length(public_key) = 64 AND public_key NOT GLOB '*[^0-9a-f]*'),
+    display_name TEXT    NOT NULL,
+    device_id    TEXT,
+    may_send     INTEGER NOT NULL CHECK (may_send IN (0, 1)),
+    UNIQUE (account_id, public_key)
+);
+CREATE UNIQUE INDEX messaging_identities_sender ON messaging_identities (device_id)
+    WHERE device_id IS NOT NULL AND may_send = 1;
+""",
+        down="""
+DROP INDEX messaging_identities_sender;
+DROP TABLE messaging_identities;
 """,
     ),
 )

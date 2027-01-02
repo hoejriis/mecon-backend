@@ -161,6 +161,7 @@ USE_TESTS = ("tests/test_custody_use.py", "tests/test_custody_use_cases.py")
 EXPORT_TESTS = ("tests/test_custody_export.py", "tests/test_custody_hpke_rfc9180.py", "tests/test_custody_info_interop.py", "tests/test_custody_cases.py", "tests/test_custody.py")
 
 HISTORY_TESTS = ("tests/test_history.py",)
+DIRECTORY_TESTS = ("tests/test_directory.py",)
 SEND_TESTS = ("tests/test_sends.py",)
 
 MUTANTS = [
@@ -2578,6 +2579,30 @@ MUTANTS = [
        'found.conversation_id, body["up_to"]):\n',
        '            if not history.mark_read(c, allowed.account_id, body["conversation_id"], body["up_to"]):\n')],
      HISTORY_TESTS),
+    # the messaging identities: whose they are, their Companion, can_send, and a token's fleet
+    ("mi1", "another account's identities are listed", "messaging/directory.py",
+     [('"FROM messaging_identities WHERE account_id = ?)', '"FROM messaging_identities WHERE (1 OR account_id = ?))')],
+     DIRECTORY_TESTS),
+    ("mi2", "an identity names a Companion the caller does not hold now", "messaging/directory.py",
+     [('CASE WHEN device_id IN ({scope_sql}) THEN', 'CASE WHEN 1 OR device_id IN ({scope_sql}) THEN')],
+     DIRECTORY_TESTS),
+    ("mi3", "an agent token bound to a fleet reads the identities outside it", "messaging/directory.py",
+     [('WHERE carried_by IS NOT NULL OR NOT ? ORDER', 'WHERE 1 OR NOT ? ORDER')], DIRECTORY_TESTS),
+    ("mi4", "can_send is true for an identity that only receives", "messaging/directory_http.py",
+     [('"can_send": i.may_send and i.device_id', '"can_send": i.device_id')], DIRECTORY_TESTS),
+    ("mi5", "can_send is true for an identity whose Companion the caller does not hold", "messaging/directory_http.py",
+     [('i.may_send and i.device_id is not None and sending', 'i.may_send and sending')], DIRECTORY_TESTS),
+    ("mi6", "can_send is true on a core that serves the caller no send", "messaging/directory_http.py",
+     [('i.device_id is not None and sending}', 'i.device_id is not None}')], DIRECTORY_TESTS),
+    ("mi7", "an area an agent token does not hold counts as available to it", "access.py",
+     [(' and (allowed.token is None or area in allowed.token.areas)\n', '\n')], DIRECTORY_TESTS),
+    ("mi8", "a second identity that may send does not take the Companion's place", "messaging/directory.py",
+     [('    if may_send and device_id is not None:\n', '    if False:\n')], DIRECTORY_TESTS),
+    ("mi9", "an identity that only receives takes the sender's place on the Companion", "messaging/directory.py",
+     [('    if may_send and device_id is not None:\n', '    if device_id is not None:\n')], DIRECTORY_TESTS),
+    ("mi10", "a Companion may carry two identities that may send", "messaging/migrations.py",
+     [('CREATE UNIQUE INDEX messaging_identities_sender', 'CREATE INDEX messaging_identities_sender')],
+     DIRECTORY_TESTS),
     # send attempts: one attempt and one job per caller and id, who may send and read, and the order of the refusals
     ("sa1", "a repeat is not found by its client_attempt_id",
      "messaging/send_http.py",

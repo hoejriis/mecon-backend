@@ -118,6 +118,7 @@ def test_every_route_is_a_core_operation_or_unscoped(rig):  # noqa: F811
                       "/reader/conversations/get": ("getConversation", "messaging.read"),
                       "/reader/conversations/mark-read": ("markConversationRead", "messaging.mark_read"),
                       "/reader/messages/list": ("listMessages", "messaging.read"),
+                      "/reader/identities/list": ("listIdentities", "messaging.read"),
                       "/tokens/mint": ("mintToken", "tokens.manage"),
                       "/tokens/list": ("listTokens", "tokens.manage"),
                       "/tokens/revoke": ("revokeToken", "tokens.manage"),

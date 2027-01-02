@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from .accesslog import AccessLog
 from .bodies import MAX_BODY_BYTES, BodyTooLarge, read_body, scalar_values_only
 from . import validation as v
 from .ports import (Caller, CoreError, Denied, EventCore, LoginPoll, ObservationScope, Page, ReaderCore, ReceptionStore,
@@ -31,6 +32,7 @@ from .sse import event_stream
 from .version import build_info, version_route
 
 log = logging.getLogger("mecon_reader_backend")
+access_log = logging.getLogger("mecon_reader_backend.access")
 
 PREFIX = "/api/reader/v1"
 COOKIE = "__Host-mecon_session"
@@ -365,6 +367,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                                         credential_kind=kind)
         if isinstance(answer, Denied):
             raise refuse_denial(answer)
+        request.state.account = answer.user_id  # for the access line
         return answer
 
     async def json_body(request: Request) -> Any:
@@ -408,8 +411,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
 
     def endpoint(op: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
-            request.state.request_id = rid
+            rid = request.state.request_id
             try:
                 resp = await fn(request)
             except Refusal as r:
@@ -436,7 +438,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 return await fn(request)
             except Exception as exc:  # noqa: BLE001
                 log.warning("unhandled error in %s: %s", op, type(exc).__name__,
-                            extra={"operation": op, "error": type(exc).__name__})
+                            extra={"operation": op, "error": type(exc).__name__, "request_id": request.state.request_id})
                 return status_page(503)
         handler.__name__ = op
         return handler
@@ -1116,9 +1118,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     async def not_found(request: Request, exc: Exception) -> Response:
         status = getattr(exc, "status_code", 404)
         code = "not_found" if status == 404 else "invalid"
-        return error_response("req_" + secrets.token_hex(8), Refusal(status, code, "no such operation"))
+        return error_response(request.state.request_id, Refusal(status, code, "no such operation"))
 
     app = Starlette(routes=[*routes, version_route(build)], exception_handlers={404: not_found, 405: not_found})
+    app.middleware_stack = AccessLog(app.build_middleware_stack(), access_log)  # outside everything Starlette answers itself
     app.state.sessions = sessions
     app.state.config = cfg
     app.state.operations = operations

@@ -149,7 +149,7 @@ DA_TESTS = ("tests/test_federation_authority.py", "tests/test_federation_rootsea
 FR_TESTS = ("tests/test_fleet_reads.py", "tests/test_fleet_reads_cases.py")
 FRX_TESTS = ("tests/test_fleet_receivers_cases.py",)
 EVENT_TESTS = ("tests/test_events.py",)
-LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
+LOG_TESTS = ("tests/test_jsonlog.py", "tests/test_accesslog.py", "tests/test_config.py", "tests/test_process.py", "tests/test_jobs_broker_mosquitto.py")
 LEASE_TESTS = ("tests/test_leases.py",)
 CUSTODY_TESTS = ("tests/test_custody.py", "tests/test_custody_cli.py", "tests/test_access.py")
 SOURCES_ACCESS_TESTS = ("tests/test_access.py", "tests/test_observation_sources_routes.py")
@@ -2107,6 +2107,13 @@ MUTANTS = [
          [('    jsonlog.configure(core.cfg.log_level, "mecon_core", server_level="warn")\n', "")]),
         ("lg8", "the configured level is not used", "cli.py",
          [("jsonlog.configure(core.cfg.log_level,", 'jsonlog.configure("info",')]),
+        ("lg9", "an access line holds the path", "accesslog.py",
+         [('getattr(scope.get("route"), "path", None)', 'scope["path"]')]),
+        ("lg10", "the health probes fill the log", "app.py", [(', quiet=("/healthz", "/readyz")', "")]),
+        ("lg11", "a core operation's line has no account", "access.py",
+         [("            req.state.account = ref.user_id  # for the access line\n", "")]),
+        ("lg12", "a lookup's line has no account", "identity/http.py",
+         [('            request.state.account = out["user_id"]  # for the access line\n', "            pass\n")]),
     ]],
     # ---- the last log events (logring.py, the same file in the facade; events.py): who may read them, what is kept out,
     # ---- that a line about a change waits for its commit, and that reading on misses and repeats nothing ----

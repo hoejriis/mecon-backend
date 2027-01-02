@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from .accesslog import outgoing
 from .http_core import HttpReaderCore, caller_ref
 from .ports import Caller, CoreError
 
@@ -72,7 +73,7 @@ class HttpEventCore:
                           limit: int) -> dict[str, Any]:
         body = {"caller": caller_ref(caller), "since": since, "device": device, "request_id": request_id, "limit": limit}
         try:
-            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token()}
+            headers = {"Accept": "application/json", "Authorization": "Bearer " + self._io._token(), **outgoing()}
             req = self._io._client.build_request("POST", self.base_url + PATH, json=body, headers=headers,
                                                  timeout=httpx.Timeout(self.timeout_s))
             status, raw, retry_after = await asyncio.wait_for(self._io._send(req), self.timeout_s)

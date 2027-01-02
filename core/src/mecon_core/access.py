@@ -592,6 +592,7 @@ def core_operation(identity, path: str, operation: str, *, capability: str, requ
         try:
             body = request(json.loads(await req.body()))
             ref = _caller(body)
+            req.state.account = ref.user_id  # for the access line
             resource_id = resource(body) if resource is not None else None
         except (Malformed, ValueError, UnicodeDecodeError, KeyError, TypeError):
             return _json(422, MALFORMED)

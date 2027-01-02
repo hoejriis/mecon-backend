@@ -113,7 +113,7 @@ def observation_routes(authenticate: Callable[[Request, str], Awaitable[Caller]]
 
     def endpoint(op: str, fn: Callable[[Request], Awaitable[Response]]):
         async def handler(request: Request) -> Response:
-            rid = "req_" + secrets.token_hex(8)
+            rid = request.state.request_id
             try:
                 return await fn(request)
             except Refusal as r:

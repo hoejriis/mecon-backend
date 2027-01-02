@@ -189,7 +189,7 @@ const ops = Object.entries(OPERATIONS).map(([operation, o]) => ({ operation, all
 const profile = {
   contract: 'mecon-device-management',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.',
+  status: 'Draft, implemented in part, not deployed: the route table in core/README.md lists the operations that the public core serves, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.',
   builds_on: { admin_api: 'admin-api/v1', settings_scopes: 'settings-scopes/v1', job_lifecycle: 'job-lifecycle/v1', device_dispatch: 'device-dispatch/v1', cross_peer_sends: 'cross-peer-sends/v1', federation: 'federation/v1', connector_hold: 'connector-hold/v1', connector: 'connector/v1' },
   principals: PRINCIPALS,
   operations: ops,

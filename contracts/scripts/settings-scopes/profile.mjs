@@ -71,7 +71,7 @@ const decisions = [
 const profile = {
   contract: 'mecon-settings-scopes',
   version: CONTRACT_VERSION,
-  status: 'Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database.',
+  status: 'Draft, implemented in part, not deployed: the route table in core/README.md lists the operations that the public core serves, and every other operation is a target, not built. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database.',
   builds_on: { reader_api: 'reader-api/v1', job_lifecycle: 'job-lifecycle/v1', device_dispatch: 'device-dispatch/v1', coverage_ingestion: 'coverage-ingestion/v1' },
   scopes: SCOPES,
   principals: PRINCIPALS,

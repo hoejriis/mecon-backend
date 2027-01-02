@@ -2303,7 +2303,7 @@ A mutant may name its own test files (the enrolment mutants do), and then runs o
   authority, idempotency and expiry rules and the triggers one at a time; every mutant must make a test fail.
 - `tests/interop_driver.py` drives this core for the facade's tests: it seeds a case's world (accounts, an Instance
   Admin, fleets with their owners and members, devices and their assignments) and maps the runner actions. The
-  facade's `tests/test_core_interop.py` runs the Reader API session cases through the facade against it over HTTP,
+  facade's `tests/test_core_interop.py` runs every Reader API case through the facade against it over HTTP,
   and replays the reader-core cases this core serves (`reads-01`, `reads-11`, `transport-04`, `transport-05`,
   `transport-07`, `events-03`, `events-04`, `events-05`, `events-07`, `events-08` and `events-09`) raw against it.
 - The mutation check breaks these rules one at a time:

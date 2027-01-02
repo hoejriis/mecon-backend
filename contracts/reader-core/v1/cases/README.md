@@ -31,6 +31,10 @@ The format and the replay rules are the Reader API's, in [`../../../reader-api/v
 - `worlds.json` also holds the `chat-send` world of `extensions.json`: two Companions, region scopes with a per-scope budget, a contact one Companion holds and another does not.
 - `worlds.json` also holds the `contact-channel-writes` world of `writes.json`: the chat-send world with contacts and channel slots on the Companions, a catalogue, invite limits and a throttle; the actions `set-reachability`, `read-inventory`, `expire-device-writes` and `expire-invites` and the switches `contact_channel_writes`, `invite_max_uses` and `invite_throttle` belong to it.
 
+## Which Issue a case belongs to
+
+[`../cutover.yaml`](../cutover.yaml) names, for each operation, its session-lookup capability and the Issue that makes the public core serve it. `node reader-core-cutover.mjs` in `contracts/` prints the cases each of those Issues must pass against the running public core. A case belongs to the latest Issue among its operations: `writes-01`, `writes-07` and `writes-12` read the send options, so they pass only after Issue #644, although they test contact writes. A new operation needs an entry there; the contract tests fail without one.
+
 ## What the cases cover
 
 - **Transport:** 401 `service_unauthorized` with the header absent and wrong (nothing recorded behind it); 422 `malformed_request`, fixed body, for a `limit` of 0 or 201, a 513-character cursor, an unknown member, a missing or partial caller, a short login request id, a `client_address` that is not an IP literal or is missing, and a `wait_s` above 25 or below 0; 503 `core_unavailable` on every kind of operation, and recovery; the order 401, then 422, then 503, then `session_ended`.

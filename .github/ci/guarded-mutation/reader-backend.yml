@@ -84,8 +84,8 @@ unsure:
     ids: [s2, s3, s10, s11]
     reason: "lookup outage answered 503 not 401, cookie kept; availability behaviour tied to sessions"
   - group: observations-detail
-    ids: [b3, b5-b7, b10, b11, b13, b18, b20-b22]
-    reason: "observation cursors, correlation and observer ids (privacy), headers, rssi range"
+    ids: [b3, b5-b7, b10, b11, b13, b18, b20-b23]
+    reason: "observation cursors, each reception sent once, correlation and observer ids (privacy), headers, rssi range"
   - group: lookup-adapter-detail
     ids: [hl4, hl6, hl8, hl15, hl16, hl18, hl21, hl23]
     reason: "lookup protocol robustness; some parts are auth-adjacent; the auth and send-safety ids moved to lookup-adapter-auth-detail"

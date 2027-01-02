@@ -68,6 +68,21 @@ The args are `authority_set`, `authority_set_sig` and, when the device is behind
 
 **When the Backend reads and updates.** It reads a device it holds no record for, and one whose last `deployment.authority_update` or `deployment.get` ended after the record was taken, whatever the outcome. It updates a device whose record is of this Deployment and behind the set the Backend holds. One such request to a device is open at a time, and after one that did not help the next waits an hour, then twice as long each time, at most a day.
 
+### 1.2 Where the catalogue differs from the firmware
+
+The firmware owns its device interface (`docs/contract/OPERATIONS.md` in mecon-firmware), and this catalogue follows it. It does not yet: the ops below were written before the firmware's were settled, and **a device refuses them as they stand here**. An implementation signs `args` unchanged, so they must be corrected before the first job goes to a real device.
+
+| Here | On the device |
+| --- | --- |
+| `link.reset` | `net.restart`, with an optional `link`: `all` (the default), `wifi` or `mqtt` |
+| `config.apply` with `settings` | `config.apply` with `set`; the keys have dots, such as `flood.max` |
+| `contact.put` with `contact_ref` and `name` | `contact.put` with `key` (the contact's node key, 64 hex digits) and the fields to set; a new contact needs `name` and `type` |
+| `contact.remove` with `contact_ref` | `contact.remove` with `key` |
+| `message.send` with `kind`, `target` and `text` | `message.send` with `text` and either `to` (a node key) or `channel` (a slot) |
+| `packet.transmit` with `packet_hex`, Companion and Repeater | `packet.transmit` with `packet` in base64, on a Repeater only |
+| `job.get` and `job.cancel` with `target_job_number` | the same ops with `job` |
+| not listed | `cli.run` with `line`: signed only, never over LoRa |
+
 ## 2. Dispositions
 
 `schemas/dispositions.schema.json`. Each attempt has five dispositions. Each has its own timestamp, or is null, and **none implies another**:
@@ -190,7 +205,7 @@ A refusal by eligibility is the reason `ineligible`, never a device result, and 
 
 ### 7.3 Which ops may be relayed
 
-An op may go over `lora_relay` only when its catalogue entry has `relay` true. The firmware relays only ops that opt into LoRa; never write-only settings, `secret`-class ops, `cli.run` or the sensitive ops of its authority rules. The synthetic catalogue marks `device.reboot` (it changes state; repeater and companion), `status.get` (a plain read) and `link.reset` (the connectivity reset that does not reboot; a placeholder name until the firmware names it) as relayable. `message.send` and `packet.transmit` are radio sends of their own and are not; `config.apply` is not either, because the synthetic catalogue cannot tell a write-only key apart. The Backend's own `job.get` and `job.cancel` are relayable too: the firmware's point-to-point list includes them, and a job's owed result is fetched with `job.get` over any path, so the status read of a relayed job can go the same way. `message.get` is not (a message is the Companion's own, and a message's Companion is not a relayed target here), and neither are `contact.put` and `contact.remove`.
+An op may go over `lora_relay` only when its catalogue entry has `relay` true. The firmware relays only ops that opt into LoRa; never write-only settings, `secret`-class ops, `cli.run` or the sensitive ops of its authority rules. The synthetic catalogue marks `device.reboot` (it changes state; repeater and companion), `status.get` (a plain read) and `link.reset` (the connectivity reset that does not reboot; the firmware's name is `net.restart`) as relayable. The firmware has `device.reboot` and `net.restart` on its LoRa list since v0.4.12. `message.send` and `packet.transmit` are radio sends of their own and are not; `config.apply` is not either, because the synthetic catalogue cannot tell a write-only key apart. The Backend's own `job.get` and `job.cancel` are relayable too: the firmware's point-to-point list includes them, and a job's owed result is fetched with `job.get` over any path, so the status read of a relayed job can go the same way. `message.get` is not (a message is the Companion's own, and a message's Companion is not a relayed target here), and neither are `contact.put` and `contact.remove`.
 
 `direct` and `reader_bridge` carry every op the target's role takes. **An op that is not relayable is never offered a `lora_relay` route:** the route choice skips it, and a caller who names a gateway (`via`) for it is refused `not_relayable` at create, before anything is signed.
 
@@ -256,8 +271,7 @@ A fixture of kind `route` replays runs of steps: `create` (a job with one signed
 ### 7.9 Open points
 
 Not decided by this draft:
-- whether a Repeater may relay (today `rf.request` is a Companion op);
-- the real name of the connectivity reset op, here `link.reset`, and whether `device.reboot` is on the firmware's LoRa list (it is not yet);
+- whether a Repeater may relay: the firmware allows it since v0.4.12 (an enrolled Repeater, for a signed request, point to point only), and the catalogue's `relay_roles` still lists the Companion alone;
 - the deadlines and the hourly budget, to be measured on the slowest radio preset;
 - the relay answers of section 7.5 are read from the firmware contract's answers to `rf.request`; no fixture here replays the wire form.
 

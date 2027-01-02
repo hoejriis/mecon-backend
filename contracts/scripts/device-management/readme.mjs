@@ -155,6 +155,19 @@ It is not an operation: it is in \`system_operations\` of \`profile.json\` and n
 
 \`startRead\` makes a job at once (\`dm-read-ops\`); its result is read with the job by whoever made it, while they hold the right to the device (\`dm-read-result\`). A device that does not advertise the capability is \`unsupported\` and no job is made. Three reads at a time per device (\`dm-read-bound\`).
 
+**The firmware's operation for each.** The firmware owns its device interface (\`docs/contract/DEVICE_INTERFACE.md\` and \`OPERATIONS.md\` in mecon-firmware). It has no operation by the names below, so a Backend asks with these:
+
+| Here | On the device | Notes |
+|---|---|---|
+| \`health.read\` | \`status.get\` | The streams \`health\`, \`runtime\`, \`radio\`, \`power\` and \`connectivity\` carry the same facts over time. \`board.get\` adds the boot reason, the boot voltage and the power source on a Repeater or Room server. |
+| \`diagnostics.read\` | \`debug.list\` | Signed and sensitive, never over LoRa. \`lora.trace\` has the timing of a Companion's last LoRa management frames. |
+| \`logs.read\` | \`audit.list\` | Newest first, 1 to 8 entries a page, never over LoRa: a read of more lines takes several requests. \`log.read\` is a Repeater's packet log, read from its console only, and is not this log. |
+| \`logtail.subscribe\` | \`sub.start\` with \`stream: logs\` | Each new entry; the history is \`audit.list\`. |
+| \`console.run\` | \`cli.run\` | Signed only, never over LoRa. |
+| \`wifi.scan\` | \`diag.wifi.scan\` | Designed in the firmware, not built: unsupported on every device today. |
+| \`device.assign\`, \`device.unassign\` | \`identity.rotate\` | The step on the device when it gets a new owner: a new node key, and what was made with the old one is dropped. A first provisioning is \`deployment.provision\`, over the USB cable. |
+| \`device.remove\`, \`device.revoke\`, \`device.report_lost\` | none | Nothing is sent to the device. Taking it out of its Deployment is \`deployment.reset\`: signed, over its USB cable, never over a broker or LoRa. It keeps the node key, so it is not the way back for a revoked device (\`dm-reenrol\`). |
+
 ## Jobs
 
 \`getJob\`, \`listJobs\` and \`cancelJob\` are the caller's own: any other job is \`not_found\`; the one exception is an enrolment's job, which the account the enrolment names reads as well (\`dm-job-scope\`).

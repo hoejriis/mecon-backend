@@ -2,11 +2,12 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { mockMessagingBackend } from './messagingBackend';
 import { buildReader, startSwapServer, type SwapServer } from './swapServer';
-import { newestWorkerReaches } from './swWait';
+import { ACTIVATION_LIMIT_MS, newestWorkerReaches } from './swWait';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
-const OUT = resolve(import.meta.dirname, '../e2e-artifacts/swap');
+// One directory per worker: with --repeat-each, several workers build at the same time.
+const OUT = resolve(import.meta.dirname, `../e2e-artifacts/swap-${process.env.TEST_PARALLEL_INDEX}`);
 const DIR_A = resolve(OUT, 'a');
 const DIR_B = resolve(OUT, 'b');
 
@@ -35,6 +36,26 @@ async function controlled(page: Page) {
     }
   });
 }
+/**
+ * Opens a path and waits for the answer to the page's own check of /version.json. Were a new build deployed before that
+ * answer, a tab with nothing at risk would update itself (src/staleShell.ts), which is not what these tests are about.
+ */
+async function open(page: Page, path: string) {
+  const checked = page.waitForResponse((r) => new URL(r.url()).pathname === '/version.json');
+  await page.goto(`${srv.url}${path}`);
+  await (await checked).finished();
+}
+/**
+ * Gives a test that activates a new version time for it. Chromium can keep the old worker in place for up to
+ * ACTIVATION_LIMIT_MS after the tap; until then no tab reloads, and no other tab is told (Issue #312).
+ */
+const allowActivation = () => test.setTimeout(ACTIVATION_LIMIT_MS + 90_000);
+/** Taps the button that activates the new version, and waits for the reload that answers it. */
+async function tapAndReload(page: Page, button: string) {
+  const reloaded = page.waitForEvent('load', { timeout: ACTIVATION_LIMIT_MS });
+  await page.getByRole('button', { name: button }).click();
+  await reloaded;
+}
 const cacheNames = (page: Page) => page.evaluate(async () => (await caches.keys()).sort());
 const deployNew = async (page: Page) => {
   srv.deploy(DIR_B);
@@ -47,7 +68,7 @@ const deployNew = async (page: Page) => {
 };
 async function openChat(page: Page) {
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/chats`);
+  await open(page, '/chats');
   await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await expect(page.getByText('Hello from the peer')).toBeVisible();
   await controlled(page);
@@ -61,7 +82,7 @@ test('registers, precaches the build, and runs the app shell offline; /api is ne
   const csp: string[] = [];
   page.on('console', (m) => m.text().includes('Content Security Policy') && csp.push(m.text()));
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/chats`);
+  await open(page, '/chats');
   await expect(page.getByRole('link', { name: /^Demo Peer/ })).toBeVisible(); // real /api traffic happened
   await controlled(page);
   expect(await cacheNames(page)).toEqual(['mecon-reader-meta', SHELL(A)]);
@@ -98,7 +119,7 @@ test('registers, precaches the build, and runs the app shell offline; /api is ne
 
 test('a new version waits: banner, no auto-reload, no auto-activation', async ({ page }) => {
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/chats`);
+  await open(page, '/chats');
   await controlled(page);
   await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
   await deployNew(page);
@@ -114,12 +135,13 @@ test('a new version waits: banner, no auto-reload, no auto-activation', async ({
 });
 
 test('with nothing at risk one tap activates and the page serves the new commit', async ({ page }) => {
+  allowActivation();
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/settings/user`);
+  await open(page, '/settings/user');
   await controlled(page);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${A.slice(0, 12)}`);
   await deployNew(page);
-  await page.getByRole('button', { name: 'Update now' }).click();
+  await tapAndReload(page, 'Update now'); // no dialog in between: nothing else is tapped
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${B.slice(0, 12)}`);
   await controlled(page);
@@ -128,6 +150,7 @@ test('with nothing at risk one tap activates and the page serves the new commit'
 });
 
 test('with a draft, activation needs an explicit confirmation that says what is lost', async ({ page }) => {
+  allowActivation();
   await openChat(page);
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('words I have not sent');
   await deployNew(page);
@@ -146,10 +169,7 @@ test('with a draft, activation needs an explicit confirmation that says what is 
   expect(await cacheNames(page)).toContain(SHELL(A));
   // confirming activates and reloads once
   await page.getByRole('button', { name: 'Update now' }).click();
-  // The reload is the page's answer to the new worker taking control: wait for that load event, not a polled marker.
-  const reloaded = page.waitForEvent('load');
-  await page.getByRole('button', { name: 'Update anyway' }).click();
-  await reloaded;
+  await tapAndReload(page, 'Update anyway');
   expect(await page.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBeUndefined();
   await controlled(page);
   expect(await buildStamp(page)).toBe(`Build: ${B.slice(0, 12)}`);
@@ -157,8 +177,9 @@ test('with a draft, activation needs an explicit confirmation that says what is 
 });
 
 test('an in-flight send attempt also needs confirmation, and is never resent by the update', async ({ page }) => {
+  allowActivation();
   const be = await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/chats`);
+  await open(page, '/chats');
   await page.getByRole('link', { name: /^Demo Peer/ }).click();
   await controlled(page);
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('maybe sent');
@@ -169,8 +190,7 @@ test('an in-flight send attempt also needs confirmation, and is never resent by 
   await page.getByRole('button', { name: 'Update now' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('no final outcome');
   await expect(page.getByRole('alertdialog')).toContainText('will not be sent again');
-  await page.getByRole('button', { name: 'Update anyway' }).click();
-  await page.waitForLoadState('load');
+  await tapAndReload(page, 'Update anyway');
   await page.waitForTimeout(1500);
   expect(be.posts.length).toBe(posts); // exactly the one original POST; no resend during or after the update
 });
@@ -180,15 +200,16 @@ async function twoTabs(context: BrowserContext) {
   const p2 = await context.newPage();
   await mockMessagingBackend(p1);
   await mockMessagingBackend(p2);
-  await p1.goto(`${srv.url}/chats`);
+  await open(p1, '/chats');
   await controlled(p1);
-  await p2.goto(`${srv.url}/chats`);
+  await open(p2, '/chats');
   await p2.getByRole('link', { name: /^Demo Peer/ }).click();
   await controlled(p2);
   return { p1, p2 };
 }
 
 test('two tabs: updating in one tells the other, which keeps its draft and does not reload', async ({ context }) => {
+  allowActivation();
   const { p1, p2 } = await twoTabs(context);
   await p2.getByRole('textbox', { name: 'Message', exact: true }).fill('draft in tab two');
   await p2.evaluate(() => ((window as unknown as { __marker: number }).__marker = 2));
@@ -196,7 +217,10 @@ test('two tabs: updating in one tells the other, which keeps its draft and does 
   await expect(p1.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update available');
   await expect(p2.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update available');
 
+  const reloaded = p1.waitForEvent('load', { timeout: ACTIVATION_LIMIT_MS });
   await p1.getByRole('button', { name: 'Update now' }).click(); // tab one has nothing at risk
+  // Tab two hears of it once the new worker is active ('none': it already is), however long that takes.
+  expect(['activated', 'none']).toContain(await newestWorkerReaches(p2, ['activated'], ACTIVATION_LIMIT_MS));
   await expect(p2.getByRole('status').filter({ hasText: /Update/ })).toContainText('Updated in another tab — reload when ready');
   await p2.waitForTimeout(1500);
   expect(await p2.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBe(2);
@@ -204,7 +228,7 @@ test('two tabs: updating in one tells the other, which keeps its draft and does 
 
   // the old tab's rollback files are still there while it is open
   expect(await cacheNames(p2)).toContain(SHELL(A));
-  await p1.waitForLoadState('load');
+  await reloaded;
 
   // reloading the tab with a draft asks first
   await p2.getByRole('button', { name: 'Reload' }).click();

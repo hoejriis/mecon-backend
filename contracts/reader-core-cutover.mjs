@@ -16,9 +16,11 @@ export const load = (dir) => ({
 
 /** What is wrong with the file, one line each. `capabilities`: the names session-lookup has. */
 export const problems = ({ cutover, operations, cases }, capabilities) => {
-  const { order, operations: ops, cases: exceptions } = cutover;
+  const { order, capabilities: turnedOnBy, operations: ops, cases: exceptions } = cutover;
   const ids = new Set(cases.map((c) => c.id));
   return [
+    ...capabilities.filter((c) => !(c in turnedOnBy)).map((c) => `${c}: in session-lookup, not in cutover.yaml`),
+    ...Object.keys(turnedOnBy).filter((c) => !capabilities.includes(c)).map((c) => `${c}: session-lookup has no such capability`),
     ...operations.filter((o) => !(o in ops)).map((o) => `${o}: in the contract, not in cutover.yaml`),
     ...Object.keys(ops).filter((o) => !operations.includes(o)).map((o) => `${o}: in cutover.yaml, not in the contract`),
     ...Object.entries(ops).filter(([, v]) => !order.includes(v.issue)).map(([o, v]) => `${o}: Issue ${v.issue} is not in the order`),

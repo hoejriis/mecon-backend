@@ -70,6 +70,30 @@ info:
     reached never signs anyone out: only the three session reasons clear the
     cookie.
 
+    ## When an area says `available`
+
+    A core that takes an area into service step by step reports it
+    `unavailable` until the Issue that completes the area is done: the cases
+    of that Issue pass against that core. One switch of the core's
+    configuration per area then turns it to `available`.
+    `contracts/reader-core/v1/cutover.yaml` names the Issue of each area and
+    operation. Until then:
+
+    - For `devices`, `messaging`, `send`, `events` and `observations`, which
+      every `Caller` carries, the value is `unavailable`. The facade answers
+      503 `unavailable` on the observation routes. It does not refuse a call
+      of the other four because of it, and an operation that is already served
+      may answer. A client offers nothing of the area.
+    - Every other member is `unavailable` or left out, which mean the same.
+      The facade answers 404 `not_found` on the routes of the area. `fleet`
+      and `admin` are the exception: they say which role the account has, not
+      what the core serves, and the facade gates no route on them.
+    - `forbidden` is about the account and never means "not served yet". It
+      stays `forbidden` when the area is turned on.
+
+    Turning the switch off is the way back: the area is `unavailable` from the
+    next lookup on, and nothing stored is removed.
+
     ## Exchanged sessions (draft 11)
 
     A session created by an endpoint-discovery exchange (`contracts/endpoint-discovery/v1`, reader-core

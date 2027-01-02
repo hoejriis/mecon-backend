@@ -59,7 +59,6 @@ class Contract:
     prefix: str
     actions: tuple[str, ...]
     build: Callable[[dict], tuple[Any, Any, Any, dict]]  # world description -> (world, lookup, core, create_app kwargs)
-    unserved: frozenset[str] = frozenset()  # case groups (`offers` of `offers-02`) published and not replayed
     cases_dir: pathlib.Path = field(init=False)
     openapi: dict = field(init=False)
     worlds: dict = field(init=False)
@@ -95,19 +94,12 @@ class Contract:
                 for op_id in [op["operationId"]]
                 if "text/event-stream" in op["responses"].get("200", {}).get("content", {})}
 
-    def published_cases(self) -> list[tuple[str, dict]]:
+    def load_cases(self) -> list[tuple[str, dict]]:
         cases = []
         for f in self.case_files:
             doc = json.loads((self.cases_dir / f"{f}.json").read_text(encoding="utf-8"))
             cases += [(f, c) for c in doc["cases"]]
         return cases
-
-    def left_out(self, case: dict) -> bool:
-        return case["id"].rsplit("-", 1)[0] in self.unserved
-
-    def load_cases(self) -> list[tuple[str, dict]]:
-        """The cases to replay."""
-        return [(f, c) for f, c in self.published_cases() if not self.left_out(c)]
 
     def case_files_on_disk(self) -> list[str]:
         return sorted(p.stem for p in self.cases_dir.glob("*.json") if p.stem not in ("worlds", "cases.schema"))
@@ -130,7 +122,8 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "read-inventory", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "receive-channel-hash", "observe-outbound", "renew-session", "push-service-gone",
-                   "rotate-push-key", "native-upload", "delete-account"),
+                   "rotate-push-key", "native-upload", "delete-account",
+                   "advance-clock", "expire-offers", "withdraw-offer", "lose-assign-right", "leave-fleet", "set-update"),
                   lambda desc: _reader_world(desc))
 OBSERVATIONS = Contract("mecon-observations", REPO / "contracts" / "observations" / "v1", ("observations",),
                         OBS_PREFIX, ("sign-in", "end-session", "add-reception", "age-out-events"),
@@ -150,6 +143,8 @@ PUSH_SWITCHES = ("web_push", "push_throttle")
 COVERAGE_SWITCHES = ("coverage_sources",)
 NATIVE_PUSH_SWITCHES = ("push_native",)
 REPORT_SWITCHES = ("reports",)
+OFFER_SWITCHES = ("assignment_offers",)
+OFFER_ACTIONS = ("advance-clock", "expire-offers", "withdraw-offer", "lose-assign-right", "leave-fleet", "set-update")
 
 
 def set_switch(w, switch: str, value: str) -> None:
@@ -157,7 +152,8 @@ def set_switch(w, switch: str, value: str) -> None:
     `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
     if (switch in ("sending", "lease_signing", "endpoint_discovery") or (switch in WRITE_SWITCHES and w.writes)
             or (switch in PUSH_SWITCHES and w.push) or (switch in COVERAGE_SWITCHES and w.coverage)
-            or (switch in REPORT_SWITCHES and w.reporting) or (switch in NATIVE_PUSH_SWITCHES and w.native_push)):
+            or (switch in REPORT_SWITCHES and w.reporting) or (switch in NATIVE_PUSH_SWITCHES and w.native_push)
+            or (switch in OFFER_SWITCHES and w.offering)):
         w.switches[switch] = value
         return
     raise NotApplicable(f"unknown switch {switch}")
@@ -181,6 +177,13 @@ def apply_push_action(core, w, name: str, args: dict) -> None:
     if not w.push:
         raise NotApplicable(f"action {name} is not mapped for a world that does not serve Web Push")
     rotate_push_key(w)
+
+
+def apply_offer_action(w, name: str, args: dict) -> None:
+    """The device assignment offer world's actions, which both runners map onto the world's own methods."""
+    if not w.offering:
+        raise NotApplicable(f"action {name} is not mapped for a world that serves no device assignment offers")
+    getattr(w, name.replace("-", "_"))(**args)
 
 
 # ---- JSON pointers ----
@@ -293,6 +296,8 @@ class Replay:
         elif name in ("receive-direct", "receive-channel", "receive-channel-hash", "observe-outbound", "renew-session", "push-service-gone",
                       "rotate-push-key"):
             self.push_action(name, args)
+        elif name in OFFER_ACTIONS:
+            apply_offer_action(w, name, args)
         elif name in ("native-upload", "delete-account"):
             if self.coverage is None:
                 raise NotApplicable(f"action {name} is not mapped for a world that does not serve native coverage credentials")

@@ -41,7 +41,9 @@ class FakeSessionLookup:
                     else "unavailable"} if w.native_push else {}),
                 # reports, only where the world serves them and the switch is on
                 **({"reports": "available" if w.switches.get("reports", "on") == "on"
-                    else "unavailable"} if w.reporting else {})}
+                    else "unavailable"} if w.reporting else {}),
+                # device assignment offers, only where the world serves them and the switch is on
+                **({"assignment_offers": "available" if w.offers_on else "unavailable"} if w.offering else {})}
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
                       origin: str | None = None, sec_fetch_site: str | None = None,

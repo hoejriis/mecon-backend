@@ -28,6 +28,10 @@ def iso(dt: datetime | None) -> str | None:
     return None if dt is None else dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def parse_time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
 def b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
 
@@ -209,6 +213,13 @@ class World:
     # kind, target id): one per user and target, with the note beside the answer it never appears in.
     reporting: bool = False
     abuse_reports: dict[tuple, dict] = field(default_factory=dict)
+    # Device assignment offers (Reader API drafts 16 and 31): a world that has `offers` serves them. An
+    # offer is {device, to, by, created_at, expires_at, state}; an answer is kept by (user, idempotency key).
+    offering: bool = False
+    offers: dict[str, dict] = field(default_factory=dict)
+    offers_now: datetime = field(default_factory=now)  # the offers' clock, which only `advance_clock` moves
+    offer_answers: dict[tuple[str, str], dict] = field(default_factory=dict)
+    open_updates: set[str] = field(default_factory=set)  # devices an update is open on
     push_gone: set[str] = field(default_factory=set)  # endpoints the push service answers 410 for
     grants_seen: dict[tuple[str, str], int] = field(default_factory=dict)  # (issuer, jti) -> kept until (exchange)
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
@@ -260,6 +271,13 @@ class World:
         w.coverage = "coverage_sources" in desc.get("switches", {})
         w.native_push = "push_native" in desc.get("switches", {})
         w.reporting = "reports" in desc.get("switches", {})
+        w.offering = "offers" in desc
+        if w.offering:
+            w.offers_now = parse_time(desc["now"])
+            for name, o in desc["offers"].items():
+                w.ids[("offers", name)] = "aoff_" + secrets.token_hex(8)
+                w.offers[name] = {**o, "created_at": parse_time(o["created_at"]), "expires_at": parse_time(o["expires_at"]),
+                                  "state": "pending"}
         w.push_hosts = tuple(desc.get("push_hosts", ()))
         w.push_key_id = "vapid_" + secrets.token_hex(6)
         w.switches.update(desc.get("switches", {}))
@@ -423,6 +441,11 @@ class World:
         return self.reporting and self.switches.get("reports", "on") == "on"
 
     @property
+    def offers_on(self) -> bool:
+        """The world serves device assignment offers and the operator has not switched them off."""
+        return self.offering and self.switches.get("assignment_offers", "on") == "on"
+
+    @property
     def push_on(self) -> bool:
         """The world serves Web Push and the operator has not switched it off."""
         return self.push and self.switches.get("web_push", "on") == "on"
@@ -473,6 +496,47 @@ class World:
         old.devices.remove(device)
         new.devices.append(device)
         self.emit({old.name, to}, "authorization_changed", None)
+
+    # ---- device assignment offers ----
+
+    def assign_device(self, device: str, to: str) -> None:
+        """Assign ``device`` to ``to``, with the identity it carries (an accepted offer). Its assignee gets
+        ``authorization_changed``, as for any assignment."""
+        user = self.users[to]
+        if device not in user.devices:
+            user.devices.append(device)
+        user.identities += [n for n, i in self.identities.items() if i.get("device") == device and n not in user.identities]
+        self.emit({to}, "authorization_changed", None)
+
+    def advance_clock(self, to: str) -> None:
+        """The offers' clock moves forward to ``to``; nothing is swept."""
+        moved = parse_time(to)
+        if moved < self.offers_now:
+            raise ValueError("advance-clock: the clock never moves back")
+        self.offers_now = moved
+
+    def expire_offers(self) -> None:
+        """A sweep that ends every pending offer, whatever the clock says."""
+        for o in self.offers.values():
+            if o["state"] == "pending":
+                o["state"] = "expired"
+
+    def withdraw_offer(self, offer: str) -> None:
+        self.offers[offer]["state"] = "withdrawn"
+
+    def lose_assign_right(self, user: str, fleet: str) -> None:
+        self.users[user].owns.remove(fleet)
+
+    def leave_fleet(self, user: str, fleet: str) -> None:
+        if self.users[user].fleet != fleet:
+            raise ValueError(f"leave-fleet: {user} is not in {fleet}")
+        self.users[user].fleet = ""
+
+    def set_update(self, device: str, state: str) -> None:
+        if state == "open":
+            self.open_updates.add(device)
+        else:
+            self.open_updates.discard(device)
 
     def device_status(self, device: str) -> None:
         """A status change of ``device`` (reader-core draft 14, ``device-status``), recorded for its assignee now. It

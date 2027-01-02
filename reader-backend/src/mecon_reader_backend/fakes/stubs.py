@@ -357,6 +357,11 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
         if op == "createReport":
             res = await core.create_report(c, b["request"])
             return (201 if res.created else 200), res.answer
+        if op == "listAssignmentOffers":
+            return 200, page_wire(await core.list_assignment_offers(c))
+        if op in ("acceptAssignmentOffer", "declineAssignmentOffer"):
+            method = core.accept_assignment_offer if op == "acceptAssignmentOffer" else core.decline_assignment_offer
+            return 200, await method(c, b["offer_id"], b["idempotency_key"])
         if op == "readEvents":
             batch: EventBatch = await core.read_events(c, b["cursor"], float(b["wait_s"]))
             return 200, {"events": batch.events, "cursor": batch.cursor}

@@ -41,7 +41,7 @@ EXPECTED = json.loads((pathlib.Path(__file__).parent / "core_interop_expected.js
 CONTACTS = "the core serves no contacts or channels to the Reader: Issue #611"
 SENDS = ("the core serves no send to the Reader (so no identity can send), nor the send extensions, a held transmission or "
          "a relay: Issue #612")
-OFFERS = "the facade serves no device assignment offers: Issues #492 and #614"
+OFFERS = "the core serves no device assignment offers: Issue #614"
 WRITES = "the core serves no contact or channel writes: Issue #615"
 WEB_PUSH = "the core serves no Web Push: Issue #615"
 REPORTS = "the core stores no reports: Issue #615"

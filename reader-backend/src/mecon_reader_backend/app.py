@@ -990,13 +990,36 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         res = await call_core("createReport", core.create_report(c, body))
         return ok(res.answer, 201 if res.created else 200)
 
-    # The device assignment offers are not served: 404 after the session and no `capabilities.assignment_offers`.
+    # ---- device assignment offers ----
+    # Served only while the session's lookup says `capabilities.assignment_offers` is `available`; otherwise the facade answers
+    # what a Backend without offers answers (404 `not_found`, after the session). The contract's order (`offer-order`) puts the
+    # capability before CSRF and Origin, so an answer to an offer resolves the session as a read first and as a write next.
+    # Then the `Idempotency-Key` (422 `invalid`), and the rest is the core's: whose offer it is (404, never 403), the replay by
+    # key, the clock, the offerer's authority and the rules of an assignment (409, each with its own code).
 
-    def not_served(purpose: str, what: str):
-        async def handler(request: Request) -> Response:
-            await authenticate(request, purpose)
-            raise Refusal(404, "not_found", f"{what} are not served")
-        return handler
+    def require_assignment_offers(c: Caller) -> None:
+        if c.capabilities.get("assignment_offers") != "available":
+            raise Refusal(404, "not_found", "device assignment offers are not served")
+
+    async def list_assignment_offers(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_assignment_offers(c)
+        page = await call_core("listAssignmentOffers", core.list_assignment_offers(c))
+        return ok(_page(page))
+
+    async def offer_answer(request: Request) -> tuple[Caller, str, str]:
+        require_assignment_offers(await authenticate(request, "read"))
+        c = await authenticate(request, "write")
+        key = idempotency_key(request)
+        return c, v.opaque_id(request.path_params["offer_id"], "path.offer_id"), key
+
+    async def accept_assignment_offer(request: Request) -> Response:
+        c, offer_id, key = await offer_answer(request)
+        return ok(await call_core("acceptAssignmentOffer", core.accept_assignment_offer(c, offer_id, key)))
+
+    async def decline_assignment_offer(request: Request) -> Response:
+        c, offer_id, key = await offer_answer(request)
+        return ok(await call_core("declineAssignmentOffer", core.decline_assignment_offer(c, offer_id, key)))
 
     # ---- events ----
 
@@ -1073,9 +1096,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/push/native", "PUT", "registerNativePush", register_native_push),
         ("/push/native", "DELETE", "deregisterNativePush", deregister_native_push),
         ("/diagnostics", "POST", "submitDiagnostics", submit_diagnostics),
-        ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
-        ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
-        ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),
+        ("/assignment-offers", "GET", "listAssignmentOffers", list_assignment_offers),
+        ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", accept_assignment_offer),
+        ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", decline_assignment_offer),
         ("/coverage-sources", "GET", "listCoverageSources", list_coverage_sources),
         ("/coverage-sources", "POST", "createCoverageSource", create_coverage_source),
         ("/coverage-sources/{source_id}", "GET", "getCoverageSource", get_coverage_source),

@@ -25,8 +25,10 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # are served only while the lookup says `available`. `reports` (session lookup draft 12, Reader API draft 27) gates one:
 # `POST /reports` is served only while the lookup says `available`. `push_native` (session lookup draft 13, Reader API
 # draft 28) gates two: `PUT` and `DELETE /push/native` are served only while the lookup says `available`.
+# `assignment_offers` (session lookup draft 14, Reader API draft 16) gates three: the caller's device assignment offers are
+# listed, accepted and declined only while the lookup says `available`.
 OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push", "coverage_sources",
-                             "reports", "push_native")
+                             "reports", "push_native", "assignment_offers")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -327,6 +329,24 @@ class ReaderCore(Protocol):
     async def create_report(self, caller: Caller, request: dict[str, Any]) -> ReportResult:
         """Records the caller's report of a message or a contact: `created=True` for a new report, `created=False` with the
         caller's existing report of the same target, whose reason and time are as first made."""
+        ...
+
+    # ---- device assignment offers (reader-core drafts 22 and 23) ----
+    # The facade checks the session, CSRF and Origin, the capability and the `Idempotency-Key`, and forwards. Which offers are
+    # the caller's, the replay by key, the clock, the offerer's authority and the rules of an assignment are the core's. An
+    # offer to another account is the 404 `not_found` of one that does not exist; every other refusal is a 409 with its reason.
+
+    async def list_assignment_offers(self, caller: Caller) -> Page:
+        """The pending offers made to the caller, newest first; not paged."""
+        ...
+
+    async def accept_assignment_offer(self, caller: Caller, offer_id: str, idempotency_key: str) -> dict[str, Any]:
+        """Accepts the offer: the device is assigned to the caller. Answers the offer, now `accepted`; a repeat of the same
+        key and request answers the first answer."""
+        ...
+
+    async def decline_assignment_offer(self, caller: Caller, offer_id: str, idempotency_key: str) -> dict[str, Any]:
+        """Declines the offer and assigns nothing. Answers the offer, now `declined`; a repeat as for an accept."""
         ...
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:

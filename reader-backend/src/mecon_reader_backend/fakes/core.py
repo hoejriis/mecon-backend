@@ -14,6 +14,7 @@ from ..ports import (Caller, CoreError, EventBatch, LocalSendResult, LoginApprov
                      Page, SendResult)
 from .world import Conversation, Link, LoginRequest, Message, User, World, b64u, iso, now
 from .discovery import DiscoveryMixin
+from .offers import OffersMixin
 from .push import PushMixin
 from .reports import ReportsMixin
 from .writes import WritesMixin
@@ -45,7 +46,7 @@ def _offset_page(items: list[dict], cursor: str | None, limit: int) -> tuple[lis
     return chunk, nxt
 
 
-class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, DiscoveryMixin):
+class FakeReaderCore(WritesMixin, PushMixin, ReportsMixin, OffersMixin, DiscoveryMixin):
     def __init__(self, world: World, poll_wait_tick_s: float = 0.02, login_origins: list[str] | None = None):
         self.world = world
         self.tick = poll_wait_tick_s

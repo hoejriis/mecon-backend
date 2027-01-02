@@ -55,8 +55,8 @@ from mecon_reader_backend.http_diagnostics import HttpDiagnosticsCore  # noqa: E
 from mecon_reader_backend.http_nativepush import HttpNativePushCore  # noqa: E402
 from mecon_reader_backend.http_tokens import HttpTokenCore  # noqa: E402
 from mecon_reader_backend.tokens import PREFIX as TOKENS_PREFIX  # noqa: E402
-from replay import (BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay, apply_write_action,  # noqa: E402
-                    set_switch)
+from replay import (BASE, OFFER_ACTIONS, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay,  # noqa: E402
+                    apply_offer_action, apply_write_action, set_switch)
 from stub_core import StubCore, serve  # noqa: E402
 from stub_reader_core import StubReaderCore  # noqa: E402
 
@@ -117,6 +117,12 @@ class Driver(Protocol):
     async def native_observations(self, name: str) -> list[dict]: ...
     async def receive_channel(self, identity: str, channel: str, sender_label: str, text: str,
                               packet_hash: str | None = None) -> None: ...
+    async def advance_clock(self, *, to: str) -> None: ...
+    async def expire_offers(self) -> None: ...
+    async def withdraw_offer(self, *, offer: str) -> None: ...
+    async def lose_assign_right(self, *, user: str, fleet: str) -> None: ...
+    async def leave_fleet(self, *, user: str, fleet: str) -> None: ...
+    async def set_update(self, *, device: str, state: str) -> None: ...
 
 
 # The driver method behind each runner action; `act_async` maps the arguments.
@@ -130,6 +136,7 @@ DRIVER_METHODS = {
     "set-reachability": "set_reachability", "read-inventory": "read_inventory", "expire-device-writes": "expire_device_writes",
     "expire-invites": "expire_invites", "native-upload": "native_upload", "delete-account": "delete_account",
     "receive-channel": "receive_channel", "receive-channel-hash": "receive_channel",
+    **{name: name.replace("-", "_") for name in OFFER_ACTIONS},  # the device assignment offers: called with the action's own arguments
 }
 
 
@@ -214,6 +221,24 @@ class StubDriver:
             return self.core_stub.native_push.tokens()
         cov = self.core_stub.coverage
         return [dict(r) for r in (cov.uploads if name == "native-uploads" else cov.retired)]
+
+    async def advance_clock(self, **args) -> None:
+        apply_offer_action(self.world, "advance-clock", args)
+
+    async def expire_offers(self) -> None:
+        apply_offer_action(self.world, "expire-offers", {})
+
+    async def withdraw_offer(self, **args) -> None:
+        apply_offer_action(self.world, "withdraw-offer", args)
+
+    async def lose_assign_right(self, **args) -> None:
+        apply_offer_action(self.world, "lose-assign-right", args)
+
+    async def leave_fleet(self, **args) -> None:
+        apply_offer_action(self.world, "leave-fleet", args)
+
+    async def set_update(self, **args) -> None:
+        apply_offer_action(self.world, "set-update", args)
 
     async def events_checkpoint(self) -> str:
         return self.core_stub.core.checkpoint()
@@ -350,6 +375,8 @@ class InteropReplay(Replay):
             await d.native_upload(args["value"])
         elif name == "delete-account":
             await d.delete_account(args["user"])
+        elif name in OFFER_ACTIONS:
+            await getattr(d, method)(**args)
         elif name == "events-checkpoint":
             self.captures[step["capture"]] = await d.events_checkpoint()
         elif name == "age-out-events":

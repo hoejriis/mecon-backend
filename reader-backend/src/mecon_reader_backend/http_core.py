@@ -93,6 +93,10 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("createPushSubscription", 422): {"malformed_request", "invalid", "push_endpoint_rejected"},
     ("updatePushPreferences", 409): {"revision_conflict"},
     ("updatePushPreferences", 422): {"malformed_request", "invalid"},
+    # device assignment offers (drafts 22 and 23): why an offer cannot be answered; a decline has only the first four.
+    ("acceptAssignmentOffer", 409): {"conflict", "offer_expired", "offer_answered", "offer_withdrawn", "offer_authority_lost",
+                                     "device_assigned", "user_not_in_fleet", "assignment_limit", "device_busy"},
+    ("declineAssignmentOffer", 409): {"conflict", "offer_expired", "offer_answered", "offer_withdrawn"},
 }
 
 
@@ -437,6 +441,17 @@ class HttpReaderCore:
     async def create_report(self, caller: Caller, request: dict[str, Any]) -> ReportResult:
         status, b = await self._call("createReport", {"caller": caller_ref(caller), "request": request})
         return ReportResult(answer=b, created=status == 201)
+
+    async def list_assignment_offers(self, caller: Caller) -> Page:
+        return self._page((await self._call("listAssignmentOffers", {"caller": caller_ref(caller)}))[1])
+
+    async def accept_assignment_offer(self, caller: Caller, offer_id: str, idempotency_key: str) -> dict[str, Any]:
+        body = {"caller": caller_ref(caller), "offer_id": offer_id, "idempotency_key": idempotency_key}
+        return (await self._call("acceptAssignmentOffer", body))[1]
+
+    async def decline_assignment_offer(self, caller: Caller, offer_id: str, idempotency_key: str) -> dict[str, Any]:
+        body = {"caller": caller_ref(caller), "offer_id": offer_id, "idempotency_key": idempotency_key}
+        return (await self._call("declineAssignmentOffer", body))[1]
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         wait = min(max(float(wait_s), 0.0), MAX_WAIT_S)

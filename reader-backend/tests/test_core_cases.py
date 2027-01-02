@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 from core_replay import FAKE_NO_SCHEMA, FAKE_NO_TOKEN, MODES, CoreReplay
 from replay import NotApplicable
-from stub_reader_core import CORE, SERVED_OPS, UNSERVED_ACTIONS, UNSERVED_OPS
+from stub_reader_core import CORE
 
 CASES = CORE.load_cases()
 CASE_IDS = [c["id"] for _, c in CASES]
@@ -25,7 +25,8 @@ NOT_APPLICABLE = {
              "send-08": FAKE_NO_SCHEMA, "extensions-17": FAKE_NO_SCHEMA, "writes-52": FAKE_NO_SCHEMA,
              "push-12": FAKE_NO_SCHEMA, "push-13": FAKE_NO_SCHEMA, "push-22": FAKE_NO_SCHEMA,
              "discovery-04": FAKE_NO_TOKEN, "discovery-05": FAKE_NO_SCHEMA,
-             "discovery-10": FAKE_NO_SCHEMA, "discovery-13": FAKE_NO_TOKEN, "reports-08": FAKE_NO_SCHEMA},
+             "discovery-10": FAKE_NO_SCHEMA, "discovery-13": FAKE_NO_TOKEN, "reports-08": FAKE_NO_SCHEMA,
+             "offers-16": FAKE_NO_SCHEMA},
 }
 
 
@@ -52,22 +53,10 @@ def test_every_case_file_on_disk_is_replayed():
     assert sorted(CORE.case_files) == CORE.case_files_on_disk()
 
 
-def test_what_is_not_served_is_published_and_used_only_by_its_own_cases():
-    assert UNSERVED_OPS <= set(CORE.ops)
-    left_out = [c for _, c in CORE.published_cases() if CORE.left_out(c)]
-    assert CORE.unserved == {c["id"].rsplit("-", 1)[0] for c in left_out}
-    steps = [s for c in left_out for s in c["steps"]]
-    assert UNSERVED_OPS <= {s["request"]["operation"] for s in steps if "request" in s}
-    assert UNSERVED_ACTIONS <= {s["action"] for s in steps if "action" in s}
-    for s in steps:  # no replay checks their codes, so the published schema does
-        if "request" in s and s["expect"]["status"] >= 400:
-            body = {ptr[1:]: v for ptr, v in s["expect"]["body"].items()}
-            assert CORE.schema_validator(s["expect"]["schema"]).is_valid(body), body
-
-
 def test_case_count_equals_the_files():
-    on_disk = [c for f in CORE.case_files_on_disk() for c in json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"]]
-    assert len(CASES) == sum(not c["id"].startswith("offers-") for c in on_disk)
+    on_disk = sum(len(json.loads((CORE.cases_dir / f"{f}.json").read_text())["cases"])
+                  for f in CORE.case_files_on_disk())
+    assert len(CASES) == on_disk
 
 
 def test_the_case_files_follow_their_schema():
@@ -80,18 +69,17 @@ def test_the_case_files_follow_their_schema():
 
 def test_every_operation_is_exercised_by_a_case_on_the_fake_too():
     used = {s["request"]["operation"] for _, c in CASES for s in c["steps"] if "request" in s}
-    assert used == SERVED_OPS, sorted(SERVED_OPS ^ used)
+    assert used == set(CORE.ops), sorted(set(CORE.ops) ^ used)
     na = set(NOT_APPLICABLE["fake"])
     on_fake = {s["request"]["operation"] for _, c in CASES if c["id"] not in na for s in c["steps"] if "request" in s}
-    assert on_fake == SERVED_OPS, sorted(SERVED_OPS - on_fake)
+    assert on_fake == set(CORE.ops), sorted(set(CORE.ops) - on_fake)
 
 
 def test_every_world_action_is_mapped():
     declared = set(CORE.worlds["actions"])
     used = {s["action"] for _, c in CASES for s in c["steps"] if "action" in s}
     assert used <= declared
-    assert not UNSERVED_ACTIONS & set(CORE.actions)
-    assert declared == set(CORE.actions) | UNSERVED_ACTIONS
+    assert declared == set(CORE.actions)
 
 
 def test_every_case_world_exists():
